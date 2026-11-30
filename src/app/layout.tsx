@@ -28,9 +28,15 @@ const geistMono = Geist_Mono({
   weight: ["400", "500", "600", "700"],
 });
 
+const BASE_URL = "https://pocketly.gabrielnathanael.com";
+
 export const metadata: Metadata = {
-  title: "Pocketly - Personal Financial Ledger",
-  description: "Precision personal finance and liquidity management platform.",
+  metadataBase: new URL(BASE_URL),
+  title: "Pocketly — Personal Financial Ledger by Gabriel Nathanael",
+  description:
+    "Precision personal finance and multi-currency liquidity management platform built by Gabriel Nathanael.",
+  alternates: { canonical: BASE_URL },
+  robots: { index: true, follow: true },
   icons: {
     icon: [
       { url: "/favicon/favicon.ico" },
