@@ -20,6 +20,7 @@ import {
   getCanonicalCategoryName,
 } from "@/lib/utils/category-i18n";
 import { cn } from "@/lib/utils/cn";
+import { clearFormDraft, useDraftState } from "@/lib/storage/form-draft";
 
 interface CategoryFormProps {
   initialData?: Category | null;
@@ -716,11 +717,21 @@ export function CategoryForm({
   const { t, language } = useLanguage();
   const isEditing = !!initialData;
 
-  const [name, setName] = useState(initialData?.name || "");
-  const [type, setType] = useState<TransactionType>(
+  const [name, setName] = useDraftState<string>(
+    "category",
+    "name",
+    initialData?.name || "",
+  );
+  const [type, setType] = useDraftState<TransactionType>(
+    "category",
+    "type",
     initialData?.type || "expense",
   );
-  const [icon, setIcon] = useState<string>(initialData?.icon || "Tags");
+  const [icon, setIcon] = useDraftState<string>(
+    "category",
+    "icon",
+    initialData?.icon || "Tags",
+  );
   const [iconSearch, setIconSearch] = useState("");
 
   const [isLoading, setIsLoading] = useState(false);
@@ -733,7 +744,8 @@ export function CategoryForm({
     canonicalName === "Discrepancy" ||
     canonicalName === "Loan & Debt" ||
     canonicalName === "Transfer Fee" ||
-    canonicalName === "Savings";
+    canonicalName === "Savings" ||
+    canonicalName === "Trading Fees";
 
   // Filter icons by search query. Matches against the icon's literal name,
   // its bilingual (EN/ID) keyword list, AND its bilingual category-group
@@ -803,6 +815,7 @@ export function CategoryForm({
         toast.success(t.categories.createSuccess);
       }
 
+      clearFormDraft("category");
       if (onSuccess) {
         onSuccess();
       } else {
@@ -826,6 +839,7 @@ export function CategoryForm({
       if (res.error) {
         setError(res.error);
       } else {
+        clearFormDraft("category");
         toast.success(t.categories.deleteSuccess);
         if (onSuccess) {
           onSuccess();

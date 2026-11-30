@@ -21,7 +21,7 @@ export const budgets = {
       selectExpenseCategoryError: "Pilih kategori pengeluaran terlebih dahulu",
       validAmountError: "Nominal batas anggaran harus valid (>= 0)",
       filterAllStatus: "Semua Status",
-      filterOverBudget: "Defisit (Over Budget)",
+      filterOverBudget: "Defisit",
       filterWarning: "Waspada (>80%)",
       filterHealthy: "Aman (<80%)",
       filterUnset: "Tanpa Batas",

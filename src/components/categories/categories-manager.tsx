@@ -4,6 +4,7 @@ import React, { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Category, TransactionType } from '@/types/database'
 import { CategoryForm } from '@/components/categories/category-form'
+import { clearDraftOnClose } from '@/lib/storage/form-draft'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Modal } from '@/components/ui/modal'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -120,10 +121,10 @@ export function CategoriesManager({ categories }: CategoriesManagerProps) {
       {/* Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => {
+        onClose={clearDraftOnClose('category', () => {
           setIsModalOpen(false)
           setSelectedCategory(null)
-        }}
+        })}
         title={selectedCategory ? `${t.categories.editModalTitle}: ${selectedCategory.name}` : t.categories.modalTitle}
         maxWidth="sm"
       >

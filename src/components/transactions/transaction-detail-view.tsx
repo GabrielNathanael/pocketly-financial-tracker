@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatCurrency } from "@/lib/utils/currency";
 import { findBracketTag, stripSystemTags } from "@/lib/utils/bracket-tags";
+import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import {
   getItemMyTotal,
   getItemTotal,
@@ -18,6 +19,7 @@ import {
   normalizeStoredItems,
 } from "@/lib/utils/transaction-items";
 import { savePinnedTemplate } from "@/lib/storage/pinned-templates";
+import { clearFormDraft } from "@/lib/storage/form-draft";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { useUndo } from "@/lib/context/undo-context";
@@ -82,14 +84,7 @@ export function TransactionDetailView({
     .replace(/#[a-zA-Z0-9_\-]+/g, "")
     .trim();
 
-  const allTags = Array.from(
-    new Set([
-      ...(transaction.tags || []),
-      ...(rawDesc
-        .match(/#[a-zA-Z0-9_\-]+/g)
-        ?.map((t) => t.replace(/^#/, "").toLowerCase()) || []),
-    ]),
-  );
+  const allTags = buildTransactionTags(transaction.description, transaction.tags ?? []);
 
   const handleBack = () => {
     if (window.history.length > 1) {
@@ -154,7 +149,10 @@ export function TransactionDetailView({
         <div className="flex items-center justify-between">
           <button
             type="button"
-            onClick={() => setIsEditing(false)}
+            onClick={() => {
+              clearFormDraft(`transaction-edit:${transaction.id}`);
+              setIsEditing(false);
+            }}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground-secondary hover:text-foreground cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -309,12 +307,14 @@ export function TransactionDetailView({
             </div>
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {allTags.map((tag) => (
-                <span
+                <button
+                  type="button"
                   key={tag}
-                  className="px-2.5 py-1 rounded-lg bg-surface border border-border text-xs font-bold text-foreground shadow-2xs"
+                  onClick={() => router.push(`/tags?tag=${encodeURIComponent(tag)}`)}
+                  className="px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20 text-xs font-bold text-primary shadow-2xs hover:bg-primary/20"
                 >
                   #{tag}
-                </span>
+                </button>
               ))}
             </div>
           </div>

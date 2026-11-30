@@ -20,6 +20,7 @@ import { guide } from "./modules/guide";
 import { reports } from "./modules/reports";
 import { landing } from "./modules/landing";
 import { splitBill } from "./modules/splitBill";
+import { tags } from "./modules/tags";
 
 export type Language = "id" | "en";
 
@@ -47,6 +48,7 @@ export const translations = {
     reports: reports.id,
     landing: landing.id,
     splitBill: splitBill.id,
+    tags: tags.id,
   },
   en: {
     common: common.en,
@@ -71,5 +73,6 @@ export const translations = {
     reports: reports.en,
     landing: landing.en,
     splitBill: splitBill.en,
+    tags: tags.en,
   },
 };

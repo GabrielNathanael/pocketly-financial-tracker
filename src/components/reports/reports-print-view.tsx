@@ -282,12 +282,13 @@ export function ReportsPrintView({
               <th className="text-left">{t.reports.descriptionPosition}</th>
               <th className="text-left">{t.common.category}</th>
               <th className="text-left">{t.reports.accountLabel}</th>
+              <th className="text-left">{t.tags.title}</th>
               <th className="text-right w-36">{t.reports.nominal}</th>
             </tr>
           </thead>
           <tbody>
             {topExpenses.length === 0 ? (
-              <tr><td colSpan={5} className="text-center text-foreground-muted py-4">{t.reports.noTransactions}</td></tr>
+              <tr><td colSpan={6} className="text-center text-foreground-muted py-4">{t.reports.noTransactions}</td></tr>
             ) : (
               topExpenses.map((tx) => (
                 <tr key={tx.id}>
@@ -295,6 +296,7 @@ export function ReportsPrintView({
                   <td className="font-semibold">{getCleanDescription(tx.description) || tx.category?.name || "-"}</td>
                   <td>{tx.category?.name || "-"}</td>
                   <td className="text-foreground-secondary">{tx.account?.name || "-"}</td>
+                  <td className="text-foreground-secondary">#{(tx.tags || []).join(", #")}</td>
                   <td className="text-right font-mono font-bold text-destructive tnum">-{formatCurrency(tx.convertedAmount, displayCurrency)}</td>
                 </tr>
               ))

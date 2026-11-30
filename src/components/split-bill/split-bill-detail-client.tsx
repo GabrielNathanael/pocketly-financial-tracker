@@ -56,7 +56,7 @@ import {
 } from "@/actions/split-bills";
 import { scanSplitBillReceipt } from "@/lib/ocr/split-bill-scan-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
-import { getLocalDateString } from "@/lib/utils/date";
+import { getLocalDateString, localDateToISO } from "@/lib/utils/date";
 
 type LocalParticipant = {
   key: string;
@@ -1359,13 +1359,18 @@ export function SplitBillDetailClient({
       } else if (myDiscountMemo) {
         descWithItems = `${finalDesc} [Memo: ${myDiscountMemo}]`.slice(0, 2000);
       }
+      // Tanggal tetap mengikuti pilihan di sheet, jam memakai waktu nyata saat
+      // tombol Catat ditekan (sama seperti form transaksi lain).
+      const transactionDate = localDateToISO(
+        recordState.date || billDate || getLocalDateString(),
+      );
       const res = await recordMyPortion({
         splitBillId: id,
         accountId: recordState.accountId,
         categoryId: recordState.categoryId,
         amount: myTotal,
         currency,
-        date: recordState.date || billDate || getLocalDateString(),
+        transactionDate,
         description: descWithItems,
         items: validRecordItems,
       });
@@ -1890,6 +1895,9 @@ export function SplitBillDetailClient({
       else toast.error(t.splitBill.mustBalance);
     }
   }, [myRecordedTxId, meParticipantKey, canMarkBalanced, language, t.splitBill.mustBalance, openRecord]);
+  const handleResultTouchCancel = useCallback(() => {
+    resultTouchStartRef.current = null;
+  }, []);
 
   const handleStepTouchStart = useCallback((e: React.TouchEvent | TouchEvent) => {
     const t0 = e.touches[0];
@@ -1929,24 +1937,12 @@ export function SplitBillDetailClient({
     };
   }, [isEditing, entryMode, cameraActive, scanSheetOpen, handleStepTouchStart, handleStepTouchEnd]);
 
-  useEffect(() => {
-    if (entryMode === "choose" || cameraActive || scanSheetOpen) return;
-    const onStart = (e: TouchEvent) => handleResultTouchStart(e);
-    const onEnd = (e: TouchEvent) => handleResultTouchEnd(e);
-    const onCancel = () => {
-      resultTouchStartRef.current = null;
-    };
-    const opts: AddEventListenerOptions = { passive: true, capture: true };
-    document.addEventListener("touchstart", onStart, opts);
-    document.addEventListener("touchend", onEnd, opts);
-    document.addEventListener("touchcancel", onCancel, opts);
-    return () => {
-      document.removeEventListener("touchstart", onStart, opts);
-      document.removeEventListener("touchend", onEnd, opts);
-      document.removeEventListener("touchcancel", onCancel, opts);
-    };
-  }, [entryMode, cameraActive, scanSheetOpen, handleResultTouchStart, handleResultTouchEnd]);
-
+  // Catatan: gesture "geser ke atas = catat porsi saya" sengaja TIDAK dipasang
+  // sebagai listener global document. Kalau dipasang global, scroll/swipe ke atas
+  // di langkah 1-3 (atau di area mana pun di luar kartu hasil) akan memicu toast
+  // berulang. Gesture ini hanya dipasang langsung pada elemen kartu hasil, yaitu:
+  // - Step 4 (ringkasan) -> lihat onTouchStart/onTouchEnd di blok step === 4.
+  // - Mode lihat patungan tersimpan -> lihat blok `billId && !isEditing`.
   // Initial choice screen for new split bills
   if (entryMode === "choose" && !billId) {
     return (
@@ -2209,7 +2205,11 @@ export function SplitBillDetailClient({
                 {renderReceiptPhotos()}
               </div>
             )}
-            <div onTouchStart={handleResultTouchStart} onTouchEnd={handleResultTouchEnd}>
+            <div
+              onTouchStart={handleResultTouchStart}
+              onTouchEnd={handleResultTouchEnd}
+              onTouchCancel={handleResultTouchCancel}
+            >
               {renderResultView({ enableRecordSwipe: false })}
               {renderMyPortionBlock()}
             </div>
@@ -2877,7 +2877,11 @@ export function SplitBillDetailClient({
               {renderReceiptPhotos()}
             </div>
           )}
-          <div onTouchStart={handleResultTouchStart} onTouchEnd={handleResultTouchEnd}>
+          <div
+            onTouchStart={handleResultTouchStart}
+            onTouchEnd={handleResultTouchEnd}
+            onTouchCancel={handleResultTouchCancel}
+          >
             {renderResultView({ enableRecordSwipe: false })}
             {renderMyPortionBlock()}
           </div>

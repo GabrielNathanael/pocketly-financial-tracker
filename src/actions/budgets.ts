@@ -22,6 +22,8 @@ const SYSTEM_ONLY_CATEGORIES = [
   "Loan & Debt",
   "Transfer Fee",
   "Savings",
+  "Trading Fees", // generalized trading fee (legacy alias: Stamp Duty)
+  "Stamp Duty",
 ];
 
 export async function getBudgetsWithActuals(

@@ -10,7 +10,8 @@ let cachedState: boolean | null = null
 function getSnapshot(): boolean {
   if (typeof window === 'undefined') return false
   if (cachedState !== null) return cachedState
-  cachedState = localStorage.getItem(STORAGE_KEY) === 'true'
+  // Default ON: only an explicit "false" disables the recent-apps cover.
+  cachedState = localStorage.getItem(STORAGE_KEY) !== 'false'
   return cachedState
 }
 

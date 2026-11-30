@@ -1,7 +1,8 @@
 import { parseISO } from "date-fns";
 import { calculateNextDueDate } from "@/lib/utils/recurring";
 import { zonedDateToUtc } from "@/lib/utils/date";
-import type { RecurringFrequency } from "@/types/database";
+import type { RecurringFrequency, TagRule } from "@/types/database";
+import { applyTagRules } from "@/lib/tags/tag-rules";
 
 /**
  * Minimal Supabase client surface needed by the helper.
@@ -72,6 +73,8 @@ export async function processOneRecurringPeriod(
   /** Manual "Pay Now" override (YYYY-MM-DD). Cron leaves this empty and
    *  uses the due date itself so catch-up keeps original schedule dates. */
   overrideDate?: string,
+  /** Aturan tag aktif milik user (diambil sekali per user oleh pemanggil). */
+  tagRules: readonly TagRule[] = [],
 ): Promise<ProcessDueResult> {
   if (!rule.category_id) {
     return { ok: false, reason: "no_category" };
@@ -101,6 +104,16 @@ export async function processOneRecurringPeriod(
   const cleanDescription = rule.notes
     ? `${rule.name} • ${rule.notes}`
     : rule.name;
+  const tags = applyTagRules(
+    tagRules,
+    {
+      description: cleanDescription,
+      categoryId: rule.category_id,
+      accountId: rule.account_id,
+      type: rule.type as "income" | "expense",
+    },
+    [],
+  );
 
   const { data: tx, error: txErr } = await supabase
     .from("transactions")
@@ -112,6 +125,7 @@ export async function processOneRecurringPeriod(
       amount: rule.amount,
       currency: rule.currency,
       description: cleanDescription,
+      tags,
       transaction_date: txDate,
     })
     .select("id")

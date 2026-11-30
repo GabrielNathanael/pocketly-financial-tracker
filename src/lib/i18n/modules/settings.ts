@@ -11,7 +11,7 @@ export const settings = {
         "Mata uang acuan untuk total saldo dashboard & ringkasan kekayaan bersih",
       themeTitle: "Tema Tampilan Antarmuka",
       themeDesc: "Pilihan kontras warna mode terang dan gelap",
-      languageTitle: "Pilihan Bahasa (Language)",
+      languageTitle: "Pilihan Bahasa",
       languageDesc: "Pilih antarmuka Bahasa Indonesia atau English",
       exchangeRateTitle: "Kurs Valuta Asing",
       forexMatrixDesc: "Konversi kurs acuan multi-mata uang (USD, IDR, SGD)",

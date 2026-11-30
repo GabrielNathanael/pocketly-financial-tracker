@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { AccountCard } from '@/components/accounts/account-card'
 import { AccountForm } from '@/components/accounts/account-form'
+import { clearDraftOnClose } from '@/lib/storage/form-draft'
 import { TransferModal } from '@/components/accounts/transfer-modal'
 import { Modal } from '@/components/ui/modal'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -107,7 +108,7 @@ export function AccountsManager({ accounts, exchangeRate }: AccountsManagerProps
       {/* Create Account Modal */}
       <Modal
         isOpen={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
+        onClose={clearDraftOnClose('account', () => setIsAddOpen(false))}
         title={t.accounts.modalTitle}
         maxWidth="md"
       >

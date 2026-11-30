@@ -9,6 +9,45 @@ import { normalizeISODate, getLocalDateRangeBoundsUTC, getTodayDateStringInTimeZ
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
 
 /**
+ * Resolve the generalized trading-fee system category.
+ * Legacy databases may still have `Stamp Duty` / `Bea Materai`, so accept
+ * those aliases and create `Trading Fees` on demand when none exists.
+ */
+async function getTradingFeeCategory(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  userId: string,
+) {
+  const { data: existing } = await supabase
+    .from("categories")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("type", "expense")
+    .in("name", ["Trading Fees", "Biaya Trading", "Stamp Duty", "Bea Materai"])
+    .limit(1)
+    .maybeSingle();
+
+  if (existing) return existing;
+
+  const { data: created, error } = await supabase
+    .from("categories")
+    .insert({
+      user_id: userId,
+      name: "Trading Fees",
+      type: "expense",
+      icon: "Receipt",
+      is_default: true,
+    })
+    .select("id")
+    .single();
+
+  if (error) {
+    console.error("Gagal membuat kategori biaya trading:", error);
+    return null;
+  }
+  return created;
+}
+
+/**
  * Automatically recalculate and synchronize a stock holding's lots, total_shares,
  * total_cost, and avg_buy_price directly from the user's trade history for that ticker.
  */
@@ -366,15 +405,9 @@ export async function recordStockBuy(input: {
     return { error: "Gagal mencatat transaksi saham; saldo dikembalikan." };
   }
 
-  // 4. Record Stamp Duty as Expense Transaction if applied
+  // 4. Record stamp duty as Expense Transaction if applied
   if (stampDutyToApply > 0) {
-    const { data: stampCat } = await supabase.from("categories")
-      .select("id")
-      .eq("user_id", user.id)
-      .eq("name", "Stamp Duty")
-      .eq("type", "expense")
-      .limit(1)
-      .maybeSingle();
+    const stampCat = await getTradingFeeCategory(supabase, user.id);
 
     if (stampCat) {
       const isEn = input.language === "en";
@@ -540,15 +573,9 @@ export async function recordStockSell(input: {
     return { error: "Gagal mencatat transaksi saham; saldo dikembalikan." };
   }
 
-  // 5. Record Stamp Duty as Expense Transaction if applied
+  // 5. Record stamp duty as Expense Transaction if applied
   if (stampDutyToApply > 0) {
-    const { data: stampCat } = await supabase.from("categories")
-      .select("id")
-      .eq("user_id", user.id)
-      .eq("name", "Stamp Duty")
-      .eq("type", "expense")
-      .limit(1)
-      .maybeSingle();
+    const stampCat = await getTradingFeeCategory(supabase, user.id);
 
     if (stampCat) {
       const isEn = input.language === "en";

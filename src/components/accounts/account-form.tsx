@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { Trash2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { setDefaultAccount } from "@/actions/accounts";
+import { clearFormDraft, useDraftState } from "@/lib/storage/form-draft";
 
 interface AccountFormProps {
   initialData?: Account | null;
@@ -41,21 +42,40 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
   const { t } = useLanguage();
   const isEditing = !!initialData;
 
-  const [name, setName] = useState(initialData?.name || "");
-  const [type, setType] = useState<AccountType>(initialData?.type || "bank");
-  const [currency, setCurrency] = useState<CurrencyCode>(
+  const [name, setName] = useDraftState<string>(
+    "account",
+    "name",
+    initialData?.name || "",
+  );
+  const [type, setType] = useDraftState<AccountType>(
+    "account",
+    "type",
+    initialData?.type || "bank",
+  );
+  const [currency, setCurrency] = useDraftState<CurrencyCode>(
+    "account",
+    "currency",
     initialData?.currency || "IDR",
   );
-  const [initialBalance, setInitialBalance] = useState<string>(
+  const [initialBalance, setInitialBalance] = useDraftState<string>(
+    "account",
+    "initialBalance",
     initialData?.initial_balance !== undefined
       ? String(initialData.initial_balance)
       : "0",
   );
-  const [icon, setIcon] = useState<string>(initialData?.icon || "Wallet");
-  const [isDefault, setIsDefault] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return initialData ? getDefaultAccountId() === initialData.id : false;
-  });
+  const [icon, setIcon] = useDraftState<string>(
+    "account",
+    "icon",
+    initialData?.icon || "Wallet",
+  );
+  const [isDefault, setIsDefault] = useDraftState<boolean>(
+    "account",
+    "isDefault",
+    initialData && typeof window !== "undefined"
+      ? getDefaultAccountId() === initialData.id
+      : false,
+  );
 
   const [isLoading, setIsLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -108,6 +128,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
         }
       }
 
+      clearFormDraft("account");
       if (onSuccess) {
         onSuccess();
       } else {
@@ -134,6 +155,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
         if (getDefaultAccountId() === initialData.id) {
           setDefaultAccountId(null);
         }
+        clearFormDraft("account");
         toast.success(t.accounts.deletedSuccess);
         if (onSuccess) {
           onSuccess();

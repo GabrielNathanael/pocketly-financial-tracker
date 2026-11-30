@@ -18,14 +18,17 @@ export function TransactionsSkeleton() {
           <Skeleton className="h-8 sm:h-9 w-8 sm:w-9 rounded-lg bg-surface-subtle shrink-0" />
         </div>
 
-        {/* Row 2: Type Filter Pills & Sort Dropdown */}
+        {/* Row 2: Type Filter Pills, Bulk Toggle & Sort Dropdown */}
         <div className="flex items-center justify-between gap-1.5 pt-0.5">
           <div className="flex items-center gap-1 shrink-0">
             <Skeleton className="h-7 w-14 rounded-md bg-surface-muted" />
             <Skeleton className="h-7 w-20 rounded-md bg-surface-subtle" />
             <Skeleton className="h-7 w-20 rounded-md bg-surface-subtle" />
           </div>
-          <Skeleton className="h-7 w-24 sm:w-28 rounded-md bg-surface-subtle shrink-0" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Skeleton className="h-7 w-7 rounded-md bg-surface-subtle" />
+            <Skeleton className="h-7 w-24 sm:w-28 rounded-md bg-surface-subtle" />
+          </div>
         </div>
       </div>
 

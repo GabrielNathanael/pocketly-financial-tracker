@@ -13,9 +13,13 @@ import { formatCurrency } from "@/lib/utils/currency";
 import type { TransactionItem } from "@/lib/utils/transaction-items";
 import { getLocalDateRangeBoundsUTC } from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
+import { buildTransactionTags, normalizeTag } from "@/lib/tags/tag-utils";
+import { applyTagRules, fetchActiveTagRules } from "@/lib/tags/tag-rules";
 
 export interface TransactionFilterParams {
   categoryId?: string;
+  /** Beberapa kategori sekaligus (OR, karena satu transaksi hanya punya satu kategori). */
+  categories?: string[];
   accountId?: string;
   type?: TransactionType | "all";
   startDate?: string;
@@ -23,6 +27,10 @@ export interface TransactionFilterParams {
   timeZone?: string;
   search?: string;
   tag?: string;
+  /** Beberapa tag sekaligus (dari URL `tags=a,b`). */
+  tags?: string[];
+  /** `all` = harus punya semua tag (AND). Default = salah satu (OR). */
+  tagMode?: "any" | "all";
   sort?: "date_desc" | "date_asc" | "amount_desc" | "amount_asc";
   limit?: number;
 }
@@ -45,13 +53,31 @@ export async function getTransactions(
     query = query.eq("category_id", params.categoryId);
   }
 
+  const categoryIds = (params.categories ?? []).filter((id) => !!id && id !== "all");
+  if (categoryIds.length > 0) {
+    query = query.in("category_id", categoryIds);
+  }
+
   if (params.type && params.type !== "all") {
     query = query.eq("type", params.type);
   }
 
   if (params.tag && params.tag !== "all") {
-    const cleanTag = params.tag.replace(/^#/, "").toLowerCase().trim();
-    query = query.contains("tags", [cleanTag]);
+    const cleanTag = normalizeTag(params.tag);
+    if (cleanTag) query = query.contains("tags", [cleanTag]);
+  }
+
+  const multiTags = (params.tags ?? [])
+    .map((t) => normalizeTag(t))
+    .filter((t): t is string => !!t);
+  if (multiTags.length > 0) {
+    if (params.tagMode === "all") {
+      // Mode lama: `contains` = array containment (@>): harus punya semua tag.
+      query = query.contains("tags", multiTags);
+    } else {
+      // Default: PostgREST `ov` = array overlap (&&): cukup punya salah satu.
+      query = query.or(`tags.ov.{${multiTags.join(",")}}`);
+    }
   }
 
   if (params.startDate || params.endDate) {
@@ -82,7 +108,13 @@ export async function getTransactions(
   }
 
   if (params.search && params.search.trim()) {
-    query = query.ilike("description", `%${params.search.trim()}%`);
+    const rawSearch = params.search.trim();
+    const searchTag = rawSearch.startsWith("#") ? normalizeTag(rawSearch) : null;
+    if (searchTag) {
+      query = query.contains("tags", [searchTag]);
+    } else {
+      query = query.ilike("description", `%${rawSearch}%`);
+    }
   }
 
   switch (params.sort) {
@@ -139,27 +171,12 @@ export async function getTransactionById(
   return data as unknown as EnrichedTransaction;
 }
 
+/** @deprecated Gunakan buildTransactionTags dari @/lib/tags/tag-utils. */
 function extractTags(
   description?: string | null,
   explicitTags?: string[],
 ): string[] {
-  const set = new Set<string>();
-  if (explicitTags && Array.isArray(explicitTags)) {
-    explicitTags.forEach((t) => {
-      const clean = t.replace(/^#/, "").toLowerCase().trim();
-      if (clean) set.add(clean);
-    });
-  }
-  if (description) {
-    const hashMatches = description.match(/#[a-zA-Z0-9_\-]+/g);
-    if (hashMatches) {
-      hashMatches.forEach((t) => {
-        const clean = t.replace(/^#/, "").toLowerCase().trim();
-        if (clean) set.add(clean);
-      });
-    }
-  }
-  return Array.from(set);
+  return buildTransactionTags(description, explicitTags);
 }
 
 export async function createTransaction(input: {
@@ -223,7 +240,20 @@ export async function createTransaction(input: {
       error: "Currency transaksi harus sama dengan currency akun.",
     };
   }
+  // Aturan tag hanya dijalankan saat pembuatan. Saat edit, tag yang sudah
+  // diubah/dihapus user tidak akan ditambahkan lagi oleh aturan.
   const computedTags = extractTags(input.description, input.tags);
+  const activeRules = await fetchActiveTagRules(supabase, user.id);
+  const finalTags = applyTagRules(
+    activeRules,
+    {
+      description: input.description,
+      categoryId: input.categoryId,
+      accountId: input.accountId,
+      type: input.type,
+    },
+    computedTags,
+  );
 
   // 2. Strict Non-Negative Balance Guard for Expense
   if (input.type === "expense") {
@@ -246,7 +276,7 @@ export async function createTransaction(input: {
       amount: input.amount,
       currency: txCurrency,
       description: input.description?.trim() || null,
-      tags: computedTags,
+      tags: finalTags,
       // Rincian item (JSONB) — null kalau nggak ada item.
       items: (input.items && input.items.length > 0 ? input.items : null) as any,
       transaction_date: input.transactionDate || new Date().toISOString(),
@@ -264,6 +294,7 @@ export async function createTransaction(input: {
   revalidatePath("/budget");
   revalidatePath("/accounts");
   revalidatePath("/audit-log");
+  revalidatePath("/tags");
   return { data };
 }
 
@@ -406,6 +437,7 @@ export async function updateTransaction(
   revalidatePath("/budget");
   revalidatePath("/accounts");
   revalidatePath("/audit-log");
+  revalidatePath("/tags");
   return { success: true };
 }
 
@@ -449,6 +481,7 @@ export async function deleteTransaction(id: string) {
   revalidatePath("/budget");
   revalidatePath("/accounts");
   revalidatePath("/audit-log");
+  revalidatePath("/tags");
   return { success: true };
 }
 
@@ -630,16 +663,15 @@ export async function getAllUserTags(): Promise<string[]> {
 
   const { data, error } = await supabase
     .from("transactions")
-    .select("tags")
+    .select("tags, description")
     .eq("user_id", user.id);
 
   if (error || !data) return [];
 
   const tagSet = new Set<string>();
-  data.forEach((row: { tags?: string[] }) => {
-    if (Array.isArray(row.tags)) {
-      row.tags.forEach((t) => tagSet.add(t));
-    }
+  data.forEach((row: { tags?: string[]; description?: string | null }) => {
+    // Sertakan hashtag lama yang masih tersimpan di description.
+    buildTransactionTags(row.description, row.tags).forEach((t) => tagSet.add(t));
   });
 
   return Array.from(tagSet).sort();

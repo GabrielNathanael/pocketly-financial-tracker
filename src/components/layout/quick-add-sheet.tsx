@@ -18,7 +18,8 @@ import {
   formatItemsSummary,
 } from "@/lib/utils/transaction-items";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
-import { createTransaction } from "@/actions/transactions";
+import { createTransaction, getAllUserTags } from "@/actions/transactions";
+import { TagInput } from "@/components/tags/tag-input";
 import { CameraLiveView } from "@/components/ui/camera-live-view";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
@@ -26,6 +27,11 @@ import {
   savePinnedTemplate,
   PinnedTemplate,
 } from "@/lib/storage/pinned-templates";
+import {
+  useDraftState,
+  clearFormDraft,
+  hasFormDraft,
+} from "@/lib/storage/form-draft";
 
 import {
   Check,
@@ -39,7 +45,6 @@ import {
   ListPlus,
   AlignLeft,
   Hash,
-  X,
   AlertCircle,
   Camera,
   Loader2,
@@ -124,28 +129,80 @@ function QuickAddSheetContent({
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
-  const [type, setType] = useState<TransactionType>("expense");
-  const [amountStr, setAmountStr] = useState<string>("0");
+  const [type, setType] = useDraftState<TransactionType>(
+    "quick-add",
+    "type",
+    "expense",
+  );
+  const [amountStr, setAmountStr] = useDraftState<string>(
+    "quick-add",
+    "amountStr",
+    "0",
+  );
   const [isNumpadOpen, setIsNumpadOpen] = useState(false);
   const [isAmountShaking, setIsAmountShaking] = useState(false);
-  const [selectedAccountId, setSelectedAccountId] = useState<string>("");
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
-  const [description, setDescription] = useState<string>("");
-  const [txDate, setTxDate] = useState<string>(getLocalDateString());
-  const [isPinned, setIsPinned] = useState<boolean>(false);
+  const [selectedAccountId, setSelectedAccountId, accountRestored] =
+    useDraftState<string>("quick-add", "selectedAccountId", "");
+  const [selectedCategoryId, setSelectedCategoryId, categoryRestored] =
+    useDraftState<string>("quick-add", "selectedCategoryId", "");
+  const [description, setDescription] = useDraftState<string>(
+    "quick-add",
+    "description",
+    "",
+  );
+  const [txDate, setTxDate] = useDraftState<string>(
+    "quick-add",
+    "txDate",
+    getLocalDateString(),
+  );
+  const [isPinned, setIsPinned] = useDraftState<boolean>(
+    "quick-add",
+    "isPinned",
+    false,
+  );
 
   // Sub-items breakdown
-  const [items, setItems] = useState<ItemRow[]>([]);
-  const [showItemsBreakdown, setShowItemsBreakdown] = useState<boolean>(false);
+  const [items, setItems] = useDraftState<ItemRow[]>("quick-add", "items", []);
+  const [showItemsBreakdown, setShowItemsBreakdown] = useDraftState<boolean>(
+    "quick-add",
+    "showItemsBreakdown",
+    false,
+  );
 
   // Free text memo
-  const [freeTextMemo, setFreeTextMemo] = useState<string>("");
-  const [showFreeMemo, setShowFreeMemo] = useState<boolean>(false);
+  const [freeTextMemo, setFreeTextMemo] = useDraftState<string>(
+    "quick-add",
+    "freeTextMemo",
+    "",
+  );
+  const [showFreeMemo, setShowFreeMemo] = useDraftState<boolean>(
+    "quick-add",
+    "showFreeMemo",
+    false,
+  );
 
   // Tags (#tags)
-  const [tags, setTags] = useState<string[]>([]);
-  const [showTags, setShowTags] = useState<boolean>(false);
-  const [tagInput, setTagInput] = useState<string>("");
+  const [tags, setTags] = useDraftState<string[]>("quick-add", "tags", []);
+  const [showTags, setShowTags] = useDraftState<boolean>(
+    "quick-add",
+    "showTags",
+    false,
+  );
+  const [tagInput, setTagInput] = useDraftState<string>(
+    "quick-add",
+    "tagInput",
+    "",
+  );
+  const [tagSuggestions, setTagSuggestions] = useState<string[]>([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    getAllUserTags().then((tags) => {
+      if (!cancelled) setTagSuggestions(tags);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // OCR Scan State
   const [isScanning, setIsScanning] = useState(false);
@@ -305,8 +362,17 @@ function QuickAddSheetContent({
     [categories, mostUsedCategoryByAccount],
   );
 
-  // Initialize defaults
+  // Initialize defaults, but never overwrite values restored from a draft.
   React.useEffect(() => {
+    if (
+      !accountRestored ||
+      !categoryRestored ||
+      hasFormDraft("quick-add", "selectedAccountId") ||
+      hasFormDraft("quick-add", "selectedCategoryId")
+    ) {
+      return;
+    }
+
     const primary = accounts.find((a) => a.is_default) || accounts[0];
     if (!primary) return;
 
@@ -318,7 +384,7 @@ function QuickAddSheetContent({
       if (defaultCategoryId) setSelectedCategoryId(defaultCategoryId);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts, categories]);
+  }, [accounts, categories, accountRestored, categoryRestored]);
 
   const activeAccount =
     accounts.find((a) => a.id === selectedAccountId) || accounts[0];
@@ -656,6 +722,9 @@ function QuickAddSheetContent({
           description: res.error,
         });
       } else {
+        // The entry is saved — discard the in-progress draft (including the
+        // sheet's open flag) before closing.
+        clearFormDraft("quick-add");
         toast.success(t.quickAdd.recordSuccess);
         // Save as pinned template if toggle is active
         if (isPinned) {
@@ -1148,47 +1217,20 @@ function QuickAddSheetContent({
               <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {t.transactions.tagLabel}
               </span>
-              <div className="flex flex-wrap items-center gap-1.5 min-h-7">
-                {tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface border border-border text-xs font-bold text-foreground shadow-2xs"
-                  >
-                    <span>#{tag}</span>
-                    <button
-                      type="button"
-                      onClick={() => setTags(tags.filter((t) => t !== tag))}
-                      className="text-foreground-muted hover:text-destructive cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-                <input
-                  type="text"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === ",") {
-                      e.preventDefault();
-                      const clean = tagInput
-                        .replace(/^#/, "")
-                        .toLowerCase()
-                        .trim();
-                      if (clean && !tags.includes(clean)) {
-                        setTags([...tags, clean]);
-                        setTagInput("");
-                      }
-                    }
-                  }}
-                  placeholder={
-                    tags.length === 0
-                      ? t.transactions.tagPlaceholder
-                      : t.common.moreTagsPlaceholder
-                  }
-                  className="flex-1 min-w-30 px-2 py-1 bg-transparent text-xs text-foreground placeholder:text-foreground-muted focus:outline-none"
-                />
-              </div>
+              <TagInput
+                value={tags}
+                onChange={setTags}
+                suggestions={tagSuggestions}
+                inputValue={tagInput}
+                onInputChange={setTagInput}
+                placeholder={
+                  tags.length === 0
+                    ? t.transactions.tagPlaceholder
+                    : t.common.moreTagsPlaceholder
+                }
+                suggestionsLabel={t.tags.manageSearch}
+                removeLabel={(tag) => `Hapus ${tag}`}
+              />
             </div>
           )}
 

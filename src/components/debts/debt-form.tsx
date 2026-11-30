@@ -21,6 +21,10 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { toast } from "sonner";
 import { Trash2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import {
+  useDraftState,
+  clearFormDraft,
+} from "@/lib/storage/form-draft";
 
 interface DebtFormProps {
   initialData?: Debt | null;
@@ -46,20 +50,46 @@ export function DebtForm({
     return firstMatch ? firstMatch.id : accs[0]?.id || "";
   };
 
-  const [type, setType] = useState<DebtType>(initialData?.type || "debt");
-  const [counterpartyName, setCounterpartyName] = useState(
+  const [type, setType] = useDraftState<DebtType>(
+    "debt",
+    "type",
+    initialData?.type || "debt",
+  );
+  const [counterpartyName, setCounterpartyName] = useDraftState<string>(
+    "debt",
+    "counterpartyName",
     initialData?.counterparty_name || "",
   );
-  const [initialAmount, setInitialAmount] = useState<string>(
+  const [initialAmount, setInitialAmount] = useDraftState<string>(
+    "debt",
+    "initialAmount",
     initialData?.initial_amount ? String(initialData.initial_amount) : "",
   );
-  const [currency, setCurrency] = useState<CurrencyCode>(initCurrency);
-  const [dueDate, setDueDate] = useState<string>(initialData?.due_date || "");
-  const [notes, setNotes] = useState<string>(initialData?.notes || "");
-  const [accountId, setAccountId] = useState<string>(() =>
+  const [currency, setCurrency] = useDraftState<CurrencyCode>(
+    "debt",
+    "currency",
+    initCurrency,
+  );
+  const [dueDate, setDueDate] = useDraftState<string>(
+    "debt",
+    "dueDate",
+    initialData?.due_date || "",
+  );
+  const [notes, setNotes] = useDraftState<string>(
+    "debt",
+    "notes",
+    initialData?.notes || "",
+  );
+  const [accountId, setAccountId] = useDraftState<string>(
+    "debt",
+    "accountId",
     getBestAccountId(accounts, initCurrency),
   );
-  const [recordTransaction, setRecordTransaction] = useState<boolean>(true);
+  const [recordTransaction, setRecordTransaction] = useDraftState<boolean>(
+    "debt",
+    "recordTransaction",
+    true,
+  );
 
   const [isLoading, setIsLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -110,6 +140,8 @@ export function DebtForm({
           return;
         }
       }
+
+      clearFormDraft("debt");
 
       if (onSuccess) {
         onSuccess();

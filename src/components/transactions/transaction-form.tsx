@@ -8,7 +8,14 @@ import {
   EnrichedTransaction,
   TransactionType,
 } from "@/types/database";
-import { createTransaction, updateTransaction } from "@/actions/transactions";
+import {
+  createTransaction,
+  getAllUserTags,
+  updateTransaction,
+} from "@/actions/transactions";
+import { TagInput } from "@/components/tags/tag-input";
+import { createTagRule } from "@/actions/tag-rules";
+import { HASHTAG_REGEX, normalizeTag } from "@/lib/tags/tag-utils";
 import { DatePicker } from "@/components/ui/date-picker";
 import { NumberInput } from "@/components/ui/number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -45,6 +52,10 @@ import { savePinnedTemplate } from "@/lib/storage/pinned-templates";
 import { CameraCaptureModal } from "@/components/ui/camera-capture-modal";
 import { isMobileDevice } from "@/lib/utils/device";
 import { scanReceipt } from "@/lib/ocr/receipt-scanner";
+import {
+  useDraftState,
+  clearFormDraft,
+} from "@/lib/storage/form-draft";
 
 import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
 
@@ -83,7 +94,11 @@ function parseTransactionDescription(
   let text = rawDesc || "";
   const items: ItemRow[] = [];
   let memo = "";
-  const tagsSet = new Set<string>(rawTags || []);
+  const tagsSet = new Set<string>();
+  (rawTags || []).forEach((tag) => {
+    const clean = normalizeTag(tag);
+    if (clean) tagsSet.add(clean);
+  });
 
   // Extract [Items: ...] — balanced parser handles nested split metadata
   // like `[÷3, mine Rp 8.334]`, plus qty suffix and legacy item formats.
@@ -100,13 +115,15 @@ function parseTransactionDescription(
     text = (text.slice(0, memoTag.start) + text.slice(memoTag.end)).trim();
   }
 
-  // Extract inline hashtags #tag
-  const inlineTags = text.match(/#(\w+)/g);
+  // Extract inline hashtags #tag (sama dengan regex di server & audit)
+  const hashtagPattern = new RegExp(HASHTAG_REGEX.source, "g");
+  const inlineTags = text.match(hashtagPattern);
   if (inlineTags) {
     inlineTags.forEach((t) => {
-      tagsSet.add(t.replace("#", "").toLowerCase());
+      const clean = normalizeTag(t);
+      if (clean) tagsSet.add(clean);
     });
-    text = text.replace(/#(\w+)/g, "").trim();
+    text = text.replace(hashtagPattern, "").trim();
   }
 
   return {
@@ -128,6 +145,10 @@ export function TransactionForm({
   const { language, t } = useLanguage();
   const isEditing = !!initialData;
 
+  // Drafts are scoped per transaction so edits of one record never leak into
+  // another (create mode shares the "new" key across reloads/mobile discards).
+  const formKey = `transaction-edit:${initialData?.id ?? "new"}`;
+
   const parsed = parseTransactionDescription(
     initialData?.description,
     initialData?.tags,
@@ -148,12 +169,17 @@ export function TransactionForm({
         }))
       : parsed.items;
 
-  const [type, setType] = useState<TransactionType>(
+  const [type, setType] = useDraftState<TransactionType>(
+    formKey,
+    "type",
     initialData?.type || "expense",
   );
-  const [amountStr, setAmountStr] = useState<string>(
+  const [amountStr, setAmountStr] = useDraftState<string>(
+    formKey,
+    "amount",
     initialData?.amount ? String(Math.round(Number(initialData.amount))) : "0",
   );
+  // Transient only — never persisted as a draft.
   const [isNumpadOpen, setIsNumpadOpen] = useState(false);
 
   const initialAccountId =
@@ -162,10 +188,13 @@ export function TransactionForm({
     accounts[0]?.id ||
     "";
 
-  const [selectedAccountId, setSelectedAccountId] =
-    useState<string>(initialAccountId);
+  const [selectedAccountId, setSelectedAccountId] = useDraftState<string>(
+    formKey,
+    "accountId",
+    initialAccountId,
+  );
 
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(() => {
+  const initialCategoryId = (() => {
     // Edit mode: always keep the transaction's own category, never auto-suggest.
     if (initialData?.category_id) return initialData.category_id;
 
@@ -179,31 +208,73 @@ export function TransactionForm({
       suggestedId && matchingCats.some((c) => c.id === suggestedId);
 
     return suggestedStillValid ? suggestedId : (matchingCats[0]?.id ?? "");
-  });
-  const [description, setDescription] = useState<string>(
+  })();
+
+  // `categoryRestored` guards the auto-suggest handlers below: until the draft
+  // restore effect has settled, no dynamic default may overwrite the draft.
+  const [selectedCategoryId, setSelectedCategoryId, categoryRestored] =
+    useDraftState<string>(formKey, "categoryId", initialCategoryId);
+  const [description, setDescription] = useDraftState<string>(
+    formKey,
+    "description",
     parsed.baseDescription,
   );
-  const [txDate, setTxDate] = useState<string>(
+  const [txDate, setTxDate] = useDraftState<string>(
+    formKey,
+    "txDate",
     initialData?.transaction_date
       ? getLocalDateString(initialData.transaction_date)
       : getLocalDateString(),
   );
-  const [isPinned, setIsPinned] = useState<boolean>(false);
+  const [isPinned, setIsPinned] = useDraftState<boolean>(
+    formKey,
+    "isPinned",
+    false,
+  );
 
   // Sub-items breakdown
-  const [items, setItems] = useState<ItemRow[]>(initialItems);
-  const [showItemsBreakdown, setShowItemsBreakdown] = useState<boolean>(
+  const [items, setItems] = useDraftState<ItemRow[]>(
+    formKey,
+    "items",
+    initialItems,
+  );
+  const [showItemsBreakdown, setShowItemsBreakdown] = useDraftState<boolean>(
+    formKey,
+    "showItemsBreakdown",
     initialItems.length > 0,
   );
 
   // Free text memo
-  const [freeTextMemo, setFreeTextMemo] = useState<string>(parsed.memo);
-  const [showFreeMemo, setShowFreeMemo] = useState<boolean>(!!parsed.memo);
+  const [freeTextMemo, setFreeTextMemo] = useDraftState<string>(
+    formKey,
+    "freeTextMemo",
+    parsed.memo,
+  );
+  const [showFreeMemo, setShowFreeMemo] = useDraftState<boolean>(
+    formKey,
+    "showFreeMemo",
+    !!parsed.memo,
+  );
 
   // Tags (#tags)
-  const [tags, setTags] = useState<string[]>(parsed.tags);
-  const [showTags, setShowTags] = useState<boolean>(parsed.tags.length > 0);
+  const [tags, setTags] = useDraftState<string[]>(formKey, "tags", parsed.tags);
+  const [showTags, setShowTags] = useDraftState<boolean>(
+    formKey,
+    "showTags",
+    parsed.tags.length > 0,
+  );
+  // Transient tag input — not part of the persisted draft.
   const [tagInput, setTagInput] = useState<string>("");
+  const [tagSuggestions, setTagSuggestions] = useState<string[]>([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    getAllUserTags().then((tags) => {
+      if (!cancelled) setTagSuggestions(tags);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // OCR Scan State
   const [isScanning, setIsScanning] = useState(false);
@@ -307,8 +378,9 @@ export function TransactionForm({
   const handleTypeChange = (newType: TransactionType) => {
     setType(newType);
 
-    // Edit mode: don't touch the category when the type changes.
-    if (isEditing) return;
+    // Edit mode: don't touch the category when the type changes. Also wait for
+    // draft restoration so a dynamic default cannot overwrite a restored value.
+    if (isEditing || !categoryRestored) return;
 
     const matchingCats = categories.filter((c) => c.type === newType);
     const suggestedId =
@@ -479,7 +551,13 @@ export function TransactionForm({
                 ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
               }))
             : undefined,
-        transactionDate: localDateToISO(txDate),
+        // Saat edit, pertahankan jam asli transaksi. Kalau tidak, jam di-reset
+        // ke "sekarang" setiap kali user menyimpan perubahan (lihat txDate yang
+        // hanya menyimpan tanggal, tanpa jam).
+        transactionDate: localDateToISO(
+          txDate,
+          isEditing ? initialData?.transaction_date : undefined,
+        ),
       };
 
       if (isPinned) {
@@ -521,6 +599,43 @@ export function TransactionForm({
         }
         toast.success(t.transactions.createSuccess);
       }
+
+      // Quick Rule: tawarkan aturan sekali klik setelah transaksi diberi tag.
+      const quickRuleValue = finalDesc
+        .trim()
+        .split(/[\s•]+/)[0]
+        ?.replace(/^#/, "");
+      if (
+        finalTags.length > 0 &&
+        quickRuleValue &&
+        quickRuleValue.length >= 3 &&
+        !/^\d/.test(quickRuleValue)
+      ) {
+        toast(t.tags.quickRulePrompt.replace("{tag}", finalTags[0]), {
+          action: {
+            label: t.tags.quickRuleAction,
+            onClick: async () => {
+              const ruleResult = await createTagRule({
+                field: "description",
+                operator: "contains",
+                value: quickRuleValue,
+                tags: finalTags,
+                isActive: true,
+                priority: 0,
+              });
+              if ("error" in ruleResult && ruleResult.error) {
+                toast.error(ruleResult.error);
+              } else {
+                toast.success(t.tags.rulesCreated);
+              }
+            },
+          },
+        });
+      }
+
+      // Saved successfully — drop the draft so it cannot reappear on a later
+      // edit (or a new create form) in this browser session.
+      clearFormDraft(formKey);
 
       if (onSuccess) {
         onSuccess();
@@ -679,8 +794,9 @@ export function TransactionForm({
           onValueChange={(val) => {
             setSelectedAccountId(val);
 
-            // Edit mode: never auto-suggest category on account change
-            if (!isEditing) {
+            // Edit mode: never auto-suggest category on account change.
+            // Wait for draft restoration before applying any dynamic default.
+            if (!isEditing && categoryRestored) {
               const matchingCats = categories.filter(
                 (c) => c.type === type,
               );
@@ -840,47 +956,20 @@ export function TransactionForm({
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.transactions.tagLabel}
           </span>
-          <div className="flex flex-wrap items-center gap-1.5 min-h-7">
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface border border-border text-xs font-bold text-foreground shadow-2xs"
-              >
-                <span>#{tag}</span>
-                <button
-                  type="button"
-                  onClick={() => setTags(tags.filter((t) => t !== tag))}
-                  className="text-foreground-muted hover:text-destructive cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
-            ))}
-            <input
-              type="text"
-              value={tagInput}
-              onChange={(e) => setTagInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === ",") {
-                  e.preventDefault();
-                  const clean = tagInput
-                    .replace(/^#/, "")
-                    .toLowerCase()
-                    .trim();
-                  if (clean && !tags.includes(clean)) {
-                    setTags([...tags, clean]);
-                    setTagInput("");
-                  }
-                }
-              }}
-              placeholder={
-                tags.length === 0
-                  ? t.transactions.tagPlaceholder
-                  : t.common.moreTagsPlaceholder
-              }
-              className="flex-1 min-w-30 px-2 py-1 bg-transparent text-xs text-foreground placeholder:text-foreground-muted focus:outline-none"
-            />
-          </div>
+          <TagInput
+            value={tags}
+            onChange={setTags}
+            suggestions={tagSuggestions}
+            inputValue={tagInput}
+            onInputChange={setTagInput}
+            placeholder={
+              tags.length === 0
+                ? t.transactions.tagPlaceholder
+                : t.common.moreTagsPlaceholder
+            }
+            suggestionsLabel={t.tags.manageSearch}
+            removeLabel={(tag) => `Hapus ${tag}`}
+          />
         </div>
       )}
 

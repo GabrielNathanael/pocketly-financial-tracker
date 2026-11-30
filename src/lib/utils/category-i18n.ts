@@ -22,6 +22,13 @@ export const SYSTEM_CATEGORY_TRANSLATIONS: Record<string, { id: string; en: stri
   'Savings': { id: 'Tabungan', en: 'Savings' },
   'Tabungan': { id: 'Tabungan', en: 'Savings' },
   'Alokasi Tabungan': { id: 'Tabungan', en: 'Savings' },
+
+  // Generalized trading fee (bea materai, broker fees). Legacy aliases are
+  // canonicalized here so protection/dedupe/lookup keep working after rename.
+  'Trading Fees': { id: 'Biaya Trading', en: 'Trading Fees' },
+  'Biaya Trading': { id: 'Biaya Trading', en: 'Trading Fees' },
+  'Stamp Duty': { id: 'Biaya Trading', en: 'Trading Fees' },
+  'Bea Materai': { id: 'Biaya Trading', en: 'Trading Fees' },
 }
 
 /**
@@ -35,7 +42,7 @@ export function getCanonicalCategoryName(name: string): string {
 
 /**
  * Formats category name:
- * - If it is a system-reserved category (Discrepancy, Loan & Debt, Transfer Fee), returns its localized bilingual label.
+ * - If it is a system-reserved category (Discrepancy, Loan & Debt, Transfer Fee, Savings, Trading Fees), returns its localized bilingual label.
  * - For all user/regular categories, returns the stored name as-is without forced translations.
  */
 export function formatCategoryName(name: string, language?: Language): string {

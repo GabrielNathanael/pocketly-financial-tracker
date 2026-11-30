@@ -1,7 +1,7 @@
 // netWorth translations — split from translations.ts (refactor per module)
 export const netWorth = {
   id: {
-      title: "Laporan Kekayaan Bersih (Net Worth)",
+      title: "Laporan Kekayaan Bersih",
       calculatedPosition: "Posisi Kekayaan Bersih Terkalkulasi",
       formula: "Formula: (Saldo Likuid) + (Piutang Aktif) - (Utang Kewajiban)",
       breakdownTitle: "Rincian Neraca Keuangan",

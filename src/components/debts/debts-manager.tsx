@@ -6,6 +6,7 @@ import { Account, Debt, DebtType, DebtStatus } from "@/types/database";
 import { EnrichedDebtWithPayments } from "@/actions/debts";
 import { DebtCard } from "@/components/debts/debt-card";
 import { DebtForm } from "@/components/debts/debt-form";
+import { clearDraftOnClose } from "@/lib/storage/form-draft";
 import { DebtPaymentModal } from "@/components/debts/debt-payment-modal";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -164,7 +165,7 @@ export function DebtsManager({ debts, accounts }: DebtsManagerProps) {
       {/* Add Debt Modal */}
       <Modal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
+        onClose={clearDraftOnClose('debt', () => setIsAddModalOpen(false))}
         title={t.debts.modalTitle}
         maxWidth="md"
       >

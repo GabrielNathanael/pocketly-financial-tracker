@@ -878,6 +878,45 @@ export interface Database {
           created_at?: string;
         };
       };
+      tag_rules: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          field: "description" | "category" | "account" | "type";
+          operator: "contains" | "equals";
+          value: string;
+          tags: string[];
+          is_active: boolean;
+          priority: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          field: "description" | "category" | "account" | "type";
+          operator: "contains" | "equals";
+          value: string;
+          tags: string[];
+          is_active?: boolean;
+          priority?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          field?: "description" | "category" | "account" | "type";
+          operator?: "contains" | "equals";
+          value?: string;
+          tags?: string[];
+          is_active?: boolean;
+          priority?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -936,6 +975,7 @@ export type EtfTrade = {
   created_at: string;
 };
 export type PinnedTemplateDB = Tables<"pinned_templates">;
+export type TagRule = Tables<"tag_rules">;
 
 // Joined / enriched view types
 export interface EnrichedTransaction extends Transaction {

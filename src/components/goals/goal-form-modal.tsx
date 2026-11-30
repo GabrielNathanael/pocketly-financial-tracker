@@ -1,6 +1,12 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
+import {
+  useDraftState,
+  clearFormDraft,
+  clearDraftOnClose,
+  hasFormDraft,
+} from '@/lib/storage/form-draft'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,17 +59,18 @@ export function GoalFormModal({
   onSuccess,
 }: GoalFormModalProps) {
   const { t } = useLanguage()
+  const handleClose = clearDraftOnClose('goal', onClose)
 
-  const [name, setName] = useState('')
-  const [targetAmount, setTargetAmount] = useState('')
-  const [initialSaved, setInitialSaved] = useState('')
-  const [currency, setCurrency] = useState<CurrencyCode>('IDR')
-  const [targetDate, setTargetDate] = useState(format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
-  const [icon, setIcon] = useState('Target')
-  const [color, setColor] = useState('#0D9488')
-  const [status, setStatus] = useState<GoalStatus>('in_progress')
-  const [notes, setNotes] = useState('')
-  const [showMemo, setShowMemo] = useState(false)
+  const [name, setName] = useDraftState('goal', 'name', '')
+  const [targetAmount, setTargetAmount] = useDraftState('goal', 'targetAmount', '')
+  const [initialSaved, setInitialSaved] = useDraftState('goal', 'initialSaved', '')
+  const [currency, setCurrency] = useDraftState<CurrencyCode>('goal', 'currency', 'IDR')
+  const [targetDate, setTargetDate] = useDraftState('goal', 'targetDate', format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
+  const [icon, setIcon] = useDraftState('goal', 'icon', 'Target')
+  const [color, setColor] = useDraftState('goal', 'color', '#0D9488')
+  const [status, setStatus] = useDraftState<GoalStatus>('goal', 'status', 'in_progress')
+  const [notes, setNotes] = useDraftState('goal', 'notes', '')
+  const [showMemo, setShowMemo] = useDraftState('goal', 'showMemo', false)
 
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -71,31 +78,31 @@ export function GoalFormModal({
   useEffect(() => {
     queueMicrotask(() => {
       if (editItem) {
-        setName(editItem.name)
-        setTargetAmount(String(editItem.target_amount))
-        setInitialSaved(String(editItem.current_amount))
-        setCurrency(editItem.currency)
-        setTargetDate(editItem.target_date.split('T')[0])
-        setIcon(editItem.icon || 'Target')
-        setColor(editItem.color || '#0D9488')
-        setStatus(editItem.status)
-        setNotes(editItem.notes || '')
-        setShowMemo(!!editItem.notes)
+        if (!hasFormDraft('goal', 'name')) setName(editItem.name)
+        if (!hasFormDraft('goal', 'targetAmount')) setTargetAmount(String(editItem.target_amount))
+        if (!hasFormDraft('goal', 'initialSaved')) setInitialSaved(String(editItem.current_amount))
+        if (!hasFormDraft('goal', 'currency')) setCurrency(editItem.currency)
+        if (!hasFormDraft('goal', 'targetDate')) setTargetDate(editItem.target_date.split('T')[0])
+        if (!hasFormDraft('goal', 'icon')) setIcon(editItem.icon || 'Target')
+        if (!hasFormDraft('goal', 'color')) setColor(editItem.color || '#0D9488')
+        if (!hasFormDraft('goal', 'status')) setStatus(editItem.status)
+        if (!hasFormDraft('goal', 'notes')) setNotes(editItem.notes || '')
+        if (!hasFormDraft('goal', 'showMemo')) setShowMemo(!!editItem.notes)
       } else {
-        setName('')
-        setTargetAmount('')
-        setInitialSaved('')
-        setCurrency('IDR')
-        setTargetDate(format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
-        setIcon('Target')
-        setColor('#0D9488')
-        setStatus('in_progress')
-        setNotes('')
-        setShowMemo(false)
+        if (!hasFormDraft('goal', 'name')) setName('')
+        if (!hasFormDraft('goal', 'targetAmount')) setTargetAmount('')
+        if (!hasFormDraft('goal', 'initialSaved')) setInitialSaved('')
+        if (!hasFormDraft('goal', 'currency')) setCurrency('IDR')
+        if (!hasFormDraft('goal', 'targetDate')) setTargetDate(format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
+        if (!hasFormDraft('goal', 'icon')) setIcon('Target')
+        if (!hasFormDraft('goal', 'color')) setColor('#0D9488')
+        if (!hasFormDraft('goal', 'status')) setStatus('in_progress')
+        if (!hasFormDraft('goal', 'notes')) setNotes('')
+        if (!hasFormDraft('goal', 'showMemo')) setShowMemo(false)
       }
       setErrorMsg(null)
     })
-  }, [editItem, isOpen])
+  }, [editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setColor, setStatus, setNotes, setShowMemo])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -148,6 +155,7 @@ export function GoalFormModal({
         }
       }
 
+      clearFormDraft('goal')
       onSuccess?.()
       onClose()
     } catch {
@@ -160,7 +168,7 @@ export function GoalFormModal({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={editItem ? t.goals.modalEditTitle : t.goals.modalAddTitle}
       maxWidth="md"
     >
@@ -330,7 +338,7 @@ export function GoalFormModal({
             type="button"
             variant="outline"
             size="sm"
-            onClick={onClose}
+            onClick={handleClose}
             className="text-xs cursor-pointer"
           >
             {t.common.cancel}

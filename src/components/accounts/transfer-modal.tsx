@@ -1,6 +1,12 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import {
+  useDraftState,
+  clearFormDraft,
+  clearDraftOnClose,
+  hasFormDraft,
+} from "@/lib/storage/form-draft";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,20 +52,21 @@ export function TransferModal({
   onSuccess,
 }: TransferModalProps) {
   const { t } = useLanguage();
+  const handleClose = clearDraftOnClose("transfer", onClose);
 
   if (!isOpen) return null;
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={t.transfer.modalTitle}
       maxWidth="md"
     >
       <TransferForm
         accounts={accounts}
         defaultFromAccountId={defaultFromAccountId}
-        onClose={onClose}
+        onClose={handleClose}
         onSuccess={onSuccess}
       />
     </Modal>
@@ -86,15 +93,42 @@ function TransferForm({
     accounts[0]?.id ||
     "";
   const initialTo = accounts.find((a) => a.id !== initialFrom)?.id || "";
-  const [fromAccountId, setFromAccountId] = useState<string>(initialFrom);
-  const [toAccountId, setToAccountId] = useState<string>(initialTo);
-  const [amount, setAmount] = useState<string>("");
-  const [transferFee, setTransferFee] = useState<string>("");
-  const [receivedAmount, setReceivedAmount] = useState<string>("");
-  const [naturalRate, setNaturalRate] = useState<string>("1");
-  const [description, setDescription] = useState<string>("");
-  const [transferDate, setTransferDate] =
-    useState<string>(getLocalDateString());
+  const [fromAccountId, setFromAccountId] = useDraftState<string>(
+    "transfer",
+    "fromAccountId",
+    initialFrom,
+  );
+  const [toAccountId, setToAccountId] = useDraftState<string>(
+    "transfer",
+    "toAccountId",
+    initialTo,
+  );
+  const [amount, setAmount] = useDraftState<string>("transfer", "amount", "");
+  const [transferFee, setTransferFee] = useDraftState<string>(
+    "transfer",
+    "transferFee",
+    "",
+  );
+  const [receivedAmount, setReceivedAmount] = useDraftState<string>(
+    "transfer",
+    "receivedAmount",
+    "",
+  );
+  const [naturalRate, setNaturalRate] = useDraftState<string>(
+    "transfer",
+    "naturalRate",
+    "1",
+  );
+  const [description, setDescription] = useDraftState<string>(
+    "transfer",
+    "description",
+    "",
+  );
+  const [transferDate, setTransferDate] = useDraftState<string>(
+    "transfer",
+    "transferDate",
+    getLocalDateString(),
+  );
   const [rates, setRates] = useState<ForexRatesMap>(DEFAULT_FALLBACK_RATES);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isFetchingRates, setIsFetchingRates] = useState<boolean>(true);
@@ -145,8 +179,14 @@ function TransferForm({
         setNaturalRate("1");
       }
     },
-    [accounts],
+    [accounts, setNaturalRate, setReceivedAmount],
   );
+
+  // Snapshot before the debounced draft saves create keys for untouched fields,
+  // so the initial rate sync never overwrites a restored received amount / rate.
+  const hasRestoredRateDraft =
+    hasFormDraft("transfer", "receivedAmount") ||
+    hasFormDraft("transfer", "naturalRate");
 
   // Fetch forex rates once on mount
   useEffect(() => {
@@ -155,7 +195,9 @@ function TransferForm({
       .then((live) => {
         if (isMounted) {
           setRates(live);
-          recalculateAmounts(fromAccountId, toAccountId, amount, live);
+          if (!hasRestoredRateDraft) {
+            recalculateAmounts(fromAccountId, toAccountId, amount, live);
+          }
         }
       })
       .finally(() => {
@@ -308,6 +350,7 @@ function TransferForm({
         toast.success(
           isCrossCurrency ? t.transfer.forexSuccess : t.transfer.transferSaved,
         );
+        clearFormDraft("transfer");
         onSuccess?.();
         onClose();
       }

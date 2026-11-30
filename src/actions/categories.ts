@@ -120,6 +120,13 @@ export async function deduplicateUserCategories(userId?: string) {
         .update({ category_id: survivor.id })
         .in("category_id", deleteIds);
 
+      // Re-point pinned_templates (FK is ON DELETE CASCADE, so skipping this
+      // would silently delete the user's quick-log templates on dedupe)
+      await supabase
+        .from("pinned_templates")
+        .update({ category_id: survivor.id })
+        .in("category_id", deleteIds);
+
       // Delete duplicate category records
       await supabase.from("categories").delete().in("id", deleteIds);
     } else if (catList.length === 1) {
@@ -257,12 +264,12 @@ export async function seedUserDefaultCategories(userId?: string) {
       is_default: true,
     });
   }
-  if (!checkHasCategory("Stamp Duty", "expense")) {
+  if (!checkHasCategory("Trading Fees", "expense")) {
     missingCategories.push({
       user_id: targetUserId,
-      name: "Stamp Duty",
+      name: "Trading Fees",
       type: "expense",
-      icon: "Stamp",
+      icon: "Receipt",
       is_default: true,
     });
   }
@@ -332,7 +339,7 @@ export async function updateCategory(
     canonicalName === "Loan & Debt" ||
     canonicalName === "Transfer Fee" ||
     canonicalName === "Savings" ||
-    canonicalName === "Stamp Duty";
+    canonicalName === "Trading Fees";
 
   // If system category, preserve its canonical name
   const finalName = isProtectedSystem ? canonicalName : formData.name.trim();
@@ -371,7 +378,7 @@ export async function deleteCategory(id: string) {
     canonicalName === "Loan & Debt" ||
     canonicalName === "Transfer Fee" ||
     canonicalName === "Savings" ||
-    canonicalName === "Stamp Duty"
+    canonicalName === "Trading Fees"
   ) {
     return {
       error: `Kategori sistem (${canonicalName || existing?.name}) diperlukan untuk operasional otomatis modul dan tidak dapat dihapus.`,

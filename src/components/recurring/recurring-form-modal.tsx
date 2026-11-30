@@ -29,6 +29,12 @@ import { formatCurrency } from "@/lib/utils/currency";
 import { cn } from "@/lib/utils/cn";
 import { format } from "date-fns";
 import { AlertCircle, Wallet, AlignLeft } from "lucide-react";
+import {
+  useDraftState,
+  clearFormDraft,
+  clearDraftOnClose,
+  hasFormDraft,
+} from "@/lib/storage/form-draft";
 
 interface RecurringFormModalProps {
   isOpen: boolean;
@@ -54,67 +60,136 @@ export function RecurringFormModal({
   onSuccess,
 }: RecurringFormModalProps) {
   const { t } = useLanguage();
+  const handleClose = clearDraftOnClose("recurring", onClose);
 
-  const [name, setName] = useState("");
-  const [type, setType] = useState<"income" | "expense">("expense");
-  const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState<CurrencyCode>("IDR");
-  const [accountId, setAccountId] = useState("");
-  const [categoryId, setCategoryId] = useState<string>("none");
-  const [frequency, setFrequency] = useState<RecurringFrequency>("monthly");
-  const [intervalCount, setIntervalCount] = useState(1);
-  const [startDate, setStartDate] = useState(format(new Date(), "yyyy-MM-dd"));
-  const [nextDueDate, setNextDueDate] = useState(
+  const [name, setName] = useDraftState<string>("recurring", "name", "");
+  const [type, setType] = useDraftState<"income" | "expense">(
+    "recurring",
+    "type",
+    "expense",
+  );
+  const [amount, setAmount] = useDraftState<string>("recurring", "amount", "");
+  const [currency, setCurrency] = useDraftState<CurrencyCode>(
+    "recurring",
+    "currency",
+    "IDR",
+  );
+  const [accountId, setAccountId] = useDraftState<string>(
+    "recurring",
+    "accountId",
+    "",
+  );
+  const [categoryId, setCategoryId] = useDraftState<string>(
+    "recurring",
+    "categoryId",
+    "none",
+  );
+  const [frequency, setFrequency] = useDraftState<RecurringFrequency>(
+    "recurring",
+    "frequency",
+    "monthly",
+  );
+  const [intervalCount, setIntervalCount] = useDraftState<number>(
+    "recurring",
+    "intervalCount",
+    1,
+  );
+  const [startDate, setStartDate] = useDraftState<string>(
+    "recurring",
+    "startDate",
     format(new Date(), "yyyy-MM-dd"),
   );
-  const [endDate, setEndDate] = useState("");
-  const [autoProcess, setAutoProcess] = useState(false);
-  const [notes, setNotes] = useState("");
-  const [showMemo, setShowMemo] = useState(false);
+  const [nextDueDate, setNextDueDate] = useDraftState<string>(
+    "recurring",
+    "nextDueDate",
+    format(new Date(), "yyyy-MM-dd"),
+  );
+  const [endDate, setEndDate] = useDraftState<string>("recurring", "endDate", "");
+  const [autoProcess, setAutoProcess] = useDraftState<boolean>(
+    "recurring",
+    "autoProcess",
+    false,
+  );
+  const [notes, setNotes] = useDraftState<string>("recurring", "notes", "");
+  // Kept in draft because the submit payload only includes notes while this
+  // flag is on — restoring notes must also restore memo visibility.
+  const [showMemo, setShowMemo] = useDraftState<boolean>(
+    "recurring",
+    "showMemo",
+    false,
+  );
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Initialize or reset form values
+  // Initialize or reset form values. Only apply a default when that field has
+  // no restored draft, so a remount/reload never clobbers in-progress input.
   useEffect(() => {
+    const needsDefault = (field: string) => !hasFormDraft("recurring", field);
     queueMicrotask(() => {
       if (editItem) {
-        setName(editItem.name);
-        setType(editItem.type);
-        setAmount(String(editItem.amount));
-        setCurrency(editItem.currency);
-        setAccountId(editItem.account_id);
-        setCategoryId(editItem.category_id || "none");
-        setFrequency(editItem.frequency);
-        setIntervalCount(editItem.interval_count || 1);
-        setStartDate(editItem.start_date.split("T")[0]);
-        setNextDueDate(editItem.next_due_date.split("T")[0]);
-        setEndDate(editItem.end_date ? editItem.end_date.split("T")[0] : "");
-        setAutoProcess(editItem.auto_process || false);
-        setNotes(editItem.notes || "");
-        setShowMemo(!!editItem.notes);
+        if (needsDefault("name")) setName(editItem.name);
+        if (needsDefault("type")) setType(editItem.type);
+        if (needsDefault("amount")) setAmount(String(editItem.amount));
+        if (needsDefault("currency")) setCurrency(editItem.currency);
+        if (needsDefault("accountId")) setAccountId(editItem.account_id);
+        if (needsDefault("categoryId"))
+          setCategoryId(editItem.category_id || "none");
+        if (needsDefault("frequency")) setFrequency(editItem.frequency);
+        if (needsDefault("intervalCount"))
+          setIntervalCount(editItem.interval_count || 1);
+        if (needsDefault("startDate"))
+          setStartDate(editItem.start_date.split("T")[0]);
+        if (needsDefault("nextDueDate"))
+          setNextDueDate(editItem.next_due_date.split("T")[0]);
+        if (needsDefault("endDate"))
+          setEndDate(editItem.end_date ? editItem.end_date.split("T")[0] : "");
+        if (needsDefault("autoProcess"))
+          setAutoProcess(editItem.auto_process || false);
+        if (needsDefault("notes")) setNotes(editItem.notes || "");
+        if (needsDefault("showMemo")) setShowMemo(!!editItem.notes);
       } else {
-        setName("");
-        setType("expense");
-        setAmount("");
+        if (needsDefault("name")) setName("");
+        if (needsDefault("type")) setType("expense");
+        if (needsDefault("amount")) setAmount("");
         const defaultAcc = accounts.find((a) => a.is_default) || accounts[0];
-        setCurrency(defaultAcc?.currency || "IDR");
-        setAccountId(defaultAcc?.id || "");
+        if (needsDefault("currency")) setCurrency(defaultAcc?.currency || "IDR");
+        if (needsDefault("accountId")) setAccountId(defaultAcc?.id || "");
         const defaultCat = categories.find((c) => c.type === "expense");
-        setCategoryId(defaultCat?.id || "none");
-        setFrequency("monthly");
-        setIntervalCount(1);
+        if (needsDefault("categoryId"))
+          setCategoryId(defaultCat?.id || "none");
+        if (needsDefault("frequency")) setFrequency("monthly");
+        if (needsDefault("intervalCount")) setIntervalCount(1);
         const today = format(new Date(), "yyyy-MM-dd");
-        setStartDate(today);
-        setNextDueDate(today);
-        setEndDate("");
-        setAutoProcess(false);
-        setNotes("");
-        setShowMemo(false);
+        if (needsDefault("startDate")) setStartDate(today);
+        if (needsDefault("nextDueDate")) setNextDueDate(today);
+        if (needsDefault("endDate")) setEndDate("");
+        if (needsDefault("autoProcess")) setAutoProcess(false);
+        if (needsDefault("notes")) setNotes("");
+        if (needsDefault("showMemo")) setShowMemo(false);
       }
       setErrorMsg(null);
     });
-  }, [editItem, isOpen, accounts, categories]);
+  }, [
+    editItem,
+    isOpen,
+    accounts,
+    categories,
+    setName,
+    setType,
+    setAmount,
+    setCurrency,
+    setAccountId,
+    setCategoryId,
+    setFrequency,
+    setIntervalCount,
+    setStartDate,
+    setNextDueDate,
+    setEndDate,
+    setAutoProcess,
+    setNotes,
+    setShowMemo,
+  ]);
 
   // Sync category options when type changes
   const filteredCategories = categories.filter((c) => c.type === type);
@@ -194,6 +269,8 @@ export function RecurringFormModal({
         }
       }
 
+      clearFormDraft("recurring");
+
       onSuccess?.();
       onClose();
     } catch {
@@ -206,7 +283,7 @@ export function RecurringFormModal({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={editItem ? t.recurring.modalEditTitle : t.recurring.modalAddTitle}
       maxWidth="md"
     >
@@ -492,7 +569,7 @@ export function RecurringFormModal({
             type="button"
             variant="outline"
             size="sm"
-            onClick={onClose}
+            onClick={handleClose}
             className="text-xs cursor-pointer"
           >
             {t.common.cancel}

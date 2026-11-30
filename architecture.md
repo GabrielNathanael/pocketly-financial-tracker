@@ -48,7 +48,7 @@ src/
   types/          # Database and domain types (e.g. split-bill)
   proxy.ts        # Request entry -> session/auth middleware helper
 supabase/
-  migrations/     # Ordered SQL migrations (001..027)
+  migrations/     # Ordered SQL migrations (001..030)
   functions/      # Edge Functions (e.g. fetch-exchange-rate)
 public/           # Static assets
 ```
@@ -96,6 +96,7 @@ public/           # Static assets
   - `/goals`, `/goals/[id]`, `/goals/[id]/history`
   - `/recurring`, `/recurring/[id]`, `/recurring/[id]/history` (detail and history on separate pages)
   - `/reports`
+  - `/tags` (`?tag=...` opens per-tag analytics; tabs for analytics, auto rules, management, bulk)
   - `/investments`
   - `/net-worth`
   - `/split-bill`, `/split-bill/[id]`, `/split-bill/history`
@@ -126,7 +127,12 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | --- | --- |
 | `auth.ts` | Login/logout/current user; registration disabled |
 | `accounts.ts` | Account CRUD/default/adjust-balance; merged account mutation history (transactions + transfers) |
-| `transactions.ts` | Transaction CRUD/filtering/sorting, tags/items JSONB, audit log reads, helper queries |
+| `transactions.ts` | Transaction CRUD/filtering/sorting, tags/items JSONB, multi-tag AND/OR + multi-category OR filters, audit log reads, helper queries |
+| `bulk-transactions.ts` | Bulk category update and bulk delete with non-negative balance simulation |
+| `tag-rules.ts` | Tag rule CRUD, preview/apply to historical transactions |
+| `tag-analytics.ts` | Per-tag totals per currency, category/trend breakdown, recent transactions |
+| `tag-manager.ts` | Rename/merge/remove tag across all transactions, legacy hashtag backfill |
+| `bulk-tags.ts` | Bulk add/remove tags on selected transactions |
 | `transfers.ts` | Inter-account transfers with fee/exchange snapshots and guards |
 | `categories.ts` | Category CRUD, defaults seeding, dedupe/canonicalization, system-category protection |
 | `budgets.ts` | Period budgets, actuals, carryover/virtual budget cards, history |
@@ -148,7 +154,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 ### 6.2 Cross-cutting domain rules
 - **Ledger/balance safety:** non-negative balance guards on outflows, reversals, and trade/payment edits where applicable
 - **Currency correctness:** account/transaction/debt/payment currency consistency checks; settlement currencies respected in investments/exports
-- **System/operational categories:** special handling for categories such as `Discrepancy`, `Loan & Debt`, `Transfer Fee`, `Savings`, `Stamp Duty`, and investment fee categories
+- **System/operational categories:** special handling for categories such as `Discrepancy`, `Loan & Debt`, `Transfer Fee`, `Savings`, `Trading Fees` (generalized trading fee; legacy aliases `Stamp Duty` / `Bea Materai`), and investment fee categories
 - **Compensation/consistency:** rollback/cleanup patterns in complex flows (trades, split-bill save/record, fee-linked rows)
 - **Net worth/valuation:** canonical IDR aggregation using USD-base forex rates and cached asset prices; market-value fallback to cost basis when unavailable
 
@@ -204,7 +210,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`–`027` and represent the authoritative schema evolution.
+Migrations are ordered `001`–`030` and represent the authoritative schema evolution.
 
 ### 10.1 Evolution highlights
 - **001–005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
@@ -212,6 +218,7 @@ Migrations are ordered `001`–`027` and represent the authoritative schema evol
 - **012–019:** crypto holdings/trades and fee-aware transfers, trade/fee/audit link columns, ledger precision/balance sources/events, crypto settlement amount, ETF support/fee links, audit fixes
 - **020–023:** net worth snapshots, asset prices cache, transfer same-account guard, asset settlement currency
 - **024–027:** split-bill domain (tables + RLS + storage bucket/policies, avatars/split mode/items enrichments), transaction items JSONB, split-bill item discount mode
+- **028–030:** category color removal, split-bill manual draft key, `tag_rules` table (user-scoped RLS + audit trigger) for automatic tag assignment
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)

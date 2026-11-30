@@ -12,6 +12,7 @@ import { CURRENCIES, CurrencyCode } from '@/lib/constants/currencies'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
+import { clearFormDraft, clearDraftOnClose, useDraftState } from '@/lib/storage/form-draft'
 
 interface BudgetFormModalProps {
   isOpen: boolean
@@ -31,6 +32,7 @@ export function BudgetFormModal({
   onSuccess,
 }: BudgetFormModalProps) {
   const { t } = useLanguage()
+  const handleClose = clearDraftOnClose('budget', onClose)
 
   if (!isOpen) return null
 
@@ -42,7 +44,7 @@ export function BudgetFormModal({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={modalTitle}
       maxWidth="sm"
     >
@@ -52,7 +54,7 @@ export function BudgetFormModal({
         categories={categories}
         periodStartDate={periodStartDate}
         isEditing={isEditing}
-        onClose={onClose}
+        onClose={handleClose}
         onSuccess={onSuccess}
       />
     </Modal>
@@ -77,9 +79,21 @@ function BudgetForm({
   onSuccess,
 }: BudgetFormProps) {
   const { t } = useLanguage()
-  const [categoryId, setCategoryId] = useState<string>(budget?.category_id || (categories[0]?.id || ''))
-  const [currency, setCurrency] = useState<CurrencyCode>(budget?.currency || 'IDR')
-  const [amount, setAmount] = useState<string>(budget?.amount ? String(budget.amount) : '')
+  const [categoryId, setCategoryId] = useDraftState<string>(
+    'budget',
+    'categoryId',
+    budget?.category_id || categories[0]?.id || '',
+  )
+  const [currency, setCurrency] = useDraftState<CurrencyCode>(
+    'budget',
+    'currency',
+    budget?.currency || 'IDR',
+  )
+  const [amount, setAmount] = useDraftState<string>(
+    'budget',
+    'amount',
+    budget?.amount ? String(budget.amount) : '',
+  )
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -113,6 +127,7 @@ function BudgetForm({
       if (res.error) {
         setError(res.error)
       } else {
+        clearFormDraft('budget')
         onSuccess?.()
         onClose()
       }
@@ -135,6 +150,7 @@ function BudgetForm({
       if (res.error) {
         setError(res.error)
       } else {
+        clearFormDraft('budget')
         onSuccess?.()
         onClose()
       }

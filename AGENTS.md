@@ -15,15 +15,16 @@ This file provides practical guidance for AI coding agents and contributors work
 ## 1. Project snapshot
 - **App:** Pocketly (multi-currency personal finance tracker)
 - **Stack:** Next.js 16 App Router, React 19, TypeScript (strict), Tailwind CSS 4, Supabase (Postgres/Auth/Storage/RLS/triggers), Zod 4
-- **Key domains:** accounts, transactions, transfers, categories, budgets, debts, goals, recurring, investments (stock/crypto/ETF), net worth, reports/export, audit, split bill, OCR receipt scanning
+- **Key domains:** accounts, transactions, transfers, categories, budgets, debts, goals, recurring, investments (stock/crypto/ETF), net worth, reports/export, audit, split bill, OCR receipt scanning, smart tags (analytics/rules/bulk/management)
 
 ## 2. Where things live
 - `src/app/`: routes/layouts/loading UI (route groups `(auth)` and `(main)`), API cron routes
 - `src/actions/`: Server Actions (primary mutation/query boundary)
 - `src/components/`: feature UI modules, `layout/`, shared `ui/` primitives, `pwa/`
-- `src/lib/`: Supabase clients/middleware/admin, i18n, utils, validations, net-worth, OCR, recurring processing, storage/context helpers
+- `src/lib/`: Supabase clients/middleware/admin, i18n, utils, validations, net-worth, OCR, recurring processing, storage/context helpers, shared tag normalization/rules (`src/lib/tags/`)
+- `src/components/tags/`: tag input with autocomplete, multi-tag filter, per-tag analytics, rules manager, tag manager
 - `src/types/`: database and feature/domain types (e.g. `split-bill.ts`)
-- `supabase/migrations/`: ordered SQL migrations (`001`–`027`)
+- `supabase/migrations/`: ordered SQL migrations (`001`–`030`)
 - `supabase/functions/`: edge functions (e.g. forex fetch)
 
 ## 3. Core conventions
@@ -43,11 +44,13 @@ When changing money flows, preserve:
 - **Recurring processing:** due-date/timezone semantics and catch-up behavior in `src/lib/recurring/process-due-recurring.ts` and cron routes
 - **Net worth/pricing:** canonical IDR computation, cached `asset_prices`/`exchange_rates`, snapshot upserts, and market-vs-cost fallback
 - **Split bill math:** participants/items/assignments/charges/discount modes and "record/sync my portion" behavior
+- **Tags:** group transactions across categories via `transactions.tags TEXT[]`; normalize with `src/lib/tags/tag-utils.ts` (lowercase, `#` stripped, `[a-z0-9_-]{1,40}`, max 10). Auto rules in `src/lib/tags/tag-rules.ts` apply on **create only** (manual edits win) and must run in every creation path (`createTransaction`, recurring helper used by user action + both cron routes). Tag analytics must report **per currency** (no implicit conversion).
+- **Bulk actions:** `src/actions/bulk-transactions.ts` must simulate per-account balance before deleting and only reassign categories matching the transaction type; never change amount/account/type in bulk without explicit ledger reversal logic.
 
 Reuse existing utilities (`lib/utils/*`, `lib/net-worth/*`, `lib/ocr/*`, `lib/recurring/*`) instead of ad-hoc logic.
 
 ## 5. Migrations, types, and schema changes
-- Add schema changes as **new ordered SQL migrations** in `supabase/migrations/` (current sequence reaches `027`; continue incrementally).
+- Add schema changes as **new ordered SQL migrations** in `supabase/migrations/` (current sequence reaches `030`; continue incrementally).
 - Update affected TypeScript contracts/types (`src/types/database.ts`, feature types like `src/types/split-bill.ts`) and dependent actions/components/lib code.
 - Be aware `database.ts` may not fully cover every newer table/feature; inspect actual migrations and usage before assuming type coverage.
 

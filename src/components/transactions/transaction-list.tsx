@@ -14,11 +14,15 @@ import {
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useUndo } from "@/lib/context/undo-context";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 
 interface TransactionListProps {
   transactions: EnrichedTransaction[];
   onAddClick?: () => void;
   exchangeRates?: ForexRatesMap;
+  bulkMode?: boolean;
+  selectedIds?: string[];
+  onToggleSelect?: (id: string) => void;
 }
 
 const BATCH_SIZE = 50;
@@ -27,10 +31,14 @@ export function TransactionList({
   transactions,
   onAddClick,
   exchangeRates,
+  bulkMode = false,
+  selectedIds = [],
+  onToggleSelect,
 }: TransactionListProps) {
   const { t, language } = useLanguage();
   const { isPendingDelete } = useUndo();
   const displayCurrency = usePreferredCurrency();
+  const isPrivate = usePrivacyMode();
   const [displayLimit, setDisplayLimit] = useState(BATCH_SIZE);
 
   const visibleTransactions = transactions.filter(
@@ -78,6 +86,7 @@ export function TransactionList({
           );
           return sum + (t.type === "income" ? amtConverted : -amtConverted);
         }, 0);
+        const formattedDayNet = `${dayNet >= 0 ? "+" : ""}${formatCurrency(dayNet, displayCurrency)}`;
 
         return (
           <div key={dateKey} className="flex flex-col gap-1.5">
@@ -87,15 +96,20 @@ export function TransactionList({
                 {formatLedgerDateHeader(dateKey, language)}
               </span>
               <span className="font-mono font-bold text-foreground-secondary tnum">
-                {dayNet >= 0 ? "+" : ""}
-                {formatCurrency(dayNet, displayCurrency)}
+                {maskCurrency(formattedDayNet, isPrivate)}
               </span>
             </div>
 
             {/* Day Transactions */}
             <div className="flex flex-col gap-1.5">
               {dayTxs.map((tx) => (
-                <TransactionCard key={tx.id} transaction={tx} />
+                <TransactionCard
+                  key={tx.id}
+                  transaction={tx}
+                  bulkMode={bulkMode}
+                  selected={selectedIds.includes(tx.id)}
+                  onToggleSelect={onToggleSelect}
+                />
               ))}
             </div>
           </div>

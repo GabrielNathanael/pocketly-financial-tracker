@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DebtForm } from '@/components/debts/debt-form'
+import { clearDraftOnClose } from '@/lib/storage/form-draft'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { deleteDebt } from '@/actions/debts'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -228,7 +229,7 @@ export function DebtDetailView({ debt, accounts }: DebtDetailViewProps) {
       {/* Edit Debt Modal */}
       <Modal
         isOpen={isEditOpen}
-        onClose={() => setIsEditOpen(false)}
+        onClose={clearDraftOnClose('debt', () => setIsEditOpen(false))}
         title={t.debts.editModalTitle}
         maxWidth="md"
       >

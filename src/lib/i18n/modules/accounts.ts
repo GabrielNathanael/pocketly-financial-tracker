@@ -48,8 +48,8 @@ export const accounts = {
       deletedSuccess: "Akun berhasil dihapus",
       types: {
         bank: "Rekening Bank",
-        cash: "Dompet Tunai (Cash)",
-        ewallet: "Dompet Digital (E-Wallet)",
+        cash: "Dompet Tunai",
+        ewallet: "Dompet Digital",
         credit_card: "Kartu Kredit",
         investment: "Platform Investasi",
       },
@@ -104,7 +104,7 @@ export const accounts = {
       types: {
         bank: "Bank Account",
         cash: "Cash Wallet",
-        ewallet: "Digital Wallet (E-Wallet)",
+        ewallet: "Digital Wallet",
         credit_card: "Credit Card",
         investment: "Investment Platform",
       },

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { Modal } from '@/components/ui/modal'
 import { AccountForm } from '@/components/accounts/account-form'
+import { clearDraftOnClose } from '@/lib/storage/form-draft'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { Settings } from 'lucide-react'
 
@@ -26,7 +27,7 @@ export function AccountEditTrigger({ account }: { account: Account }) {
 
       <Modal
         isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
+        onClose={clearDraftOnClose('account', () => setIsOpen(false))}
         title={t.accounts.modalEditTitle || 'Edit Account'}
         maxWidth="md"
       >

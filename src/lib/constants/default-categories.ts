@@ -19,6 +19,7 @@ export const DEFAULT_EXPENSE_CATEGORIES: DefaultCategory[] = [
   { name: 'Personal Care', type: 'expense', icon: 'Sparkles' },
   { name: 'Giving', type: 'expense', icon: 'Heart' },
   { name: 'Transfer Fee', type: 'expense', icon: 'Send' },
+  { name: 'Trading Fees', type: 'expense', icon: 'Receipt' },
   { name: 'Investment', type: 'expense', icon: 'TrendingUp' },
   { name: 'Discrepancy', type: 'expense', icon: 'Scale' },
   { name: 'Loan & Debt', type: 'expense', icon: 'HandCoins' },

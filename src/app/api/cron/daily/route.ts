@@ -9,6 +9,8 @@ import { fetchAndSaveForexRatesAdmin } from "@/lib/net-worth/forex";
 import { refreshAssetPrices } from "@/lib/net-worth/prices";
 import { snapshotNetWorthForUser } from "@/lib/net-worth/snapshot";
 import { getTodayDateStringInTimeZone } from "@/lib/utils/date";
+import { fetchActiveTagRules } from "@/lib/tags/tag-rules";
+import type { TagRule } from "@/types/database";
 
 const CRON_TIME_ZONE = "Asia/Jakarta";
 const MAX_CATCH_UP_PER_RULE = 36;
@@ -72,9 +74,16 @@ export async function GET(req: NextRequest) {
   let processed = 0;
   const skipped: Array<{ id: string; name: string; reason: string }> = [];
   const failed: Array<{ id: string; name: string; error: string }> = [];
+  const rulesByUser = new Map<string, TagRule[]>();
 
   for (const initialRule of dueRules || []) {
     let rule = initialRule as DueRecurringRule;
+    let userTagRules = rulesByUser.get(rule.user_id);
+    if (!userTagRules) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      userTagRules = await fetchActiveTagRules(supabase as any, rule.user_id);
+      rulesByUser.set(rule.user_id, userTagRules);
+    }
     let iterations = 0;
     while (
       rule &&
@@ -89,6 +98,8 @@ export async function GET(req: NextRequest) {
         admin,
         rule,
         CRON_TIME_ZONE,
+        undefined,
+        userTagRules,
       );
       if (!result.ok) {
         if (result.reason === "insert_failed" || result.reason === "update_failed") {

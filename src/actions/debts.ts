@@ -515,12 +515,27 @@ export async function updateDebtPayment(input: {
       // Create new linked transaction
       const txType = debt?.type === 'debt' ? 'expense' : 'income'
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: category } = await (supabase.from('categories') as any)
+      const { data: systemCategory } = await (supabase.from('categories') as any)
         .select('id')
         .eq('user_id', user.id)
         .eq('type', txType)
+        .eq('name', 'Loan & Debt')
         .limit(1)
-        .single()
+        .maybeSingle()
+
+      // Fallback to any category of the same type if the system category is
+      // missing, so editing a payment never silently drops the linked tx.
+      let category = systemCategory
+      if (!category) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data: fallback } = await (supabase.from('categories') as any)
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('type', txType)
+          .limit(1)
+          .maybeSingle()
+        category = fallback
+      }
 
       if (category) {
         const desc = debt?.type === 'debt'

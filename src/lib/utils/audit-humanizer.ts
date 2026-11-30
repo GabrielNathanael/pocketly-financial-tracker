@@ -3,6 +3,7 @@ import { formatCurrency } from "@/lib/utils/currency";
 import { formatDate } from "@/lib/utils/date";
 import { getCleanDescription } from "@/lib/utils/description";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
+import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import {
   formatItemsSummary,
   normalizeStoredItems,
@@ -1685,14 +1686,11 @@ export function humanizeAuditLog(
     const txItems = getTxItems(oldVal);
     const memoTag = findBracketTag(rawDesc, "Memo");
     const currency = asStr(oldVal.currency) || "IDR";
-    const tagArr = Array.isArray(oldVal.tags) ? (oldVal.tags as unknown[]) : [];
-    const deletedTags: string[] = Array.from(
-      new Set([
-        ...tagArr.filter((x): x is string => typeof x === "string"),
-        ...((rawDesc.match(/#[a-zA-Z0-9_\-]+/g) || []).map((t) =>
-          t.replace(/^#/, "").toLowerCase(),
-        )),
-      ]),
+    const deletedTags: string[] = buildTransactionTags(
+      rawDesc,
+      Array.isArray(oldVal.tags)
+        ? (oldVal.tags.filter((x): x is string => typeof x === "string") as string[])
+        : [],
     );
 
     return {

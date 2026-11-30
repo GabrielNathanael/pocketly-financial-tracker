@@ -1929,7 +1929,7 @@ export function PortfolioInvestmentView({
                 </div>
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <span className="text-[11px] font-semibold text-muted-foreground">
-                    {isEn ? "Profitable" : "Untung (Cuan)"}
+                    {isEn ? "Profitable" : "Untung"}
                   </span>
                   <span className="font-mono text-sm font-black text-success">
                     {reportingStats.winningTradesCount}
@@ -1937,7 +1937,7 @@ export function PortfolioInvestmentView({
                 </div>
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <span className="text-[11px] font-semibold text-muted-foreground">
-                    {isEn ? "Losses" : "Rugi (Cut Loss)"}
+                    {isEn ? "Losses" : "Rugi"}
                   </span>
                   <span className="font-mono text-sm font-black text-destructive">
                     {reportingStats.losingTradesCount}

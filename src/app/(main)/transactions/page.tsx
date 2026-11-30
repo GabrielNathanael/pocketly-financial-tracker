@@ -14,7 +14,10 @@ interface TransactionsPageProps {
     type?: string
     accountId?: string
     categoryId?: string
+    categories?: string
     tag?: string
+    tags?: string
+    tagMode?: string
     startDate?: string
     endDate?: string
     search?: string
@@ -35,7 +38,10 @@ async function TransactionsContent({ params }: { params: Awaited<TransactionsPag
     type: params.type as TransactionType | 'all',
     accountId: params.accountId,
     categoryId: params.categoryId,
+    categories: params.categories ? params.categories.split(',').filter(Boolean) : undefined,
     tag: params.tag,
+    tags: params.tags ? params.tags.split(',').filter(Boolean) : undefined,
+    tagMode: params.tagMode === 'all' ? 'all' : undefined,
     startDate: params.startDate,
     endDate: params.endDate,
     search: params.search,
@@ -56,7 +62,9 @@ async function TransactionsContent({ params }: { params: Awaited<TransactionsPag
       accounts={accounts}
       categories={categories}
       availableTags={availableTags}
+      activeCategories={params.categories ? params.categories.split(',').filter(Boolean) : []}
       activeTag={params.tag}
+      activeTags={params.tags ? params.tags.split(',').filter(Boolean) : []}
       exchangeRates={exchangeRates}
     />
   )

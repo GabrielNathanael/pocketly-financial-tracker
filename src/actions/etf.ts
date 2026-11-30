@@ -37,7 +37,6 @@ async function getEtfFeeCategory(supabase: any, userId: string) {
       name: "ETF Trading Fee",
       type: "expense",
       icon: "TrendingUp",
-      color: "#6366F1",
       is_default: false,
     })
     .select("id")

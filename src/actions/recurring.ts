@@ -7,6 +7,7 @@ import { recurringTransactionSchema, RecurringTransactionInput } from '@/lib/val
 import { processOneRecurringPeriod } from '@/lib/recurring/process-due-recurring'
 import { getTodayDateStringInTimeZone } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
+import { fetchActiveTagRules } from '@/lib/tags/tag-rules'
 
 /**
  * Fetch all recurring transactions for the current user with joined account and category data
@@ -194,6 +195,8 @@ export async function processRecurringPayment(id: string, executionDate?: string
 
   const userTz = await getUserTimeZone()
   const overrideDate = executionDate || getTodayDateStringInTimeZone(userTz)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tagRules = await fetchActiveTagRules(supabase as any, user.id)
 
   const result = await processOneRecurringPeriod(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -201,6 +204,7 @@ export async function processRecurringPayment(id: string, executionDate?: string
     rule,
     userTz,
     overrideDate,
+    tagRules,
   )
 
   if (!result.ok) {

@@ -26,7 +26,15 @@ export const transactionSchema = z.object({
   amount: z.number().positive('Amount must be greater than 0'),
   currency: z.enum(['IDR', 'USD', 'SGD']).default('IDR'),
   description: z.string().max(2000, 'Description too long').optional().nullable(),
-  tags: z.array(z.string()).default([]),
+  tags: z
+    .array(
+      z
+        .string()
+        .max(41)
+        .regex(/^#?[a-zA-Z0-9_-]{1,40}$/, "Tag hanya boleh huruf, angka, - dan _"),
+    )
+    .max(10, "Maksimal 10 tag per transaksi")
+    .default([]),
   /** Rincian item opsional (JSONB) */
   items: z.array(transactionItemSchema).max(200).optional(),
   transactionDate: z.string().min(1, 'Transaction date is required'),

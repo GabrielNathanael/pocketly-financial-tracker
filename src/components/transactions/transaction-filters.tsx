@@ -14,8 +14,9 @@ import {
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
-import { Search, Filter, X, ArrowDownRight, ArrowUpRight, Hash, Loader2 } from "lucide-react";
+import { Search, Filter, X, ArrowDownRight, ArrowUpRight, Loader2, Square, CheckSquare } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { TagMultiSelect } from "@/components/tags/tag-multi-select";
 
 interface TransactionFiltersProps {
   accounts: Account[];
@@ -24,6 +25,8 @@ interface TransactionFiltersProps {
   isPending?: boolean;
   onFilterChange?: (updates: Record<string, string | null>) => void;
   onReset?: () => void;
+  bulkMode?: boolean;
+  onToggleBulkMode?: () => void;
 }
 
 export function TransactionFilters({
@@ -33,6 +36,8 @@ export function TransactionFilters({
   isPending: externalIsPending,
   onFilterChange,
   onReset,
+  bulkMode = false,
+  onToggleBulkMode,
 }: TransactionFiltersProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -40,7 +45,14 @@ export function TransactionFilters({
   const { t, language } = useLanguage();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [internalIsPending, startTransition] = useTransition();
+
+  // Cuma satu dropdown filter yang boleh terbuka dalam satu waktu.
+  const dropdownProps = (key: string) => ({
+    open: activeDropdown === key,
+    onOpenChange: (next: boolean) => setActiveDropdown(next ? key : null),
+  });
 
   const isPending = externalIsPending !== undefined ? externalIsPending : internalIsPending;
 
@@ -50,7 +62,13 @@ export function TransactionFilters({
     (searchParams.get("type") as TransactionType | "all") || "all";
   const currentAccountId = searchParams.get("accountId") || "all";
   const currentCategoryId = searchParams.get("categoryId") || "all";
+  const currentCategories = (searchParams.get("categories") || "")
+    .split(",")
+    .filter(Boolean);
   const currentTag = searchParams.get("tag") || "all";
+  const rawMultiTags = (searchParams.get("tags") || "").split(",").filter(Boolean);
+  // Kompatibel dengan tautan chip lama (/transactions?tag=...) — tampil sebagai satu tag di multi-select.
+  const currentTags = rawMultiTags.length > 0 ? rawMultiTags : currentTag !== "all" ? [currentTag] : [];
   const currentStartDate = searchParams.get("startDate") || "";
   const currentEndDate = searchParams.get("endDate") || "";
   const currentSort = searchParams.get("sort") || "date_desc";
@@ -89,6 +107,10 @@ export function TransactionFilters({
   };
 
   const handleTypeChange = (newType: "all" | "expense" | "income") => {
+    if (currentCategories.length > 0) {
+      updateFilters({ type: newType, categories: null });
+      return;
+    }
     if (newType !== "all" && currentCategoryId !== "all") {
       const selectedCat = categories.find((c) => c.id === currentCategoryId);
       if (selectedCat && selectedCat.type !== newType) {
@@ -102,7 +124,9 @@ export function TransactionFilters({
   const hasAdvancedFilters =
     currentAccountId !== "all" ||
     currentCategoryId !== "all" ||
+    currentCategories.length > 0 ||
     currentTag !== "all" ||
+    currentTags.length > 0 ||
     currentStartDate !== "" ||
     currentEndDate !== "";
 
@@ -209,40 +233,60 @@ export function TransactionFilters({
           </button>
         </div>
 
-        {/* Radix UI Sort Selector */}
-        <Select
-          value={currentSort}
-          onValueChange={(val) => updateFilters({ sort: val })}
-        >
-          <SelectTrigger className="h-7.5 sm:h-8 text-[11px] w-25 sm:w-31.25 shrink-0">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="end">
-            <SelectItem value="date_desc">
-              {t.transactions.sortNewest}
-            </SelectItem>
-            <SelectItem value="date_asc">
-              {t.transactions.sortOldest}
-            </SelectItem>
-            <SelectItem value="amount_desc">
-              {t.transactions.sortHighest}
-            </SelectItem>
-            <SelectItem value="amount_asc">
-              {t.transactions.sortLowest}
-            </SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Bulk toggle — ikon saja, sejajar dengan sorting */}
+          <button
+            type="button"
+            title={t.tags.bulkTitle}
+            aria-label={t.tags.bulkTitle}
+            aria-pressed={bulkMode}
+            onClick={onToggleBulkMode}
+            className={cn(
+              "inline-flex h-7.5 sm:h-8 w-7.5 sm:w-8 items-center justify-center rounded-md border transition-colors cursor-pointer",
+              bulkMode
+                ? "bg-primary text-primary-foreground border-transparent"
+                : "bg-surface text-foreground-secondary border-border hover:bg-secondary",
+            )}
+          >
+            {bulkMode ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+          </button>
+
+          {/* Radix UI Sort Selector */}
+          <Select
+            value={currentSort}
+            onValueChange={(val) => updateFilters({ sort: val })}
+          >
+            <SelectTrigger className="h-7.5 sm:h-8 text-[11px] w-25 sm:w-31.25 shrink-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              <SelectItem value="date_desc">
+                {t.transactions.sortNewest}
+              </SelectItem>
+              <SelectItem value="date_asc">
+                {t.transactions.sortOldest}
+              </SelectItem>
+              <SelectItem value="amount_desc">
+                {t.transactions.sortHighest}
+              </SelectItem>
+              <SelectItem value="amount_asc">
+                {t.transactions.sortLowest}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {/* Row 3: Collapsible Advanced Filters (2 Separate Category Selectors) */}
       {isOpen && (
-        <div className="pt-2.5 border-t border-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5">
+        <div className="pt-2.5 border-t border-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {/* 1. Account Filter */}
           <div className="flex flex-col gap-1">
             <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.common.account}
             </label>
             <SearchableSelect
+              {...dropdownProps("account")}
               value={currentAccountId}
               onValueChange={(val) => updateFilters({ accountId: val })}
               options={[
@@ -267,6 +311,7 @@ export function TransactionFilters({
               <span>{t.transactions.expenseCategoryFilter}</span>
             </label>
             <SearchableSelect
+              {...dropdownProps("expenseCategory")}
               value={currentExpenseCategoryVal}
               onValueChange={(val) =>
                 updateFilters({
@@ -296,6 +341,7 @@ export function TransactionFilters({
               <span>{t.transactions.incomeCategoryFilter}</span>
             </label>
             <SearchableSelect
+              {...dropdownProps("incomeCategory")}
               value={currentIncomeCategoryVal}
               onValueChange={(val) =>
                 updateFilters({
@@ -318,25 +364,53 @@ export function TransactionFilters({
             />
           </div>
 
-          {/* 4. Tagar (#tags) Filter */}
+          {/* Beberapa kategori sekaligus */}
           <div className="flex flex-col gap-1">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary flex items-center gap-1">
-              <Hash className="w-3 h-3 text-foreground-muted" />
-              <span>{t.transactions.tagLabel}</span>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.tags.multiCategory}
             </label>
-            <SearchableSelect
-              value={currentTag}
-              onValueChange={(val) => updateFilters({ tag: val })}
-              options={[
-                { value: "all", label: t.transactions.allTags },
-                ...availableTags.map((tag) => ({
-                  value: tag,
-                  label: `#${tag}`,
-                })),
-              ]}
-              placeholder={t.transactions.filterByTag}
-              searchPlaceholder={t.transactions.searchTagPlaceholder}
-              emptyText={t.transactions.noTagsFound}
+            <TagMultiSelect
+              {...dropdownProps("multiCategory")}
+              tags={currentCategories}
+              mode="any"
+              options={categories.map((category) => ({
+                value: category.id,
+                label: formatCategoryName(category.name, language),
+              }))}
+              onChange={(nextCategories) =>
+                updateFilters({ categories: nextCategories.join(",") })
+              }
+              label={t.tags.bulkSelectCategory}
+              anyLabel={t.tags.multiModeAny}
+              allLabel={t.tags.multiModeAll}
+              searchPlaceholder={t.transactions.searchCategoryPlaceholder}
+              showMode={false}
+            />
+          </div>
+
+          {/* 4. Satu filter tag saja (multi + AND/OR) */}
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.transactions.tagLabel}
+            </label>
+            <TagMultiSelect
+              {...dropdownProps("multiTag")}
+              tags={currentTags}
+              mode="any"
+              options={availableTags.map((tag) => ({ value: tag, label: tag }))}
+              prefix="#"
+              onChange={(nextTags) =>
+                updateFilters({
+                  tag: null,
+                  tags: nextTags.join(","),
+                  tagMode: null,
+                })
+              }
+              label={t.tags.manageSearch}
+              anyLabel={t.tags.multiModeAny}
+              allLabel={t.tags.multiModeAll}
+              searchPlaceholder={t.tags.manageSearch}
+              showMode={false}
             />
           </div>
 
@@ -356,7 +430,7 @@ export function TransactionFilters({
           </div>
 
           {hasAdvancedFilters && (
-            <div className="sm:col-span-2 lg:col-span-3 xl:col-span-5 flex justify-end pt-1">
+            <div className="sm:col-span-2 lg:col-span-3 flex justify-end pt-1">
               <button
                 type="button"
                 onClick={handleReset}

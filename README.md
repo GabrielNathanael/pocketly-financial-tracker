@@ -30,6 +30,8 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 ### Accounts, transactions, and transfers
 - **Multi-wallet accounts:** bank, cash, e-wallet, credit card, and investment accounts (IDR/USD/SGD support)
 - **Transaction ledger:** income/expense tracking with categories, tags, itemized breakdowns, filters, detail views, and per-transaction audit history
+- **Smart tags:** cross-category grouping with per-tag analytics (category/trend breakdown, per-currency totals), automatic tag rules (merchant/category/account/type), quick rule after editing, multi-tag AND/OR filters, multi-category OR filter, rename/merge/legacy backfill, clickable tag chips, and tags included in CSV/PDF exports
+- **Bulk transaction actions:** select transactions to see a live per-currency total, then add/remove tags, move category, or delete — every action goes through a confirmation dialog with preview and balance guards
 - **Transfers:** inter-account transfers with exchange-rate handling, optional fees, and balance/accounting safeguards
 - **Balance tools:** current balance tracking, reconciliation/adjustment flows, and account mutation history
 
@@ -59,7 +61,7 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 ### Experience and privacy
 - **PWA:** installable standalone experience (manifest, icons, mobile-first UI)
 - **i18n:** Indonesian and English language support
-- **Privacy mode:** mask sensitive currency values in the UI
+- **Privacy mode:** mask sensitive currency values in the UI; enabled by default (toggle with the eye icon) so app-switcher snapshots never contain readable figures. The recent-apps cover is best-effort only — browsers may not repaint after `visibilitychange: hidden`.
 - **Quick actions:** quick-add flows, pinned templates, global search/navigation aids, and in-app guide/settings
 
 ## Tech Stack
@@ -91,7 +93,7 @@ pocketly/
 │  ├─ types/                     # DB and domain types
 │  └─ proxy.ts                   # Request proxy -> session/auth middleware helper
 ├─ supabase/
-│  ├─ migrations/                # Ordered SQL migrations (001..027)
+│  ├─ migrations/                # Ordered SQL migrations (001..030)
 │  └─ functions/                 # Edge Functions (e.g. fetch-exchange-rate)
 ├─ architecture.md               # Architecture overview
 ├─ agents.md                     # Repository/agent contributor guidance
@@ -141,7 +143,7 @@ CRON_SECRET=your-cron-secret
 ### 3. Apply database migrations
 Run the SQL files in `supabase/migrations/` **in numeric order** against your Supabase/Postgres database.
 
-Current migration range: **`001_initial_schema.sql` through `027_split_bill_item_discount_mode.sql`**.
+Current migration range: **`001_initial_schema.sql` through `030_tag_rules.sql`**.
 
 Key milestones include:
 - `001`–`005`: core schema, multi-currency/budget updates, audit triggers/fixes
@@ -149,6 +151,7 @@ Key milestones include:
 - `012`–`019`: crypto/ETF support, fee/settlement/linkage fields, ledger precision and balance/audit fixes
 - `020`–`023`: net worth snapshots, asset prices, transfer guards, settlement currency
 - `024`–`027`: split bill domain (tables/RLS/storage), avatars/items enrichments, transaction items, split-bill discount modes
+- `028`–`030`: category color removal, split-bill manual draft key, automatic tag rules table (`tag_rules` + RLS + audit)
 
 ### 4. Run the app
 ```bash

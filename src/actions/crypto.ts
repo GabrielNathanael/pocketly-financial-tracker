@@ -31,7 +31,6 @@ async function getCryptoFeeCategory(supabase: any, userId: string) {
       name: "Crypto Trading Fee",
       type: "expense",
       icon: "Coins",
-      color: "#F97316",
       is_default: false,
     })
     .select("id")

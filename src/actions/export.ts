@@ -8,6 +8,7 @@ import {
   type ForexRatesMap,
 } from "@/lib/utils/currency";
 import type { CurrencyCode } from "@/types/database";
+import { buildTransactionTags } from "@/lib/tags/tag-utils";
 
 export type ExportSection =
   | "transactions"
@@ -376,9 +377,9 @@ export async function exportAllFinancialData(
   if (format === "csv") {
     if (sections.includes("transactions")) {
       let csv =
-        "ID,Date,Type,Amount,Currency,Account,Category,Description,Created_At\n";
+        "ID,Date,Type,Amount,Currency,Account,Category,Description,Tags,Created_At\n";
       for (const t of transactions) {
-        csv += `${t.id},${t.transaction_date},${t.type},${t.amount},${t.currency},${csvCell(t.account?.name)},${csvCell(t.category?.name)},${csvCell(t.description)},${t.created_at}\n`;
+        csv += `${t.id},${t.transaction_date},${t.type},${t.amount},${t.currency},${csvCell(t.account?.name)},${csvCell(t.category?.name)},${csvCell(t.description)},${csvCell(buildTransactionTags(t.description, t.tags ?? []).join("; "))},${t.created_at}\n`;
       }
       result.csvTransactions = csv;
     }

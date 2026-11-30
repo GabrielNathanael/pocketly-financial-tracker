@@ -319,11 +319,18 @@ export function getEndDateStringForPeriod(periodStart: string): string {
 }
 
 /**
- * Combine a date string (YYYY-MM-DD) with current local time → proper UTC ISO string
- * Fixes timezone bug where toTimeString() + .000Z suffix causes 7-hour offset
+ * Combine a date string (YYYY-MM-DD) with a time source → proper UTC ISO string.
+ * Default time source is now; pass `timeSource` (ISO/Date) to preserve an
+ * existing timestamp's local time-of-day when editing (e.g. transactions).
+ * Fixes timezone bug where toTimeString() + .000Z suffix causes 7-hour offset.
  */
-export function localDateToISO(dateStr: string): string {
-  const now = new Date();
+export function localDateToISO(
+  dateStr: string,
+  timeSource?: string | Date,
+): string {
+  const parsedSource = timeSource ? new Date(timeSource) : new Date();
+  // Fallback kalau timeSource invalid supaya toISOString() tidak melempar.
+  const now = Number.isNaN(parsedSource.getTime()) ? new Date() : parsedSource;
   const [year, month, day] = dateStr.split("-").map(Number);
   return new Date(
     year,

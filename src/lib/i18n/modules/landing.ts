@@ -20,7 +20,7 @@ export const landing = {
       feature3Title: "Buku Utang & Piutang Terintegrasi",
       feature3Desc:
         "Catat pinjaman, piutang teman, dan riwayat cicilan yang otomatis memutasi saldo akun rekening kas Anda.",
-      feature4Title: "Kekayaan Bersih Riil (Net Worth)",
+      feature4Title: "Kekayaan Bersih Riil",
       feature4Desc:
         "Kalkulasi otomatis: (Saldo Kas & Bank) + (Piutang Aktif) - (Utang Berjalan) dalam mata uang preferensi Anda.",
       feature5Title: "Audit Log & Privasi Data",

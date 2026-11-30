@@ -31,6 +31,9 @@ export interface SearchableSelectProps {
   sideOffset?: number;
   showSearch?: boolean;
   minSearchItems?: number;
+  /** Opsional: kontrol eksternal supaya cuma satu dropdown terbuka di halaman. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function SearchableSelect({
@@ -48,12 +51,16 @@ export function SearchableSelect({
   sideOffset = 4,
   showSearch = true,
   minSearchItems = 5,
+  open: controlledOpen,
+  onOpenChange,
 }: SearchableSelectProps) {
-  const [open, setOpen] = React.useState(false);
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const open = controlledOpen ?? internalOpen;
   const [search, setSearch] = React.useState("");
 
   const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
+    if (controlledOpen === undefined) setInternalOpen(nextOpen);
+    onOpenChange?.(nextOpen);
     if (!nextOpen) {
       setSearch("");
     }
@@ -163,7 +170,7 @@ export function SearchableSelect({
                       disabled={opt.disabled}
                       onClick={() => {
                         onValueChange(opt.value);
-                        setOpen(false);
+                        handleOpenChange(false);
                       }}
                       className={cn(
                         "relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2.5 text-xs outline-none transition-colors text-left disabled:pointer-events-none disabled:opacity-50",

@@ -602,7 +602,7 @@ export default function LandingPage() {
               </div>
               <h3 className="text-sm font-bold text-foreground">
                 {language === "id"
-                  ? "Target Tabungan (Goals)"
+                  ? "Target Tabungan"
                   : "Milestone Savings Goals"}
               </h3>
               <p className="text-xs text-muted-foreground leading-relaxed">

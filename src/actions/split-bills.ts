@@ -836,7 +836,8 @@ export async function recordMyPortion(input: {
   categoryId: string;
   amount: number;
   currency: string;
-  date: string; // yyyy-mm-dd
+  /** ISO datetime lengkap dari browser: tanggal pilihan + jam nyata saat tombol Catat ditekan. */
+  transactionDate: string;
   description: string;
   /** Rincian item porsi (disimpan di kolom JSONB `transactions.items`) */
   items?: TransactionItem[];
@@ -901,7 +902,7 @@ export async function recordMyPortion(input: {
       description,
       // Rincian item disimpan juga di kolom JSONB `transactions.items`
       items: input.items && input.items.length > 0 ? input.items : undefined,
-      transactionDate: new Date(input.date + "T12:00:00").toISOString(),
+      transactionDate: input.transactionDate,
     });
     const createdTx: any = (res as any).data;
     if (res.error || !createdTx?.id) {

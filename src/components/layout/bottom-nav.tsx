@@ -26,6 +26,7 @@ import {
   CalendarClock,
   TrendingUp,
   Split,
+  Hash,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { QuickAddSheet } from "@/components/layout/quick-add-sheet";
@@ -35,6 +36,7 @@ import { logout } from "@/actions/auth";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { PrivacyToggle } from "@/components/layout/privacy-toggle";
+import { useDraftState, clearDraftOnClose } from "@/lib/storage/form-draft";
 
 interface BottomNavProps {
   accounts?: Account[];
@@ -53,7 +55,14 @@ export function BottomNav({
 }: BottomNavProps) {
   const pathname = usePathname();
   const { t } = useLanguage();
-  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [isQuickAddOpen, setIsQuickAddOpen] = useDraftState<boolean>(
+    "quick-add",
+    "__open",
+    false,
+  );
+  const handleQuickAddClose = clearDraftOnClose("quick-add", () =>
+    setIsQuickAddOpen(false),
+  );
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
@@ -210,6 +219,12 @@ export function BottomNav({
           isActive: pathname.startsWith("/categories"),
         },
         {
+          label: t.tags.title,
+          href: "/tags",
+          icon: Hash,
+          isActive: pathname.startsWith("/tags"),
+        },
+        {
           label: t.nav.auditTrail,
           href: "/audit-log",
           icon: History,
@@ -270,6 +285,12 @@ export function BottomNav({
       desc: t.nav.accountsDesc,
     },
     { label: t.nav.debts, href: "/debts", icon: Scale, desc: t.nav.debtsDesc },
+    {
+      label: t.tags.title,
+      href: "/tags",
+      icon: Hash,
+      desc: t.tags.subtitle,
+    },
     {
       label: t.nav.categories,
       href: "/categories",
@@ -539,7 +560,7 @@ export function BottomNav({
       {/* 5. Quick Add Bottom Sheet */}
       <QuickAddSheet
         isOpen={isQuickAddOpen}
-        onClose={() => setIsQuickAddOpen(false)}
+        onClose={handleQuickAddClose}
         accounts={accounts}
         categories={categories}
         mostUsedCategoryByAccount={mostUsedCategoryByAccount}

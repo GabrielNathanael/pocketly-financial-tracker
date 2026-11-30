@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useRef, useCallback } from "react";
+import Link from "next/link";
 import { EnrichedTransaction, Account, Category } from "@/types/database";
 import {
   formatCurrency,
@@ -11,16 +12,11 @@ import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getCleanDescription } from "@/lib/utils/description";
+import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { TagMultiSelect } from "@/components/tags/tag-multi-select";
 import { cn } from "@/lib/utils/cn";
 import {
   ResponsiveContainer,
@@ -115,7 +111,7 @@ export function ReportsView({
   const dateFnsLocale = language === "id" ? idLocale : enUS;
 
   const [period, setPeriod] = useState<PeriodType>("this_month");
-  const [selectedTag, setSelectedTag] = useState<string>("all");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [categoryTab, setCategoryTab] = useState<"expense" | "income">(
     "expense",
   );
@@ -138,15 +134,17 @@ export function ReportsView({
   const [insightSlideIdx, setInsightSlideIdx] = useState(0);
   const INSIGHTS_PER_SLIDE = 4;
 
-  // Extract unique available tags across transactions
+  // Tag tersedia: gabungkan kolom tags + hashtag lama di description, urut paling sering.
   const availableTags = useMemo(() => {
-    const tagSet = new Set<string>();
+    const counts = new Map<string, number>();
     transactions.forEach((tx) => {
-      if (tx.tags && Array.isArray(tx.tags)) {
-        tx.tags.forEach((t) => tagSet.add(t));
-      }
+      buildTransactionTags(tx.description, tx.tags ?? []).forEach((tag) => {
+        counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      });
     });
-    return Array.from(tagSet).sort();
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([tag]) => tag);
   }, [transactions]);
 
   const nowRef = useRef(new Date());
@@ -200,8 +198,11 @@ export function ReportsView({
           end: intervalEnd,
         });
         if (!inInterval) return false;
-        if (selectedTag !== "all") {
-          const hasTag = tx.tags?.includes(selectedTag);
+        if (selectedTags.length > 0) {
+          const tagSet = new Set(selectedTags);
+          const hasTag = buildTransactionTags(tx.description, tx.tags ?? []).some((tag) =>
+            tagSet.has(tag),
+          );
           if (!hasTag) return false;
         }
         return true;
@@ -209,7 +210,7 @@ export function ReportsView({
         return false;
       }
     });
-  }, [transactions, intervalStart, intervalEnd, selectedTag]);
+  }, [transactions, intervalStart, intervalEnd, selectedTags]);
 
   const priorPeriodTx = useMemo(() => {
     return transactions.filter((tx) => {
@@ -220,8 +221,11 @@ export function ReportsView({
           end: priorIntervalEnd,
         });
         if (!inInterval) return false;
-        if (selectedTag !== "all") {
-          const hasTag = tx.tags?.includes(selectedTag);
+        if (selectedTags.length > 0) {
+          const tagSet = new Set(selectedTags);
+          const hasTag = buildTransactionTags(tx.description, tx.tags ?? []).some((tag) =>
+            tagSet.has(tag),
+          );
           if (!hasTag) return false;
         }
         return true;
@@ -229,7 +233,7 @@ export function ReportsView({
         return false;
       }
     });
-  }, [transactions, priorIntervalStart, priorIntervalEnd, selectedTag]);
+  }, [transactions, priorIntervalStart, priorIntervalEnd, selectedTags]);
 
   // Dynamic Readable Period Labels for clean comparison (e.g., "Agu 2026" vs "Jul 2026" or "2026" vs "2025")
   const { currentPeriodLabel, priorPeriodLabel } = useMemo(() => {
@@ -496,6 +500,28 @@ export function ReportsView({
       ? allExpenseCategories
       : allIncomeCategories;
   }, [categoryTab, allExpenseCategories, allIncomeCategories]);
+
+  // Tag breakdown lintas kategori (dikonversi ke displayCurrency).
+  const tagBreakdown = useMemo(() => {
+    const map = new Map<string, { tag: string; count: number; expense: number; income: number }>();
+    for (const tx of currentPeriodTx) {
+      if (isExcludedTx(tx)) continue;
+      const amount = convertAmount(
+        tx.amount,
+        tx.currency || tx.account?.currency || "IDR",
+        displayCurrency,
+        rates,
+      );
+      for (const tag of buildTransactionTags(tx.description, tx.tags ?? [])) {
+        if (!map.has(tag)) map.set(tag, { tag, count: 0, expense: 0, income: 0 });
+        const entry = map.get(tag)!;
+        entry.count += 1;
+        if (tx.type === "expense") entry.expense += amount;
+        else entry.income += amount;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.expense - a.expense);
+  }, [currentPeriodTx, displayCurrency, rates, isExcludedTx]);
 
   // Raw Category Breakdown for Bottom Sheet Category Exclude Modal (unfiltered by exclusion)
   const rawCategorySummary = useMemo(() => {
@@ -898,7 +924,6 @@ export function ReportsView({
   }, [categoryBreakdown]);
 
   // Export CSV
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const handleExportCSV = () => {
     const headers = [
       t.reports.csvDate,
@@ -928,7 +953,7 @@ export function ReportsView({
           rates,
         ),
         displayCurrency,
-        `"${(tx.tags || []).join("; ")}"`,
+        `"${buildTransactionTags(tx.description, tx.tags ?? []).join("; ")}"`,
         `"${(getCleanDescription(tx.description) || tx.category?.name || "").replace(/"/g, '""')}"`,
       ]);
 
@@ -1465,7 +1490,24 @@ export function ReportsView({
       addCategoryTable(`4. ${t.reports.pdfExpenseBreakdown}`, allExpenseCategories);
       addCategoryTable(`5. ${t.reports.pdfIncomeBreakdown}`, allIncomeCategories);
 
-      addSection(`6. ${t.reports.pdfTopOutflows}`);
+      if (tagBreakdown.length > 0) {
+        addSection(`6. ${t.tags.analyticsByCategory}`);
+        autoTable(doc, {
+          ...tableOpts,
+          startY: y,
+          head: [["#", t.tags.title, t.reports.pdfCount, t.tags.analyticsExpense, t.tags.analyticsIncome]],
+          body: tagBreakdown.slice(0, 15).map((entry, i) => [
+            String(i + 1),
+            `#${entry.tag}`,
+            String(entry.count),
+            fmtAmt(entry.expense),
+            fmtAmt(entry.income),
+          ]),
+        });
+        y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+      }
+
+      addSection(`7. ${t.reports.pdfTopOutflows}`);
       autoTable(doc, {
         ...tableOpts,
         startY: y,
@@ -1502,7 +1544,7 @@ export function ReportsView({
         })),
       ];
       if (holdingRows.length > 0) {
-        addSection(`7. ${t.reports.pdfPortfolioHoldings}`);
+        addSection(`8. ${t.reports.pdfPortfolioHoldings}`);
         const totalH = holdingRows.reduce((s, r) => s + r.cost, 0);
         autoTable(doc, {
           ...tableOpts,
@@ -1555,6 +1597,15 @@ export function ReportsView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+            <Button
+              onClick={handleExportCSV}
+              size="sm"
+              variant="outline"
+              className="gap-1.5 cursor-pointer text-xs font-bold"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>{t.reports.csvExport}</span>
+            </Button>
             <Button
               onClick={handlePrint}
               size="sm"
@@ -1635,31 +1686,24 @@ export function ReportsView({
             </div>
 
             <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-              {/* Tag Dropdown Select Filter */}
+              {/* Filter tag — sama seperti halaman transaksi */}
               {availableTags.length > 0 && (
                 <div className="flex-1 sm:w-44 shrink-0">
-                  <Select
-                    value={selectedTag}
-                    onValueChange={(val) => {
-                      setSelectedTag(val);
+                  <TagMultiSelect
+                    tags={selectedTags}
+                    mode="any"
+                    options={availableTags.map((tag) => ({ value: tag, label: tag }))}
+                    prefix="#"
+                    onChange={(nextTags) => {
+                      setSelectedTags(nextTags);
                       setSelectedCategoryFilter(null);
                     }}
-                  >
-                    <SelectTrigger className="h-10 text-xs font-semibold bg-surface border-border rounded-xl px-3">
-                      <div className="flex items-center gap-1.5 truncate">
-                        <Hash className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
-                        <SelectValue placeholder={t.reports.allTags} />
-                      </div>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">{t.reports.allTags}</SelectItem>
-                      {availableTags.map((tag) => (
-                        <SelectItem key={tag} value={tag}>
-                          #{tag}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    label={t.transactions.tagLabel}
+                    anyLabel={t.tags.multiModeAny}
+                    allLabel={t.tags.multiModeAll}
+                    searchPlaceholder={t.tags.manageSearch}
+                    showMode={false}
+                  />
                 </div>
               )}
 
@@ -1708,16 +1752,16 @@ export function ReportsView({
           )}
 
           {/* Active Tag Pill Indicator */}
-          {selectedTag !== "all" && (
+          {selectedTags.length > 0 && (
             <div className="flex items-center gap-2 pt-0.5">
               <span className="text-[11px] text-foreground-secondary font-medium">
                 {t.reports.filteredByTag}
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary text-primary-foreground text-xs font-bold font-mono">
-                #{selectedTag}
+                {selectedTags.map((tag) => `#${tag}`).join(" / ")}
                 <button
                   type="button"
-                  onClick={() => setSelectedTag("all")}
+                  onClick={() => setSelectedTags([])}
                   className="hover:opacity-75 cursor-pointer ml-0.5"
                   title={t.reports.clearTagFilter}
                 >
@@ -2523,6 +2567,46 @@ export function ReportsView({
             )}
           </div>
         </div>
+
+        {/* Tag breakdown across categories */}
+        {tagBreakdown.length > 0 && (
+          <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-3 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                <Hash className="w-3.5 h-3.5 text-primary" />
+                {t.tags.analyticsByCategory}
+              </h3>
+              <Link
+                href="/tags"
+                className="text-[11px] font-bold text-primary hover:underline"
+              >
+                {t.tags.title}
+              </Link>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {tagBreakdown.slice(0, 12).map((entry) => (
+                <Link
+                  key={entry.tag}
+                  href={`/tags?tag=${encodeURIComponent(entry.tag)}`}
+                  className="rounded-lg border border-border p-2.5 hover:border-primary/40"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold text-foreground">#{entry.tag}</span>
+                    <span className="text-[10px] text-foreground-muted">
+                      {entry.count} {t.tags.analyticsTransactions}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] font-semibold text-danger">
+                    {t.tags.analyticsExpense}: {formatCurrency(entry.expense, displayCurrency)}
+                  </p>
+                  <p className="text-[11px] font-semibold text-success">
+                    {t.tags.analyticsIncome}: {formatCurrency(entry.income, displayCurrency)}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Drill-down Section when a Category is Selected */}
         {selectedCategoryFilter && (

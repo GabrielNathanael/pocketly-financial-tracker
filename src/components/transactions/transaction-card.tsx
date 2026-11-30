@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { EnrichedTransaction } from "@/types/database";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { formatCurrency } from "@/lib/utils/currency";
@@ -11,12 +12,22 @@ import { getCleanDescription } from "@/lib/utils/description";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
+import { buildTransactionTags } from "@/lib/tags/tag-utils";
 
 interface TransactionCardProps {
   transaction: EnrichedTransaction;
+  bulkMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (id: string) => void;
 }
 
-export function TransactionCard({ transaction }: TransactionCardProps) {
+export function TransactionCard({
+  transaction,
+  bulkMode = false,
+  selected = false,
+  onToggleSelect,
+}: TransactionCardProps) {
+  const router = useRouter();
   const { language, t } = useLanguage();
   const isPrivate = usePrivacyMode();
   const isIncome = transaction.type === "income";
@@ -24,21 +35,54 @@ export function TransactionCard({ transaction }: TransactionCardProps) {
   const acc = transaction.account;
   const cleanDesc = getCleanDescription(transaction.description);
 
-  const allTags = Array.from(
-    new Set([
-      ...(transaction.tags || []),
-      ...(transaction.description?.match(/#[a-zA-Z0-9_\-]+/g)?.map((t) => t.replace(/^#/, '').toLowerCase()) || []),
-    ])
-  )
+  const allTags = buildTransactionTags(transaction.description, transaction.tags ?? []);
 
   const formattedAmount = `${isIncome ? "+" : "-"}${formatCurrency(transaction.amount, transaction.currency)}`;
 
   return (
     <Link
       href={`/transactions/${transaction.id}`}
-      className="flex items-center justify-between p-3 sm:p-3.5 rounded-xl bg-surface border border-border hover:border-border-strong transition-colors cursor-pointer group"
+      aria-disabled={bulkMode}
+      onClick={(event) => {
+        if (!bulkMode) return;
+        // Mode bulk: kartu tidak boleh membuka detail, klik = pilih transaksi.
+        event.preventDefault();
+        onToggleSelect?.(transaction.id);
+      }}
+      className={cn(
+        "flex items-center justify-between p-3 sm:p-3.5 rounded-xl bg-surface border transition-colors cursor-pointer group",
+        bulkMode
+          ? selected
+            ? "border-primary bg-primary/5"
+            : "border-border hover:border-primary/40"
+          : "border-border hover:border-border-strong",
+      )}
     >
       <div className="flex items-center gap-3 min-w-0">
+        {bulkMode && (
+          <span
+            role="checkbox"
+            aria-checked={selected}
+            tabIndex={0}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onToggleSelect?.(transaction.id);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                onToggleSelect?.(transaction.id);
+              }
+            }}
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+              selected ? "border-primary bg-primary" : "border-border bg-surface"
+            }`}
+          >
+            {selected && <span className="text-[11px] font-bold text-primary-foreground">✓</span>}
+          </span>
+        )}
         <div className="w-8 h-8 rounded-lg bg-secondary border border-border text-foreground flex items-center justify-center shrink-0">
           <DynamicIcon name={cat?.icon || "Tag"} className="w-4 h-4" />
         </div>
@@ -64,7 +108,30 @@ export function TransactionCard({ transaction }: TransactionCardProps) {
               {allTags.slice(0, 3).map((tag) => (
                 <span
                   key={tag}
-                  className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-secondary border border-border text-foreground-secondary"
+                  {...(bulkMode
+                    ? {}
+                    : {
+                        role: "button",
+                        tabIndex: 0,
+                        onClick: (event: React.MouseEvent) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          router.push(`/tags?tag=${encodeURIComponent(tag)}`);
+                        },
+                        onKeyDown: (event: React.KeyboardEvent) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            router.push(`/tags?tag=${encodeURIComponent(tag)}`);
+                          }
+                        },
+                      })}
+                  className={cn(
+                    "text-[9px] font-bold px-1.5 py-0.5 rounded-md border",
+                    bulkMode
+                      ? "bg-secondary border-border text-foreground-secondary"
+                      : "cursor-pointer bg-primary/10 border-primary/20 text-primary hover:bg-primary/20",
+                  )}
                 >
                   #{tag}
                 </span>
