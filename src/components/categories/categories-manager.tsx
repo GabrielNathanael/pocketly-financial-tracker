@@ -51,7 +51,7 @@ export function CategoriesManager({ categories }: CategoriesManagerProps) {
 
       {/* Tab Switcher & Add Button */}
       <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex p-0.5 bg-surface-subtle rounded-lg border border-border shrink-0">
+        <div className="glass-soft inline-flex p-0.5 rounded-lg shrink-0">
           <button
             type="button"
             onClick={() => setTab('expense')}
@@ -100,16 +100,16 @@ export function CategoriesManager({ categories }: CategoriesManagerProps) {
             <button
               key={cat.id}
               onClick={() => handleEdit(cat)}
-              className="flex items-center gap-3 p-3 rounded-xl bg-surface border border-border hover:border-border-strong transition-colors cursor-pointer text-left group min-h-14.5"
+              className="glass flex items-center gap-3 p-3 rounded-xl transition-colors cursor-pointer text-left group min-h-14.5 hover:outline-1 hover:outline-border-strong"
             >
-              <div className="w-8 h-8 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
+              <div className="glass-soft w-8 h-8 rounded-lg text-foreground flex items-center justify-center shrink-0">
                 <DynamicIcon name={cat.icon} className="w-4 h-4" />
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="text-xs font-bold text-foreground line-clamp-2 leading-tight">
                   {formatCategoryName(cat.name, language)}
                 </span>
-                <span className="text-[10px] text-foreground-muted mt-0.5">
+                <span className="text-[10px] text-foreground-secondary mt-0.5">
                   {cat.is_default ? t.common.systemDefault : t.common.custom}
                 </span>
               </div>

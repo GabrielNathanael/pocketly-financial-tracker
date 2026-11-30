@@ -170,7 +170,7 @@ export function BottomSheet({
       {/* Sheet Container */}
       <div
         className={cn(
-          "relative w-full max-w-lg bg-surface border-t md:border border-border rounded-t-2xl md:rounded-xl shadow-2xl z-10 max-h-[88dvh] md:h-auto flex flex-col overflow-hidden will-change-transform",
+          "relative w-full max-w-lg glass-strong rounded-t-2xl md:rounded-xl z-10 max-h-[88dvh] md:h-auto flex flex-col overflow-hidden will-change-transform",
           !isDragging && !isEntering && "transition-transform duration-200 ease-out",
           isEntering && !isDragging && "bottom-sheet-enter",
           className,
@@ -210,7 +210,7 @@ export function BottomSheet({
           <button
             type="button"
             onClick={closeSheet}
-            className="p-1 text-foreground-muted hover:text-foreground rounded-md hover:bg-secondary transition-colors"
+            className="p-1 text-foreground-secondary hover:text-foreground rounded-md hover:glass-soft transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

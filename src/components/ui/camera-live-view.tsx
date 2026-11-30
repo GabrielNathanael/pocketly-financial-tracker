@@ -184,10 +184,10 @@ export function CameraLiveView({
   };
 
   const circleBtn =
-    "w-12 h-12 rounded-full bg-black/30 backdrop-blur-md border border-white/40 text-white flex items-center justify-center active:bg-black/50 transition-colors disabled:opacity-40";
+    "w-12 h-12 rounded-full bg-camera-scrim/30 backdrop-blur-md border border-camera-ink/40 text-camera-ink flex items-center justify-center active:bg-camera-scrim/50 transition-colors disabled:opacity-40";
 
   return createPortal(
-    <div className={cn("fixed inset-0 z-80 bg-black", className)}>
+    <div className={cn("fixed inset-0 z-80 bg-camera-scrim", className)}>
       {/* Live preview fills the whole screen */}
       <video
         ref={videoRef}
@@ -199,18 +199,18 @@ export function CameraLiveView({
 
       {isStarting && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <Loader2 className="h-7 w-7 animate-spin text-white" />
+          <Loader2 className="h-7 w-7 animate-spin text-camera-ink" />
         </div>
       )}
 
       {shownError && (
-        <div className="absolute inset-x-0 top-1/2 mx-auto w-[min(92%,26rem)] -translate-y-1/2 rounded-2xl bg-black/55 p-5 text-center backdrop-blur-md">
-          <p className="text-sm font-medium text-white">{shownError}</p>
+        <div className="absolute inset-x-0 top-1/2 mx-auto w-[min(92%,26rem)] -translate-y-1/2 rounded-2xl bg-camera-scrim/55 p-5 text-center backdrop-blur-md">
+          <p className="text-sm font-medium text-camera-ink">{shownError}</p>
           {onRetry && (
             <button
               type="button"
               onClick={onRetry}
-              className="mt-3 h-10 px-4 rounded-full border border-white/60 text-sm font-semibold text-white active:bg-white/15"
+              className="mt-3 h-10 px-4 rounded-full border border-camera-ink/60 text-sm font-semibold text-camera-ink active:bg-camera-ink/15"
             >
               {t.quickAdd.cameraTitle}
             </button>
@@ -260,9 +260,9 @@ export function CameraLiveView({
           disabled={isStarting || isCapturing || !!shownError}
           aria-label={t.quickAdd.capture}
           title={t.quickAdd.capture}
-          className="flex h-19 w-19 items-center justify-center rounded-full border-[5px] border-white bg-transparent active:scale-95 transition-transform disabled:opacity-40"
+          className="flex h-19 w-19 items-center justify-center rounded-full border-[5px] border-camera-ink bg-transparent active:scale-95 transition-transform disabled:opacity-40"
         >
-          <span className="flex h-14.5 w-14.5 items-center justify-center rounded-full bg-white">
+          <span className="flex h-14.5 w-14.5 items-center justify-center rounded-full bg-camera-ink">
             {isCapturing && (
               <Loader2 className="h-6 w-6 animate-spin text-foreground" />
             )}
@@ -277,7 +277,7 @@ export function CameraLiveView({
           className={cn(
             circleBtn,
             "w-14 h-14",
-            torchOn && "bg-white text-black border-white",
+            torchOn && "bg-camera-ink text-camera-void border-camera-ink",
             !torchAvailable && "opacity-0 pointer-events-none",
           )}
         >

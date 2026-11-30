@@ -87,7 +87,6 @@ export function DueCenterView({
       dueDate: rec.next_due_date,
       daysDiff,
       icon: rec.category?.icon || 'Repeat',
-      color: 'var(--token-muted-foreground)',
       link: `/recurring/${rec.id}`,
       ctaText: t.dueCenter.viewDetails,
       accountName: rec.account?.name,
@@ -137,7 +136,7 @@ export function DueCenterView({
       dueDate: goal.target_date,
       daysDiff,
       icon: goal.icon || 'Target',
-      color: goal.color || 'var(--token-info)',
+      color: goal.color,
       link: `/goals/${goal.id}`,
       ctaText: t.dueCenter.depositGoal,
       categoryName: goal.category?.name,
@@ -203,22 +202,22 @@ export function DueCenterView({
           </div>
           <span>{t.dueCenter.centerTitle}</span>
         </h1>
-        <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+        <p className="text-xs sm:text-sm text-foreground-secondary mt-1">
           {t.dueCenter.subtitle}
         </p>
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 sm:p-4 rounded-2xl bg-surface border border-border shadow-xs">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 sm:p-4 rounded-2xl glass-soft">
         {/* Search Bar */}
         <div className="relative flex-1 min-w-50">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-foreground-muted" />
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-foreground-secondary" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t.dueCenter.searchPlaceholder}
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-canvas dark:bg-surface-subtle border border-border text-xs font-medium text-foreground placeholder:text-foreground-muted focus:outline-none focus:border-border-strong transition-colors"
+            className="glass-soft w-full pl-9 pr-3.5 py-2 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
           />
         </div>
 
@@ -232,7 +231,7 @@ export function DueCenterView({
                 setFilterSource(val as "all" | "recurring" | "debt" | "goal")
               }
             >
-              <SelectTrigger className="px-3 py-2 rounded-xl bg-canvas dark:bg-surface-subtle text-xs font-semibold">
+              <SelectTrigger className="px-3 py-2 rounded-xl text-xs font-semibold">
                 <SelectValue placeholder={t.dueCenter.allSources} />
               </SelectTrigger>
               <SelectContent>
@@ -260,7 +259,7 @@ export function DueCenterView({
                 setFilterUrgency(val as "all" | "overdue" | "today" | "soon" | "later")
               }
             >
-              <SelectTrigger className="px-3 py-2 rounded-xl bg-canvas dark:bg-surface-subtle text-xs font-semibold">
+              <SelectTrigger className="px-3 py-2 rounded-xl text-xs font-semibold">
                 <SelectValue placeholder={t.dueCenter.allUrgencies} />
               </SelectTrigger>
               <SelectContent>
@@ -287,7 +286,7 @@ export function DueCenterView({
 
       {/* Main Schedule List */}
       {filteredItems.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-surface border border-border text-center flex flex-col items-center justify-center gap-3">
+        <div className="p-10 rounded-2xl glass-soft text-center flex flex-col items-center justify-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-success-muted text-success flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />
           </div>
@@ -295,7 +294,7 @@ export function DueCenterView({
             <h3 className="text-sm font-bold text-foreground">
               {t.dueCenter.allClear}
             </h3>
-            <p className="text-xs text-muted-foreground mt-1 max-w-md">
+            <p className="text-xs text-foreground-secondary mt-1 max-w-md">
               {t.dueCenter.noMatches}
             </p>
           </div>
@@ -311,20 +310,23 @@ export function DueCenterView({
               <div
                 key={item.id}
                 className={cn(
-                  'p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 shadow-2xs hover:shadow-sm',
+                  'p-4 rounded-2xl glass transition-all flex flex-col justify-between gap-3',
                   isOverdue
-                    ? 'bg-destructive-muted border-destructive/30'
+                    ? 'ring-1 ring-destructive/30'
                     : isToday
-                    ? 'bg-warning-muted border-warning/30'
-                    : 'bg-surface border-border'
+                    ? 'ring-1 ring-warning/30'
+                    : ''
                 )}
               >
                 {/* Header row */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-primary-foreground shrink-0 shadow-xs"
-                      style={{ backgroundColor: item.color || 'var(--token-info)' }}
+                      className={cn(
+                        'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs',
+                        item.color ? 'on-color-surface' : 'glass-soft text-foreground-secondary'
+                      )}
+                      style={item.color ? { backgroundColor: item.color } : undefined}
                     >
                       <DynamicIcon name={item.icon} className="w-5 h-5" />
                     </div>
@@ -335,7 +337,7 @@ export function DueCenterView({
                           {item.title}
                         </span>
                       </div>
-                      <span className="text-[11px] text-muted-foreground truncate mt-0.5">
+                      <span className="text-[11px] text-foreground-secondary truncate mt-0.5">
                         {item.subtitle}
                         {item.accountName && ` • ${item.accountName}`}
                       </span>
@@ -352,7 +354,7 @@ export function DueCenterView({
                         ? 'bg-warning text-warning-foreground'
                         : isUrgent
                         ? 'bg-info-muted text-info'
-                        : 'bg-muted dark:bg-accent text-muted-foreground'
+                        : 'glass-soft text-foreground-secondary'
                     )}
                   >
                     {isOverdue && <AlertTriangle className="w-3 h-3" />}
@@ -370,7 +372,7 @@ export function DueCenterView({
                 {/* Amount & Action Row */}
                 <div className="pt-3 border-t border-border flex items-center justify-between gap-3">
                   <div>
-                    <span className="text-[9px] uppercase font-bold text-foreground-muted block leading-none">
+                    <span className="text-[9px] uppercase font-bold text-foreground-secondary block leading-none">
                       {t.dueCenter.amountDue}
                     </span>
                     <span className="font-mono font-black text-sm sm:text-base text-foreground mt-0.5 block">
@@ -381,7 +383,7 @@ export function DueCenterView({
                   <div className="flex items-center gap-2 shrink-0">
                     <Link
                       href={item.link}
-                      className="px-3.5 py-1.5 rounded-xl bg-surface dark:bg-surface-subtle border border-border text-foreground text-xs font-bold hover:bg-surface-subtle dark:hover:bg-surface-muted active:scale-95 transition-all cursor-pointer flex items-center gap-1 shrink-0 shadow-2xs"
+                      className="px-3.5 py-1.5 rounded-xl glass-soft text-foreground text-xs font-bold active:scale-95 transition-all cursor-pointer flex items-center gap-1 shrink-0"
                     >
                       <span>{item.ctaText}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -392,7 +394,7 @@ export function DueCenterView({
                         type="button"
                         disabled={processingId === item.rawId}
                         onClick={() => handleQuickPayRecurring(item.rawId)}
-                        className="px-3.5 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
+                        className="px-3.5 py-1.5 rounded-xl gloss-strong hover:opacity-90 text-xs font-bold active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
                       >
                         {processingId === item.rawId ? (
                           <span>{t.dueCenter.processing}</span>

@@ -164,7 +164,7 @@ function BudgetForm({
       {/* Category Selector (if creating without predefined category) */}
       {!budget?.category && expenseCategories.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary dark:text-foreground-muted">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.common.category}
           </label>
           <Select value={categoryId} onValueChange={setCategoryId}>
@@ -187,7 +187,7 @@ function BudgetForm({
 
       {/* Currency Selector Pills */}
       <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary dark:text-foreground-muted">
+        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
           {t.common.currency}
         </label>
         <div className="grid grid-cols-3 gap-1.5">
@@ -199,8 +199,8 @@ function BudgetForm({
               className={cn(
                 'py-2 px-3 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer border text-center',
                 currency === cur
-                  ? 'bg-surface-inverse text-foreground-inverse border-transparent shadow-2xs'
-                  : 'bg-surface-subtle text-foreground-secondary dark:text-foreground-muted border-border hover:bg-surface-muted'
+                  ? 'gloss-strong border border-primary/20 shadow-2xs'
+                  : 'glass-soft text-foreground-secondary'
               )}
             >
               {cur}

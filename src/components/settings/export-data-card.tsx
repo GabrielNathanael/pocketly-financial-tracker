@@ -258,7 +258,7 @@ export function ExportDataCard() {
     }`;
 
   return (
-    <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col gap-4">
+    <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-4">
       {/* Header */}
       <div className="flex items-center gap-2.5">
         <div className="w-8 h-8 shrink-0 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center">
@@ -268,7 +268,7 @@ export function ExportDataCard() {
           <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
             {t.settings.exportTitle}
           </h3>
-          <p className="text-xs text-muted-foreground leading-relaxed">
+          <p className="text-xs text-foreground-secondary leading-relaxed">
             {t.settings.exportDesc}
           </p>
         </div>
@@ -277,7 +277,7 @@ export function ExportDataCard() {
       {/* Date Filter + Export Buttons */}
       <div className="flex flex-col gap-3 pt-3.5 border-t border-border">
         {/* Section label */}
-        <div className="flex items-center gap-1.5 text-muted-foreground">
+        <div className="flex items-center gap-1.5 text-foreground-secondary">
           <CalendarDays className="w-3.5 h-3.5 shrink-0" />
           <span className="text-[10px] font-bold uppercase tracking-wider">
             {t.settings.exportFilterLabel}
@@ -293,8 +293,8 @@ export function ExportDataCard() {
               onClick={() => setPreset(key)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                 preset === key
-                  ? "bg-primary text-primary-foreground font-bold"
-                  : "bg-surface-subtle text-muted-foreground border border-border hover:text-foreground"
+                  ? "gloss-strong font-bold"
+                  : "glass text-foreground-secondary hover:text-foreground hover:glass-strong"
               }`}
             >
               {label}
@@ -307,7 +307,7 @@ export function ExportDataCard() {
           <div className="flex flex-col gap-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.settings.exportCustomFrom}
                 </label>
                 <DatePicker
@@ -318,7 +318,7 @@ export function ExportDataCard() {
                 />
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.settings.exportCustomTo}
                 </label>
                 <DatePicker
@@ -374,7 +374,7 @@ export function ExportDataCard() {
 
         {/* Panel pilihan data — hanya muncul setelah CSV/JSON diklik */}
         {openFormat && (
-          <div className="flex flex-col gap-3 p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border">
+          <div className="flex flex-col gap-3 p-3 rounded-lg glass">
             <p className="text-xs font-bold text-foreground">
               {openFormat === "csv"
                 ? t.settings.exportChooseCSV
@@ -391,12 +391,12 @@ export function ExportDataCard() {
                     role="checkbox"
                     aria-checked={checked}
                     onClick={() => toggleSection(openFormat, key)}
-                    className="flex items-center gap-2.5 px-2 py-1.5 -mx-2 rounded-md text-left text-xs text-foreground hover:bg-surface-subtle transition-colors cursor-pointer"
+                    className="flex items-center gap-2.5 px-2 py-1.5 -mx-2 rounded-md text-left text-xs text-foreground hover:glass-soft transition-colors cursor-pointer"
                   >
                     <span
                       className={`w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors ${
                         checked
-                          ? "bg-primary border-primary text-primary-foreground"
+                          ? "gloss-strong"
                           : "border-border"
                       }`}
                     >
@@ -408,7 +408,7 @@ export function ExportDataCard() {
               })}
             </div>
 
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
+            <p className="text-[11px] text-foreground-secondary leading-relaxed">
               {t.settings.exportDateHint}
             </p>
 

@@ -191,7 +191,7 @@ function DebtPaymentEditForm({
 
       {/* Payment Date */}
       <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
           {t.debts.paymentDate}
         </label>
         <DatePicker value={paymentDate} onChange={setPaymentDate} />
@@ -200,7 +200,7 @@ function DebtPaymentEditForm({
       {/* Rekening Transaksi (Strict Currency Matched) */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.debts.selectLinkedAccount}
           </label>
           <span className="text-[10px] font-mono font-bold text-warning">
@@ -246,15 +246,15 @@ function DebtPaymentEditForm({
                   <SelectItem key={a.id} value={a.id}>
                     <div className="flex items-center justify-between gap-3 w-full">
                       <div className="flex items-center gap-2">
-                        <Wallet className="w-3.5 h-3.5 text-foreground-muted" />
+                        <Wallet className="w-3.5 h-3.5 text-foreground-secondary" />
                         <span>{a.name}</span>
                         {isDef && (
-                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-primary text-primary-foreground">
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded gloss-strong">
                             Default
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] font-mono font-bold text-muted-foreground tnum">
+                      <span className="text-[10px] font-mono font-bold text-foreground-secondary tnum">
                         {formatCurrency(a.current_balance, a.currency)}
                       </span>
                     </div>

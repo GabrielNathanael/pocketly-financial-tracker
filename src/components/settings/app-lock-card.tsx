@@ -68,7 +68,7 @@ export function AppLockCard({ userEmail }: AppLockCardProps) {
   };
 
   return (
-    <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
         <div className="w-9 h-9 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
           {isEnabled ? <ShieldCheck className="w-4 h-4" /> : <Fingerprint className="w-4 h-4" />}
@@ -83,13 +83,13 @@ export function AppLockCard({ userEmail }: AppLockCardProps) {
                 "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold border",
                 isEnabled
                   ? "bg-success-muted text-success border-success/30"
-                  : "bg-surface-subtle text-muted-foreground border-border",
+                  : "bg-surface-subtle text-foreground-secondary border-border",
               )}
             >
               {isEnabled ? t.settings.appLockEnabled : t.settings.appLockDisabled}
             </span>
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">
+          <p className="text-xs text-foreground-secondary mt-0.5">
             {t.settings.appLockDesc}
           </p>
           {support && !isSupported && (

@@ -16,14 +16,14 @@ export const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-surface border border-border text-foreground hover:bg-canvas dark:hover:bg-surface-subtle focus:outline-none focus:border-border-strong transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 w-full min-w-0 overflow-hidden [&>span]:truncate [&>span]:min-w-0 [&>span]:flex-1 text-left',
+      'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold glass text-foreground hover:glass-soft focus:outline-none focus:border-border-strong transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 w-full min-w-0 overflow-hidden [&>span]:truncate [&>span]:min-w-0 [&>span]:flex-1 text-left',
       className
     )}
     {...props}
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown className="w-3.5 h-3.5 text-foreground-muted shrink-0" />
+      <ChevronDown className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ))
@@ -37,7 +37,7 @@ export const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       className={cn(
-        'relative z-50 max-h-60 sm:max-h-72 min-w-32 overflow-hidden rounded-xl bg-surface border border-border text-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
+        'relative z-50 max-h-60 sm:max-h-72 min-w-32 overflow-hidden glass-strong rounded-xl text-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
         position === 'popper' &&
           'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
         className
@@ -45,7 +45,7 @@ export const SelectContent = React.forwardRef<
       position={position}
       {...props}
     >
-      <SelectPrimitive.ScrollUpButton className="flex items-center justify-center py-1 cursor-default bg-surface text-foreground-muted">
+      <SelectPrimitive.ScrollUpButton className="flex items-center justify-center py-1 cursor-default glass-soft text-foreground-secondary">
         <ChevronUp className="w-3.5 h-3.5" />
       </SelectPrimitive.ScrollUpButton>
       <SelectPrimitive.Viewport
@@ -57,7 +57,7 @@ export const SelectContent = React.forwardRef<
       >
         {children}
       </SelectPrimitive.Viewport>
-      <SelectPrimitive.ScrollDownButton className="flex items-center justify-center py-1 cursor-default bg-surface text-foreground-muted">
+      <SelectPrimitive.ScrollDownButton className="flex items-center justify-center py-1 cursor-default glass-soft text-foreground-secondary">
         <ChevronDown className="w-3.5 h-3.5" />
       </SelectPrimitive.ScrollDownButton>
     </SelectPrimitive.Content>
@@ -72,7 +72,7 @@ export const SelectLabel = React.forwardRef<
   <SelectPrimitive.Label
     ref={ref}
     className={cn(
-      'px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground select-none',
+      'px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary select-none',
       className
     )}
     {...props}
@@ -99,7 +99,7 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2.5 text-xs text-foreground outline-none hover:bg-secondary focus:bg-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-50 transition-colors',
+      'relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2.5 text-xs text-foreground outline-none hover:glass-soft focus:glass-soft data-[disabled]:pointer-events-none data-[disabled]:opacity-50 transition-colors',
       className
     )}
     {...props}

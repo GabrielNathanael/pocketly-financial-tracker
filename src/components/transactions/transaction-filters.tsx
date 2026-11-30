@@ -141,14 +141,14 @@ export function TransactionFilters({
   };
 
   return (
-    <div className="flex flex-col gap-2 p-3 sm:p-4 rounded-xl bg-surface border border-border shadow-2xs">
+    <div className="glass-soft flex flex-col gap-2 p-3 sm:p-4 rounded-xl">
       {/* Row 1: Search Bar & Advanced Filter Toggle */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1 min-w-0">
           {isPending ? (
             <Loader2 className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-info animate-spin pointer-events-none" />
           ) : (
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
           )}
           <input
             type="text"
@@ -162,7 +162,7 @@ export function TransactionFilters({
               return () => clearTimeout(timer);
             }}
             className={cn(
-              "w-full pl-8.5 pr-3 py-1.5 sm:py-2 text-xs bg-canvas dark:bg-surface-subtle border border-border rounded-lg text-foreground placeholder:text-foreground-muted focus:outline-none focus:border-primary transition-all",
+              "glass-soft w-full pl-8.5 pr-3 py-1.5 sm:py-2 text-xs rounded-lg text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-primary transition-all",
               isPending && "bg-info-muted/40 border-info/30"
             )}
           />
@@ -174,8 +174,8 @@ export function TransactionFilters({
           className={cn(
             "p-1.5 sm:p-2 rounded-lg border transition-colors shrink-0 flex items-center justify-center cursor-pointer",
             hasAdvancedFilters || isOpen
-              ? "bg-primary text-primary-foreground border-transparent"
-              : "bg-secondary text-foreground-secondary border-border hover:bg-secondary-hover",
+              ? "gloss-strong border border-primary/20"
+              : "glass-soft text-foreground-secondary hover:text-foreground",
           )}
           title={t.common.filter}
         >
@@ -193,8 +193,8 @@ export function TransactionFilters({
             className={cn(
               "px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-md text-[11px] font-semibold transition-colors shrink-0 cursor-pointer border",
               currentType === "all"
-                ? "bg-primary text-primary-foreground border-transparent"
-                : "bg-surface text-foreground-secondary border-border hover:bg-secondary",
+                ? "gloss-strong border border-primary/20"
+                : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
             {t.common.all}
@@ -207,7 +207,7 @@ export function TransactionFilters({
               "px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md text-[11px] font-semibold transition-colors shrink-0 cursor-pointer border inline-flex items-center gap-1",
               currentType === "expense"
                 ? "bg-destructive text-destructive-foreground border-transparent"
-                : "bg-surface text-foreground-secondary border-border hover:bg-surface-hover",
+                : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
             <ArrowDownRight className="w-3 h-3 stroke-[2.5]" />
@@ -223,7 +223,7 @@ export function TransactionFilters({
               "px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md text-[11px] font-semibold transition-colors shrink-0 cursor-pointer border inline-flex items-center gap-1",
               currentType === "income"
                 ? "bg-success text-success-foreground border-transparent"
-                : "bg-surface text-foreground-secondary border-border hover:bg-surface-hover",
+                : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
             <ArrowUpRight className="w-3 h-3 stroke-[2.5]" />
@@ -244,8 +244,8 @@ export function TransactionFilters({
             className={cn(
               "inline-flex h-7.5 sm:h-8 w-7.5 sm:w-8 items-center justify-center rounded-md border transition-colors cursor-pointer",
               bulkMode
-                ? "bg-primary text-primary-foreground border-transparent"
-                : "bg-surface text-foreground-secondary border-border hover:bg-secondary",
+                ? "gloss-strong border border-primary/20"
+                : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
             {bulkMode ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}

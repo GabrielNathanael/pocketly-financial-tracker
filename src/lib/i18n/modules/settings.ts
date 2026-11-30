@@ -10,7 +10,7 @@ export const settings = {
       primaryCurrencyDesc:
         "Mata uang acuan untuk total saldo dashboard & ringkasan kekayaan bersih",
       themeTitle: "Tema Tampilan Antarmuka",
-      themeDesc: "Pilihan kontras warna mode terang dan gelap",
+      themeDesc: "Tema Celestial pastel dengan mode terang dan gelap",
       languageTitle: "Pilihan Bahasa",
       languageDesc: "Pilih antarmuka Bahasa Indonesia atau English",
       exchangeRateTitle: "Kurs Valuta Asing",
@@ -109,7 +109,7 @@ export const settings = {
       primaryCurrencyDesc:
         "Base currency used to calculate dashboard total net worth & cashflow analytics",
       themeTitle: "Interface Theme",
-      themeDesc: "Flat monochrome light and dark contrast modes",
+      themeDesc: "Celestial pastel theme with light and dark modes",
       languageTitle: "Language Selection",
       languageDesc: "Choose between English or Bahasa Indonesia",
       exchangeRateTitle: "Currency Exchange Rates",

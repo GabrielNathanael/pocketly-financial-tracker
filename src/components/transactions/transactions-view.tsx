@@ -67,6 +67,13 @@ export function TransactionsView({
     },
     {},
   )
+  const currencyEntries = Object.entries(totalsByCurrency)
+  const totalGridColsClass =
+    currencyEntries.length <= 1
+      ? 'grid-cols-1'
+      : currencyEntries.length === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
   const selectedCategory = categories.find((c) => c.id === bulkCategoryId)
   const compatibleCount = selectedCategory
     ? selectedTransactions.filter((tx) => tx.type === selectedCategory.type).length
@@ -147,9 +154,9 @@ export function TransactionsView({
 
       {/* Active filter summary pill */}
       {(activeTag && activeTag !== 'all') || activeTags.length > 0 || activeCategories.length > 0 ? (
-        <div className="p-3.5 rounded-xl bg-primary text-primary-foreground flex items-center justify-between shadow-xs">
+        <div className="p-3.5 rounded-xl gloss-strong flex items-center justify-between shadow-xs">
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-primary-foreground/15">
+            <div className="p-1.5 rounded-lg glass-soft">
               <Hash className="w-4 h-4" />
             </div>
             <div>
@@ -180,9 +187,9 @@ export function TransactionsView({
 
       {/* Bulk toolbar hanya muncul saat aktif; toggle-nya ada di bar filter (ikon saja) */}
       {bulkMode && (
-        <div className="sticky top-2 z-20 flex flex-col gap-2.5 rounded-xl border border-border bg-surface/95 p-3 shadow-sm backdrop-blur-sm">
+        <div className="glass sticky top-2 z-20 flex flex-col gap-2.5 rounded-xl p-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span className="text-xs text-foreground-muted">
+            <span className="text-xs text-foreground-secondary">
               {t.tags.bulkSelected.replace('{count}', String(selectedIds.length))}
             </span>
             <button
@@ -209,8 +216,8 @@ export function TransactionsView({
                 onClick={() => setShowTotal(!showTotal)}
                 className={`ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors ${
                   showTotal
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-surface text-foreground-secondary hover:bg-secondary'
+                    ? 'gloss-strong border border-primary/20'
+                    : 'border-border glass-soft text-foreground-secondary hover:glass-strong'
                 }`}
               >
                 <Calculator className="h-3.5 w-3.5" />
@@ -221,38 +228,38 @@ export function TransactionsView({
           <div className="flex flex-col gap-3">
             {/* Total tampil hanya kalau lu minta — nggak langsung muncul */}
             {showTotal && (
-              <div className="rounded-lg border border-border bg-canvas p-2.5">
+              <div className="glass-soft rounded-lg p-2.5">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                     {t.tags.bulkTotal}
                   </span>
-                  <span className="text-[10px] text-foreground-muted">
+                  <span className="text-[10px] text-foreground-secondary">
                     {selectedIds.length} {t.tags.analyticsTransactions}
                   </span>
                 </div>
                 {selectedIds.length === 0 ? (
-                  <div className="flex items-center gap-2 rounded-md border border-dashed border-border bg-surface px-3 py-3 text-xs text-foreground-muted">
+                  <div className="flex items-center gap-2 rounded-md border border-dashed border-border glass-soft px-3 py-3 text-xs text-foreground-secondary">
                     <Calculator className="h-4 w-4 shrink-0" />
                     {t.tags.bulkTotalEmpty}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {Object.entries(totalsByCurrency).map(([currency, totals]) => {
+                  <div className={`grid gap-2 ${totalGridColsClass}`}>
+                    {currencyEntries.map(([currency, totals]) => {
                       const net = totals.income - totals.expense
                       return (
                         <div
                           key={currency}
-                          className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-surface px-2.5 py-2"
+                          className="glass-soft flex min-w-0 items-center justify-between gap-2 rounded-md px-2.5 py-2"
                         >
                           <div className="min-w-0">
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                               {currency}
                             </p>
-                            <p className="truncate text-[10px] text-foreground-muted">
+                            <p className="truncate text-[10px] text-foreground-secondary">
                               +{formatCurrency(totals.income, currency, { compact: true })} · -{formatCurrency(totals.expense, currency, { compact: true })}
                             </p>
                           </div>
-                          <p className={`shrink-0 text-sm font-bold tnum ${net >= 0 ? 'text-success' : 'text-danger'}`}>
+                          <p className={`shrink-0 text-sm font-bold tnum ${net >= 0 ? 'text-success' : 'text-destructive'}`}>
                             {formatCurrency(net, currency)}
                           </p>
                         </div>
@@ -317,24 +324,24 @@ export function TransactionsView({
         <div className="flex flex-col gap-4 p-5">
           {pendingAction === 'tags' && (
             <>
-              <div className="flex gap-1 rounded-lg bg-secondary p-0.5">
+              <div className="glass-soft flex gap-1 rounded-lg p-0.5">
                 <button
                   type="button"
                   onClick={() => setBulkTagMode('add')}
-                  className={`flex-1 rounded-md px-2 py-1.5 text-xs font-bold ${bulkTagMode === 'add' ? 'bg-surface text-foreground' : 'text-foreground-muted'}`}
+                  className={`flex-1 rounded-md px-2 py-1.5 text-xs font-bold ${bulkTagMode === 'add' ? 'glass text-foreground' : 'text-foreground-secondary'}`}
                 >
                   {t.tags.bulkAddToSelected}
                 </button>
                 <button
                   type="button"
                   onClick={() => setBulkTagMode('remove')}
-                  className={`flex-1 rounded-md px-2 py-1.5 text-xs font-bold ${bulkTagMode === 'remove' ? 'bg-surface text-foreground' : 'text-foreground-muted'}`}
+                  className={`flex-1 rounded-md px-2 py-1.5 text-xs font-bold ${bulkTagMode === 'remove' ? 'glass text-foreground' : 'text-foreground-secondary'}`}
                 >
                   {t.tags.bulkRemoveFromSelected}
                 </button>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.tags.bulkTagsToApply}
                 </span>
                 <TagInput
@@ -344,7 +351,7 @@ export function TransactionsView({
                   placeholder={t.tags.bulkTagPlaceholder}
                   suggestionsLabel={t.tags.manageSearch}
                 />
-                <span className="text-[10px] text-foreground-muted">
+                <span className="text-[10px] text-foreground-secondary">
                   {t.tags.bulkTagHint}
                 </span>
               </div>
@@ -383,7 +390,7 @@ export function TransactionsView({
               <p className="text-sm text-foreground-secondary">
                 {t.tags.bulkDeletePreview.replace('{count}', String(selectedIds.length))}
               </p>
-              <div className="rounded-lg border border-border bg-canvas p-3 text-xs">
+              <div className="glass-soft rounded-lg p-3 text-xs">
                 {Object.entries(totalsByCurrency).map(([currency, totals]) => (
                   <p key={currency} className="font-bold text-foreground">
                     {currency}: {formatCurrency(totals.income - totals.expense, currency)}

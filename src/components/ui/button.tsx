@@ -16,17 +16,17 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
     const variants = {
       primary:
-        'bg-primary hover:bg-primary-hover text-primary-foreground border border-transparent shadow-none',
+        'gloss-strong hover:brightness-105',
       secondary:
         'bg-secondary hover:bg-secondary-hover text-secondary-foreground border border-border',
       outline:
-        'border border-border hover:bg-canvas bg-surface text-foreground',
+        'glass hover:glass-strong text-foreground',
       danger:
         'bg-destructive hover:bg-destructive-hover text-destructive-foreground border border-transparent',
       ghost:
-        'text-foreground-secondary hover:text-foreground hover:bg-secondary',
+        'text-foreground-secondary hover:text-foreground hover:glass-soft',
       flat:
-        'bg-primary/5 hover:bg-primary/10 text-foreground dark:bg-primary/10 dark:hover:bg-primary/15',
+        'glass-soft text-foreground hover:glass',
     }
 
     const sizes = {

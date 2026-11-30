@@ -43,7 +43,7 @@ export function SingleTransactionAuditView({
       </div>
 
       {logs.length === 0 ? (
-        <div className="p-8 text-center bg-surface border border-border rounded-xl text-foreground-muted text-xs">
+        <div className="glass p-8 text-center rounded-xl text-foreground-secondary text-xs">
           {t.transactions.auditEmpty}
         </div>
       ) : (
@@ -54,7 +54,7 @@ export function SingleTransactionAuditView({
             return (
               <div
                 key={log.id}
-                className="p-4 rounded-xl bg-surface border border-border flex flex-col gap-2.5"
+                className="glass p-4 rounded-xl flex flex-col gap-2.5"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -78,7 +78,7 @@ export function SingleTransactionAuditView({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1 text-[10px] font-mono text-foreground-muted">
+                  <div className="flex items-center gap-1 text-[10px] font-mono text-foreground-secondary">
                     <Clock className="w-3 h-3" />
                     <span>{formatDate(log.changed_at, 'd MMM yyyy, HH:mm:ss', language)}</span>
                   </div>
@@ -90,7 +90,7 @@ export function SingleTransactionAuditView({
 
                 {/* Humanized Diff Changes */}
                 {h.changes.length > 0 && (
-                  <div className="p-2.5 rounded-lg bg-canvas dark:bg-surface-subtle border border-border flex flex-col gap-1 text-xs">
+                  <div className="glass-soft p-2.5 rounded-lg flex flex-col gap-1 text-xs">
                     {h.changes.map((c, idx) =>
                       c.items ? (
                         <div key={idx} className="flex flex-col gap-1.5 text-[11px]">
@@ -99,7 +99,7 @@ export function SingleTransactionAuditView({
                           </span>
                           {c.itemsFrom && c.itemsFrom.length > 0 && (
                             <>
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                                 {t.transactions.fromLabel}
                               </span>
                               <AuditItemsList
@@ -108,7 +108,7 @@ export function SingleTransactionAuditView({
                                 muted
                               />
                               {c.items.length > 0 && (
-                                <span className="mt-2 border-t border-border pt-2 text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                                <span className="mt-2 border-t border-border pt-2 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                                   {t.transactions.toLabel}
                                 </span>
                               )}
@@ -120,7 +120,7 @@ export function SingleTransactionAuditView({
                               currency={c.currency || "IDR"}
                             />
                           ) : (
-                            <span className="font-mono text-foreground-muted">
+                            <span className="font-mono text-foreground-secondary">
                               {c.to}
                             </span>
                           )}
@@ -134,7 +134,7 @@ export function SingleTransactionAuditView({
                             {c.from && (
                               <>
                                 <span className="text-destructive line-through">{c.from}</span>
-                                <ArrowRight className="w-3 h-3 text-foreground-muted" />
+                                <ArrowRight className="w-3 h-3 text-foreground-secondary" />
                               </>
                             )}
                             {c.to && (

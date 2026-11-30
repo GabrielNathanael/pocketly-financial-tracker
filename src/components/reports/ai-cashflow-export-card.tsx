@@ -131,17 +131,17 @@ export function AiCashflowExportCard() {
   ];
 
   return (
-    <div className="p-3 sm:p-5 rounded-xl bg-surface border border-border flex flex-col gap-3 sm:gap-4">
+    <div className="glass p-3 sm:p-5 rounded-xl flex flex-col gap-3 sm:gap-4">
       <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <div className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center">
+          <div className="glass-soft w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-lg text-foreground flex items-center justify-center">
             <Bot className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
           <div className="min-w-0">
             <h3 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-foreground leading-tight">
               {t.reports.aiExportTitle || "AI Cashflow Export"}
             </h3>
-            <p className="text-[11px] sm:text-xs text-muted-foreground leading-snug sm:leading-relaxed mt-0.5">
+            <p className="text-[11px] sm:text-xs text-foreground-secondary leading-snug sm:leading-relaxed mt-0.5">
               {t.reports.aiExportDesc ||
                 "Generate a markdown summary and raw data files for AI analysis."}
             </p>
@@ -164,7 +164,7 @@ export function AiCashflowExportCard() {
         <div className="flex flex-col gap-3 sm:gap-4 pt-3 border-t border-border">
           {/* Period */}
           <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-1.5 text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-foreground-secondary">
               <CalendarDays className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[10px] font-bold uppercase tracking-wider">
                 {t.reports.aiExportPresetLabel || "Period"}
@@ -180,7 +180,7 @@ export function AiCashflowExportCard() {
                     "px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all cursor-pointer whitespace-nowrap",
                     preset === key
                       ? "bg-primary text-primary-foreground font-bold"
-                      : "bg-surface-subtle text-muted-foreground border border-border hover:text-foreground",
+                      : "glass-soft text-foreground-secondary hover:text-foreground",
                   )}
                 >
                   {label}
@@ -192,7 +192,7 @@ export function AiCashflowExportCard() {
               <div className="flex flex-col gap-2">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div className="flex flex-col gap-1">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                       {t.reports.aiExportFrom || t.settings.exportCustomFrom}
                     </label>
                     <DatePicker
@@ -203,7 +203,7 @@ export function AiCashflowExportCard() {
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                       {t.reports.aiExportTo || t.settings.exportCustomTo}
                     </label>
                     <DatePicker
@@ -225,7 +225,7 @@ export function AiCashflowExportCard() {
 
           {/* Files */}
           <div className="flex flex-col gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.reports.aiExportFiles || "Files"}
             </span>
             <div className="flex flex-col gap-1">
@@ -340,7 +340,7 @@ export function AiCashflowExportCard() {
 
           {/* Metrics */}
           <div className="flex flex-col gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.reports.aiExportMetrics || "Content & Metrics"}
             </span>
             <div className="flex flex-col gap-1">
@@ -378,7 +378,7 @@ export function AiCashflowExportCard() {
           </div>
 
           {t.reports.aiExportNote ? (
-            <p className="text-[10px] sm:text-[11px] text-muted-foreground leading-snug sm:leading-relaxed">
+            <p className="text-[10px] sm:text-[11px] text-foreground-secondary leading-snug sm:leading-relaxed">
               {t.reports.aiExportNote}
             </p>
           ) : null}

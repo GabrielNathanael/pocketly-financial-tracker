@@ -27,7 +27,7 @@ interface Props {
 type ActionKind = "rename" | "merge" | "remove" | null;
 
 const inputClass =
-  "w-full rounded-xl border border-border bg-canvas px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30";
+  "glass-soft w-full rounded-xl px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30";
 
 export function TagManagePanel({ stats, allTags }: Props) {
   const router = useRouter();
@@ -105,14 +105,14 @@ export function TagManagePanel({ stats, allTags }: Props) {
     <div className="flex flex-col gap-4">
       <div>
         <h2 className="text-base font-bold text-foreground">{t.tags.manageTitle}</h2>
-        <p className="mt-1 text-xs text-foreground-muted">{t.tags.manageSubtitle}</p>
+        <p className="mt-1 text-xs text-foreground-secondary">{t.tags.manageSubtitle}</p>
       </div>
 
-      <div className="rounded-xl border border-border bg-surface p-4">
+      <div className="glass rounded-xl p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-foreground">{t.tags.manageBackfill}</p>
-            <p className="mt-1 text-xs text-foreground-muted">{t.tags.manageBackfillHint}</p>
+            <p className="mt-1 text-xs text-foreground-secondary">{t.tags.manageBackfillHint}</p>
           </div>
           <Button variant="outline" size="sm" onClick={handleBackfill} isLoading={isBusy}>
             <WandSparkles className="mr-1.5 h-4 w-4" />
@@ -128,7 +128,7 @@ export function TagManagePanel({ stats, allTags }: Props) {
       />
 
       {filtered.length === 0 && (
-        <Card className="p-6 text-center text-sm text-foreground-muted">
+        <Card className="p-6 text-center text-sm text-foreground-secondary">
           {t.tags.manageNoTags}
         </Card>
       )}
@@ -141,7 +141,7 @@ export function TagManagePanel({ stats, allTags }: Props) {
                 <Hash className="h-3.5 w-3.5 text-primary" />
                 #{stat.tag}
               </div>
-              <p className="mt-0.5 text-[11px] text-foreground-muted">
+              <p className="mt-0.5 text-[11px] text-foreground-secondary">
                 {t.tags.manageTransactions.replace("{count}", String(stat.count))}
               </p>
             </div>
@@ -150,7 +150,7 @@ export function TagManagePanel({ stats, allTags }: Props) {
                 type="button"
                 aria-label={t.tags.manageRename}
                 onClick={() => open("rename", stat.tag)}
-                className="rounded-lg p-2 text-foreground-muted hover:bg-secondary hover:text-foreground"
+                className="rounded-lg p-2 text-foreground-secondary hover:glass-soft hover:text-foreground"
               >
                 <Pencil className="h-4 w-4" />
               </button>
@@ -158,7 +158,7 @@ export function TagManagePanel({ stats, allTags }: Props) {
                 type="button"
                 aria-label={t.tags.manageMerge}
                 onClick={() => open("merge", stat.tag)}
-                className="rounded-lg p-2 text-foreground-muted hover:bg-secondary hover:text-foreground"
+                className="rounded-lg p-2 text-foreground-secondary hover:glass-soft hover:text-foreground"
               >
                 <Merge className="h-4 w-4" />
               </button>
@@ -166,7 +166,7 @@ export function TagManagePanel({ stats, allTags }: Props) {
                 type="button"
                 aria-label={t.tags.manageRemove}
                 onClick={() => open("remove", stat.tag)}
-                className="rounded-lg p-2 text-foreground-muted hover:bg-danger/10 hover:text-danger"
+                className="rounded-lg p-2 text-foreground-secondary hover:bg-destructive/10 hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -223,7 +223,7 @@ export function TagManagePanel({ stats, allTags }: Props) {
             </>
           )}
           {action === "remove" && (
-            <p className="text-sm text-foreground-muted">#{selected}</p>
+            <p className="text-sm text-foreground-secondary">#{selected}</p>
           )}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setAction(null)}>

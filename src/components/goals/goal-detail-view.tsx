@@ -112,7 +112,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/goals"
-            className="p-2 rounded-xl bg-surface border border-border text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors shrink-0"
+            className="p-2 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0"
             aria-label={t.common.back}
             title={t.common.back}
           >
@@ -129,7 +129,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
         </div>
         <Link
           href={`/goals/${goal.id}/history`}
-          className="h-9 w-9 p-2 rounded-xl bg-surface border border-border text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors shrink-0 flex items-center justify-center"
+          className="h-9 w-9 p-2 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0 flex items-center justify-center"
           aria-label={t.goals.viewFullHistory}
           title={t.goals.viewFullHistory}
         >
@@ -138,12 +138,15 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
       </div>
 
       {/* Hero */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-canvas dark:bg-surface-subtle border border-border flex flex-col gap-4">
+      <div className="p-4 sm:p-5 rounded-2xl glass-strong flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs"
-              style={{ backgroundColor: goal.color || '#0D9488' }}
+              className={cn(
+                'w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-xs',
+                goal.color ? 'on-color-surface' : 'glass-soft text-foreground-secondary'
+              )}
+              style={goal.color ? { backgroundColor: goal.color } : undefined}
             >
               <DynamicIcon name={goal.icon || 'Target'} className="w-6 h-6" />
             </div>
@@ -204,7 +207,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
 
       {/* Target / Schedule info */}
       <div className="flex flex-col gap-2.5">
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.goals.remainingNeededLabel}
           </span>
@@ -213,7 +216,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
           </span>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.goals.targetDateDetailLabel}
           </span>
@@ -225,7 +228,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
           </div>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.goals.estMonthlySavingLabel}
           </span>
@@ -241,10 +244,10 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
         {!isCompleted && goal.target_date && (
           <div
             className={cn(
-              'p-2 rounded-lg text-xs leading-relaxed flex items-center gap-2 border',
+              'p-2 rounded-lg text-xs leading-relaxed flex items-center gap-2 glass-soft',
               daysUntil < 0
-                ? 'bg-destructive-muted text-destructive border-destructive/20'
-                : 'bg-warning-muted text-warning border-warning/30',
+                ? 'text-destructive'
+                : 'text-warning',
             )}
           >
             {daysUntil < 0 ? <Trophy className="w-3.5 h-3.5 shrink-0" /> : <Target className="w-3.5 h-3.5 shrink-0" />}
@@ -263,7 +266,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
           size="sm"
           disabled={busy !== null}
           onClick={() => setDepositOpen(true)}
-          className="w-full h-10 py-0 cursor-pointer text-xs font-bold bg-primary text-primary-foreground rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
+          className="w-full h-10 py-0 cursor-pointer text-xs font-bold !gloss-strong rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
         >
           <Coins className="w-4 h-4" />
           {t.goals.depositWithdrawBtn}

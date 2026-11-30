@@ -41,7 +41,7 @@ export function DiceAvatar({
   return (
     <span
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary",
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full glass-soft",
         SIZE_CLASS[size],
         ring && "ring-2 ring-offset-1 ring-offset-surface",
         className,
@@ -52,7 +52,7 @@ export function DiceAvatar({
         // SVG dihasilkan DiceBear dari style + seed (tanpa input pengguna di dalamnya).
         <span className="h-full w-full" dangerouslySetInnerHTML={{ __html: svg }} />
       ) : (
-        <span className="text-[10px] font-bold text-muted-foreground">
+        <span className="text-[10px] font-bold text-foreground-secondary">
           {(name || "?").trim().slice(0, 1).toUpperCase()}
         </span>
       )}

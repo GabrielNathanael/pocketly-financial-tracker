@@ -65,7 +65,7 @@ export function Modal({
       {/* Modal Box */}
       <div
         className={cn(
-          'relative w-full bg-surface border border-border rounded-xl shadow-2xl z-10 overflow-hidden flex flex-col max-h-[90vh]',
+          'relative w-full glass-strong rounded-xl z-10 overflow-hidden flex flex-col max-h-[90vh]',
           maxWidths[maxWidth],
           className
         )}
@@ -79,14 +79,14 @@ export function Modal({
                 </h3>
               )}
               {description && (
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <p className="text-xs text-foreground-secondary mt-0.5">
                   {description}
                 </p>
               )}
             </div>
             <button
               onClick={onClose}
-              className="text-foreground-muted hover:text-foreground p-1 rounded-md hover:bg-secondary transition-colors"
+              className="text-foreground-secondary hover:text-foreground p-1 rounded-md hover:glass-soft transition-colors"
             >
               <X className="w-4 h-4" />
             </button>

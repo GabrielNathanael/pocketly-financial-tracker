@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useRef, useCallback } from "react";
+import React, { useState, useMemo, useRef, useCallback, useId } from "react";
 import Link from "next/link";
 import { EnrichedTransaction, Account, Category } from "@/types/database";
 import {
@@ -82,19 +82,23 @@ interface ReportsViewProps {
 
 type PeriodType = "this_month" | "last_month" | "this_year" | "custom";
 
-// Palette for Category Donut Chart
+// Celestial palette for Category Donut Chart (pastel iridescent hues)
 const DONUT_COLORS = [
-  "var(--token-primary)",
-  "var(--token-success)",
-  "var(--token-destructive)",
-  "var(--token-warning)",
-  "var(--token-info)",
-  "var(--token-foreground-secondary)",
-  "var(--token-accent)",
-  "var(--token-muted-foreground)",
-  "var(--token-foreground-muted)",
-  "var(--token-primary)",
+  "var(--token-chart-1)",
+  "var(--token-chart-2)",
+  "var(--token-chart-3)",
+  "var(--token-chart-4)",
+  "var(--token-chart-5)",
 ];
+
+// Each slice blends into the next celestial hue for an iridescent arc.
+const CELESTIAL_NEXT_HUE: Record<string, string> = {
+  "var(--token-chart-1)": "var(--token-chart-2)",
+  "var(--token-chart-2)": "var(--token-chart-3)",
+  "var(--token-chart-3)": "var(--token-chart-4)",
+  "var(--token-chart-4)": "var(--token-chart-5)",
+  "var(--token-chart-5)": "var(--token-chart-1)",
+};
 
 export function ReportsView({
   transactions,
@@ -108,6 +112,8 @@ export function ReportsView({
   const { t, language } = useLanguage();
   const displayCurrency = usePreferredCurrency();
   const isPrivate = usePrivacyMode();
+  // Stable per-instance prefix keeps SVG gradient IDs collision-free.
+  const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const dateFnsLocale = language === "id" ? idLocale : enUS;
 
   const [period, setPeriod] = useState<PeriodType>("this_month");
@@ -992,11 +998,11 @@ export function ReportsView({
 
     const getStyles = () => ({
       containerClassName:
-        "bg-surface-subtle border-border",
+        "glass-soft",
       iconBoxClassName:
-        "bg-surface text-foreground border border-border",
+        "glass-soft text-foreground",
       badgeClassName:
-        "bg-surface text-foreground border border-border",
+        "glass-soft text-foreground",
     });
 
     // 1. Savings Rate / Buffer Health Evaluation
@@ -1622,7 +1628,7 @@ export function ReportsView({
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
             {/* Period Segmented Controls */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 p-1 bg-muted rounded-xl border border-border gap-1 flex-1">
+            <div className="glass-soft grid grid-cols-2 sm:grid-cols-4 p-1 rounded-xl gap-1 flex-1">
               <button
                 type="button"
                 onClick={() => {
@@ -1632,7 +1638,7 @@ export function ReportsView({
                 className={cn(
                   "py-2 px-3 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
                   period === "this_month"
-                    ? "bg-surface text-foreground shadow-xs"
+                    ? "glass text-foreground"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -1647,7 +1653,7 @@ export function ReportsView({
                 className={cn(
                   "py-2 px-3 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
                   period === "last_month"
-                    ? "bg-surface text-foreground shadow-xs"
+                    ? "glass text-foreground"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -1662,7 +1668,7 @@ export function ReportsView({
                 className={cn(
                   "py-2 px-3 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
                   period === "this_year"
-                    ? "bg-surface text-foreground shadow-xs"
+                    ? "glass text-foreground"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -1677,7 +1683,7 @@ export function ReportsView({
                 className={cn(
                   "py-2 px-3 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
                   period === "custom"
-                    ? "bg-surface text-foreground shadow-xs"
+                    ? "glass text-foreground"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -1720,7 +1726,7 @@ export function ReportsView({
                   availableTags.length === 0 ? "w-full sm:w-auto" : "",
                   excludedCategoryIds.length > 0
                     ? "bg-warning-muted border-warning/40 text-warning font-bold"
-                    : "bg-surface border-border text-foreground",
+                    : "glass-soft text-foreground",
                 )}
                 title={t.reports.excludeCategoriesTitle}
               >
@@ -1737,7 +1743,7 @@ export function ReportsView({
 
           {/* Custom Range Picker */}
           {period === "custom" && (
-            <div className="p-3.5 rounded-xl bg-surface border border-border flex items-center justify-between gap-3">
+            <div className="glass-soft p-3.5 rounded-xl flex items-center justify-between gap-3">
               <span className="text-xs font-semibold text-foreground-secondary flex items-center gap-1.5 shrink-0">
                 <Calendar className="w-3.5 h-3.5" />
                 <span>{t.reports.periodLabel}:</span>
@@ -1820,7 +1826,7 @@ export function ReportsView({
         {/* Financial Health Scorecard (4 Responsive Cards) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Card 1: Savings Rate */}
-          <div className="p-4 rounded-xl bg-surface border border-border flex flex-col justify-between gap-2 shadow-2xs">
+          <div className="p-4 glass rounded-xl flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1 min-h-7">
               <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
                 {t.reports.savingsRate}
@@ -1859,7 +1865,7 @@ export function ReportsView({
           </div>
 
           {/* Card 2: Total Income */}
-          <div className="p-4 rounded-xl bg-surface border border-border flex flex-col justify-between gap-2 shadow-2xs">
+          <div className="p-4 glass rounded-xl flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1 min-h-7">
               <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
                 {t.reports.totalIncome}
@@ -1882,7 +1888,7 @@ export function ReportsView({
                   isPrivate,
                 )}
               </h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] font-mono text-foreground-muted">
+              <div className="flex items-center gap-1 mt-1 text-[10px] font-mono text-foreground-secondary">
                 <span>vs {priorPeriodLabel}:</span>
                 <span
                   className={cn(
@@ -1899,7 +1905,7 @@ export function ReportsView({
           </div>
 
           {/* Card 3: Total Expense & Growth */}
-          <div className="p-4 rounded-xl bg-surface border border-border flex flex-col justify-between gap-2 shadow-2xs">
+          <div className="p-4 glass rounded-xl flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1 min-h-7">
               <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
                 {t.reports.totalExpense}
@@ -1922,7 +1928,7 @@ export function ReportsView({
                   isPrivate,
                 )}
               </h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] font-mono text-foreground-muted">
+              <div className="flex items-center gap-1 mt-1 text-[10px] font-mono text-foreground-secondary">
                 <span>vs {priorPeriodLabel}:</span>
                 <span
                   className={cn(
@@ -1939,7 +1945,7 @@ export function ReportsView({
           </div>
 
           {/* Card 4: Daily Burn Rate & Net */}
-          <div className="p-4 rounded-xl bg-surface border border-border flex flex-col justify-between gap-2 shadow-2xs">
+          <div className="p-4 glass rounded-xl flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-1 min-h-7">
               <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
                 {t.reports.dailyBurnRate}
@@ -1960,7 +1966,7 @@ export function ReportsView({
                   formatCurrency(dailyBurnRate, displayCurrency),
                   isPrivate,
                 )}
-                <span className="text-[10px] font-normal text-foreground-muted">
+                <span className="text-[10px] font-normal text-foreground-secondary">
                   {t.reports.perDay}
                 </span>
               </h3>
@@ -1969,10 +1975,10 @@ export function ReportsView({
         </div>
 
         {/* Smart Financial Insights & Highlights Section */}
-        <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-3.5 shadow-2xs">
+        <div className="p-5 glass rounded-xl flex flex-col gap-3.5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
             <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-md bg-muted flex items-center justify-center text-foreground border border-border shrink-0">
+              <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center text-foreground shrink-0">
                 <TrendingUp className="w-3.5 h-3.5" />
               </div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
@@ -1985,7 +1991,7 @@ export function ReportsView({
           </div>
 
           {smartInsights.length === 0 ? (
-            <div className="py-6 text-center text-xs text-foreground-muted">
+            <div className="py-6 text-center text-xs text-foreground-secondary">
               {t.reports.noInsightsDesc}
             </div>
           ) : (
@@ -2014,7 +2020,7 @@ export function ReportsView({
                 <div
                   key={insight.id}
                   className={cn(
-                    "p-3.5 rounded-xl border flex flex-col justify-between gap-2.5 transition-all",
+                    "glass-soft p-3.5 rounded-xl flex flex-col justify-between gap-2.5 transition-all",
                     insight.containerClassName
                   )}
                 >
@@ -2076,7 +2082,7 @@ export function ReportsView({
         </div>
 
         {/* Side-by-Side Period Comparison Matrix */}
-        <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-4 shadow-2xs">
+        <div className="p-5 glass rounded-xl flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Scale className="w-4 h-4 text-foreground" />
@@ -2091,7 +2097,7 @@ export function ReportsView({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
             {/* Income comparison */}
-            <div className="p-3 rounded-lg bg-surface-subtle border border-border flex flex-col gap-1">
+            <div className="glass-soft p-3 rounded-lg flex flex-col gap-1">
               <span className="text-[10px] font-sans font-bold text-foreground-secondary uppercase">
                 {t.quickAdd.income}
               </span>
@@ -2102,7 +2108,7 @@ export function ReportsView({
                   isPrivate,
                 )}
               </span>
-              <div className="flex items-center justify-between text-[10px] text-foreground-muted pt-1 border-t border-border truncate">
+              <div className="flex items-center justify-between text-[10px] text-foreground-secondary pt-1 border-t border-border truncate">
                 <span className="truncate">{priorPeriodLabel}:</span>
                 <span className="shrink-0">
                   {maskCurrency(
@@ -2114,7 +2120,7 @@ export function ReportsView({
             </div>
 
             {/* Expense comparison */}
-            <div className="p-3 rounded-lg bg-surface-subtle border border-border flex flex-col gap-1">
+            <div className="glass-soft p-3 rounded-lg flex flex-col gap-1">
               <span className="text-[10px] font-sans font-bold text-foreground-secondary uppercase">
                 {t.quickAdd.expense}
               </span>
@@ -2125,7 +2131,7 @@ export function ReportsView({
                   isPrivate,
                 )}
               </span>
-              <div className="flex items-center justify-between text-[10px] text-foreground-muted pt-1 border-t border-border truncate">
+              <div className="flex items-center justify-between text-[10px] text-foreground-secondary pt-1 border-t border-border truncate">
                 <span className="truncate">{priorPeriodLabel}:</span>
                 <span className="shrink-0">
                   {maskCurrency(
@@ -2137,7 +2143,7 @@ export function ReportsView({
             </div>
 
             {/* Net Surplus comparison */}
-            <div className="p-3 rounded-lg bg-surface-subtle border border-border flex flex-col gap-1">
+            <div className="glass-soft p-3 rounded-lg flex flex-col gap-1">
               <span className="text-[10px] font-sans font-bold text-foreground-secondary uppercase">
                 {t.reports.netSavings}
               </span>
@@ -2152,7 +2158,7 @@ export function ReportsView({
                   isPrivate,
                 )}
               </span>
-              <div className="flex items-center justify-between text-[10px] text-foreground-muted pt-1 border-t border-border truncate">
+              <div className="flex items-center justify-between text-[10px] text-foreground-secondary pt-1 border-t border-border truncate">
                 <span className="truncate">{priorPeriodLabel}:</span>
                 <span className="shrink-0">
                   {maskCurrency(
@@ -2164,14 +2170,14 @@ export function ReportsView({
             </div>
 
             {/* Savings Rate comparison */}
-            <div className="p-3 rounded-lg bg-surface-subtle border border-border flex flex-col gap-1">
+            <div className="glass-soft p-3 rounded-lg flex flex-col gap-1">
               <span className="text-[10px] font-sans font-bold text-foreground-secondary uppercase">
                 {t.reports.savingsRate}
               </span>
               <span className="text-sm font-bold text-foreground tnum">
                 {savingsRate.toFixed(1)}%
               </span>
-              <div className="flex items-center justify-between text-[10px] text-foreground-muted pt-1 border-t border-border truncate">
+              <div className="flex items-center justify-between text-[10px] text-foreground-secondary pt-1 border-t border-border truncate">
                 <span className="truncate">{priorPeriodLabel}:</span>
                 <span className="shrink-0">{priorSavingsRate.toFixed(1)}%</span>
               </div>
@@ -2180,25 +2186,25 @@ export function ReportsView({
         </div>
 
         {/* Cashflow Trajectory Trend Chart */}
-        <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-4 shadow-2xs">
+        <div className="p-5 glass rounded-xl flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
               {t.reports.cashflowTrendTitle}
             </h2>
             <div className="flex items-center gap-3 text-[10px] font-bold font-mono">
-              <span className="flex items-center gap-1.5 text-success">
-                <span className="w-2 h-2 rounded-full bg-success" />
+              <span className="flex items-center gap-1.5 text-foreground-secondary">
+                <span className="w-2 h-2 rounded-full bg-chart-1" />
                 {t.quickAdd.income}
               </span>
-              <span className="flex items-center gap-1.5 text-destructive">
-                <span className="w-2 h-2 rounded-full bg-destructive" />
+              <span className="flex items-center gap-1.5 text-foreground-secondary">
+                <span className="w-2 h-2 rounded-full bg-chart-2" />
                 {t.quickAdd.expense}
               </span>
             </div>
           </div>
 
           {timelineData.length === 0 ? (
-            <div className="py-10 text-center text-xs text-foreground-muted">
+            <div className="py-10 text-center text-xs text-foreground-secondary">
               {t.reports.noDataDesc}
             </div>
           ) : (
@@ -2208,13 +2214,13 @@ export function ReportsView({
                 margin={{ top: 4, right: 4, left: 4, bottom: 0 }}
               >
                 <defs>
-                  <linearGradient id="rpIncomeFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--token-success)" stopOpacity={0.35} />
-                    <stop offset="100%" stopColor="var(--token-success)" stopOpacity={0} />
+                  <linearGradient id={`${chartUid}-incomeFill`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--token-chart-1)" stopOpacity={0.45} />
+                    <stop offset="100%" stopColor="var(--token-chart-3)" stopOpacity={0} />
                   </linearGradient>
-                  <linearGradient id="rpExpenseFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--token-destructive)" stopOpacity={0.3} />
-                    <stop offset="100%" stopColor="var(--token-destructive)" stopOpacity={0} />
+                  <linearGradient id={`${chartUid}-expenseFill`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--token-chart-2)" stopOpacity={0.4} />
+                    <stop offset="100%" stopColor="var(--token-chart-4)" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--token-border)" vertical={false} />
@@ -2256,7 +2262,7 @@ export function ReportsView({
                     return (
                       <div
                         style={{ fontSize: 11, borderRadius: 12 }}
-                        className="border border-border bg-surface px-2.5 py-2 shadow-lg"
+                        className="glass px-2.5 py-2"
                       >
                         <div className="mb-1 font-bold text-foreground">
                           {String(label ?? "")}
@@ -2293,9 +2299,9 @@ export function ReportsView({
                   type="monotone"
                   dataKey="income"
                   name={t.quickAdd.income}
-                  stroke="var(--token-success)"
+                  stroke="var(--token-chart-1)"
                   strokeWidth={2}
-                  fill="url(#rpIncomeFill)"
+                  fill={`url(#${chartUid}-incomeFill)`}
                   dot={timelineData.length <= 8}
                   activeDot={{ r: 3 }}
                 />
@@ -2303,9 +2309,9 @@ export function ReportsView({
                   type="monotone"
                   dataKey="expense"
                   name={t.quickAdd.expense}
-                  stroke="var(--token-destructive)"
+                  stroke="var(--token-chart-2)"
                   strokeWidth={2}
-                  fill="url(#rpExpenseFill)"
+                  fill={`url(#${chartUid}-expenseFill)`}
                   dot={timelineData.length <= 8}
                   activeDot={{ r: 3 }}
                 />
@@ -2317,7 +2323,7 @@ export function ReportsView({
         {/* Interactive Donut & Category Breakdown with Expense / Income Toggle */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Donut Chart Visualizer (5 Cols) */}
-          <div className="lg:col-span-5 p-5 rounded-xl bg-surface border border-border flex flex-col items-center justify-between gap-4 shadow-2xs">
+          <div className="lg:col-span-5 p-5 glass rounded-xl flex flex-col items-center justify-between gap-4">
             <div className="w-full flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <PieChartIcon className="w-4 h-4 text-foreground" />
@@ -2338,7 +2344,7 @@ export function ReportsView({
             </div>
 
             {/* Expense vs Income Toggle Buttons */}
-            <div className="flex items-center p-1 bg-muted rounded-xl border border-border w-full max-w-60">
+            <div className="glass-soft flex items-center p-1 rounded-xl w-full max-w-60">
               <button
                 type="button"
                 onClick={() => {
@@ -2348,7 +2354,7 @@ export function ReportsView({
                 className={cn(
                   "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
                   categoryTab === "expense"
-                    ? "bg-surface text-destructive shadow-xs"
+                    ? "glass text-destructive"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -2363,7 +2369,7 @@ export function ReportsView({
                 className={cn(
                   "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
                   categoryTab === "income"
-                    ? "bg-surface text-success shadow-xs"
+                    ? "glass text-success"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -2372,7 +2378,7 @@ export function ReportsView({
             </div>
 
             {categoryBreakdown.length === 0 ? (
-              <div className="py-12 text-center text-xs text-foreground-muted">
+              <div className="py-12 text-center text-xs text-foreground-secondary">
                 {t.reports.noDataDesc}
               </div>
             ) : (
@@ -2383,11 +2389,26 @@ export function ReportsView({
                   viewBox="0 0 240 240"
                   className="select-none"
                 >
+                  <defs>
+                    {donutSlices.map((slice, idx) => (
+                      <linearGradient
+                        key={idx}
+                        id={`${chartUid}-donut-${idx}`}
+                        x1="0" y1="0" x2="1" y2="1"
+                      >
+                        <stop offset="0%" stopColor={slice.color} />
+                        <stop
+                          offset="100%"
+                          stopColor={CELESTIAL_NEXT_HUE[slice.color] ?? slice.color}
+                        />
+                      </linearGradient>
+                    ))}
+                  </defs>
                   {donutSlices.map((slice, idx) => (
                     <path
                       key={idx}
                       d={slice.pathData}
-                      fill={slice.color}
+                      fill={`url(#${chartUid}-donut-${idx})`}
                       onClick={() =>
                         setSelectedCategoryFilter(
                           selectedCategoryFilter === slice.id ? null : slice.id,
@@ -2403,7 +2424,7 @@ export function ReportsView({
                   ))}
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-4 max-w-37.5 mx-auto">
-                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-foreground-muted leading-tight">
+                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
                     {selectedCategoryFilter
                       ? categoryBreakdown.find(
                           (c) => c.id === selectedCategoryFilter,
@@ -2462,20 +2483,20 @@ export function ReportsView({
           </div>
 
           {/* Interactive Category List (7 Cols) */}
-          <div className="lg:col-span-7 p-5 rounded-xl bg-surface border border-border flex flex-col gap-4 shadow-2xs">
+          <div className="lg:col-span-7 p-5 glass rounded-xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
                 {categoryTab === "expense"
                   ? t.reports.categoryBreakdownTitle
                   : t.reports.incomeCategoryBreakdownPrint}
               </h2>
-              <span className="text-[10px] font-mono text-foreground-muted">
+              <span className="text-[10px] font-mono text-foreground-secondary">
                 {categoryBreakdown.length} {t.reports.activeCategories}
               </span>
             </div>
 
             {categoryBreakdown.length === 0 ? (
-              <div className="py-8 text-center text-xs text-foreground-muted">
+              <div className="py-8 text-center text-xs text-foreground-secondary">
                 {t.reports.noDataDesc}
               </div>
             ) : (
@@ -2492,10 +2513,10 @@ export function ReportsView({
                         )
                       }
                       className={cn(
-                        "flex flex-col gap-1.5 p-2.5 rounded-lg border text-left transition-colors cursor-pointer",
+                        "flex flex-col gap-1.5 p-2.5 rounded-lg text-left transition-colors cursor-pointer",
                         isSelected
-                          ? "bg-surface-muted border-border-strong"
-                          : "bg-surface border-border hover:bg-surface-subtle",
+                          ? "glass-strong text-foreground"
+                          : "glass-soft hover:text-foreground",
                       )}
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
@@ -2504,7 +2525,7 @@ export function ReportsView({
                             style={{ backgroundColor: cat.color }}
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                           />
-                          <div className="w-6 h-6 rounded-md bg-muted flex items-center justify-center shrink-0 border border-border">
+                          <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center shrink-0">
                             <DynamicIcon
                               name={
                                 cat.category?.icon ||
@@ -2570,7 +2591,7 @@ export function ReportsView({
 
         {/* Tag breakdown across categories */}
         {tagBreakdown.length > 0 && (
-          <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-3 shadow-2xs">
+          <div className="p-5 glass rounded-xl flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                 <Hash className="w-3.5 h-3.5 text-primary" />
@@ -2588,15 +2609,15 @@ export function ReportsView({
                 <Link
                   key={entry.tag}
                   href={`/tags?tag=${encodeURIComponent(entry.tag)}`}
-                  className="rounded-lg border border-border p-2.5 hover:border-primary/40"
+                  className="glass-soft rounded-lg p-2.5 hover:outline-1 hover:outline-primary/40"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-bold text-foreground">#{entry.tag}</span>
-                    <span className="text-[10px] text-foreground-muted">
+                    <span className="text-[10px] text-foreground-secondary">
                       {entry.count} {t.tags.analyticsTransactions}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] font-semibold text-danger">
+                  <p className="mt-1 text-[11px] font-semibold text-destructive">
                     {t.tags.analyticsExpense}: {formatCurrency(entry.expense, displayCurrency)}
                   </p>
                   <p className="text-[11px] font-semibold text-success">
@@ -2610,7 +2631,7 @@ export function ReportsView({
 
         {/* Drill-down Section when a Category is Selected */}
         {selectedCategoryFilter && (
-          <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-3 shadow-2xs">
+          <div className="p-5 glass rounded-xl flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-success" />
@@ -2651,7 +2672,7 @@ export function ReportsView({
                         <span className="font-bold text-foreground truncate">
                           {cleanDesc || tx.category?.name || t.common.custom}
                         </span>
-                        <span className="text-[10px] font-mono text-foreground-muted">
+                        <span className="text-[10px] font-mono text-foreground-secondary">
                           {format(
                             parseISO(tx.transaction_date),
                             "dd MMM yyyy",
@@ -2685,18 +2706,18 @@ export function ReportsView({
         {/* Account Utilization & Top Expenses Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Account Utilization Card */}
-          <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-4 shadow-2xs">
+          <div className="p-5 glass rounded-xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
                 {t.reports.accountBreakdownTitle}
               </h2>
-              <span className="text-[10px] font-mono text-foreground-muted">
+              <span className="text-[10px] font-mono text-foreground-secondary">
                 {accountBreakdown.length} {t.reports.accounts}
               </span>
             </div>
 
             {accountBreakdown.length === 0 ? (
-              <div className="py-8 text-center text-xs text-foreground-muted">
+              <div className="py-8 text-center text-xs text-foreground-secondary">
                 {t.reports.noDataDesc}
               </div>
             ) : (
@@ -2705,7 +2726,7 @@ export function ReportsView({
                   <div key={idx} className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-6 h-6 rounded-md bg-muted flex items-center justify-center shrink-0 border border-border">
+                        <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center shrink-0">
                           <Wallet className="w-3.5 h-3.5 text-foreground" />
                         </div>
                         <span className="font-bold text-foreground truncate">
@@ -2720,7 +2741,7 @@ export function ReportsView({
                             isPrivate,
                           )}
                         </span>
-                        <span className="text-[10px] text-foreground-muted w-10 text-right">
+                        <span className="text-[10px] text-foreground-secondary w-10 text-right">
                           {acc.percentage.toFixed(1)}%
                         </span>
                       </div>
@@ -2730,7 +2751,7 @@ export function ReportsView({
                         style={{
                           width: `${Math.min(100, Math.max(2, acc.percentage))}%`,
                         }}
-                        className="h-full bg-success rounded-full transition-all duration-300"
+                        className="h-full bg-chart-1 rounded-full transition-all duration-300"
                       />
                     </div>
                   </div>
@@ -2740,16 +2761,16 @@ export function ReportsView({
           </div>
 
           {/* Top Expenses */}
-          <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-4 shadow-2xs">
+          <div className="p-5 glass rounded-xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
                 {t.reports.topExpensesTitle}
               </h2>
-              <FileSpreadsheet className="w-4 h-4 text-foreground-muted" />
+              <FileSpreadsheet className="w-4 h-4 text-foreground-secondary" />
             </div>
 
             {topExpenses.length === 0 ? (
-              <div className="py-6 text-center text-xs text-foreground-muted">
+              <div className="py-6 text-center text-xs text-foreground-secondary">
                 {t.reports.noDataDesc}
               </div>
             ) : (
@@ -2772,7 +2793,7 @@ export function ReportsView({
                           <span className="text-xs font-bold text-foreground truncate">
                             {cleanDesc || tx.category?.name || t.common.custom}
                           </span>
-                          <span className="text-[10px] font-mono text-foreground-muted">
+                          <span className="text-[10px] font-mono text-foreground-secondary">
                             {format(
                               parseISO(tx.transaction_date),
                               "dd MMM yyyy",
@@ -2792,7 +2813,7 @@ export function ReportsView({
                           )}
                         </span>
                         {tx.currency && tx.currency !== displayCurrency && (
-                          <span className="text-[10px] font-mono text-foreground-muted block">
+                          <span className="text-[10px] font-mono text-foreground-secondary block">
                             ({formatCurrency(tx.amount, tx.currency)})
                           </span>
                         )}
@@ -2807,7 +2828,7 @@ export function ReportsView({
 
         {/* Kepemilikan Portofolio — paling bawah, snapshot terakhir (tidak difilter tanggal) */}
         {(stocks.length > 0 || cryptos.length > 0 || etfs.length > 0) && (
-          <div className="p-5 rounded-xl bg-surface border border-border flex flex-col gap-3 shadow-2xs">
+          <div className="p-5 glass rounded-xl flex flex-col gap-3">
             {(() => {
               const priceMap = new Map(
                 prices.map((p) => [`${p.kind}:${p.symbol.toUpperCase()}`, p]),
@@ -2905,7 +2926,7 @@ export function ReportsView({
                 <>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-md bg-muted flex items-center justify-center text-foreground border border-border shrink-0">
+                      <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center text-foreground shrink-0">
                         <Wallet className="w-3.5 h-3.5" />
                       </div>
                       <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
@@ -2924,11 +2945,11 @@ export function ReportsView({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="font-black text-xs text-foreground">{r.symbol}</span>
-                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary">{r.kind}</span>
+                            <span className="glass-soft rounded-md px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary">{r.kind}</span>
                           </div>
                           <p className="truncate text-[10px] text-foreground-secondary">{r.qtyText}</p>
                           {r.fetchedAt && (
-                            <p className="truncate text-[9px] text-foreground-muted">
+                            <p className="truncate text-[9px] text-foreground-secondary">
                               {language === "en" ? "Market" : "Harga"} {fmtFetched(r.fetchedAt)}
                             </p>
                           )}
@@ -2937,7 +2958,7 @@ export function ReportsView({
                           <p className="font-mono text-xs font-black text-foreground">
                             {maskCurrency(formatCurrency(r.costDisplay, displayCurrency), isPrivate)}
                           </p>
-                          <p className="font-mono text-[9px] text-foreground-muted">
+                          <p className="font-mono text-[9px] text-foreground-secondary">
                             {totalHoldingsCost > 0 ? `${((r.costDisplay / totalHoldingsCost) * 100).toFixed(1)}%` : "—"}
                           </p>
                         </div>
@@ -2994,14 +3015,14 @@ export function ReportsView({
           </p>
 
           {/* Type Switcher (Pengeluaran / Pemasukan) */}
-          <div className="flex items-center p-1 bg-muted rounded-xl border border-border w-full">
+          <div className="glass-soft flex items-center p-1 rounded-xl w-full">
             <button
               type="button"
               onClick={() => setSheetCategoryType("expense")}
               className={cn(
                 "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
                 sheetCategoryType === "expense"
-                  ? "bg-surface text-destructive shadow-xs"
+                  ? "glass text-destructive"
                   : "text-foreground-secondary hover:text-foreground",
               )}
             >
@@ -3018,7 +3039,7 @@ export function ReportsView({
               className={cn(
                 "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
                 sheetCategoryType === "income"
-                  ? "bg-surface text-success shadow-xs"
+                  ? "glass text-success"
                   : "text-foreground-secondary hover:text-foreground",
               )}
             >
@@ -3033,19 +3054,19 @@ export function ReportsView({
 
           {/* Search Box */}
           <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary" />
             <input
               type="text"
               placeholder={t.reports.searchCategoryPlaceholder}
               value={categorySearchQuery}
               onChange={(e) => setCategorySearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 text-xs rounded-xl bg-surface-subtle border border-border focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-muted"
+              className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary"
             />
             {categorySearchQuery && (
               <button
                 type="button"
                 onClick={() => setCategorySearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-muted hover:text-foreground"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -3072,7 +3093,7 @@ export function ReportsView({
           {/* Scrollable Categories List */}
           <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
             {filteredSheetCategories.length === 0 ? (
-              <div className="py-8 text-center text-xs text-foreground-muted">
+              <div className="py-8 text-center text-xs text-foreground-secondary">
                 {t.reports.noDataDesc}
               </div>
             ) : (
@@ -3083,10 +3104,10 @@ export function ReportsView({
                     key={cat.id}
                     onClick={() => toggleExcludeCategory(cat.id)}
                     className={cn(
-                      "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer select-none",
+                      "flex items-center justify-between p-2.5 rounded-xl transition-all cursor-pointer select-none",
                       isExcluded
-                        ? "bg-destructive-muted/70 border-destructive/30"
-                        : "bg-surface border-border hover:bg-surface-subtle",
+                        ? "border border-destructive/30 bg-destructive-muted/70"
+                        : "glass-soft hover:text-foreground",
                     )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -3103,7 +3124,7 @@ export function ReportsView({
                       </div>
 
                       {/* Icon */}
-                      <div className="w-7 h-7 rounded-lg bg-muted flex items-center justify-center shrink-0 border border-border">
+                      <div className="glass-soft w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
                         <DynamicIcon
                           name={
                             cat.category?.icon ||
@@ -3127,7 +3148,7 @@ export function ReportsView({
                         >
                           {cat.name}
                         </span>
-                        <span className="text-[10px] text-foreground-muted font-mono">
+                        <span className="text-[10px] text-foreground-secondary font-mono">
                           {cat.count} {t.reports.transactionCount}
                         </span>
                       </div>

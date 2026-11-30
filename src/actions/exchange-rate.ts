@@ -83,6 +83,9 @@ export interface NetWorthSummary {
   totalStockHoldingsIdr: number;
   totalCryptoHoldingsIdr: number;
   totalEtfHoldingsIdr: number;
+  totalStockCostIdr: number;
+  totalCryptoCostIdr: number;
+  totalEtfCostIdr: number;
   totalReceivablesIdr: number;
   totalSavingsGoalsIdr: number;
   totalDebtsIdr: number;
@@ -124,6 +127,9 @@ export async function getNetWorthData(
       totalStockHoldingsIdr: 0,
       totalCryptoHoldingsIdr: 0,
       totalEtfHoldingsIdr: 0,
+      totalStockCostIdr: 0,
+      totalCryptoCostIdr: 0,
+      totalEtfCostIdr: 0,
       totalReceivablesIdr: 0,
       totalSavingsGoalsIdr: 0,
       totalDebtsIdr: 0,
@@ -166,6 +172,9 @@ export async function getNetWorthData(
     totalStockHoldingsIdr: c.totalStockHoldingsIdr,
     totalCryptoHoldingsIdr: c.totalCryptoHoldingsIdr,
     totalEtfHoldingsIdr: c.totalEtfHoldingsIdr,
+    totalStockCostIdr: c.totalStockCostIdr,
+    totalCryptoCostIdr: c.totalCryptoCostIdr,
+    totalEtfCostIdr: c.totalEtfCostIdr,
     totalReceivablesIdr: c.totalReceivablesIdr,
     totalSavingsGoalsIdr: c.totalSavingsGoalsIdr,
     totalDebtsIdr: c.totalDebtsIdr,

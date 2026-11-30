@@ -146,18 +146,18 @@ export function BudgetManager({
         <h1 className="text-xl font-bold tracking-tight text-foreground">
           {t.budgets.title}
         </h1>
-        <p className="text-xs text-foreground-secondary dark:text-foreground-muted font-mono">
+        <p className="text-xs text-foreground-secondary font-mono">
           {t.budgets.subtitle}
         </p>
       </div>
 
       {/* Month Navigator Header & Add Budget Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center justify-between p-2 sm:p-2.5 rounded-xl bg-surface border border-border flex-1">
+        <div className="flex items-center justify-between p-2 sm:p-2.5 rounded-xl glass-soft flex-1">
           <button
             onClick={handlePrevMonth}
             disabled={isPending}
-            className="p-1.5 rounded-md text-foreground-secondary dark:text-foreground-muted hover:text-foreground hover:bg-surface-subtle transition-colors cursor-pointer disabled:opacity-50"
+            className="p-1.5 rounded-md text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer disabled:opacity-50"
             title="Bulan Sebelumnya"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -170,7 +170,7 @@ export function BudgetManager({
               </span>
               {isPending && <Loader2 className="w-3.5 h-3.5 text-info animate-spin" />}
             </div>
-            <span className="text-[9px] sm:text-[10px] uppercase tracking-wider text-foreground-muted font-bold">
+            <span className="text-[9px] sm:text-[10px] uppercase tracking-wider text-foreground-secondary font-bold">
               {t.budgets.periodLabel}
             </span>
           </div>
@@ -178,7 +178,7 @@ export function BudgetManager({
           <button
             onClick={handleNextMonth}
             disabled={isPending}
-            className="p-1.5 rounded-md text-foreground-secondary dark:text-foreground-muted hover:text-foreground hover:bg-surface-subtle transition-colors cursor-pointer disabled:opacity-50"
+            className="p-1.5 rounded-md text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer disabled:opacity-50"
             title="Bulan Berikutnya"
           >
             <ChevronRight className="w-4 h-4" />
@@ -189,7 +189,7 @@ export function BudgetManager({
           <button
             type="button"
             onClick={handleAddNew}
-            className="h-10 px-4 rounded-xl bg-surface-inverse hover:bg-surface-inverse/90 text-foreground-inverse text-xs font-bold transition-all active:scale-95 inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs shrink-0"
+            className="h-10 px-4 rounded-xl gloss-strong hover:opacity-90 text-xs font-bold transition-all active:scale-95 inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs shrink-0"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>{t.budgets.modalTitle}</span>
@@ -199,9 +199,9 @@ export function BudgetManager({
 
       {/* Aggregate Overview Tile (Normalized in displayCurrency) */}
       {totalBudget > 0 && (
-        <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col gap-3 font-mono">
+        <div className="p-4 sm:p-5 rounded-xl glass-strong flex flex-col gap-3 font-mono">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-sans font-bold uppercase tracking-wider text-foreground-secondary dark:text-foreground-muted text-[10px]">
+            <span className="font-sans font-bold uppercase tracking-wider text-foreground-secondary text-[10px]">
               {t.budgets.aggregateTitle} ({displayCurrency})
             </span>
             <span className="font-bold text-foreground tnum">
@@ -222,19 +222,19 @@ export function BudgetManager({
 
           <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border text-xs tnum">
             <div>
-              <span className="text-[10px] font-sans text-foreground-muted uppercase tracking-wider block">{t.budgets.totalLimit}</span>
+              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">{t.budgets.totalLimit}</span>
               <span className="font-bold text-foreground">
                 {maskCurrency(formatCurrency(totalBudget, displayCurrency), isPrivate)}
               </span>
             </div>
             <div className="text-center">
-              <span className="text-[10px] font-sans text-foreground-muted uppercase tracking-wider block">{t.common.spent}</span>
+              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">{t.common.spent}</span>
               <span className="font-bold text-destructive">
                 {maskCurrency(formatCurrency(totalSpent, displayCurrency), isPrivate)}
               </span>
             </div>
             <div className="text-right">
-              <span className="text-[10px] font-sans text-foreground-muted uppercase tracking-wider block">{t.common.remaining}</span>
+              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">{t.common.remaining}</span>
               <span
                 className={`font-bold ${
                   totalRemaining < 0 ? 'text-destructive' : 'text-success'
@@ -248,16 +248,16 @@ export function BudgetManager({
       )}
 
       {/* Filter & Search Bar */}
-      <div className="p-3 sm:p-4 rounded-xl bg-surface border border-border flex flex-col gap-2.5">
+      <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-2.5">
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
             <input
               type="text"
               placeholder={t.budgets.searchPlaceholder}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-8.5 pr-3 py-1.5 sm:py-2 text-xs bg-surface-subtle border border-border rounded-lg text-foreground placeholder:text-foreground-muted focus:outline-none focus:border-foreground transition-colors"
+              className="glass-soft w-full pl-8.5 pr-3 py-1.5 sm:py-2 text-xs rounded-lg text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-foreground transition-colors"
             />
           </div>
 
@@ -284,8 +284,8 @@ export function BudgetManager({
                 className={cn(
                   'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer border',
                   statusFilter === item.value
-                    ? 'bg-surface-inverse text-foreground-inverse border-transparent shadow-2xs'
-                    : 'bg-surface text-foreground-secondary dark:text-foreground-muted border-border hover:bg-surface-subtle'
+                    ? 'gloss-strong border border-primary/20 shadow-2xs'
+                    : 'glass-soft text-foreground-secondary'
                 )}
               >
                 {item.label}
@@ -318,22 +318,22 @@ export function BudgetManager({
           {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}
-              className="p-3.5 sm:p-4 rounded-xl bg-surface border border-border shadow-2xs flex flex-col gap-3"
+              className="p-3.5 sm:p-4 rounded-xl glass flex flex-col gap-3"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <Skeleton className="w-8 h-8 rounded-lg bg-surface-subtle" />
+                  <Skeleton className="w-8 h-8 rounded-lg glass-strong" />
                   <div className="flex flex-col gap-1.5">
-                    <Skeleton className="h-3.5 w-24 rounded-md bg-surface-muted" />
-                    <Skeleton className="h-2.5 w-16 rounded-md bg-surface-subtle" />
+                    <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
+                    <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
                   </div>
                 </div>
-                <Skeleton className="h-5 w-16 rounded-md bg-surface-muted" />
+                <Skeleton className="h-5 w-16 rounded-md glass-strong" />
               </div>
-              <Skeleton className="h-2 w-full rounded-full bg-surface-subtle" />
+              <Skeleton className="h-2 w-full rounded-full glass-strong" />
               <div className="flex items-center justify-between pt-0.5">
-                <Skeleton className="h-3 w-20 rounded-md bg-surface-muted" />
-                <Skeleton className="h-3 w-24 rounded-md bg-surface-muted" />
+                <Skeleton className="h-3 w-20 rounded-md glass-strong" />
+                <Skeleton className="h-3 w-24 rounded-md glass-strong" />
               </div>
             </div>
           ))}

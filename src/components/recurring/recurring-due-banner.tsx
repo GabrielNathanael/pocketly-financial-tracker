@@ -55,7 +55,7 @@ export function RecurringDueBanner({ recurringTransactions }: RecurringDueBanner
   const diffDays = differenceInCalendarDays(parseISO(firstItem.next_due_date), today)
 
   return (
-    <div className="p-4 rounded-2xl bg-warning/10 border border-warning/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+    <div className="p-4 rounded-2xl glass ring-1 ring-warning/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
       <div className="flex items-center gap-3 min-w-0">
         <div className="w-9 h-9 rounded-xl bg-warning text-warning-foreground flex items-center justify-center shrink-0 shadow-xs">
           <Flame className="w-5 h-5 animate-pulse" />

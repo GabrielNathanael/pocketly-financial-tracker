@@ -10,21 +10,21 @@ export default function DebtHistoryLoading() {
     >
       {/* Back to detail link: arrow + short label */}
       <div className="inline-flex items-center gap-1.5 text-xs font-semibold">
-        <Skeleton className="w-4 h-4 rounded-sm bg-surface-muted" />
-        <Skeleton className="h-3.5 w-12 rounded-md bg-surface-muted" />
+        <Skeleton className="w-4 h-4 rounded-sm" />
+        <Skeleton className="h-3.5 w-12 rounded-md" />
       </div>
 
       {/* History header: icon, title + counterparty, count */}
       <div className="flex items-center justify-between gap-3 px-0.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Skeleton className="w-8 h-8 rounded-lg bg-surface-subtle border border-border shrink-0" />
+          <Skeleton className="w-8 h-8 rounded-lg border border-border shrink-0" />
           <div className="flex flex-col min-w-0">
-            <Skeleton className="h-4 sm:h-5 w-36 sm:w-44 rounded-md bg-surface-muted mb-1" />
-            <Skeleton className="h-2.5 w-24 rounded-md bg-surface-subtle" />
+            <Skeleton className="h-4 sm:h-5 w-36 sm:w-44 rounded-md mb-1" />
+            <Skeleton className="h-2.5 w-24 rounded-md" />
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Skeleton className="h-3 w-4 rounded-md bg-surface-subtle" />
+          <Skeleton className="h-3 w-4 rounded-md" />
         </div>
       </div>
 
@@ -33,21 +33,21 @@ export default function DebtHistoryLoading() {
         {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className="flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-xl bg-surface border border-border"
+            className="flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-xl glass"
           >
             <div className="flex items-center gap-3 min-w-0 flex-1">
-              <Skeleton className="w-7 h-7 rounded-full bg-success-muted shrink-0" />
+              <Skeleton className="w-7 h-7 rounded-full shrink-0 glass-strong" />
               <div className="flex flex-col min-w-0">
-                <Skeleton className="h-3.5 sm:h-4 w-28 sm:w-36 rounded-md bg-surface-muted mb-1" />
+                <Skeleton className="h-3.5 sm:h-4 w-28 sm:w-36 rounded-md mb-1 glass-strong" />
                 <div className="flex items-center gap-1">
-                  <Skeleton className="w-3 h-3 rounded-sm bg-surface-subtle" />
-                  <Skeleton className="h-2.5 w-32 sm:w-40 rounded-md bg-surface-subtle" />
+                  <Skeleton className="w-3 h-3 rounded-sm glass-strong" />
+                  <Skeleton className="h-2.5 w-32 sm:w-40 rounded-md glass-strong" />
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              <Skeleton className="w-7 h-7 rounded-md bg-surface-subtle" />
-              <Skeleton className="w-7 h-7 rounded-md bg-surface-subtle" />
+              <Skeleton className="w-7 h-7 rounded-md glass-strong" />
+              <Skeleton className="w-7 h-7 rounded-md glass-strong" />
             </div>
           </div>
         ))}

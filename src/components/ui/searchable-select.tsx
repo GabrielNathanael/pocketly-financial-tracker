@@ -90,7 +90,7 @@ export function SearchableSelect({
           <button
             type="button"
             className={cn(
-              "flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-surface border border-border text-foreground hover:bg-canvas dark:hover:bg-surface-subtle focus:outline-none focus:border-border-strong transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 w-full min-w-0 overflow-hidden text-left",
+              "flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold glass text-foreground hover:glass-soft focus:outline-none focus:border-border-strong transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 w-full min-w-0 overflow-hidden text-left",
               triggerClassName,
             )}
           >
@@ -108,13 +108,13 @@ export function SearchableSelect({
                 {selectedOption ? selectedOption.label : placeholder}
               </span>
               {selectedOption?.badge && (
-                <span className="text-[10px] font-mono text-foreground-muted shrink-0">
+                <span className="text-[10px] font-mono text-foreground-secondary shrink-0">
                   {selectedOption.badge}
                 </span>
               )}
             </div>
 
-            <ChevronDown className="w-3.5 h-3.5 text-foreground-muted shrink-0" />
+            <ChevronDown className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
           </button>
         </PopoverPrimitive.Trigger>
 
@@ -125,7 +125,7 @@ export function SearchableSelect({
             // CRITICAL: onOpenAutoFocus prevents autofocusing search bar so keyboard doesn't pop up immediately
             onOpenAutoFocus={(e) => e.preventDefault()}
             className={cn(
-              "z-50 w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm rounded-xl bg-surface border border-border text-foreground shadow-xl p-1 overflow-hidden animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2",
+              "glass-strong z-50 w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm rounded-xl text-foreground p-1 overflow-hidden animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2",
               contentClassName,
             )}
           >
@@ -133,19 +133,19 @@ export function SearchableSelect({
             {shouldRenderSearch && (
               <div className="p-1 pb-1.5 mb-1 border-b border-border">
                 <div className="relative flex items-center">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 text-foreground-muted pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 text-foreground-secondary pointer-events-none" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder={searchPlaceholder}
-                    className="w-full pl-8 pr-7 py-1 rounded-md text-xs bg-canvas dark:bg-surface-subtle border border-transparent focus:border-border-strong text-foreground placeholder:text-foreground-muted focus:outline-none transition-all"
+                    className="w-full pl-8 pr-7 py-1 rounded-md text-xs glass focus:border-border-strong text-foreground placeholder:text-foreground-secondary focus:outline-none transition-all"
                   />
                   {search && (
                     <button
                       type="button"
                       onClick={() => setSearch("")}
-                      className="absolute right-2 p-0.5 text-foreground-muted hover:text-foreground rounded cursor-pointer"
+                      className="absolute right-2 p-0.5 text-foreground-secondary hover:text-foreground rounded cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -157,7 +157,7 @@ export function SearchableSelect({
             {/* Options List */}
             <div className="max-h-60 overflow-y-auto flex flex-col gap-0.5 p-0.5">
               {filteredOptions.length === 0 ? (
-                <div className="py-4 text-center text-xs text-foreground-muted">
+                <div className="py-4 text-center text-xs text-foreground-secondary">
                   {emptyText}
                 </div>
               ) : (
@@ -175,14 +175,14 @@ export function SearchableSelect({
                       className={cn(
                         "relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2.5 text-xs outline-none transition-colors text-left disabled:pointer-events-none disabled:opacity-50",
                         isSelected
-                          ? "bg-secondary font-semibold text-foreground"
-                          : "text-foreground hover:bg-secondary",
+                          ? "gloss-strong font-semibold"
+                          : "text-foreground hover:glass-soft",
                       )}
                     >
                       {/* Checkmark Indicator */}
                       <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
                         {isSelected && (
-                          <Check className="h-3.5 w-3.5 text-success" />
+                          <Check className="h-3.5 w-3.5" />
                         )}
                       </span>
 
@@ -192,7 +192,9 @@ export function SearchableSelect({
                           name={opt.icon}
                           className={cn(
                             "w-3.5 h-3.5 mr-2 shrink-0",
-                            opt.iconColor || "text-foreground-muted",
+                            isSelected
+                              ? ""
+                              : opt.iconColor || "text-foreground-secondary",
                           )}
                         />
                       )}
@@ -201,7 +203,14 @@ export function SearchableSelect({
                       <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
                         <span className="truncate">{opt.label}</span>
                         {opt.badge && (
-                          <span className="text-[10px] font-mono text-foreground-muted shrink-0">
+                          <span
+                            className={cn(
+                              "text-[10px] font-mono shrink-0",
+                              isSelected
+                                ? ""
+                                : "text-foreground-secondary",
+                            )}
+                          >
                             {opt.badge}
                           </span>
                         )}

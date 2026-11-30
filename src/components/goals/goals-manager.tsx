@@ -167,7 +167,7 @@ export function GoalsManager({
     <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight text-foreground">
             {t.goals.title}
           </h1>
@@ -182,7 +182,7 @@ export function GoalsManager({
             setFormModalOpen(true)
           }}
           size="sm"
-          className="gap-1.5 cursor-pointer text-xs font-bold bg-primary text-primary-foreground self-start sm:self-auto"
+          className="gap-1.5 cursor-pointer text-xs font-bold !gloss-strong self-start sm:self-auto shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span>{t.goals.addBtn}</span>
@@ -192,7 +192,7 @@ export function GoalsManager({
       {/* Scorecard (4 Metric Cards) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {/* Card 1: Total Target */}
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex flex-col justify-between gap-1.5 shadow-2xs">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.totalTarget}
@@ -203,14 +203,14 @@ export function GoalsManager({
             <h3 className="text-sm sm:text-base font-bold font-mono text-foreground tracking-tight tnum">
               {maskCurrency(formatCurrency(totalTargetCapital, displayCurrency), isPrivate)}
             </h3>
-            <span className="text-[10px] font-mono text-foreground-muted mt-0.5 block">
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
               {savingsGoals.length} {t.goals.milestonesLabel}
             </span>
           </div>
         </div>
 
         {/* Card 2: Total Saved */}
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex flex-col justify-between gap-1.5 shadow-2xs">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.totalSaved}
@@ -221,14 +221,14 @@ export function GoalsManager({
             <h3 className="text-sm sm:text-base font-bold font-mono text-success tracking-tight tnum">
               {maskCurrency(formatCurrency(totalSavedCapital, displayCurrency), isPrivate)}
             </h3>
-            <span className="text-[10px] font-mono text-foreground-muted mt-0.5 block">
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
               {t.goals.allocatedFundsLabel}
             </span>
           </div>
         </div>
 
         {/* Card 3: Overall Progress */}
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex flex-col justify-between gap-1.5 shadow-2xs">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.overallProgress}
@@ -249,7 +249,7 @@ export function GoalsManager({
         </div>
 
         {/* Card 4: Goals Achieved */}
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex flex-col justify-between gap-1.5 shadow-2xs">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.completedCount}
@@ -278,14 +278,14 @@ export function GoalsManager({
       {/* Filter Tabs without Truncation & Search */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Segmented Tabs */}
-        <div className="flex items-center gap-1 p-1 bg-surface-subtle rounded-xl border border-border overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 glass-soft rounded-xl overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('all')}
             className={cn(
               'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
               activeTab === 'all'
-                ? 'bg-surface text-foreground shadow-xs'
+                ? 'glass text-foreground'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -297,7 +297,7 @@ export function GoalsManager({
             className={cn(
               'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
               activeTab === 'in_progress'
-                ? 'bg-surface text-success shadow-xs'
+                ? 'glass text-success'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -309,7 +309,7 @@ export function GoalsManager({
             className={cn(
               'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
               activeTab === 'completed'
-                ? 'bg-surface text-warning shadow-xs'
+                ? 'glass text-warning'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -321,7 +321,7 @@ export function GoalsManager({
             className={cn(
               'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
               activeTab === 'paused'
-                ? 'bg-surface text-foreground-secondary shadow-xs'
+                ? 'glass text-foreground-secondary'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -331,7 +331,7 @@ export function GoalsManager({
 
         {/* Search Bar */}
         <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-foreground-muted" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-foreground-secondary" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -380,12 +380,12 @@ export function GoalsManager({
               <div
                 key={goal.id}
                 className={cn(
-                  'p-4 sm:p-5 rounded-2xl bg-surface border flex flex-col justify-between gap-4 transition-all shadow-2xs',
+                  'p-4 sm:p-5 rounded-2xl glass flex flex-col justify-between gap-4 transition-all',
                   goal.status === 'paused'
-                    ? 'border-border opacity-60'
+                    ? 'opacity-60'
                     : isCompleted
-                      ? 'border-warning/40 bg-warning-muted/30'
-                      : 'border-border hover:border-border-strong'
+                      ? 'ring-1 ring-warning/30'
+                      : 'hover:ring-1 hover:ring-border-strong'
                 )}
               >
                 {/* Card Click Area (Top & Middle) */}
@@ -397,12 +397,21 @@ export function GoalsManager({
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
-                        style={{
-                          backgroundColor: `${goal.color || '#0D9488'}15`,
-                          borderColor: `${goal.color || '#0D9488'}40`,
-                          color: goal.color || '#0D9488',
-                        }}
+                        className={cn(
+                          'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
+                          goal.color
+                            ? 'border'
+                            : 'glass-soft border-transparent text-foreground-secondary'
+                        )}
+                        style={
+                          goal.color
+                            ? {
+                                backgroundColor: `${goal.color}15`,
+                                borderColor: `${goal.color}40`,
+                                color: goal.color,
+                              }
+                            : undefined
+                        }
                       >
                         <DynamicIcon name={goal.icon || 'Target'} className="w-5 h-5" />
                       </div>
@@ -419,7 +428,7 @@ export function GoalsManager({
                             </span>
                           )}
                           {goal.status === 'paused' && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-surface-muted text-foreground-secondary shrink-0">
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md glass-soft text-foreground-secondary shrink-0">
                               {t.goals.statusPaused}
                             </span>
                           )}
@@ -427,7 +436,7 @@ export function GoalsManager({
                         <div className="flex items-center gap-1.5 text-[11px] text-foreground-secondary truncate">
                           <span>{goal.category?.name || t.common.custom}</span>
                           <span>•</span>
-                          <Calendar className="w-3 h-3 text-foreground-muted" />
+                          <Calendar className="w-3 h-3 text-foreground-secondary" />
                           <span>{format(parseISO(goal.target_date), 'dd MMM yyyy', { locale: dateFnsLocale })}</span>
                         </div>
                       </div>
@@ -440,7 +449,7 @@ export function GoalsManager({
                           'text-[10px] font-bold font-mono px-2 py-0.5 rounded-md shrink-0 border',
                           daysUntil < 0
                             ? 'bg-destructive-muted text-destructive border-destructive/20'
-                            : 'bg-surface-subtle text-foreground border-border'
+                            : 'glass-soft text-foreground'
                         )}
                       >
                         {daysUntil < 0
@@ -455,7 +464,7 @@ export function GoalsManager({
                     {/* Amount Balance Numbers */}
                     <div className="flex items-baseline justify-between gap-2">
                       <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-muted">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary">
                           {t.goals.totalSaved}
                         </span>
                         <span className="text-base sm:text-lg font-bold font-mono text-success tnum">
@@ -464,7 +473,7 @@ export function GoalsManager({
                       </div>
 
                       <div className="flex flex-col items-end">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-muted">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary">
                           {t.goals.targetAmountLabel}
                         </span>
                         <span className="text-xs sm:text-sm font-bold font-mono text-foreground-secondary tnum">
@@ -492,10 +501,10 @@ export function GoalsManager({
                     {/* Smart Pace Recommendation Banner */}
                     <div
                       className={cn(
-                        'p-2 rounded-lg text-xs leading-relaxed flex items-center gap-2',
+                        'p-2 rounded-lg text-xs leading-relaxed flex items-center gap-2 glass-soft',
                         isCompleted
-                          ? 'bg-warning-muted text-warning font-bold border border-warning/30'
-                          : 'bg-canvas dark:bg-surface-subtle text-foreground-secondary border border-border'
+                          ? 'text-warning font-bold'
+                          : 'text-foreground-secondary'
                       )}
                     >
                       {isCompleted ? (
@@ -524,7 +533,7 @@ export function GoalsManager({
                     <button
                       type="button"
                       onClick={() => handleToggleStatus(goal)}
-                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
                       title={goal.status === 'paused' ? t.goals.resumeLabel : t.goals.pauseLabel}
                     >
                       {goal.status === 'paused' ? (
@@ -541,7 +550,7 @@ export function GoalsManager({
                         setSelectedGoal(goal)
                         setFormModalOpen(true)
                       }}
-                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
                       title={t.common.edit}
                     >
                       <Edit2 className="w-3.5 h-3.5" />

@@ -93,7 +93,7 @@ export function CompactDueBanner({
   // If completely clear
   if (totalUrgentCount === 0 && upcomingWeekCount === 0 && upcomingGoalsCount === 0) {
     return (
-      <div className="py-2.5 px-4 rounded-2xl bg-surface border border-border flex items-center justify-between text-xs text-foreground-secondary">
+      <div className="py-2.5 px-4 rounded-2xl glass flex items-center justify-between text-xs text-foreground-secondary">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-6 h-6 rounded-lg bg-success-muted text-success flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -115,8 +115,8 @@ export function CompactDueBanner({
     <div
       className={
         totalUrgentCount > 0
-          ? 'p-3.5 sm:p-4 rounded-2xl bg-surface border border-destructive flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs'
-          : 'p-3.5 sm:p-4 rounded-2xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs'
+          ? 'p-3.5 sm:p-4 rounded-2xl glass outline outline-1 outline-destructive flex flex-col sm:flex-row sm:items-center justify-between gap-3'
+          : 'p-3.5 sm:p-4 rounded-2xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-3'
       }
     >
       <div className="flex items-center gap-3 min-w-0">
@@ -168,7 +168,7 @@ export function CompactDueBanner({
 
       <Link
         href="/due-center"
-        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-inverse text-foreground-inverse text-xs font-bold hover:opacity-90 active:scale-95 transition-all shrink-0 cursor-pointer shadow-xs"
+        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl gloss-strong text-xs font-bold hover:opacity-90 active:scale-95 transition-all shrink-0 cursor-pointer shadow-xs"
       >
         <span>{t.dashboard.openDueCenter}</span>
         <ArrowRight className="w-3.5 h-3.5" />

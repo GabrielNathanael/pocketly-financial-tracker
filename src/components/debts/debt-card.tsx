@@ -24,10 +24,10 @@ export function DebtCard({ debt, onRecordPaymentClick }: DebtCardProps) {
       : 100
 
   return (
-    <div className="p-4 rounded-xl bg-surface border border-border flex flex-col gap-3 transition-colors hover:border-border-strong">
+    <div className="p-4 rounded-xl glass flex flex-col gap-3 transition-all hover:ring-1 hover:ring-border-strong">
       <div className="flex items-center justify-between">
         <Link href={`/debts/${debt.id}`} className="flex items-center gap-2.5 min-w-0 group cursor-pointer">
-          <div className="w-8 h-8 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg glass-soft text-foreground flex items-center justify-center shrink-0">
             {isDebt ? (
               <ArrowDownRight className="w-4 h-4 text-destructive" />
             ) : (
@@ -40,12 +40,12 @@ export function DebtCard({ debt, onRecordPaymentClick }: DebtCardProps) {
               <span className="text-xs sm:text-sm font-bold text-foreground truncate">
                 {debt.counterparty_name}
               </span>
-              <ChevronRight className="w-3.5 h-3.5 text-foreground-muted opacity-0 group-hover:opacity-100 transition-opacity" />
+              <ChevronRight className="w-3.5 h-3.5 text-foreground-secondary opacity-0 group-hover:opacity-100 transition-opacity" />
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 text-[11px] text-foreground-secondary">
               <span>{isDebt ? t.debts.debtType : t.debts.receivableType}</span>
               {debt.due_date && (
-                <span className="flex items-center gap-0.5 text-[10px] font-mono text-foreground-muted">
+                <span className="flex items-center gap-0.5 text-[10px] font-mono text-foreground-secondary">
                   <Calendar className="w-3 h-3" /> {formatDate(debt.due_date, 'dd MMM')}
                 </span>
               )}
@@ -71,10 +71,10 @@ export function DebtCard({ debt, onRecordPaymentClick }: DebtCardProps) {
       {/* Details */}
       <div className="flex items-center justify-between text-xs pt-0.5 font-mono tnum">
         <div>
-          <span className="text-foreground-muted text-[10px] font-sans uppercase tracking-wider block">{t.debts.remainingTagihan}</span>
+          <span className="text-foreground-secondary text-[10px] font-sans uppercase tracking-wider block">{t.debts.remainingTagihan}</span>
           <span
             className={`font-bold ${
-              isPaid ? 'text-foreground-muted' : isDebt ? 'text-destructive' : 'text-success'
+              isPaid ? 'text-foreground-secondary' : isDebt ? 'text-destructive' : 'text-success'
             }`}
           >
             {formatCurrency(debt.remaining_amount, debt.currency)}
@@ -82,7 +82,7 @@ export function DebtCard({ debt, onRecordPaymentClick }: DebtCardProps) {
         </div>
 
         <div className="text-right">
-          <span className="text-foreground-muted text-[10px] font-sans uppercase tracking-wider block">{t.debts.principalLabel}</span>
+          <span className="text-foreground-secondary text-[10px] font-sans uppercase tracking-wider block">{t.debts.principalLabel}</span>
           <span className="font-semibold text-foreground-secondary">
             {formatCurrency(debt.initial_amount, debt.currency)}
           </span>

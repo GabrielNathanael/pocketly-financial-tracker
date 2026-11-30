@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useId } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -88,6 +88,15 @@ import {
   CartesianGrid,
 } from "recharts";
 
+// Each celestial hue blends into the next for the iridescent chart series.
+const CELESTIAL_NEXT_HUE: Record<string, string> = {
+  "var(--token-chart-1)": "var(--token-chart-2)",
+  "var(--token-chart-2)": "var(--token-chart-3)",
+  "var(--token-chart-3)": "var(--token-chart-4)",
+  "var(--token-chart-4)": "var(--token-chart-5)",
+  "var(--token-chart-5)": "var(--token-chart-1)",
+};
+
 type AssetKind = "stock" | "crypto" | "etf";
 type Activity = EnrichedStockTrade | EnrichedCryptoTrade | EnrichedEtfTrade;
 
@@ -140,6 +149,8 @@ export function PortfolioInvestmentView({
   const isEn = language === "en";
   const isPrivate = usePrivacyMode();
   const displayCurrency = usePreferredCurrency();
+  // Stable per-instance prefix keeps SVG gradient IDs collision-free.
+  const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const fmt = (amount: number, currency: string = "IDR") =>
     maskCurrency(
       formatCurrency(
@@ -639,10 +650,10 @@ export function PortfolioInvestmentView({
   const allocationData = useMemo(
     () =>
       [
-        { key: "cash", name: isEn ? "Cash" : "Kas", value: cashValue, color: "var(--token-muted-foreground)" },
-        { key: "stock", name: isEn ? "Stocks" : "Saham", value: stockValue, color: "var(--token-success)" },
-        { key: "crypto", name: isEn ? "Crypto" : "Kripto", value: cryptoValue, color: "var(--token-warning)" },
-        { key: "etf", name: isEn ? "US ETFs" : "ETF AS", value: etfValue, color: "var(--token-info)" },
+        { key: "cash", name: isEn ? "Cash" : "Kas", value: cashValue, color: "var(--token-chart-1)" },
+        { key: "stock", name: isEn ? "Stocks" : "Saham", value: stockValue, color: "var(--token-chart-2)" },
+        { key: "crypto", name: isEn ? "Crypto" : "Kripto", value: cryptoValue, color: "var(--token-chart-3)" },
+        { key: "etf", name: isEn ? "US ETFs" : "ETF AS", value: etfValue, color: "var(--token-chart-4)" },
       ].filter((d) => d.value > 0),
     [cashValue, stockValue, cryptoValue, etfValue, isEn],
   );
@@ -1076,7 +1087,7 @@ export function PortfolioInvestmentView({
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-3.5 px-1 pb-20 sm:gap-4 sm:px-2">
       {/* Header: title row + total row, actions compact */}
-      <header className="rounded-2xl border border-border bg-surface p-3.5 shadow-2xs sm:p-5">
+      <header className="glass-strong rounded-2xl p-3.5 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-info-muted text-info">
@@ -1086,7 +1097,7 @@ export function PortfolioInvestmentView({
               <h1 className="truncate text-base font-black tracking-tight text-foreground sm:text-lg">
                 {i18n.title}
               </h1>
-              <p className="truncate text-[10px] text-muted-foreground sm:text-[11px]">
+              <p className="truncate text-[10px] text-foreground-secondary sm:text-[11px]">
                 {i18n.subtitle}
               </p>
             </div>
@@ -1136,10 +1147,10 @@ export function PortfolioInvestmentView({
               <button
                 type="button"
                 onClick={() => setShowCashBreakdown((prev) => !prev)}
-                className="flex w-full items-end justify-between gap-3 rounded-xl bg-canvas px-4 py-3 text-left transition-colors hover:bg-surface-subtle dark:bg-surface-subtle dark:hover:bg-surface-muted"
+                className="glass-soft flex w-full items-end justify-between gap-3 rounded-xl px-4 py-3 text-left transition-colors hover:text-primary"
               >
                 <span className="flex min-w-0 flex-col">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-none">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-none">
                     {i18n.totalPortfolio}
                   </span>
                   <span className="mt-1 whitespace-nowrap font-mono text-lg font-black leading-none text-foreground sm:text-2xl">
@@ -1151,7 +1162,7 @@ export function PortfolioInvestmentView({
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground leading-none">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-none">
                     {isEn ? "Unrealized P&L" : "Unrealized P&L"}
                   </span>
                   {isRefreshingPrices ? (
@@ -1192,7 +1203,7 @@ export function PortfolioInvestmentView({
               </button>
 
               {latestPriceFetchedAt && (
-                <p className="mt-1.5 px-1 text-[10px] text-muted-foreground">
+                <p className="mt-1.5 px-1 text-[10px] text-foreground-secondary">
                   {isEn ? "Prices as of " : "Harga per "}
                   {new Date(latestPriceFetchedAt).toLocaleString(
                     isEn ? "en-US" : "id-ID",
@@ -1215,10 +1226,10 @@ export function PortfolioInvestmentView({
                   />
 
                   {/* Popover */}
-                  <div className="absolute left-0 top-full z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border bg-surface shadow-lg dark:border-border dark:bg-surface">
+                  <div className="glass absolute left-0 top-full z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl">
                     {/* Kas per akun */}
                     <div className="border-b border-border px-4 py-3 dark:border-border">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                         <Wallet className="h-3 w-3" />
                         {isEn ? "Liquid Cash" : "Kas Liquid"}
                       </div>
@@ -1228,7 +1239,7 @@ export function PortfolioInvestmentView({
                             key={account.id}
                             className="flex items-center justify-between gap-3"
                           >
-                            <span className="truncate text-xs text-muted-foreground">
+                            <span className="truncate text-xs text-foreground-secondary">
                               {account.name}
                             </span>
                             <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold text-foreground">
@@ -1252,12 +1263,12 @@ export function PortfolioInvestmentView({
 
                     {/* Saham & Kripto */}
                     <div className="flex flex-col gap-1.5 px-4 py-3">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                         <BarChart3 className="h-3 w-3" />
                         {isEn ? "Investments" : "Investasi"}
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-xs text-foreground-secondary">
                           {i18n.stock}
                         </span>
                         {isRefreshingPrices ? (
@@ -1269,7 +1280,7 @@ export function PortfolioInvestmentView({
                         )}
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-xs text-foreground-secondary">
                           {i18n.cryptoAsset}
                         </span>
                         {isRefreshingPrices ? (
@@ -1281,7 +1292,7 @@ export function PortfolioInvestmentView({
                         )}
                       </div>
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-xs text-foreground-secondary">
                           {i18n.etf.title}
                         </span>
                         {isRefreshingPrices ? (
@@ -1313,7 +1324,7 @@ export function PortfolioInvestmentView({
       </header>
 
       {/* Segmented Control 3-Tab Bar (Fits 100% Mobile Screen with Zero Cutoff) */}
-      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-secondary p-1">
+      <div className="glass-soft grid grid-cols-3 gap-1 rounded-2xl p-1">
         {(
           [
             ["portfolio", isEn ? "Portfolio" : "Portofolio", Layers],
@@ -1328,8 +1339,8 @@ export function PortfolioInvestmentView({
             className={cn(
               "flex min-h-10.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center text-xs font-bold transition-all sm:min-h-11",
               tab === value
-                ? "bg-surface text-foreground shadow-xs dark:bg-surface"
-                : "text-muted-foreground hover:text-foreground",
+                ? "glass text-foreground"
+                : "text-foreground-secondary hover:text-foreground",
             )}
           >
             <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -1417,10 +1428,10 @@ export function PortfolioInvestmentView({
             })}
           </div>
           {stocks.length + cryptos.length + etfs.length === 0 && (
-            <div className="rounded-2xl border border-dashed border-border bg-surface p-12 text-center text-xs text-muted-foreground">
-              <Layers className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
+            <div className="glass rounded-2xl p-12 text-center text-xs text-foreground-secondary">
+              <Layers className="mx-auto mb-2 h-8 w-8 text-foreground-secondary" />
               <p className="font-bold">{i18n.emptyHoldingsTitle}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-[11px] text-foreground-secondary">
                 {i18n.emptyHoldingsDesc}
               </p>
               <div className="mt-4 flex justify-center gap-2">
@@ -1438,10 +1449,10 @@ export function PortfolioInvestmentView({
       {tab === "activity" && (
         <section className="flex flex-col gap-3">
           {/* Filter Bar (100% full width on mobile, no empty spaces) */}
-          <div className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-3 shadow-2xs dark:border-border dark:bg-surface sm:p-4">
+          <div className="glass-soft flex flex-col gap-2 rounded-2xl p-3 sm:p-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {/* Asset Kind Filter: Full-width 4-columns */}
-              <div className="grid grid-cols-4 gap-1 rounded-xl bg-canvas p-1 dark:bg-surface-subtle">
+              <div className="grid grid-cols-4 gap-1 glass-soft rounded-xl p-1">
                 {(
                   [
                     ["all", isEn ? "All" : "Semua"],
@@ -1457,8 +1468,8 @@ export function PortfolioInvestmentView({
                     className={cn(
                       "h-9 rounded-lg px-1 text-center text-xs font-bold transition-all truncate",
                       activityKindFilter === kind
-                        ? "bg-surface text-foreground shadow-xs dark:bg-surface-muted"
-                        : "text-muted-foreground hover:text-foreground",
+                        ? "glass text-foreground"
+                        : "text-foreground-secondary hover:text-foreground",
                     )}
                   >
                     {label}
@@ -1467,7 +1478,7 @@ export function PortfolioInvestmentView({
               </div>
 
               {/* Action Filter: Full-width 3-columns */}
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-canvas p-1 dark:bg-surface-subtle">
+              <div className="grid grid-cols-3 gap-1 glass-soft rounded-xl p-1">
                 {(
                   [
                     ["all", isEn ? "All Types" : "Semua Tipe"],
@@ -1482,8 +1493,8 @@ export function PortfolioInvestmentView({
                     className={cn(
                       "h-9 rounded-lg px-1 text-center text-xs font-bold transition-all truncate",
                       activityActionFilter === act
-                        ? "bg-surface text-foreground shadow-xs dark:bg-surface-muted"
-                        : "text-muted-foreground hover:text-foreground",
+                        ? "glass text-foreground"
+                        : "text-foreground-secondary hover:text-foreground",
                     )}
                   >
                     {label}
@@ -1494,7 +1505,7 @@ export function PortfolioInvestmentView({
 
             {/* Search Input */}
             <div className="relative w-full">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-foreground-secondary" />
               <input
                 type="text"
                 value={activitySearch}
@@ -1504,7 +1515,7 @@ export function PortfolioInvestmentView({
                     ? "Search ticker, symbol, account, notes..."
                     : "Cari emiten, koin, akun, atau catatan..."
                 }
-                className="w-full rounded-xl border border-border bg-surface-subtle py-2 pl-9 pr-3 text-xs font-medium text-foreground placeholder:text-foreground-muted"
+                className="glass-soft w-full rounded-xl py-2 pl-9 pr-3 text-xs font-medium text-foreground placeholder:text-foreground-secondary"
               />
             </div>
           </div>
@@ -1531,7 +1542,7 @@ export function PortfolioInvestmentView({
               return (
                 <div
                   key={activity.id}
-                  className="flex flex-col gap-2.5 rounded-2xl border border-border bg-surface p-3.5 shadow-2xs transition-all hover:border-border-strong dark:border-border dark:bg-surface dark:hover:border-border-strong sm:gap-3 sm:p-4"
+                  className="glass flex flex-col gap-2.5 rounded-2xl p-3.5 transition-all sm:gap-3 sm:p-4 hover:outline-1 hover:outline-border-strong"
                 >
                   {/* Card Header Row */}
                   <div className="flex items-start justify-between gap-2">
@@ -1574,11 +1585,11 @@ export function PortfolioInvestmentView({
                                   ? i18n.sellBtn
                                   : cryptoI18n.sell}
                           </span>
-                          <span className="rounded-md border border-border bg-surface-subtle px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground">
+                          <span className="rounded-md border border-border bg-surface-subtle px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary">
                             {isEtf ? i18n.etf.title : isStock ? i18n.stock : i18n.cryptoAsset}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground">
+                        <p className="mt-0.5 text-[10px] text-foreground-secondary">
                           {new Date(activity.trade_date).toLocaleDateString(
                             isEn ? "en-US" : "id-ID",
                             {
@@ -1645,7 +1656,7 @@ export function PortfolioInvestmentView({
                           setEditTradeType(activity.type);
                           setModal("edit");
                         }}
-                        className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                        className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-secondary hover:text-foreground"
                         title={i18n.editTradeSuccess || "Edit"}
                       >
                         <Edit2 className="h-3.5 w-3.5" />
@@ -1661,7 +1672,7 @@ export function PortfolioInvestmentView({
                                   activity as EnrichedCryptoTrade,
                                 )
                         }
-                        className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-destructive-muted hover:text-destructive"
+                        className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-destructive-muted hover:text-destructive"
                         title={i18n.deleteSuccess || "Hapus"}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1672,14 +1683,14 @@ export function PortfolioInvestmentView({
                   {/* Execution Details Row */}
                   <div
                     className={cn(
-                      "grid gap-2 rounded-xl bg-canvas p-2.5 text-xs dark:bg-surface-subtle",
+                      "glass-soft grid gap-2 rounded-xl p-2.5 text-xs",
                       hasPnl
                         ? "grid-cols-2 sm:grid-cols-4"
                         : "grid-cols-2 sm:grid-cols-3",
                     )}
                   >
                     <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                         {isEn ? "Volume" : "Volume"}
                       </span>
                       <p className="font-mono text-xs font-bold text-foreground">
@@ -1692,7 +1703,7 @@ export function PortfolioInvestmentView({
                     </div>
 
                     <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                         {isEn ? "Execution Price" : "Harga Eksekusi"}
                       </span>
                       <p className="font-mono text-xs font-bold text-foreground">
@@ -1717,18 +1728,18 @@ export function PortfolioInvestmentView({
                     </div>
 
                     <div className={cn(!hasPnl && "col-span-2 sm:col-span-1")}>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                         {isEn ? "Total Settlement" : "Total Eksekusi"}
                       </span>
                       <p className="whitespace-nowrap font-mono text-xs font-black text-foreground">
                         {fmt(totalAmount, settlementCurrency)}
-                        <span className="ml-1 text-[10px] font-semibold text-muted-foreground">({settlementCurrency})</span>
+                        <span className="ml-1 text-[10px] font-semibold text-foreground-secondary">({settlementCurrency})</span>
                       </p>
                     </div>
 
                     {hasPnl && (
                       <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                           Realized P&L
                         </span>
                         <p
@@ -1741,7 +1752,7 @@ export function PortfolioInvestmentView({
                         >
                           {pnl >= 0 ? "+" : ""}
                           {fmt(pnl, settlementCurrency)}
-                          <span className="ml-1 text-[10px] font-semibold text-muted-foreground">({settlementCurrency})</span>
+                          <span className="ml-1 text-[10px] font-semibold text-foreground-secondary">({settlementCurrency})</span>
                         </p>
                       </div>
                     )}
@@ -1749,7 +1760,7 @@ export function PortfolioInvestmentView({
 
                   {/* Notes if any */}
                   {activity.notes && (
-                    <p className="text-[11px] italic text-muted-foreground">
+                    <p className="text-[11px] italic text-foreground-secondary">
                       &ldquo;{activity.notes}&rdquo;
                     </p>
                   )}
@@ -1758,14 +1769,14 @@ export function PortfolioInvestmentView({
             })}
 
             {filteredActivities.length === 0 && (
-              <div className="rounded-2xl border border-dashed border-border bg-surface p-12 text-center text-xs text-muted-foreground">
-                <History className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
+              <div className="glass rounded-2xl p-12 text-center text-xs text-foreground-secondary">
+                <History className="mx-auto mb-2 h-8 w-8 text-foreground-secondary" />
                 <p className="font-bold">
                   {isEn
                     ? "No transactions found"
                     : "Tidak ada transaksi yang cocok"}
                 </p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-[11px] text-foreground-secondary">
                   {isEn
                     ? "Try adjusting your filter or search query."
                     : "Ubah filter atau kata kunci pencarian."}
@@ -1780,16 +1791,16 @@ export function PortfolioInvestmentView({
       {tab === "reporting" && (
         <section className="flex flex-col gap-3.5 sm:gap-4">
           {/* Period Filter Card (Without "last_month", perfectly balanced 4-columns) */}
-          <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-surface p-3 shadow-2xs dark:border-border dark:bg-surface sm:p-4">
+          <div className="glass-soft flex flex-col gap-2.5 rounded-2xl p-3 sm:p-4">
             <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
+              <Calendar className="h-4 w-4 text-foreground-secondary" />
               <span className="text-xs font-bold text-foreground">
                 {isEn ? "Analysis Period" : "Periode Analisis"}
               </span>
             </div>
 
             {/* Segmented Controls (4 Equal Columns) */}
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-secondary p-1 sm:grid-cols-4">
+            <div className="glass-soft grid grid-cols-2 gap-1 rounded-xl p-1 sm:grid-cols-4">
               {(
                 [
                   ["all", isEn ? "All Time" : "Semua Waktu"],
@@ -1805,8 +1816,8 @@ export function PortfolioInvestmentView({
                   className={cn(
                     "cursor-pointer rounded-lg px-2.5 py-2 text-center text-xs font-bold transition-all",
                     reportPeriod === periodKey
-                      ? "bg-surface text-foreground shadow-xs dark:bg-surface"
-                      : "text-muted-foreground hover:text-foreground",
+                      ? "glass text-foreground"
+                      : "text-foreground-secondary hover:text-foreground",
                   )}
                 >
                   {label}
@@ -1816,8 +1827,8 @@ export function PortfolioInvestmentView({
 
             {/* Custom Date Range Picker Input */}
             {reportPeriod === "custom" && (
-              <div className="flex flex-col gap-2 rounded-xl border border-border bg-canvas p-3 dark:border-border dark:bg-surface-subtle sm:flex-row sm:items-center sm:justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+              <div className="glass-soft flex flex-col gap-2 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground-secondary">
                   <Calendar className="h-3.5 w-3.5" />
                   <span>
                     {isEn ? "Custom Date Interval:" : "Rentang Tanggal:"}
@@ -1865,7 +1876,7 @@ export function PortfolioInvestmentView({
           </div>
 
           {/* Win Rate & Trading Efficiency Card */}
-          <div className="flex flex-col gap-4 rounded-2xl border border-border bg-surface p-3.5 shadow-2xs dark:border-border dark:bg-surface sm:p-5">
+          <div className="glass flex flex-col gap-4 rounded-2xl p-3.5 sm:p-5">
             <div className="flex items-center gap-2">
               <Percent className="h-4 w-4 text-success" />
               <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
@@ -1901,7 +1912,7 @@ export function PortfolioInvestmentView({
                         fill="none"
                         strokeWidth={stroke}
                         strokeLinecap="round"
-                        className="stroke-[var(--token-success)] transition-all duration-500"
+                        className="stroke-[var(--token-chart-1)] transition-all duration-500"
                         strokeDasharray={c}
                         strokeDashoffset={offset}
                       />
@@ -1910,7 +1921,7 @@ export function PortfolioInvestmentView({
                       <span className="font-mono text-2xl font-black leading-none text-foreground">
                         {win}%
                       </span>
-                      <span className="mt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      <span className="mt-1 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                         Win Rate
                       </span>
                     </div>
@@ -1920,7 +1931,7 @@ export function PortfolioInvestmentView({
 
               <div className="flex flex-1 flex-col divide-y divide-border text-xs">
                 <div className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="text-[11px] font-semibold text-muted-foreground">
+                  <span className="text-[11px] font-semibold text-foreground-secondary">
                     {isEn ? "Total Closed" : "Total Penjualan"}
                   </span>
                   <span className="font-mono text-sm font-black text-foreground">
@@ -1928,7 +1939,7 @@ export function PortfolioInvestmentView({
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="text-[11px] font-semibold text-muted-foreground">
+                  <span className="text-[11px] font-semibold text-foreground-secondary">
                     {isEn ? "Profitable" : "Untung"}
                   </span>
                   <span className="font-mono text-sm font-black text-success">
@@ -1936,7 +1947,7 @@ export function PortfolioInvestmentView({
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="text-[11px] font-semibold text-muted-foreground">
+                  <span className="text-[11px] font-semibold text-foreground-secondary">
                     {isEn ? "Losses" : "Rugi"}
                   </span>
                   <span className="font-mono text-sm font-black text-destructive">
@@ -1951,7 +1962,7 @@ export function PortfolioInvestmentView({
               whitespace di P&L dipindah ke atas, chart nempel bawah */}
           <div className="grid gap-3 sm:grid-cols-2">
             {/* Donut — Alokasi Portofolio */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4 shadow-2xs dark:border-border dark:bg-surface">
+            <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
                 {isEn ? "Portfolio Allocation" : "Alokasi Portofolio"}
               </h3>
@@ -1959,6 +1970,21 @@ export function PortfolioInvestmentView({
                 <>
                   <ResponsiveContainer width="100%" height={180}>
                     <PieChart>
+                      <defs>
+                        {allocationData.map((d) => (
+                          <linearGradient
+                            key={d.key}
+                            id={`${chartUid}-alloc-${d.key}`}
+                            x1="0" y1="0" x2="1" y2="1"
+                          >
+                            <stop offset="0%" stopColor={d.color} />
+                            <stop
+                              offset="100%"
+                              stopColor={CELESTIAL_NEXT_HUE[d.color] ?? d.color}
+                            />
+                          </linearGradient>
+                        ))}
+                      </defs>
                       <Pie
                         data={allocationData}
                         cx="50%"
@@ -1969,7 +1995,7 @@ export function PortfolioInvestmentView({
                         dataKey="value"
                       >
                         {allocationData.map((d) => (
-                          <Cell key={d.key} fill={d.color} />
+                          <Cell key={d.key} fill={`url(#${chartUid}-alloc-${d.key})`} />
                         ))}
                       </Pie>
                       <Tooltip
@@ -2006,7 +2032,7 @@ export function PortfolioInvestmentView({
                             className="h-2.5 w-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: d.color }}
                           />
-                          <span className="text-xs text-muted-foreground">
+                          <span className="text-xs text-foreground-secondary">
                             {d.name}
                           </span>
                         </div>
@@ -2020,12 +2046,12 @@ export function PortfolioInvestmentView({
                   </div>
                 </>
               ) : (
-                <p className="text-center text-xs text-muted-foreground py-8">—</p>
+                <p className="text-center text-xs text-foreground-secondary py-8">—</p>
               )}
             </div>
 
             {/* Bar Chart — P&L per Aset */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4 shadow-2xs dark:border-border dark:bg-surface">
+            <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
                 {isEn ? "P&L by Asset" : "P&L per Aset"}
               </h3>
@@ -2041,6 +2067,16 @@ export function PortfolioInvestmentView({
                     margin={{ top: 0, right: 16, left: 8, bottom: 0 }}
                     barCategoryGap="25%"
                   >
+                    <defs>
+                      <linearGradient id={`${chartUid}-pnl-gain`} x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="var(--token-chart-5)" />
+                        <stop offset="100%" stopColor="var(--token-chart-3)" />
+                      </linearGradient>
+                      <linearGradient id={`${chartUid}-pnl-loss`} x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="var(--token-chart-2)" />
+                        <stop offset="100%" stopColor="var(--token-chart-4)" />
+                      </linearGradient>
+                    </defs>
                     <XAxis
                       type="number"
                       domain={[
@@ -2055,14 +2091,14 @@ export function PortfolioInvestmentView({
                           return `${v >= 0 ? "+" : ""}${Math.round(v)}`;
                         return `${v >= 0 ? "+" : ""}${(v / 1000).toFixed(1)}k`;
                       }}
-                      tick={{ fontSize: 10, fill: "var(--token-muted-foreground)" }}
+                      tick={{ fontSize: 10, fill: "var(--token-foreground-muted)" }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <YAxis
                       type="category"
                       dataKey="symbol"
-                      tick={{ fontSize: 10, fill: "var(--token-muted-foreground)" }}
+                      tick={{ fontSize: 10, fill: "var(--token-foreground-muted)" }}
                       axisLine={false}
                       tickLine={false}
                       width={56}
@@ -2092,14 +2128,14 @@ export function PortfolioInvestmentView({
                       {pnlBarData.map((d, i) => (
                         <Cell
                           key={i}
-                          fill={d.pnl >= 0 ? "var(--token-success)" : "var(--token-destructive)"}
+                          fill={`url(#${chartUid}-pnl-${d.pnl >= 0 ? "gain" : "loss"})`}
                         />
                       ))}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
-                <p className="text-center text-xs text-muted-foreground py-8">
+                <p className="text-center text-xs text-foreground-secondary py-8">
                   {isEn ? "No closed trades yet" : "Belum ada transaksi jual"}
                 </p>
               )}
@@ -2107,7 +2143,7 @@ export function PortfolioInvestmentView({
                 <button
                   type="button"
                   onClick={() => setShowAllPnl(!showAllPnl)}
-                  className="mt-2 w-full rounded-lg border border-border py-2 text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                  className="glass-soft mt-2 w-full rounded-lg py-2 text-[11px] font-bold text-foreground-secondary hover:text-foreground"
                 >
                   {showAllPnl
                     ? (isEn ? "Show top 5" : "Tampilkan top 5")
@@ -2120,7 +2156,7 @@ export function PortfolioInvestmentView({
 
           {/* Line Chart — Kumulatif P&L */}
           {cumulativePnlData.length > 0 && (
-            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4 shadow-2xs dark:border-border dark:bg-surface">
+            <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
                 {isEn ? "Cumulative P&L Over Time" : "Tren P&L Kumulatif"}
               </h3>
@@ -2129,10 +2165,16 @@ export function PortfolioInvestmentView({
                   data={cumulativePnlData}
                   margin={{ top: 4, right: 16, left: 8, bottom: 0 }}
                 >
+                  <defs>
+                    <linearGradient id={`${chartUid}-pnl-line`} x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stopColor="var(--token-chart-1)" />
+                      <stop offset="100%" stopColor="var(--token-chart-3)" />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--token-border)" />
                   <XAxis
                     dataKey="date"
-                    tick={{ fontSize: 10, fill: "var(--token-muted-foreground)" }}
+                    tick={{ fontSize: 10, fill: "var(--token-foreground-muted)" }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(d) =>
@@ -2143,7 +2185,7 @@ export function PortfolioInvestmentView({
                     }
                   />
                   <YAxis
-                    tick={{ fontSize: 10, fill: "var(--token-muted-foreground)" }}
+                    tick={{ fontSize: 10, fill: "var(--token-foreground-muted)" }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(v) => {
@@ -2188,7 +2230,7 @@ export function PortfolioInvestmentView({
                   <Line
                     type="monotone"
                     dataKey="cumulative"
-                    stroke="var(--token-info)"
+                    stroke={`url(#${chartUid}-pnl-line)`}
                     strokeWidth={2}
                     dot={cumulativePnlData.length <= 10}
                     activeDot={{ r: 4 }}
@@ -2199,14 +2241,14 @@ export function PortfolioInvestmentView({
           )}
 
           {/* Breakdown Per Aset: "Tau Untung Disini, Rugi Disini" */}
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-2xs dark:border-border dark:bg-surface">
+          <div className="overflow-hidden glass rounded-2xl">
             <div className="border-b border-border px-4 py-3 dark:border-border">
               <h2 className="text-sm font-black text-foreground">
                 {isEn
                   ? "Asset Breakdown: Profit & Loss Tracker"
                   : "Rincian Per Aset: Pantau Untung & Rugi"}
               </h2>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[11px] text-foreground-secondary">
                 {isEn
                   ? "Ranked from your top performers down to assets that resulted in a cut loss."
                   : "Diurutkan dari aset yang menyumbang cuan bersih terbesar hingga aset yang mengalami kerugian."}
@@ -2236,7 +2278,7 @@ export function PortfolioInvestmentView({
                                   ? "bg-success-muted text-success"
                                   : asset.netPnl < 0
                                     ? "bg-destructive-muted text-destructive"
-                                    : "bg-surface-muted text-muted-foreground",
+                                    : "bg-surface-muted text-foreground-secondary",
                               )}
                             >
                               {asset.netPnl > 0
@@ -2252,7 +2294,7 @@ export function PortfolioInvestmentView({
                                     : "IMPAS"}
                             </span>
                           </div>
-                          <p className="truncate text-[10px] text-muted-foreground">
+                          <p className="truncate text-[10px] text-foreground-secondary">
                             {asset.tradesCount} {isEn ? "sales" : "penjualan"} ·{" "}
                             {asset.winCount} {isEn ? "wins" : "cuan"}
                           </p>
@@ -2271,7 +2313,7 @@ export function PortfolioInvestmentView({
                           {isProfit ? "+" : ""}
                           {fmt(asset.netPnl, "IDR")}
                         </p>
-                        <p className="font-mono text-[9px] text-muted-foreground whitespace-nowrap sm:text-[10px]">
+                        <p className="font-mono text-[9px] text-foreground-secondary whitespace-nowrap sm:text-[10px]">
                           +{fmt(asset.gain, "IDR")} | -
                           {fmt(asset.loss, "IDR")}
                         </p>
@@ -2281,7 +2323,7 @@ export function PortfolioInvestmentView({
                 })}
               </div>
             ) : (
-              <div className="p-8 text-center text-xs text-muted-foreground">
+              <div className="p-8 text-center text-xs text-foreground-secondary">
                 {isEn
                   ? "No closed sales recorded in this period yet."
                   : "Belum ada transaksi penjualan di periode ini."}
@@ -2290,7 +2332,7 @@ export function PortfolioInvestmentView({
           </div>
 
           {/* Fee & Cost Transparency Breakdown (No squeezed numbers) */}
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-2xs dark:border-border dark:bg-surface">
+          <div className="overflow-hidden glass rounded-2xl">
             <div className="border-b border-border p-3.5 dark:border-border sm:p-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-black text-foreground">
@@ -2302,7 +2344,7 @@ export function PortfolioInvestmentView({
                   {fmt(reportingStats.totalFees, "IDR")}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-[11px] text-foreground-secondary">
                 {isEn
                   ? "Indonesian stocks only: Indonesian stamp duty (bea materai), exchange fees, and platform funding costs (already reflected in net P&L). US ETFs/foreign assets have separate US fees and no Indonesian stamp duty."
                   : "Khusus saham Indonesia: bea materai saham, biaya transaksi bursa kripto, dan transfer platform (sudah otomatis terhitung di laba/rugi bersih). ETF AS/asset luar negeri fee-nya terpisah fee AS dan tanpa bea materai Indonesia."}
@@ -2316,7 +2358,7 @@ export function PortfolioInvestmentView({
                     key={detail.id}
                     className="grid gap-1.5 px-3.5 py-3 sm:grid-cols-[120px_1fr_auto] sm:items-center sm:px-4"
                   >
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-[11px] text-foreground-secondary">
                       {new Date(detail.date).toLocaleDateString(
                         isEn ? "en-US" : "id-ID",
                       )}
@@ -2326,7 +2368,7 @@ export function PortfolioInvestmentView({
                         {detail.type}
                       </p>
                       {detail.reference ? (
-                        <p className="truncate text-[10px] text-muted-foreground">
+                        <p className="truncate text-[10px] text-foreground-secondary">
                           {detail.reference}
                         </p>
                       ) : null}
@@ -2338,7 +2380,7 @@ export function PortfolioInvestmentView({
                 ))}
               </div>
             ) : (
-              <p className="p-6 text-center text-xs text-muted-foreground">
+              <p className="p-6 text-center text-xs text-foreground-secondary">
                 {i18n.feesEmpty}
               </p>
             )}
@@ -2372,15 +2414,15 @@ export function PortfolioInvestmentView({
       >
         <form onSubmit={submitTransaction} className="flex flex-col gap-3.5">
           {modal !== "edit" && !selectedId && (
-            <div className="grid grid-cols-3 gap-2 rounded-xl bg-canvas p-1.5 dark:bg-surface-subtle">
+            <div className="glass-soft grid grid-cols-3 gap-2 rounded-xl p-1.5">
               <button
                 type="button"
                 onClick={() => handleKindSwitch("stock")}
                 className={cn(
                   "min-h-9 rounded-lg px-3 py-2 text-xs font-bold transition-all",
                   assetKind === "stock"
-                    ? "bg-surface text-foreground shadow-xs dark:bg-surface-muted"
-                    : "text-muted-foreground",
+                    ? "glass text-foreground"
+                    : "text-foreground-secondary",
                 )}
               >
                 {i18n.stock}
@@ -2391,8 +2433,8 @@ export function PortfolioInvestmentView({
                 className={cn(
                   "min-h-9 rounded-lg px-3 py-2 text-xs font-bold transition-all",
                   assetKind === "crypto"
-                    ? "bg-surface text-foreground shadow-xs dark:bg-surface-muted"
-                    : "text-muted-foreground",
+                    ? "glass text-foreground"
+                    : "text-foreground-secondary",
                 )}
               >
                 {i18n.cryptoAsset}
@@ -2403,8 +2445,8 @@ export function PortfolioInvestmentView({
                 className={cn(
                   "min-h-9 rounded-lg px-3 py-2 text-xs font-bold transition-all",
                   assetKind === "etf"
-                    ? "bg-surface text-foreground shadow-xs dark:bg-surface-muted"
-                    : "text-muted-foreground",
+                    ? "glass text-foreground"
+                    : "text-foreground-secondary",
                 )}
               >
                 {i18n.etf.title}
@@ -2440,7 +2482,7 @@ export function PortfolioInvestmentView({
           {assetKind === "stock" ? (
             <>
               {selectedId ? (
-                <div className="rounded-xl border border-border px-3 py-2 text-xs font-bold dark:border-border">
+                <div className="glass-soft rounded-xl px-3 py-2 text-xs font-bold">
                   {ticker}
                 </div>
               ) : (
@@ -2544,7 +2586,7 @@ export function PortfolioInvestmentView({
           ) : (
             <>
               {selectedId ? (
-                <div className="rounded-xl border border-border px-3 py-2 text-xs font-bold dark:border-border">
+                <div className="glass-soft rounded-xl px-3 py-2 text-xs font-bold">
                   {symbol}
                 </div>
               ) : (
@@ -2810,7 +2852,7 @@ export function PortfolioInvestmentView({
           )}
 
           <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {i18n.tradeDateLabel}
             </label>
             <DatePicker value={date} onChange={setDate} clearable={false} />
@@ -2910,7 +2952,7 @@ function PercentageSlider({
               "absolute top-0 -translate-y-1/4 h-2.5 w-2.5 rounded-full border-2 transition-all cursor-pointer z-10",
               safeValue >= dot
                 ? "border-success bg-surface"
-                : "border-border bg-surface dark:border-border dark:bg-surface-subtle",
+                : "glass-soft",
             )}
             style={{
               left: `calc(${dot}% - ${dot === 0 ? "0px" : dot === 100 ? "10px" : "5px"})`,
@@ -2940,7 +2982,7 @@ function PercentageSlider({
       </div>
 
       {/* Label row */}
-      <div className="relative mt-2 h-4 text-[9px] font-bold text-muted-foreground">
+      <div className="relative mt-2 h-4 text-[9px] font-bold text-foreground-secondary">
         {disabled && hint ? (
           <span className="italic">{hint}</span>
         ) : (
@@ -2980,8 +3022,8 @@ function Summary({
   tone?: "neutral" | "positive" | "negative";
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-surface p-3 shadow-2xs dark:border-border dark:bg-surface sm:p-4">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+    <div className="glass rounded-2xl p-3 sm:p-4">
+      <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
         {label}
       </p>
       <p
@@ -3040,17 +3082,17 @@ function EtfCard({
       })
     : "";
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-2xs dark:border-border dark:bg-surface">
+    <div className="overflow-hidden glass rounded-2xl">
       <div className="flex items-center justify-between gap-3 px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <AssetLogo kind="etf" symbol={holding.ticker} />
           <div className="min-w-0">
             <p className="font-black text-sm text-foreground">{holding.ticker}</p>
-            <p className="truncate text-[10px] text-muted-foreground">{isEn ? "US ETF" : "ETF AS"}</p>
+            <p className="truncate text-[10px] text-foreground-secondary">{isEn ? "US ETF" : "ETF AS"}</p>
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-0.5">
-          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{holding.account?.name || "Broker"} ({settlementCurrency})</span>
+          <span className="glass-soft rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "Broker"} ({settlementCurrency})</span>
           {marketVal !== undefined && (
             <>
               <span className="font-mono text-sm font-black text-foreground tnum">{fmt(marketVal, "IDR")}</span>
@@ -3063,20 +3105,20 @@ function EtfCard({
       </div>
       <div className="flex flex-col divide-y divide-secondary px-4 py-1">
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{i18n.quantityLabel}</span>
+          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
           <span className="font-mono text-xs font-bold tnum">{holding.quantity} shares</span>
         </div>
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{i18n.capitalLabel}</span>
+          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
           <span className="font-mono text-xs font-bold tnum">{formatCurrency(cost, settlementCurrency)} ({settlementCurrency})</span>
         </div>
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Unit"}</span>
+          <span className="text-xs text-foreground-secondary">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Unit"}</span>
           <span className="font-mono text-xs font-bold tnum">{Number(holding.avg_buy_price) > 0 ? `${formatCurrency(Number(holding.avg_buy_price), settlementCurrency)} (${settlementCurrency})` : "—"}</span>
         </div>
         {(isRefreshing || quote) && (
           <div className="flex items-center justify-between py-2">
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-foreground-secondary">
               {isEn ? "Market price" : "Harga pasar"}
               {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
             </span>
@@ -3136,17 +3178,17 @@ function StockCard({
     : "";
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-2xs dark:border-border dark:bg-surface">
+    <div className="overflow-hidden glass rounded-2xl">
       <div className="flex items-center justify-between gap-3 px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <AssetLogo kind="stock" symbol={holding.ticker} />
           <div className="min-w-0">
             <p className="font-black text-sm text-foreground">{holding.ticker}</p>
-            <p className="truncate text-[10px] text-muted-foreground">{isEn ? "IDX Stocks" : "Saham IDX"}</p>
+            <p className="truncate text-[10px] text-foreground-secondary">{isEn ? "IDX Stocks" : "Saham IDX"}</p>
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-0.5">
-          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{holding.account?.name || "RDN"} ({settlementCurrency})</span>
+          <span className="glass-soft rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "RDN"} ({settlementCurrency})</span>
           {isRefreshing ? (
             <div className="flex flex-col items-end gap-1">
               <span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" />
@@ -3166,20 +3208,20 @@ function StockCard({
       </div>
       <div className="flex flex-col divide-y divide-secondary px-4 py-1">
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{i18n.quantityLabel}</span>
+          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
           <span className="font-mono text-xs font-bold tnum">{lots} lot</span>
         </div>
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{i18n.capitalLabel}</span>
+          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
           <span className="font-mono text-xs font-bold tnum">{formatCurrency(cost, settlementCurrency)} ({settlementCurrency})</span>
         </div>
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Lembar"}</span>
+          <span className="text-xs text-foreground-secondary">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Lembar"}</span>
           <span className="font-mono text-xs font-bold tnum">{Number(holding.avg_buy_price) > 0 ? `${formatCurrency(Number(holding.avg_buy_price), settlementCurrency)} (${settlementCurrency}) / lbr` : "—"}</span>
         </div>
         {(isRefreshing || quote) && (
           <div className="flex items-center justify-between py-2">
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-foreground-secondary">
               {isEn ? "Market price" : "Harga pasar"}
               {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
             </span>
@@ -3237,17 +3279,17 @@ function CryptoCard({
     : "";
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-2xs dark:border-border dark:bg-surface">
+    <div className="overflow-hidden glass rounded-2xl">
       <div className="flex items-center justify-between gap-3 px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <AssetLogo kind="crypto" symbol={holding.symbol} />
           <div className="min-w-0">
             <p className="font-black text-sm text-foreground">{holding.symbol}</p>
-            <p className="truncate text-[10px] text-muted-foreground">{i18n.cryptoAsset}</p>
+            <p className="truncate text-[10px] text-foreground-secondary">{i18n.cryptoAsset}</p>
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-0.5">
-          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{holding.account?.name || i18n.accountFallback} ({settlementCurrency})</span>
+          <span className="glass-soft rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || i18n.accountFallback} ({settlementCurrency})</span>
           {isRefreshing ? (
             <div className="flex flex-col items-end gap-1">
               <span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" />
@@ -3267,20 +3309,20 @@ function CryptoCard({
       </div>
       <div className="flex flex-col divide-y divide-secondary px-4 py-1">
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{i18n.quantityLabel}</span>
+          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
           <span className="font-mono text-xs font-bold tnum break-all">{formatCryptoQuantity(holding.quantity)} {holding.symbol}</span>
         </div>
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{i18n.capitalLabel}</span>
+          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
           <span className="font-mono text-xs font-bold tnum">{formatCurrency(cost, settlementCurrency)} ({settlementCurrency})</span>
         </div>
         <div className="flex items-center justify-between py-2">
-          <span className="text-xs text-muted-foreground">{isEn ? `Avg Buy Price / ${holding.symbol}` : `Harga Rata-rata / ${holding.symbol}`}</span>
+          <span className="text-xs text-foreground-secondary">{isEn ? `Avg Buy Price / ${holding.symbol}` : `Harga Rata-rata / ${holding.symbol}`}</span>
           <span className="font-mono text-xs font-bold tnum">{Number(holding.average_buy_price) > 0 ? `${formatCurrency(Number(holding.average_buy_price), settlementCurrency)} (${settlementCurrency})` : "—"}</span>
         </div>
         {(isRefreshing || quote) && (
           <div className="flex items-center justify-between py-2">
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-foreground-secondary">
               {isEn ? "Market price" : "Harga pasar"}
               {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
             </span>
@@ -3351,7 +3393,7 @@ function AssetActions({
       <button
         type="button"
         onClick={onBuy}
-        className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-bold text-foreground transition-all hover:bg-canvas dark:bg-surface dark:hover:bg-surface-subtle sm:min-h-11"
+        className="glass-soft inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-foreground transition-all hover:text-primary sm:min-h-11"
       >
         <Plus className="h-3.5 w-3.5" />
         {t.investments.buy}
@@ -3359,7 +3401,7 @@ function AssetActions({
       <button
         type="button"
         onClick={onSell}
-        className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-bold text-foreground transition-all hover:bg-canvas dark:bg-surface dark:hover:bg-surface-subtle sm:min-h-11"
+        className="glass-soft inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-foreground transition-all hover:text-primary sm:min-h-11"
       >
         <ArrowUpRight className="h-3.5 w-3.5" />
         {t.investments.sell}

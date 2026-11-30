@@ -152,7 +152,7 @@ export function GoalDepositModal({
         )}
 
         {/* Current Savings Summary Bar */}
-        <div className="p-3 rounded-xl bg-canvas dark:bg-surface-subtle border border-border flex items-center justify-between text-xs font-mono">
+        <div className="p-3 rounded-xl glass-strong flex items-center justify-between text-xs font-mono">
           <div>
             <span className="font-sans text-foreground-secondary block text-[10px] uppercase font-bold tracking-wider">
               {t.goals.totalSaved}
@@ -172,14 +172,14 @@ export function GoalDepositModal({
         </div>
 
         {/* Deposit vs Withdraw Type Switcher */}
-        <div className="grid grid-cols-2 p-1 bg-surface-subtle rounded-xl border border-border">
+        <div className="grid grid-cols-2 p-1 glass-soft rounded-xl">
           <button
             type="button"
             onClick={() => setType("deposit")}
             className={cn(
               "py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
               type === "deposit"
-                ? "bg-surface text-success shadow-xs"
+                ? "glass text-success"
                 : "text-foreground-secondary hover:text-foreground",
             )}
           >
@@ -192,7 +192,7 @@ export function GoalDepositModal({
             className={cn(
               "py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
               type === "withdraw"
-                ? "bg-surface text-destructive shadow-xs"
+                ? "glass text-destructive"
                 : "text-foreground-secondary hover:text-foreground",
             )}
           >
@@ -247,7 +247,7 @@ export function GoalDepositModal({
                 <SelectItem key={a.id} value={a.id}>
                   <div className="flex items-center justify-between gap-3 w-full">
                     <div className="flex items-center gap-2">
-                      <Wallet className="w-3.5 h-3.5 text-foreground-muted" />
+                      <Wallet className="w-3.5 h-3.5 text-foreground-secondary" />
                       <span>{a.name}</span>
                     </div>
                     <span className="text-[10px] font-mono font-bold text-foreground-secondary tnum">

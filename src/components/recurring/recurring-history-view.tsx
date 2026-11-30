@@ -33,7 +33,7 @@ export function RecurringHistoryView({
       <div className="flex items-center gap-3">
         <Link
           href={`/recurring/${recurring.id}`}
-          className="p-2 rounded-xl bg-surface border border-border text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors shrink-0"
+          className="p-2 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0"
           aria-label={t.common.back}
           title={t.common.back}
         >
@@ -56,13 +56,13 @@ export function RecurringHistoryView({
           <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
             {t.recurring.paymentHistory}
           </h2>
-          <span className="text-xs font-mono text-foreground-muted">
+          <span className="text-xs font-mono text-foreground-secondary">
             {t.recurring.historyCount.replace('{count}', String(history.length))}
           </span>
         </div>
 
         {history.length === 0 ? (
-          <div className="p-8 text-center bg-surface border border-border border-dashed rounded-2xl text-foreground-muted text-xs">
+          <div className="p-8 text-center glass-soft border-dashed rounded-2xl text-foreground-secondary text-xs">
             {t.recurring.noHistory}
           </div>
         ) : (
@@ -74,7 +74,7 @@ export function RecurringHistoryView({
                   <Link
                     key={tx.id}
                     href={`/transactions/${tx.id}`}
-                    className="p-3 rounded-xl bg-surface border border-border hover:border-primary flex items-center gap-3 shadow-2xs group cursor-pointer transition-all"
+                    className="p-3 rounded-xl glass flex items-center gap-3 group cursor-pointer transition-all hover:ring-1 hover:ring-primary/30"
                   >
                     <div
                       className={cn(
@@ -114,7 +114,7 @@ export function RecurringHistoryView({
             </div>
 
             {displayLimit < history.length && (
-              <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl bg-canvas dark:bg-surface-subtle border border-border text-xs">
+              <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl glass-soft text-xs">
                 <span className="text-foreground-secondary font-medium text-center sm:text-left text-[11px]">
                   {t.common.showing}{' '}
                   <span className="font-bold text-foreground">

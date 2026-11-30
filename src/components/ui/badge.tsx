@@ -10,17 +10,17 @@ interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 export function Badge({ className, variant = 'default', children, ...props }: BadgeProps) {
   const variants = {
     default:
-      'bg-secondary text-secondary-foreground border border-border',
+      'glass-soft text-secondary-foreground',
     success:
-      'bg-success-muted text-success border border-success/30',
+      'glass-soft text-success',
     warning:
-      'bg-warning-muted text-warning border border-warning/30',
+      'glass-soft text-warning',
     danger:
-      'bg-destructive-muted text-destructive border border-destructive/30',
+      'glass-soft text-destructive',
     info:
-      'bg-info-muted text-info border border-info/30',
+      'glass-soft text-info',
     outline:
-      'border border-border text-foreground-secondary bg-transparent',
+      'glass-soft text-foreground-secondary',
     flat:
       'bg-surface-inverse text-foreground-inverse',
   }

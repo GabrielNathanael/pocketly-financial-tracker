@@ -74,7 +74,7 @@ export function TagInput({
     <div className={cn("relative", className)}>
       <div
         className={cn(
-          "flex min-h-10 flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface px-2.5 py-1.5",
+          "glass-soft flex min-h-10 flex-wrap items-center gap-1.5 rounded-xl px-2.5 py-1.5",
           focused && "ring-2 ring-primary/30",
         )}
         onClick={() => document.getElementById(inputId)?.focus()}
@@ -82,7 +82,7 @@ export function TagInput({
         {value.map((tag) => (
           <span
             key={tag}
-            className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-bold text-foreground"
+            className="glass-soft inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold text-foreground"
           >
             <Hash className="h-3 w-3" />
             {tag}
@@ -94,7 +94,7 @@ export function TagInput({
                   event.stopPropagation();
                   onChange(value.filter((item) => item !== tag));
                 }}
-                className="rounded-sm text-foreground-muted hover:text-danger"
+                className="rounded-sm text-foreground-secondary hover:text-destructive"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -113,12 +113,12 @@ export function TagInput({
             if (input.trim()) addTag(input);
             window.setTimeout(() => setFocused(false), 120);
           }}
-          className="min-w-24 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-foreground-muted disabled:cursor-not-allowed"
+          className="min-w-24 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-foreground-secondary disabled:cursor-not-allowed"
         />
       </div>
       {focused && recommended.length > 0 && (
-        <div className="absolute z-30 mt-1 w-full rounded-xl border border-border bg-surface p-1.5 shadow-lg">
-          <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-foreground-muted">
+        <div className="glass absolute z-30 mt-1 w-full rounded-xl p-1.5">
+          <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-foreground-secondary">
             {suggestionsLabel}
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -128,7 +128,7 @@ export function TagInput({
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => addTag(tag)}
-                className="rounded-md border border-border bg-secondary px-2 py-1 text-xs font-semibold text-foreground hover:bg-primary/10"
+                className="glass-soft rounded-md px-2 py-1 text-xs font-semibold text-foreground hover:text-primary"
               >
                 #{tag}
               </button>

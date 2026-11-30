@@ -151,8 +151,8 @@ export function DebtPaymentModal({
       maxWidth="sm"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-        <div className="p-3 rounded-lg bg-surface-subtle border border-border flex items-center justify-between text-xs font-mono">
-          <span className="font-sans text-muted-foreground">
+        <div className="p-3 rounded-lg glass-strong flex items-center justify-between text-xs font-mono">
+          <span className="font-sans text-foreground-secondary">
             {t.debts.remainingTagihan}:
           </span>
           <span className="font-bold text-foreground tnum">
@@ -175,7 +175,7 @@ export function DebtPaymentModal({
 
         {/* Payment Date */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.debts.paymentDate}
           </label>
           <DatePicker value={paymentDate} onChange={setPaymentDate} />
@@ -184,7 +184,7 @@ export function DebtPaymentModal({
         {/* Rekening Transaksi (Strict Currency Matched) */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.debts.selectLinkedAccount}
             </label>
             <span className="text-[10px] font-mono font-bold text-warning">
@@ -233,15 +233,15 @@ export function DebtPaymentModal({
                     <SelectItem key={a.id} value={a.id}>
                       <div className="flex items-center justify-between gap-3 w-full">
                         <div className="flex items-center gap-2">
-                          <Wallet className="w-3.5 h-3.5 text-foreground-muted" />
+                          <Wallet className="w-3.5 h-3.5 text-foreground-secondary" />
                           <span>{a.name}</span>
                           {isDef && (
-                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-primary text-primary-foreground">
+                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded gloss-strong">
                               Default
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] font-mono font-bold text-muted-foreground tnum">
+                        <span className="text-[10px] font-mono font-bold text-foreground-secondary tnum">
                           {formatCurrency(a.current_balance, a.currency)}
                         </span>
                       </div>
@@ -252,7 +252,7 @@ export function DebtPaymentModal({
             </Select>
           )}
 
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-[10px] text-foreground-secondary">
             {debt?.type === "debt"
               ? t.debts.accountDeductNote ||
                 "Saldo rekening terpilih akan otomatis terpotong (Pengeluaran)."

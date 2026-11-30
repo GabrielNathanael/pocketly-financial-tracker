@@ -55,37 +55,37 @@ export default function SplitBillLoading() {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex flex-col gap-2">
-          <Skeleton className="h-7 w-40 sm:w-48 rounded-lg bg-surface-muted" />
-          <Skeleton className="h-3.5 w-56 sm:w-72 rounded-md bg-surface-subtle" />
+          <Skeleton className="h-7 w-40 sm:w-48 rounded-lg" />
+          <Skeleton className="h-3.5 w-56 sm:w-72 rounded-md" />
         </div>
-        <Skeleton className="w-11 h-11 shrink-0 rounded-full bg-surface-subtle" />
+        <Skeleton className="w-11 h-11 shrink-0 rounded-full" />
       </div>
       <div className="grid sm:grid-cols-2 gap-3">
         <div className="rounded-2xl border border-foreground bg-surface-inverse p-5 flex flex-col gap-3">
-          <Skeleton className="w-11 h-11 rounded-xl bg-foreground-inverse/15" />
-          <Skeleton className="h-4 w-28 rounded-md bg-foreground-inverse/25" />
-          <Skeleton className="h-3 w-full max-w-[220px] rounded-md bg-foreground-inverse/10" />
-          <Skeleton className="h-2.5 w-12 rounded-md bg-foreground-inverse/15" />
+          <Skeleton className="w-11 h-11 rounded-xl" />
+          <Skeleton className="h-4 w-28 rounded-md" />
+          <Skeleton className="h-3 w-full max-w-[220px] rounded-md" />
+          <Skeleton className="h-2.5 w-12 rounded-md" />
         </div>
-        <div className="rounded-2xl border border-border bg-surface p-5 flex flex-col gap-3">
-          <Skeleton className="w-11 h-11 rounded-xl bg-surface-subtle" />
-          <Skeleton className="h-4 w-32 rounded-md bg-surface-muted" />
-          <Skeleton className="h-3 w-full max-w-[220px] rounded-md bg-surface-subtle" />
-          <Skeleton className="h-2.5 w-12 rounded-md bg-surface-subtle" />
+        <div className="rounded-2xl glass p-5 flex flex-col gap-3">
+          <Skeleton className="w-11 h-11 rounded-xl glass-strong" />
+          <Skeleton className="h-4 w-32 rounded-md glass-strong" />
+          <Skeleton className="h-3 w-full max-w-[220px] rounded-md glass-strong" />
+          <Skeleton className="h-2.5 w-12 rounded-md glass-strong" />
         </div>
       </div>
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3">
-          <Skeleton className="h-2.5 w-28 rounded-md bg-surface-subtle" />
-          <Skeleton className="h-2.5 w-16 rounded-md bg-surface-subtle" />
+          <Skeleton className="h-2.5 w-28 rounded-md" />
+          <Skeleton className="h-2.5 w-16 rounded-md" />
         </div>
         {[1, 2, 3].map((i) => (
-          <div key={i} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5">
+          <div key={i} className="flex items-center justify-between gap-3 rounded-xl glass px-3.5 py-2.5">
             <div className="min-w-0 flex flex-col gap-1.5">
-              <Skeleton className="h-3.5 w-32 sm:w-40 rounded-md bg-surface-muted" />
-              <Skeleton className="h-2.5 w-24 sm:w-32 rounded-md bg-surface-subtle" />
+              <Skeleton className="h-3.5 w-32 sm:w-40 rounded-md glass-strong" />
+              <Skeleton className="h-2.5 w-24 sm:w-32 rounded-md glass-strong" />
             </div>
-            <Skeleton className="h-4 w-16 shrink-0 rounded-full bg-surface-subtle" />
+            <Skeleton className="h-4 w-16 shrink-0 rounded-full glass-strong" />
           </div>
         ))}
       </div>

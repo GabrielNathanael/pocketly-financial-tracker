@@ -16,14 +16,14 @@ import "./globals.css";
 
 const jakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-sans",
+  variable: "--font-jakarta",
   display: "swap",
   weight: ["400", "500", "600", "700", "800"],
 });
 
 const geistMono = Geist_Mono({
   subsets: ["latin"],
-  variable: "--font-mono",
+  variable: "--font-geist-mono",
   display: "swap",
   weight: ["400", "500", "600", "700"],
 });
@@ -40,7 +40,8 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/favicon/favicon.ico" },
-      { url: "/favicon/favicon-96x96.png", sizes: "96x96", type: "image/png" },
+      { url: "/favicon/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+      { url: "/favicon/favicon-32x32.png", sizes: "32x32", type: "image/png" },
     ],
     shortcut: "/favicon/favicon.ico",
     apple: [
@@ -61,8 +62,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FFFAFB" },
-    { media: "(prefers-color-scheme: dark)", color: "#171318" },
+    { media: "(prefers-color-scheme: light)", color: "#F8F4FD" },
+    { media: "(prefers-color-scheme: dark)", color: "#1A1426" },
   ],
   width: "device-width",
   initialScale: 1,

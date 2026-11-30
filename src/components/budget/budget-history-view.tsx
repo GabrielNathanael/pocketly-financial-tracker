@@ -35,8 +35,8 @@ export function BudgetHistoryView({ category, currency = 'IDR', history }: Budge
       </div>
 
       {/* Category Header Card */}
-      <div className="p-5 rounded-xl bg-surface border border-border flex items-center gap-3.5">
-        <div className="w-10 h-10 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
+      <div className="p-5 rounded-xl glass flex items-center gap-3.5">
+        <div className="w-10 h-10 rounded-lg glass-soft text-foreground flex items-center justify-center shrink-0">
           <DynamicIcon name={category.icon} className="w-5 h-5" />
         </div>
 
@@ -45,11 +45,11 @@ export function BudgetHistoryView({ category, currency = 'IDR', history }: Budge
             <h1 className="text-base font-bold text-foreground">
               {category.name}
             </h1>
-            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-subtle text-foreground-secondary dark:text-foreground-muted border border-border">
+            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded glass-soft text-foreground-secondary">
               {currency}
             </span>
           </div>
-          <p className="text-xs text-foreground-secondary dark:text-foreground-muted font-mono">
+          <p className="text-xs text-foreground-secondary font-mono">
             {t.budgets.historySubtitle}
           </p>
         </div>
@@ -68,7 +68,7 @@ export function BudgetHistoryView({ category, currency = 'IDR', history }: Budge
           return (
             <div
               key={item.periodStart}
-              className="p-4 rounded-xl bg-surface border border-border flex flex-col gap-2.5"
+              className="p-4 rounded-xl glass flex flex-col gap-2.5"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-foreground">
@@ -76,7 +76,7 @@ export function BudgetHistoryView({ category, currency = 'IDR', history }: Budge
                 </span>
                 <span
                   className={`text-xs font-mono font-bold flex items-center gap-1 ${
-                    isOver ? 'text-destructive' : 'text-foreground-secondary dark:text-foreground-muted'
+                    isOver ? 'text-destructive' : 'text-foreground-secondary'
                   }`}
                 >
                   {isOver && <AlertTriangle className="w-3.5 h-3.5" />}
@@ -90,7 +90,7 @@ export function BudgetHistoryView({ category, currency = 'IDR', history }: Budge
 
               <div className="flex items-center justify-between text-xs pt-1 border-t border-border font-mono tnum">
                 <div>
-                  <span className="text-[10px] font-sans text-foreground-muted uppercase tracking-wider block">
+                  <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">
                     {t.budgets.actualSpent}
                   </span>
                   <span className="font-bold text-foreground">
@@ -98,10 +98,10 @@ export function BudgetHistoryView({ category, currency = 'IDR', history }: Budge
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] font-sans text-foreground-muted uppercase tracking-wider block">
+                  <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">
                     {t.budgets.totalLimit}
                   </span>
-                  <span className="font-medium text-foreground-secondary dark:text-foreground-muted">
+                  <span className="font-medium text-foreground-secondary">
                     {item.budgetAmount > 0 ? maskCurrency(formatCurrency(item.budgetAmount, currency), isPrivate) : '—'}
                   </span>
                 </div>

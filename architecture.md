@@ -80,7 +80,7 @@ public/           # Static assets
 ### 5.1 Root
 - `layout.tsx`: root metadata/viewport/fonts, global providers (`ThemeProvider`, `LanguageProvider`, `UndoProvider`), global UI (`Toaster`, `UndoSnackbar`, timezone/PWA/pinned sync helpers), analytics
 - `manifest.ts`: PWA manifest (`standalone`, start URL `/dashboard`)
-- `globals.css`: theme tokens, base styles, safe-area utilities, animations, tabular numerics, print styles
+- `globals.css`: Celestial theme tokens (soft pastel light + night dark), aurora canvas wash, base styles, safe-area utilities, animations, tabular numerics, print styles
 - `page.tsx`: public landing/demo preview
 
 ### 5.2 Route groups and major routes

@@ -12,8 +12,8 @@ export function TransactionSkeletonList({ count = 5 }: TransactionSkeletonListPr
     <div className="flex flex-col gap-4 animate-in fade-in-50 duration-200">
       {/* Group Header Skeleton */}
       <div className="flex items-center justify-between px-1">
-        <Skeleton className="h-3.5 w-32 rounded-md bg-surface-muted" />
-        <Skeleton className="h-3.5 w-20 rounded-md bg-surface-muted" />
+        <Skeleton className="h-3.5 w-32 rounded-md" />
+        <Skeleton className="h-3.5 w-20 rounded-md" />
       </div>
 
       {/* Cards Skeleton */}
@@ -21,21 +21,21 @@ export function TransactionSkeletonList({ count = 5 }: TransactionSkeletonListPr
         {Array.from({ length: count }).map((_, i) => (
           <div
             key={i}
-            className="flex items-center justify-between p-3 sm:p-3.5 rounded-xl bg-surface border border-border shadow-2xs"
+            className="glass flex items-center justify-between p-3 sm:p-3.5 rounded-xl"
           >
             {/* Left side: Icon + Titles */}
             <div className="flex items-center gap-3 min-w-0">
-              <Skeleton className="w-8 h-8 rounded-lg bg-surface-subtle shrink-0" />
+              <Skeleton className="w-8 h-8 rounded-lg shrink-0 glass-strong" />
               <div className="flex flex-col gap-1.5 min-w-0">
-                <Skeleton className="h-3.5 w-28 sm:w-36 rounded-md bg-surface-muted" />
-                <Skeleton className="h-2.5 w-20 sm:w-28 rounded-md bg-surface-subtle" />
+                <Skeleton className="h-3.5 w-28 sm:w-36 rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-20 sm:w-28 rounded-md glass-strong" />
               </div>
             </div>
 
             {/* Right side: Amount + Badge */}
             <div className="flex flex-col items-end gap-1.5 shrink-0">
-              <Skeleton className="h-4 w-24 sm:w-28 rounded-md bg-surface-muted" />
-              <Skeleton className="h-2.5 w-12 rounded-md bg-surface-subtle" />
+              <Skeleton className="h-4 w-24 sm:w-28 rounded-md glass-strong" />
+              <Skeleton className="h-2.5 w-12 rounded-md glass-strong" />
             </div>
           </div>
         ))}

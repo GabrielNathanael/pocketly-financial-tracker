@@ -1249,20 +1249,20 @@ export function SplitBillDetailClient({
         {images.map((img) => (
           <div
             key={img.id}
-            className="relative w-16 h-16 rounded-lg overflow-hidden border border-border shrink-0 bg-canvas dark:bg-surface-subtle group"
+            className="glass-soft relative w-16 h-16 rounded-lg overflow-hidden shrink-0 group"
           >
             {img.signed_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={img.signed_url} alt="" className="w-full h-full object-cover cursor-pointer" onClick={() => window.open(img.signed_url, "_blank")} />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-[10px] text-foreground-muted">...</div>
+              <div className="w-full h-full flex items-center justify-center text-[10px] text-foreground-secondary">...</div>
             )}
             {/* Hapus foto (patungan tetap ada, hanya gambarnya yang dibuang) */}
             {billId && (
               <button
                 type="button"
                 onClick={() => setImageToDelete(img)}
-                className="absolute top-0 right-0 w-5 h-5 rounded-bl-lg bg-black/65 text-white flex items-center justify-center hover:bg-destructive transition-colors"
+                className="absolute top-0 right-0 w-5 h-5 rounded-bl-lg bg-camera-scrim/65 text-camera-ink flex items-center justify-center hover:bg-destructive transition-colors"
                 title={language === "id" ? "Hapus foto" : "Delete photo"}
                 aria-label={language === "id" ? "Hapus foto" : "Delete photo"}
               >
@@ -1609,7 +1609,7 @@ export function SplitBillDetailClient({
                     setScanSelectedId(img.id);
                     setCameraActive(false);
                   }}
-                  className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-white/70 bg-black/40"
+                  className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-camera-ink/70 bg-camera-scrim/40"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={img.previewUrl} alt="" className="w-full h-full object-cover" />
@@ -1625,7 +1625,7 @@ export function SplitBillDetailClient({
                 type="button"
                 onClick={requestScanAndMergeImages}
                 disabled={isScanning}
-                className="w-full h-12 rounded-full bg-white text-black text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform disabled:opacity-60"
+                className="w-full h-12 rounded-full bg-camera-ink text-camera-void text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform disabled:opacity-60"
               >
                 <ScanLine className="w-4 h-4" />
                 {language === "id" ? `Pindai ${capturedCount} foto` : `Scan ${capturedCount} photo${capturedCount > 1 ? "s" : ""}`}
@@ -1655,26 +1655,26 @@ export function SplitBillDetailClient({
 
     // Preview / fallback (camera not running yet)
     return (
-      <div className="fixed inset-0 z-70 flex flex-col bg-black border-black">
+      <div className="fixed inset-0 z-70 flex flex-col bg-camera-scrim border-camera-void">
         {/* Top bar */}
-        <div className="flex items-center justify-between gap-2 px-3 py-2 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-white/10">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-camera-ink/10">
           <button
             type="button"
             onClick={closeScanSheet}
-            className="w-10 h-10 rounded-full border border-white/20 flex items-center justify-center text-white/80 hover:bg-white/10 hover:text-white transition-colors"
+            className="w-10 h-10 rounded-full border border-camera-ink/20 flex items-center justify-center text-camera-ink hover:bg-camera-ink/10 hover:text-camera-ink transition-colors"
             aria-label={language === "id" ? "Tutup" : "Close"}
           >
             <X className="w-5 h-5" />
           </button>
           <div className="text-center min-w-0">
-            <p className="text-sm font-bold text-white">{language === "id" ? "Foto Struk" : "Receipt Photos"}</p>
-            <p className="text-[11px] text-white/50">{capturedCount}/{totalSlots}</p>
+            <p className="text-sm font-bold text-camera-ink">{language === "id" ? "Foto Struk" : "Receipt Photos"}</p>
+            <p className="text-[11px] text-camera-ink">{capturedCount}/{totalSlots}</p>
           </div>
           <div className="w-10" />
         </div>
 
         {/* Preview (swipeable) */}
-        <div className="flex-1 min-h-0 bg-black">
+        <div className="flex-1 min-h-0 bg-camera-scrim">
           {capturedCount > 0 ? (
             isScanning ? (
               /* Scan happens in place: same preview layout, only the scan effect is added */
@@ -1712,14 +1712,14 @@ export function SplitBillDetailClient({
             )
           ) : (
             <div className="h-full flex items-center justify-center p-4">
-              <div className="w-full h-full max-h-[70vh] rounded-2xl border border-dashed border-white/20 bg-white/5 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                <div className="w-16 h-16 rounded-full border-2 border-white/15 flex items-center justify-center">
-                  <Camera className="w-7 h-7 text-white/50" />
+              <div className="w-full h-full max-h-[70vh] rounded-2xl border border-dashed border-camera-ink/20 bg-camera-ink/5 flex flex-col items-center justify-center gap-3 px-6 text-center">
+                <div className="w-16 h-16 rounded-full border-2 border-camera-ink/15 flex items-center justify-center">
+                  <Camera className="w-7 h-7 text-camera-ink" />
                 </div>
-                <p className="text-sm font-semibold text-white">
+                <p className="text-sm font-semibold text-camera-ink">
                   {language === "id" ? "Ambil atau upload foto struk" : "Take or upload receipt photos"}
                 </p>
-                <p className="text-xs text-white/50">
+                <p className="text-xs text-camera-ink">
                   {cameraError || (language === "id"
                     ? "Bisa foto berkali-kali & upload beberapa gambar (maks 3), lalu pindai."
                     : "Take multiple photos or upload images (max 3), then scan.")}
@@ -1738,7 +1738,7 @@ export function SplitBillDetailClient({
                   key={img.id}
                   className={cn(
                     "relative w-14 h-14 rounded-lg overflow-hidden border-2 shrink-0",
-                    scanSelectedId === img.id ? "border-white" : "border-white/20",
+                    scanSelectedId === img.id ? "border-camera-ink" : "border-camera-ink/20",
                   )}
                 >
                   <button
@@ -1758,15 +1758,15 @@ export function SplitBillDetailClient({
                     <img src={img.previewUrl} alt="" className="w-full h-full object-cover" />
                   </button>
                   {img.status === "scanning" && (
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                      <span className="w-4 h-4 border-2 border-white/80 border-t-transparent rounded-full animate-spin" />
+                    <div className="absolute inset-0 bg-camera-scrim/40 flex items-center justify-center">
+                      <span className="w-4 h-4 border-2 border-camera-ink/80 border-t-transparent rounded-full animate-spin" />
                     </div>
                   )}
                   {!isScanning && (
                     <button
                       type="button"
                       onClick={() => removeScanImageEntry(img.id)}
-                      className="absolute top-0 right-0 bg-black/70 text-white rounded-bl-md p-0.5 hover:bg-destructive transition-colors"
+                      className="absolute top-0 right-0 bg-camera-scrim/70 text-camera-ink rounded-bl-md p-0.5 hover:bg-destructive transition-colors"
                       aria-label={language === "id" ? "Hapus foto" : "Remove photo"}
                     >
                       <X className="w-3 h-3" />
@@ -1779,15 +1779,15 @@ export function SplitBillDetailClient({
         )}
 
         {/* Bottom controls */}
-        <div className="px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-white/10 flex flex-col gap-2">
+        <div className="px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-camera-ink/10 flex flex-col gap-2">
           {isScanning && (
             <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 text-xs text-white/70">
+              <div className="flex items-center justify-between gap-2 text-xs text-camera-ink">
                 <span className="truncate">{scanStatusText || (language === "id" ? "Memindai..." : "Scanning...")}</span>
                 <span className="font-mono shrink-0">{Math.round(scanProgress)}%</span>
               </div>
-              <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
-                <div className="h-full bg-white transition-all duration-300" style={{ width: `${Math.max(5, Math.round(scanProgress))}%` }} />
+              <div className="h-1.5 w-full rounded-full bg-camera-ink/15 overflow-hidden">
+                <div className="h-full bg-camera-ink transition-all duration-300" style={{ width: `${Math.max(5, Math.round(scanProgress))}%` }} />
               </div>
             </div>
           )}
@@ -1803,7 +1803,7 @@ export function SplitBillDetailClient({
                 <button
                   type="button"
                   onClick={() => startCamera()}
-                  className="h-11 w-11 shrink-0 rounded-xl border border-white/20 bg-white/10 text-white flex items-center justify-center hover:bg-white/15 transition-colors"
+                  className="h-11 w-11 shrink-0 rounded-xl border border-camera-ink/20 bg-camera-ink/10 text-camera-ink flex items-center justify-center hover:bg-camera-ink/15 transition-colors"
                   aria-label={language === "id" ? "Buka kamera" : "Open camera"}
                   title={language === "id" ? "Buka kamera" : "Open camera"}
                 >
@@ -1813,13 +1813,13 @@ export function SplitBillDetailClient({
                   type="button"
                   onClick={() => scanInputRef.current?.click()}
                   disabled={!canAddMore}
-                  className="relative h-11 w-11 shrink-0 rounded-xl border border-white/20 bg-white/10 text-white flex items-center justify-center hover:bg-white/15 transition-colors disabled:opacity-40"
+                  className="relative h-11 w-11 shrink-0 rounded-xl border border-camera-ink/20 bg-camera-ink/10 text-camera-ink flex items-center justify-center hover:bg-camera-ink/15 transition-colors disabled:opacity-40"
                   aria-label={language === "id" ? "Upload foto" : "Upload photos"}
                   title={language === "id" ? "Upload foto" : "Upload photos"}
                 >
                   <ImagePlus className="w-5 h-5" />
                   {capturedCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full bg-white text-black text-[10px] font-bold flex items-center justify-center">
+                    <span className="absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full bg-camera-ink text-camera-void text-[10px] font-bold flex items-center justify-center">
                       {capturedCount}
                     </span>
                   )}
@@ -1830,7 +1830,7 @@ export function SplitBillDetailClient({
               type="button"
               onClick={requestScanAndMergeImages}
               disabled={isScanning || capturedCount === 0}
-              className="h-11 flex-1 rounded-xl bg-white text-black text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 transition-opacity"
+              className="h-11 flex-1 rounded-xl bg-camera-ink text-camera-void text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 transition-opacity"
             >
               <ScanLine className="w-4 h-4" />
               {capturedCount > 0
@@ -1948,10 +1948,10 @@ export function SplitBillDetailClient({
     return (
       <div className="max-w-2xl mx-auto flex flex-col gap-4">
         <div className="flex items-center gap-2 py-2">
-          <Link href="/split-bill" className="p-2 rounded-lg hover:bg-surface-subtle"><ArrowLeft className="w-4 h-4" /></Link>
+          <Link href="/split-bill" className="glass-soft p-2 rounded-lg"><ArrowLeft className="w-4 h-4" /></Link>
           <h1 className="text-lg font-bold">{t.splitBill.newBill}</h1>
         </div>
-        <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6 flex flex-col gap-4">
+        <div className="glass rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
           <div>
             <h2 className="text-base font-bold">{t.splitBill.chooseStart}</h2>
             <p className="text-sm text-foreground-secondary mt-1">{t.splitBill.chooseStartDesc}</p>
@@ -1960,7 +1960,7 @@ export function SplitBillDetailClient({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               onClick={openScanSheet}
-              className="text-left p-4 rounded-xl border border-border hover:border-border-strong hover:bg-canvas dark:hover:bg-surface-subtle transition-all"
+              className="glass-soft text-left p-4 rounded-xl hover:outline-1 hover:outline-border-strong transition-all"
             >
               <div className="w-10 h-10 rounded-lg bg-info-muted text-info flex items-center justify-center mb-3"><Camera className="w-5 h-5" /></div>
               <p className="font-bold text-sm">{t.splitBill.startScan}</p>
@@ -1972,7 +1972,7 @@ export function SplitBillDetailClient({
                 setStep(1);
                 void ensureBillCreated({ manual: true });
               }}
-              className="text-left p-4 rounded-xl border border-border hover:border-border-strong hover:bg-canvas dark:hover:bg-surface-subtle transition-all"
+              className="glass-soft text-left p-4 rounded-xl hover:outline-1 hover:outline-border-strong transition-all"
             >
               <div className="w-10 h-10 rounded-lg bg-success-muted text-success flex items-center justify-center mb-3"><PenLine className="w-5 h-5" /></div>
               <p className="font-bold text-sm">{t.splitBill.startManual}</p>
@@ -1990,7 +1990,7 @@ export function SplitBillDetailClient({
     // Belum ada peserta "Saya" -> kasih petunjuk cara menandainya.
     if (!meParticipant) {
       return (
-        <p className="text-[10px] text-foreground-muted">
+        <p className="text-[10px] text-foreground-secondary">
           {language === "id"
             ? "Tandai salah satu peserta sebagai 'Saya' (tahan avatar / klik 2×) untuk mencatat porsi kamu ke transaksi."
             : "Mark a participant as 'You' (long-press the avatar / double-click) to record your portion as a transaction."}
@@ -2000,7 +2000,7 @@ export function SplitBillDetailClient({
     // Belum pernah dicatat -> petunjuk cara menc Catat (swipe / tombol ↑).
     if (!myRecordedTxId) {
       return (
-        <p className="text-[10px] text-foreground-muted">
+        <p className="text-[10px] text-foreground-secondary">
           {language === "id"
             ? "Geser ke atas pada hasil (atau klik ↑ di baris porsi kamu) untuk mencatatnya ke transaksi."
             : "Swipe up on the result (or click ↑ on your row) to record it as a transaction."}
@@ -2022,14 +2022,14 @@ export function SplitBillDetailClient({
       onTouchStart={opts?.enableRecordSwipe ? handleResultTouchStart : undefined}
       onTouchEnd={opts?.enableRecordSwipe ? handleResultTouchEnd : undefined}
     >
-      <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5 flex flex-col gap-4 shadow-sm">
+      <div className="glass-strong rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-lg font-bold text-foreground">{title || t.splitBill.title}</p>
             <p className="text-xs text-foreground-secondary">{formatBillDate(billDate)} · {currency}</p>
           </div>
           {splitMode === "equal" && (
-            <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[10px] font-bold text-foreground-secondary">
+            <span className="glass-soft shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold text-foreground-secondary">
               {t.splitBill.equalSplit}
             </span>
           )}
@@ -2083,9 +2083,9 @@ export function SplitBillDetailClient({
         <div className="flex flex-col gap-3">
           <p className="text-[10px] font-bold uppercase tracking-wide text-foreground-secondary">{language === "id" ? "Per Orang" : "Per Person"}</p>
           {calc.per_person.length === 0 ? (
-            <p className="text-xs text-foreground-muted">{language === "id" ? "Belum ada pembagian." : "No split yet."}</p>
+            <p className="text-xs text-foreground-secondary">{language === "id" ? "Belum ada pembagian." : "No split yet."}</p>
           ) : calc.per_person.map((p) => (
-            <div key={p.participant_id} className="flex flex-col gap-1.5">
+            <div key={p.participant_id} className="glass-soft rounded-lg p-2.5 flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-2 min-w-0">
                   <DiceAvatar
@@ -2103,7 +2103,7 @@ export function SplitBillDetailClient({
                     <button
                       type="button"
                       onClick={() => (canMarkBalanced ? openRecord() : toast.error(t.splitBill.mustBalance))}
-                      className="hidden sm:flex w-5 h-5 rounded-full border border-border text-foreground-secondary items-center justify-center hover:bg-surface-subtle transition-colors shrink-0"
+                      className="glass-soft hidden sm:flex w-5 h-5 rounded-full text-foreground-secondary items-center justify-center hover:text-primary transition-colors shrink-0"
                       title={t.splitBill.recordMyPortion}
                       aria-label={t.splitBill.recordMyPortion}
                     >
@@ -2159,9 +2159,9 @@ export function SplitBillDetailClient({
           ))}
         </div>
 
-        <div className="pt-1 flex items-center justify-center gap-1.5 text-[10px] text-foreground-muted">
+        <div className="pt-1 flex items-center justify-center gap-1.5 text-[10px] text-foreground-secondary">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="" className="w-3.5 h-3.5 rounded object-contain" />
+          <img src="/favicon/android-chrome-512x512.png" alt="" className="w-3.5 h-3.5 rounded object-contain" />
           <span>{language === "id" ? "Dihitung dengan Pocketly" : "Calculated with Pocketly"}</span>
         </div>
       </div>
@@ -2186,7 +2186,7 @@ export function SplitBillDetailClient({
         <>
           <div className="flex items-center justify-between gap-2 py-3 px-1 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <Link href="/split-bill" className="p-2 rounded-lg hover:bg-surface-subtle shrink-0"><ArrowLeft className="w-4 h-4" /></Link>
+              <Link href="/split-bill" className="glass-soft p-2 rounded-lg shrink-0"><ArrowLeft className="w-4 h-4" /></Link>
               <div className="min-w-0">
                 <h1 className="text-lg font-bold truncate">{title || t.splitBill.title}</h1>
                 <div className="flex items-center gap-2">
@@ -2196,12 +2196,12 @@ export function SplitBillDetailClient({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <Button variant="secondary" onClick={() => { setIsEditing(true); setStep(1); }} className="h-9 text-xs"><PenLine className="w-4 h-4 mr-1" />{t.splitBill.edit}</Button>
-              <button onClick={() => setShowDeleteConfirm(true)} className="p-2 rounded-lg text-foreground-muted hover:text-destructive" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+              <button onClick={() => setShowDeleteConfirm(true)} className="p-2 rounded-lg text-foreground-secondary hover:text-destructive" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
             </div>
           </div>
           <div className="flex flex-col gap-4 overflow-y-auto">
             {images.length > 0 && (
-              <div className="rounded-2xl border border-border bg-surface p-4">
+              <div className="glass rounded-2xl p-4">
                 {renderReceiptPhotos()}
               </div>
             )}
@@ -2224,13 +2224,13 @@ export function SplitBillDetailClient({
                 <button
                   type="button"
                   onClick={() => setEditingDetails(false)}
-                  className="w-10 h-10 rounded-full border border-border bg-surface flex items-center justify-center hover:bg-canvas dark:hover:bg-surface-subtle shrink-0"
+                  className="w-10 h-10 rounded-full glass-soft flex items-center justify-center hover:text-primary shrink-0"
                   aria-label={language === "id" ? "Kembali" : "Back"}
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
               ) : (
-                <Link href="/split-bill" className="w-10 h-10 rounded-full border border-border bg-surface flex items-center justify-center hover:bg-canvas dark:hover:bg-surface-subtle shrink-0">
+                <Link href="/split-bill" className="w-10 h-10 rounded-full glass-soft flex items-center justify-center hover:text-primary shrink-0">
                   <ArrowLeft className="w-4 h-4" />
                 </Link>
               )}
@@ -2240,7 +2240,7 @@ export function SplitBillDetailClient({
                   onClick={() => setShowDeleteConfirm(true)}
                   title={t.splitBill.delete}
                   aria-label={t.splitBill.delete}
-                  className="w-10 h-10 rounded-full flex items-center justify-center text-foreground-muted hover:text-destructive hover:bg-destructive-muted shrink-0"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-foreground-secondary hover:text-destructive hover:bg-destructive-muted shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -2273,7 +2273,7 @@ export function SplitBillDetailClient({
                   disabled={isScanning}
                   title={t.splitBill.scanReceipt}
                   aria-label={t.splitBill.scanReceipt}
-                  className="w-10 h-10 rounded-full border border-border bg-surface flex items-center justify-center hover:bg-canvas dark:hover:bg-surface-subtle disabled:opacity-50"
+                  className="w-10 h-10 rounded-full glass-soft flex items-center justify-center hover:text-primary disabled:opacity-50"
                 >
                   <Camera className="w-4 h-4" />
                 </button>
@@ -2290,7 +2290,7 @@ export function SplitBillDetailClient({
                   }}
                   title={editingDetails ? (language === "id" ? "Selesai ubah" : "Done") : (language === "id" ? "Ubah item" : "Edit item")}
                   aria-label={editingDetails ? (language === "id" ? "Selesai ubah" : "Done") : (language === "id" ? "Ubah item" : "Edit item")}
-                  className="w-10 h-10 rounded-full border border-border bg-surface flex items-center justify-center hover:bg-canvas dark:hover:bg-surface-subtle"
+                  className="w-10 h-10 rounded-full glass-soft flex items-center justify-center hover:text-primary"
                 >
                   {editingDetails ? <Check className="w-4 h-4" /> : <PenLine className="w-4 h-4" />}
                 </button>
@@ -2299,7 +2299,7 @@ export function SplitBillDetailClient({
           </div>
 
           {/* Stepper (sticky) */}
-          <div className="sticky top-0 z-20 bg-canvas/95 backdrop-blur border-b border-border/70 px-1 py-2">
+          <div className="glass-soft sticky top-0 z-20 border-b border-border/70 px-1 py-2">
             <div className="flex items-center gap-1 overflow-x-auto scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
               {steps.map((s, i) => (
                 <React.Fragment key={s.id}>
@@ -2308,11 +2308,11 @@ export function SplitBillDetailClient({
                     className={cn(
                       "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors",
                       step === s.id
-                        ? "bg-primary text-primary-foreground border-transparent"
-                        : "bg-surface text-foreground-secondary border-border hover:border-foreground-muted"
+                        ? "gloss-strong border-transparent"
+                        : "glass-soft text-foreground-secondary hover:text-foreground"
                     )}
                   >
-                    <span className={cn("w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold", step === s.id ? "bg-primary-foreground/20" : "bg-surface-subtle")}>{s.id}</span>
+                    <span className={cn("w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold", step === s.id ? "opacity-70" : "glass-soft")}>{s.id}</span>
                     {s.label}
                   </button>
                   {i < steps.length - 1 && <ChevronRight className="w-4 h-4 text-border-strong/30 shrink-0" />}
@@ -2325,7 +2325,7 @@ export function SplitBillDetailClient({
           <div className="px-1 py-2">
       {/* Step 1: Review items/prices (read-only by default), edit only when needed */}
       {step === 1 && (
-        <div className="rounded-xl border border-border bg-surface p-4 flex flex-col gap-4">
+        <div className="glass rounded-xl p-4 flex flex-col gap-4">
           {/* Receipt photos - hanya muncul kalau patungan ini punya foto */}
           {images.length > 0 && renderReceiptPhotos()}
 
@@ -2367,14 +2367,14 @@ export function SplitBillDetailClient({
               </div>
             )}
             {items.length === 0 ? (
-              <p className="text-xs text-foreground-muted py-2">{t.splitBill.addItemHint}</p>
+              <p className="text-xs text-foreground-secondary py-2">{t.splitBill.addItemHint}</p>
             ) : !editingDetails ? (
               <div className="flex flex-col">
                 {items.map((it, idx) => {
                   const disc = toNum(it.item_discount);
                   const net = Math.max(0, toNum(it.line_subtotal) - disc);
                   return (
-                    <div key={it.key} className="flex items-start justify-between gap-3 py-3 border-b border-surface-subtle">
+                    <div key={it.key} className="glass rounded-lg p-3 flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm font-semibold truncate">{it.name || `${t.splitBill.item} ${idx + 1}`}</p>
                         <div className="flex flex-wrap items-center gap-2 mt-1">
@@ -2394,10 +2394,10 @@ export function SplitBillDetailClient({
             ) : (
               <div className="flex flex-col gap-2">
                 {items.map((it, idx) => (
-                  <div key={it.key} className="rounded-lg border border-border bg-canvas dark:bg-surface-subtle p-3 flex flex-col gap-2">
+                  <div key={it.key} className="glass-soft rounded-lg p-3 flex flex-col gap-2">
                     <div className="flex items-center gap-2">
-                      <input value={it.name} onChange={(e) => setItems((prev) => prev.map((x) => x.key === it.key ? { ...x, name: e.target.value } : x))} placeholder={`${t.splitBill.item} ${idx + 1}`} className="flex-1 min-w-0 px-2.5 py-2 rounded-md border border-border bg-surface text-sm font-medium" />
-                      <button onClick={() => { setItems((prev) => prev.filter((x) => x.key !== it.key)); setAssignments((prev) => prev.filter((a) => a.item_key !== it.key)); }} className="p-1.5 text-foreground-muted hover:text-destructive shrink-0" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+                      <input value={it.name} onChange={(e) => setItems((prev) => prev.map((x) => x.key === it.key ? { ...x, name: e.target.value } : x))} placeholder={`${t.splitBill.item} ${idx + 1}`} className="flex-1 min-w-0 px-2.5 py-2 glass-soft rounded-md text-sm font-medium" />
+                      <button onClick={() => { setItems((prev) => prev.filter((x) => x.key !== it.key)); setAssignments((prev) => prev.filter((a) => a.item_key !== it.key)); }} className="p-1.5 text-foreground-secondary hover:text-destructive shrink-0" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div className="flex flex-col gap-1">
@@ -2406,7 +2406,7 @@ export function SplitBillDetailClient({
                           <button
                             type="button"
                             onClick={() => { const q = Math.max(0, toNum(it.quantity, 0) - 1); setItems((prev) => prev.map((x) => x.key === it.key ? { ...x, quantity: q, line_subtotal: toNum(x.unit_price) * q } : x)); }}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-foreground-secondary text-sm hover:bg-canvas dark:hover:bg-surface-subtle"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center glass-soft rounded-md text-foreground-secondary text-sm hover:text-primary"
                           >
                             −
                           </button>
@@ -2415,12 +2415,12 @@ export function SplitBillDetailClient({
                             inputMode="decimal"
                             value={it.quantity ?? ""}
                             onChange={(e) => { const q = toNum(e.target.value, 0); setItems((prev) => prev.map((x) => x.key === it.key ? { ...x, quantity: q, line_subtotal: toNum(x.unit_price) * q } : x)); }}
-                            className="h-8 w-full min-w-0 rounded-md border border-border bg-surface text-xs text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            className="h-8 w-full min-w-0 glass-soft rounded-md text-xs text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                           />
                           <button
                             type="button"
                             onClick={() => { const q = toNum(it.quantity, 0) + 1; setItems((prev) => prev.map((x) => x.key === it.key ? { ...x, quantity: q, line_subtotal: toNum(x.unit_price) * q } : x)); }}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-foreground-secondary text-sm hover:bg-canvas dark:hover:bg-surface-subtle"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center glass-soft rounded-md text-foreground-secondary text-sm hover:text-primary"
                           >
                             +
                           </button>
@@ -2444,7 +2444,7 @@ export function SplitBillDetailClient({
                               inputMode="decimal"
                               value={it.item_discount ?? ""}
                               onChange={(e) => { const raw = toNum(e.target.value, 0); const clamped = Math.max(0, Math.min(raw, 100)); setItems((prev) => prev.map((x) => x.key === it.key ? { ...x, item_discount: clamped } : x)); }}
-                              className="h-9 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-sm text-right"
+                              className="h-9 w-full min-w-0 glass-soft rounded-md px-2.5 text-sm text-right"
                             />
                           ) : (
                             <NumberInput
@@ -2477,12 +2477,12 @@ export function SplitBillDetailClient({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <span className="text-sm font-bold">{t.splitBill.charges}</span>
-                  <p className="text-[10px] text-foreground-muted mt-0.5">{t.splitBill.chargesHint}</p>
+                  <p className="text-[10px] text-foreground-secondary mt-0.5">{t.splitBill.chargesHint}</p>
                 </div>
                 <Button variant="secondary" className="h-8 text-xs shrink-0" onClick={addCharge}><Plus className="w-4 h-4 mr-1" />{t.splitBill.addCharge}</Button>
               </div>
               {charges.length === 0 ? (
-                <p className="text-xs text-foreground-muted">{language === "id" ? "Tidak ada biaya tambahan." : "No extra charges."}</p>
+                <p className="text-xs text-foreground-secondary">{language === "id" ? "Tidak ada biaya tambahan." : "No extra charges."}</p>
               ) : (
                 <div className="flex flex-col gap-2">
                   {charges.map((c) => {
@@ -2497,10 +2497,10 @@ export function SplitBillDetailClient({
                       { value: "fixed", label: t.splitBill.fixed },
                     ];
                     return (
-                      <div key={c.key} className="rounded-lg border border-border bg-canvas dark:bg-surface-subtle p-3 flex flex-col gap-2">
+                      <div key={c.key} className="glass-soft rounded-lg p-3 flex flex-col gap-2">
                         <div className="flex items-center gap-2">
-                          <input value={c.name} onChange={(e) => setCharges((prev) => prev.map((x) => x.key === c.key ? { ...x, name: e.target.value } : x))} className="flex-1 min-w-0 px-2.5 py-2 rounded-md border border-border bg-surface text-sm" placeholder={t.splitBill.other} />
-                          <button onClick={() => setCharges((prev) => prev.filter((x) => x.key !== c.key))} className="p-1.5 text-foreground-muted hover:text-destructive shrink-0" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+                          <input value={c.name} onChange={(e) => setCharges((prev) => prev.map((x) => x.key === c.key ? { ...x, name: e.target.value } : x))} className="flex-1 min-w-0 px-2.5 py-2 glass-soft rounded-md text-sm" placeholder={t.splitBill.other} />
+                          <button onClick={() => setCharges((prev) => prev.filter((x) => x.key !== c.key))} className="p-1.5 text-foreground-secondary hover:text-destructive shrink-0" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
                         </div>
                         <div className="grid grid-cols-[1fr_auto] sm:grid-cols-[140px_88px_1fr] gap-2 items-center">
                           <div className="min-w-0">
@@ -2526,7 +2526,7 @@ export function SplitBillDetailClient({
                 const kindLabel = c.kind === "tax" ? t.splitBill.tax : c.kind === "service" ? t.splitBill.service : c.kind === "discount" ? t.splitBill.discount : t.splitBill.other;
                 const computed = c.amount_mode === "percent" ? (calc.items_subtotal * toNum(c.amount_value)) / 100 : toNum(c.amount_value);
                 return (
-                  <div key={c.key} className="flex items-center justify-between gap-3 text-sm">
+                  <div key={c.key} className="glass rounded-lg px-3 py-2 flex items-center justify-between gap-3 text-sm">
                     <span className="text-foreground-secondary truncate">{c.name || kindLabel}{c.amount_mode === "percent" ? ` ${toNum(c.amount_value)}%` : ""}</span>
                     <span className={cn("font-mono", c.kind === "discount" ? "text-destructive" : "")}>{c.kind === "discount" ? "−" : ""}{formatCurrency(Math.abs(computed), currency)}</span>
                   </div>
@@ -2584,11 +2584,11 @@ export function SplitBillDetailClient({
       {/* Step 2: Participants */}
       {step === 2 && (
         <div className="flex flex-col gap-4">
-          <div className="rounded-xl border border-border bg-surface p-4 flex flex-col gap-3">
+          <div className="glass rounded-xl p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <span className="text-sm font-bold">{t.splitBill.participants}</span>
-                <p className="text-[10px] text-foreground-muted mt-0.5">{language === "id" ? "Tambah peserta atau pilih dari kontak tersimpan." : "Add participants or pick from saved contacts."}</p>
+                <p className="text-[10px] text-foreground-secondary mt-0.5">{language === "id" ? "Tambah peserta atau pilih dari kontak tersimpan." : "Add participants or pick from saved contacts."}</p>
               </div>
               <Button variant="secondary" className="h-8 text-xs" onClick={() => setShowContacts(true)}><BookmarkPlus className="w-4 h-4 mr-1" />{t.splitBill.contacts}</Button>
             </div>
@@ -2603,7 +2603,7 @@ export function SplitBillDetailClient({
               <div className="flex flex-wrap gap-2">
                 {participants.map((p) => {
                   return (
-                    <div key={p.key} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-border text-xs font-semibold">
+                    <div key={p.key} className="glass-soft flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold">
                       <div className="relative shrink-0 mr-1.5">
                         <button
                           onClick={() => handleAvatarTap(p.key)}
@@ -2636,7 +2636,7 @@ export function SplitBillDetailClient({
                         <button
                           type="button"
                           onClick={() => removeParticipant(p.key)}
-                          className="absolute -top-1 -left-1 w-3.5 h-3.5 rounded-full bg-surface border border-border dark:border-border-strong/40 text-foreground-muted hover:text-destructive hover:border-destructive/40 flex items-center justify-center shadow-sm transition-colors"
+                          className="glass-soft absolute -top-1 -left-1 w-3.5 h-3.5 rounded-full text-foreground-secondary hover:text-destructive flex items-center justify-center transition-colors"
                           title={language === "id" ? "Hapus peserta" : "Remove participant"}
                           aria-label={language === "id" ? "Hapus peserta" : "Remove participant"}
                         >
@@ -2647,7 +2647,7 @@ export function SplitBillDetailClient({
                     </div>
                   );
                 })}
-                {participants.length === 0 && <p className="text-xs text-foreground-muted">{language === "id" ? "Belum ada peserta." : "No participants yet."}</p>}
+                {participants.length === 0 && <p className="text-xs text-foreground-secondary">{language === "id" ? "Belum ada peserta." : "No participants yet."}</p>}
               </div>
             </div>
  
@@ -2658,11 +2658,11 @@ export function SplitBillDetailClient({
       {/* Step 3: Assign (person-first) */}
       {step === 3 && (
         <div className="flex flex-col gap-4">
-          <div className="rounded-xl border border-border bg-surface p-4 flex flex-col gap-4">
+          <div className="glass rounded-xl p-4 flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <span className="text-sm font-bold">{t.splitBill.stepAssign}</span>
-                <p className="text-[10px] text-foreground-muted mt-0.5">
+                <p className="text-[10px] text-foreground-secondary mt-0.5">
                   {language === "id"
                     ? "Pilih orang dulu, lalu tentukan item & qty milik orang tersebut. Lanjut ke orang berikutnya sampai selesai."
                     : "Pick a person first, then assign their items & quantities. Move to the next person until done."}
@@ -2670,15 +2670,15 @@ export function SplitBillDetailClient({
               </div>
 
               {/* Mode pembagian: proporsional atau bagi rata (kanan atas) */}
-              <div className="inline-flex items-center rounded-xl border border-border overflow-hidden shrink-0">
+              <div className="glass-soft inline-flex items-center rounded-xl overflow-hidden shrink-0">
                 <button
                   type="button"
                   onClick={() => setSplitMode("proportional")}
                   className={cn(
                     "px-3 py-1.5 text-xs font-semibold transition-colors",
                     splitMode === "proportional"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-surface text-foreground-secondary",
+                      ? "gloss-strong"
+                      : "text-foreground-secondary",
                   )}
                 >
                   {t.splitBill.splitProportional}
@@ -2689,8 +2689,8 @@ export function SplitBillDetailClient({
                   className={cn(
                     "px-3 py-1.5 text-xs font-semibold transition-colors border-l border-border",
                     splitMode === "equal"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-surface text-foreground-secondary",
+                      ? "gloss-strong"
+                      : "text-foreground-secondary",
                   )}
                 >
                   {t.splitBill.splitEvenly}
@@ -2699,9 +2699,9 @@ export function SplitBillDetailClient({
             </div>
 
             {items.length === 0 ? (
-              <p className="text-xs text-foreground-muted">{t.splitBill.addItemHint}</p>
+              <p className="text-xs text-foreground-secondary">{t.splitBill.addItemHint}</p>
             ) : participants.length === 0 ? (
-              <p className="text-xs text-foreground-muted">{language === "id" ? "Tambahkan peserta dulu di langkah sebelumnya." : "Add participants in the previous step first."}</p>
+              <p className="text-xs text-foreground-secondary">{language === "id" ? "Tambahkan peserta dulu di langkah sebelumnya." : "Add participants in the previous step first."}</p>
             ) : (
               <>
                 {/* Person selector */}
@@ -2715,8 +2715,8 @@ export function SplitBillDetailClient({
                         className={cn(
                           "px-3 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-2",
                           active
-                            ? "bg-primary text-primary-foreground border-transparent"
-                            : "bg-surface text-foreground border-border hover:border-foreground-muted"
+                            ? "gloss-strong border-transparent"
+                            : "glass-soft text-foreground hover:text-primary"
                         )}
                       >
                         <DiceAvatar
@@ -2726,7 +2726,7 @@ export function SplitBillDetailClient({
                           size="sm"
                           className={cn(
                             active
-                              ? "ring-2 ring-primary-foreground/70"
+                              ? "ring-2 ring-glass-stroke"
                               : "ring-2 ring-transparent",
                           )}
                         />
@@ -2745,7 +2745,7 @@ export function SplitBillDetailClient({
                   return (
                     <div className="flex flex-col gap-3">
                       {splitMode === "equal" && (
-                        <p className="text-[11px] text-foreground-muted">
+                        <p className="text-[11px] text-foreground-secondary">
                           {language === "id"
                             ? "Mode dibagi rata: semua orang bayar sama, item tidak perlu di-assign ke orang tertentu."
                             : "Equal split mode: everyone pays the same, items don't need to be assigned to anyone."}
@@ -2760,14 +2760,14 @@ export function SplitBillDetailClient({
                           const ok = Math.abs(remaining) < 0.0001 && toNum(it.quantity) > 0;
                           const isEqualMode = splitMode === "equal";
                           return (
-                            <div key={it.key} className="p-3 rounded-lg border border-border bg-surface flex flex-col gap-2">
+                            <div key={it.key} className="glass-soft p-3 rounded-lg flex flex-col gap-2">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <p className="text-sm font-semibold truncate">{it.name || `${t.splitBill.item} ${idx + 1}`}</p>
                                   <p className="text-[10px] text-foreground-secondary font-mono">{formatQty(toNum(it.quantity))} × {formatCurrency(toNum(it.unit_price), currency)}</p>
                                 </div>
                                 <div className="flex flex-col items-end gap-1 shrink-0">
-                                  <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full", isEqualMode ? "bg-surface-subtle text-foreground-muted dark:text-foreground-secondary" : ok ? "bg-success-muted text-success" : "bg-warning-muted text-warning")}>
+                                  <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full", isEqualMode ? "glass-soft text-foreground-secondary" : ok ? "bg-success-muted text-success" : "bg-warning-muted text-warning")}>
                                     {isEqualMode
                                       ? (language === "id" ? "Dibagi rata" : "Split evenly")
                                       : ok
@@ -2808,7 +2808,7 @@ export function SplitBillDetailClient({
                                     <button
                                       type="button"
                                       onClick={() => setAssignment(it.key, activePerson.key, Math.max(0, toNum(mine) - 1))}
-                                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-foreground-secondary text-sm hover:bg-canvas dark:hover:bg-surface-subtle"
+                                      className="flex h-8 w-8 shrink-0 items-center justify-center glass-soft rounded-md text-foreground-secondary text-sm hover:text-primary"
                                     >
                                       −
                                     </button>
@@ -2818,12 +2818,12 @@ export function SplitBillDetailClient({
                                       value={mine ? String(mine) : ""}
                                       placeholder="0"
                                       onChange={(e) => setAssignment(it.key, activePerson.key, toNum(e.target.value, 0))}
-                                      className="h-8 w-14 rounded-md border border-border bg-surface text-xs text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                      className="h-8 w-14 glass-soft rounded-md text-xs text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                     />
                                     <button
                                       type="button"
                                       onClick={() => setAssignment(it.key, activePerson.key, toNum(mine) + 1)}
-                                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-foreground-secondary text-sm hover:bg-canvas dark:hover:bg-surface-subtle"
+                                      className="flex h-8 w-8 shrink-0 items-center justify-center glass-soft rounded-md text-foreground-secondary text-sm hover:text-primary"
                                     >
                                       +
                                     </button>
@@ -2831,7 +2831,7 @@ export function SplitBillDetailClient({
                                   {canTake && (
                                     <button
                                       onClick={() => setAssignment(it.key, activePerson.key, toNum(mine) + remaining)}
-                                      className="text-[11px] px-2.5 py-1.5 rounded-md border border-border hover:bg-canvas dark:hover:bg-surface-subtle"
+                                      className="glass-soft text-[11px] px-2.5 py-1.5 rounded-md hover:text-primary"
                                     >
                                       + {language === "id" ? "Ambil sisa" : "Take remaining"} ({formatQty(remaining)})
                                     </button>
@@ -2839,7 +2839,7 @@ export function SplitBillDetailClient({
                                   {mine > 0.0001 && (
                                     <button
                                       onClick={() => setAssignment(it.key, activePerson.key, 0)}
-                                      className="text-[11px] px-2.5 py-1.5 rounded-md border border-border hover:bg-canvas dark:hover:bg-surface-subtle text-foreground-secondary"
+                                      className="glass-soft text-[11px] px-2.5 py-1.5 rounded-md text-foreground-secondary hover:text-foreground"
                                     >
                                       {language === "id" ? "Kosongkan" : "Clear"}
                                     </button>
@@ -2851,7 +2851,7 @@ export function SplitBillDetailClient({
                         })}
                       </div>
 
-                      <div className={cn("text-xs font-semibold p-2.5 rounded-lg", splitMode === "equal" ? "text-foreground-secondary bg-surface-subtle dark:text-foreground-muted" : calc.unassigned_item_ids.length === 0 ? "text-success bg-success-muted" : "text-warning bg-warning-muted")}>
+                      <div className={cn("text-xs font-semibold p-2.5 rounded-lg", splitMode === "equal" ? "glass-soft text-foreground-secondary" : calc.unassigned_item_ids.length === 0 ? "text-success bg-success-muted" : "text-warning bg-warning-muted")}>
                         {splitMode === "equal"
                           ? (language === "id" ? "Semua orang bayar sama — pembagian item tidak dipakai." : "Everyone pays the same — per-item assignment is not used.")
                           : calc.unassigned_item_ids.length === 0
@@ -2873,7 +2873,7 @@ export function SplitBillDetailClient({
       {step === 4 && (
         <div className="flex flex-col gap-4">
           {images.length > 0 && (
-            <div className="rounded-2xl border border-border bg-surface p-4">
+            <div className="glass rounded-2xl p-4">
               {renderReceiptPhotos()}
             </div>
           )}
@@ -2896,7 +2896,7 @@ export function SplitBillDetailClient({
                 <button
                   type="button"
                   onClick={() => setEditingDetails(false)}
-                  className="w-12 h-12 rounded-full shadow-lg bg-surface border border-border text-foreground flex items-center justify-center hover:bg-canvas dark:hover:bg-surface-subtle"
+                  className="glass w-12 h-12 rounded-full text-foreground flex items-center justify-center hover:text-primary"
                   title={language === "id" ? "Selesai ubah" : "Done"}
                   aria-label={language === "id" ? "Selesai ubah" : "Done"}
                 >
@@ -2979,7 +2979,7 @@ export function SplitBillDetailClient({
             <input value={newContactName} onChange={(e) => setNewContactName(e.target.value)} placeholder={t.splitBill.contactName} className="flex-1 px-3 py-2 rounded-lg border border-border bg-transparent text-sm" />
             <Button onClick={() => { saveContact(newContactName); setNewContactName(""); }} className="h-10 text-xs"><UserPlus className="w-4 h-4 mr-1" />{t.splitBill.save}</Button>
           </div>
-          <p className="text-[10px] text-foreground-muted">
+          <p className="text-[10px] text-foreground-secondary">
             {language === "id"
               ? "Ketuk nama untuk mencentang. Ketuk lagi untuk membatalkan. Tekan Pilih untuk menambahkan ke patungan."
               : "Tap a name to tick it. Tap again to untick. Press Select to add them to the split."}
@@ -3024,12 +3024,12 @@ export function SplitBillDetailClient({
                   <div
                     key={c.id}
                     className={cn(
-                      "flex items-center gap-2 p-2 rounded-lg border transition-colors",
+                      "flex items-center gap-2 p-2 rounded-lg transition-colors",
                       added
-                        ? "border-success/30 bg-success-muted/60"
+                        ? "glass-soft border-success/30 bg-success-muted/60"
                         : picked
-                          ? "border-border-strong bg-surface-subtle"
-                          : "border-border",
+                          ? "gloss-strong"
+                          : "glass-soft",
                     )}
                   >
                     <button
@@ -3043,7 +3043,7 @@ export function SplitBillDetailClient({
                     <button
                       className={cn(
                         "text-sm font-medium text-left flex-1 min-w-0 truncate py-1",
-                        added ? "text-foreground-secondary" : "text-foreground",
+                        added ? "text-foreground-secondary" : picked ? "" : "text-foreground",
                       )}
                       onClick={toggle}
                     >
@@ -3066,7 +3066,7 @@ export function SplitBillDetailClient({
                         className={cn(
                           "shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors",
                           picked
-                            ? "bg-primary border-transparent text-primary-foreground"
+                            ? "gloss-strong border-transparent"
                             : "border-border-strong/30 hover:border-foreground-muted",
                         )}
                         title={picked ? (language === "id" ? "Batalkan pilihan" : "Unselect") : (language === "id" ? "Pilih" : "Select")}
@@ -3075,7 +3075,7 @@ export function SplitBillDetailClient({
                         {picked && <Check className="w-3.5 h-3.5 stroke-3" />}
                       </button>
                     )}
-                    <button onClick={() => removeContact(c.id)} className="shrink-0 p-1.5 text-foreground-muted hover:text-destructive" aria-label={t.splitBill.delete}>
+                    <button onClick={() => removeContact(c.id)} className={cn("shrink-0 p-1.5 hover:text-destructive", picked ? "" : "text-foreground-secondary")} aria-label={t.splitBill.delete}>
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
@@ -3129,12 +3129,12 @@ export function SplitBillDetailClient({
             <label className="text-[10px] font-bold uppercase text-foreground-secondary">{(t.transactions as { date?: string } | undefined)?.date || (language === "id" ? "Tanggal" : "Date")}</label>
             <DatePicker value={recordState.date} onChange={(v) => setRecordState((s) => ({ ...s, date: v }))} />
           </div>
-          <div className="p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border">
+          <div className="glass-soft p-3 rounded-lg">
             <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary mb-1">{(t.splitBill as { note?: string; notes?: string }).note || t.splitBill.notes || (language === "id" ? "Catatan" : "Note")}</p>
             <p className="text-sm font-medium text-foreground">{`${language === "id" ? "Patungan" : "Split Bill"} - ${title || (language === "id" ? "Patungan" : "Split Bill")}`}</p>
           </div>
           {(myPersonCalc && (myPersonCalc.item_lines.length > 0 || Math.abs(Number(myPersonCalc.charges_breakdown?.discount) || 0) > 0.0001)) && (
-            <div className="p-3 rounded-xl bg-canvas dark:bg-surface-subtle border border-border flex flex-col gap-2">
+            <div className="glass-soft p-3 rounded-xl flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.quickAdd?.itemizedBreakdownTitle || "Rincian Item"}
@@ -3149,7 +3149,7 @@ export function SplitBillDetailClient({
                   const unitPrice = it ? toNum(it.unit_price, 0) : 0;
                   const itemDiscount = Number(l.discount_amount) || 0;
                   return (
-                    <div key={`${l.item_id}-${idx}`} className="flex flex-col gap-1 py-2 border-b border-border last:border-b-0">
+                    <div key={`${l.item_id}-${idx}`} className="glass-soft rounded-lg px-2.5 py-2 flex flex-col gap-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex-1 min-w-0 text-sm font-medium text-foreground truncate">{l.name || it?.name || `Item ${idx + 1}`}</span>
                         <span className="text-sm font-mono font-semibold text-foreground shrink-0">
@@ -3168,7 +3168,7 @@ export function SplitBillDetailClient({
                   );
                 })}
                 {Math.abs(Number(myPersonCalc.charges_breakdown?.discount) || 0) > 0.0001 && (
-                  <div className="flex items-center justify-between gap-2 py-2 border-b border-border last:border-b-0">
+                  <div className="glass-soft rounded-lg px-2.5 py-2 flex items-center justify-between gap-2">
                     <span className="flex-1 min-w-0 text-sm font-medium text-foreground truncate">
                       {language === "id" ? "Diskon" : "Discount"}
                     </span>

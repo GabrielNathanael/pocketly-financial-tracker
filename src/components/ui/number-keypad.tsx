@@ -119,15 +119,15 @@ export function NumberKeypad({
   };
 
   const buttonClass =
-    "min-h-16 rounded-xl border border-border bg-secondary font-mono font-bold text-foreground transition-all hover:bg-surface-muted active:scale-95 dark:hover:bg-surface-muted sm:min-h-19";
+    "min-h-16 glass-soft rounded-xl font-mono font-bold text-foreground transition-all hover:glass active:scale-95 sm:min-h-19";
   const numberClass = cn(
     buttonClass,
     compact ? "text-xl" : "text-2xl sm:text-3xl",
   );
   const clearClass =
-    "min-h-16 rounded-xl border border-destructive/30 bg-destructive-muted font-mono text-lg font-bold text-destructive transition-all hover:bg-destructive/10 active:scale-95 sm:min-h-19";
+    "min-h-16 glass-soft rounded-xl font-mono text-lg font-bold text-destructive transition-all hover:glass active:scale-95 sm:min-h-19";
   const doneClass =
-    "flex w-full min-h-14 items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md transition-all hover:bg-primary-hover active:scale-95";
+    "flex w-full min-h-14 items-center justify-center gap-1.5 rounded-xl gloss-strong text-sm font-bold shadow-md transition-all hover:brightness-105 active:scale-95";
   const key = (value: string) => (
     <button
       key={value}
@@ -143,7 +143,7 @@ export function NumberKeypad({
       type="button"
       onClick={backspace}
       aria-label="Backspace"
-      className={cn(buttonClass, "text-muted-foreground")}
+      className={cn(buttonClass, "text-foreground-secondary")}
     >
       <Delete className="mx-auto h-5 w-5" />
     </button>

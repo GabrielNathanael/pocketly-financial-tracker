@@ -50,12 +50,12 @@ export function TransactionCard({
         onToggleSelect?.(transaction.id);
       }}
       className={cn(
-        "flex items-center justify-between p-3 sm:p-3.5 rounded-xl bg-surface border transition-colors cursor-pointer group",
+        "glass flex items-center justify-between p-3 sm:p-3.5 rounded-xl transition-colors cursor-pointer group",
         bulkMode
           ? selected
-            ? "border-primary bg-primary/5"
-            : "border-border hover:border-primary/40"
-          : "border-border hover:border-border-strong",
+            ? "outline-1 outline-primary"
+            : "hover:outline-1 hover:outline-primary/40"
+          : "hover:outline-1 hover:outline-border-strong",
       )}
     >
       <div className="flex items-center gap-3 min-w-0">
@@ -77,13 +77,13 @@ export function TransactionCard({
               }
             }}
             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-              selected ? "border-primary bg-primary" : "border-border bg-surface"
+              selected ? "gloss-strong border border-primary/20" : "border-border glass-soft"
             }`}
           >
-            {selected && <span className="text-[11px] font-bold text-primary-foreground">✓</span>}
+            {selected && <span className="text-[11px] font-bold">✓</span>}
           </span>
         )}
-        <div className="w-8 h-8 rounded-lg bg-secondary border border-border text-foreground flex items-center justify-center shrink-0">
+        <div className="w-8 h-8 rounded-lg glass-soft text-foreground flex items-center justify-center shrink-0">
           <DynamicIcon name={cat?.icon || "Tag"} className="w-4 h-4" />
         </div>
 
@@ -127,17 +127,17 @@ export function TransactionCard({
                         },
                       })}
                   className={cn(
-                    "text-[9px] font-bold px-1.5 py-0.5 rounded-md border",
+                    "glass-soft text-[9px] font-bold px-1.5 py-0.5 rounded-md",
                     bulkMode
-                      ? "bg-secondary border-border text-foreground-secondary"
-                      : "cursor-pointer bg-primary/10 border-primary/20 text-primary hover:bg-primary/20",
+                      ? "text-foreground-secondary"
+                      : "cursor-pointer text-primary hover:text-primary-hover",
                   )}
                 >
                   #{tag}
                 </span>
               ))}
               {allTags.length > 3 && (
-                <span className="text-[9px] text-foreground-muted">
+                <span className="text-[9px] text-foreground-secondary">
                   +{allTags.length - 3}
                 </span>
               )}
@@ -155,7 +155,7 @@ export function TransactionCard({
         >
           {maskCurrency(formattedAmount, isPrivate)}
         </span>
-        <span className="text-right font-mono leading-tight text-foreground-muted">
+        <span className="text-right font-mono leading-tight text-foreground-secondary">
           <span className="block text-[10px]">
             {formatDate(transaction.transaction_date, "dd MMM")}
           </span>

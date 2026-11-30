@@ -74,7 +74,7 @@ export function PinnedTransactionsWidget() {
             <button
               type="button"
               onClick={scrollLeft}
-              className="p-1 rounded-md bg-surface-muted hover:bg-secondary-hover text-foreground-secondary hover:text-foreground border border-border transition-colors cursor-pointer"
+              className="p-1 rounded-md glass-soft hover:glass text-foreground-secondary hover:text-foreground transition-all cursor-pointer"
               title={t.dashboard.scrollLeft || "Scroll Left"}
             >
               <ChevronLeft className="w-3.5 h-3.5" />
@@ -82,7 +82,7 @@ export function PinnedTransactionsWidget() {
             <button
               type="button"
               onClick={scrollRight}
-              className="p-1 rounded-md bg-surface-muted hover:bg-secondary-hover text-foreground-secondary hover:text-foreground border border-border transition-colors cursor-pointer"
+              className="p-1 rounded-md glass-soft hover:glass text-foreground-secondary hover:text-foreground transition-all cursor-pointer"
               title={t.dashboard.scrollRight || "Scroll Right"}
             >
               <ChevronRight className="w-3.5 h-3.5" />
@@ -102,7 +102,7 @@ export function PinnedTransactionsWidget() {
           return (
             <div
               key={tpl.id}
-              className="relative min-w-40 sm:min-w-47.5 shrink-0 p-3.5 rounded-xl bg-surface border border-border hover:border-foreground transition-colors flex flex-col justify-between group shadow-2xs"
+              className="relative min-w-40 sm:min-w-47.5 shrink-0 p-3.5 rounded-xl glass hover:glass-strong transition-all flex flex-col justify-between group"
             >
               <button
                 type="button"
@@ -118,7 +118,7 @@ export function PinnedTransactionsWidget() {
                     })
                     .finally(() => setRemovingId(null));
                 }}
-                className="absolute right-1.5 top-1.5 p-2 rounded-full text-foreground-muted hover:text-destructive active:text-destructive opacity-90 sm:opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20 touch-manipulation"
+                className="absolute right-1.5 top-1.5 p-2 rounded-full text-foreground-secondary hover:text-destructive active:text-destructive opacity-90 sm:opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20 touch-manipulation"
                 title={t.dashboard.deletePinnedTitle || "Remove pin"}
                 disabled={removingId === tpl.id}
               >
@@ -153,7 +153,7 @@ export function PinnedTransactionsWidget() {
                     )}
                   </span>
 
-                  <div className="w-5 h-5 rounded bg-surface-muted flex items-center justify-center text-foreground shrink-0 ml-1">
+                  <div className="w-5 h-5 rounded glass-soft flex items-center justify-center text-foreground shrink-0 ml-1">
                     {isSuccess ? (
                       <Check className="w-3 h-3 text-success" />
                     ) : isLogging ? (

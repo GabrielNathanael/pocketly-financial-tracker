@@ -49,7 +49,7 @@ export function AccountsWidget({ accounts, exchangeRate }: AccountsWidgetProps) 
             <button
               type="button"
               onClick={scrollLeft}
-              className="p-1 rounded-md bg-surface-muted hover:bg-secondary-hover text-foreground-secondary hover:text-foreground border border-border transition-colors cursor-pointer"
+              className="p-1 rounded-md glass-soft hover:glass text-foreground-secondary hover:text-foreground transition-all cursor-pointer"
               title={t.dashboard.scrollLeft || 'Scroll Left'}
             >
               <ChevronLeft className="w-3.5 h-3.5" />
@@ -57,7 +57,7 @@ export function AccountsWidget({ accounts, exchangeRate }: AccountsWidgetProps) 
             <button
               type="button"
               onClick={scrollRight}
-              className="p-1 rounded-md bg-surface-muted hover:bg-secondary-hover text-foreground-secondary hover:text-foreground border border-border transition-colors cursor-pointer"
+              className="p-1 rounded-md glass-soft hover:glass text-foreground-secondary hover:text-foreground transition-all cursor-pointer"
               title={t.dashboard.scrollRight || 'Scroll Right'}
             >
               <ChevronRight className="w-3.5 h-3.5" />
@@ -93,13 +93,13 @@ export function AccountsWidget({ accounts, exchangeRate }: AccountsWidgetProps) 
           <Link
             key={acc.id}
             href={`/accounts/${acc.id}`}
-            className="flex flex-col justify-between p-3.5 rounded-xl bg-surface border border-border hover:border-foreground transition-colors shrink-0 w-44 sm:w-48 h-28 cursor-pointer group shadow-2xs"
+            className="flex flex-col justify-between p-3.5 rounded-xl glass hover:glass-strong transition-all shrink-0 w-44 sm:w-48 h-28 cursor-pointer group"
           >
             <div className="flex items-center justify-between mb-2">
-              <div className="w-7 h-7 rounded-md bg-surface-muted border border-border text-foreground flex items-center justify-center">
+              <div className="w-7 h-7 rounded-md glass-soft text-foreground flex items-center justify-center">
                 <DynamicIcon name={acc.icon || 'Wallet'} className="w-3.5 h-3.5" />
               </div>
-              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-muted text-foreground-secondary">
+              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded glass-soft text-foreground-secondary">
                 {acc.currency}
               </span>
             </div>
@@ -120,7 +120,7 @@ export function AccountsWidget({ accounts, exchangeRate }: AccountsWidgetProps) 
           href="/accounts"
           className="flex flex-col items-center justify-center p-3.5 rounded-xl border border-dashed border-border-strong hover:border-foreground text-foreground-secondary hover:text-foreground shrink-0 w-28 h-28 transition-colors cursor-pointer"
         >
-          <div className="w-8 h-8 rounded-full bg-surface-muted flex items-center justify-center mb-1">
+          <div className="w-8 h-8 rounded-full glass-soft flex items-center justify-center mb-1">
             <Plus className="w-4 h-4" />
           </div>
           <span className="text-xs font-semibold">{t.dashboard.addAccount}</span>

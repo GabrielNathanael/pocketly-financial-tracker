@@ -160,12 +160,12 @@ export function TransactionDetailView({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 rounded-xl bg-surface border border-border flex flex-col gap-4">
+        <div className="glass p-5 sm:p-6 rounded-xl flex flex-col gap-4">
           <div>
             <h1 className="text-base font-bold text-foreground">
               {t.transactions.editTitle}
             </h1>
-            <span className="text-[10px] font-mono text-foreground-muted">
+            <span className="text-[10px] font-mono text-foreground-secondary">
               ID: {transaction.id}
             </span>
           </div>
@@ -209,10 +209,10 @@ export function TransactionDetailView({
       </div>
 
       {/* Hero Detail Card */}
-      <div className="p-5 sm:p-6 rounded-xl bg-surface border border-border shadow-2xs flex flex-col gap-4">
+      <div className="glass-strong p-5 sm:p-6 rounded-xl flex flex-col gap-4">
         {/* Amount & Type Header */}
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {isExpense ? t.quickAdd.expense : t.quickAdd.income}
           </span>
           <h1
@@ -228,15 +228,15 @@ export function TransactionDetailView({
         {/* Info Items Stack (Account, Category, Date) */}
         <div className="flex flex-col gap-2.5 pt-2 border-t border-border">
           {/* Account */}
-          <div className="p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border flex items-center gap-3">
-            <div className="w-8 h-8 rounded bg-surface border border-border text-foreground flex items-center justify-center shrink-0">
+          <div className="p-3 rounded-lg glass-soft flex items-center gap-3">
+            <div className="w-8 h-8 rounded glass-soft text-foreground flex items-center justify-center shrink-0">
               <DynamicIcon
                 name={account?.icon || "Wallet"}
                 className="w-4 h-4"
               />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {t.common.account}
               </span>
               <span className="text-xs font-bold text-foreground truncate">
@@ -246,12 +246,12 @@ export function TransactionDetailView({
           </div>
 
           {/* Category */}
-          <div className="p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border flex items-center gap-3">
-            <div className="w-8 h-8 rounded bg-surface border border-border text-foreground flex items-center justify-center shrink-0">
+          <div className="p-3 rounded-lg glass-soft flex items-center gap-3">
+            <div className="w-8 h-8 rounded glass-soft text-foreground flex items-center justify-center shrink-0">
               <DynamicIcon name={category?.icon || "Tag"} className="w-4 h-4" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {t.common.category}
               </span>
               <span className="text-xs font-bold text-foreground truncate">
@@ -262,7 +262,7 @@ export function TransactionDetailView({
         </div>
 
         {/* Date */}
-        <div className="flex items-center gap-2 p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border text-xs">
+        <div className="flex items-center gap-2 p-3 rounded-lg glass-soft text-xs">
           <Calendar className="w-4 h-4 text-foreground-secondary shrink-0" />
           <span className="font-medium text-foreground">
             {format(
@@ -274,8 +274,8 @@ export function TransactionDetailView({
 
         {/* Notes / Description */}
         {cleanDescription && (
-          <div className="flex flex-col gap-1 p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+          <div className="flex flex-col gap-1 p-3 rounded-lg glass-soft">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               <FileText className="w-3 h-3" />
               <span>{t.common.note}</span>
             </div>
@@ -287,8 +287,8 @@ export function TransactionDetailView({
 
         {/* Free Text Memo */}
         {memoText && (
-          <div className="flex flex-col gap-1 p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+          <div className="flex flex-col gap-1 p-3 rounded-lg glass-soft">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               <FileText className="w-3 h-3" />
               <span>{t.transactions.memoTitle}</span>
             </div>
@@ -300,8 +300,8 @@ export function TransactionDetailView({
 
         {/* Tags (#tags) */}
         {allTags.length > 0 && (
-          <div className="flex flex-col gap-1.5 p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+          <div className="flex flex-col gap-1.5 p-3 rounded-lg glass-soft">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               <Hash className="w-3 h-3" />
               <span>{t.transactions.tagLabel}</span>
             </div>
@@ -322,8 +322,8 @@ export function TransactionDetailView({
 
         {/* Sub-items List Breakdown */}
         {itemsList.length > 0 && (
-          <div className="flex flex-col gap-2 p-3.5 rounded-lg bg-canvas dark:bg-surface-subtle border border-border">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+          <div className="flex flex-col gap-2 p-3.5 rounded-lg glass-soft">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               <ListPlus className="w-3.5 h-3.5" />
               <span>
                 {t.transactions.itemBreakdownWithCount.replace(
@@ -338,13 +338,16 @@ export function TransactionDetailView({
                 const qty = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
                 const unit = parseFloat(item.price) || 0;
                 const subtotal = getItemTotal(item, transaction.currency);
+                const baseTotal = qty * unit;
+                const discount = baseTotal - subtotal;
+                const hasDiscount = discount > 0 && subtotal > 0;
                 const mySubtotal = getItemMyTotal(item, transaction.currency);
                 const shares = parseFloat(item.shareCount ?? "");
                 const isShared = (!isNaN(shares) && shares >= 2) || (item.mySubtotal != null && mySubtotal !== subtotal);
                 return (
                   <div
                     key={idx}
-                    className="flex items-center justify-between gap-2 p-2 rounded bg-surface border border-border text-xs"
+                    className="glass-soft flex items-center justify-between gap-2 p-2 rounded text-xs"
                   >
                     <div className="flex flex-col min-w-0">
                       <span className="text-foreground font-medium truncate">
@@ -353,6 +356,12 @@ export function TransactionDetailView({
                       <span className="text-[11px] text-foreground-secondary font-mono">
                         {`${qty} × ${formatCurrency(unit, transaction.currency)}`}
                       </span>
+                      {hasDiscount && (
+                        <span className="mt-0.5 w-fit rounded-md glass px-1.5 py-0.5 text-[10px] font-medium text-foreground-secondary">
+                          {t.quickAdd.discount} −
+                          {formatCurrency(discount, transaction.currency)}
+                        </span>
+                      )}
                       {isShared && (
                         <span className="text-[10px] text-success">
                           {(!isNaN(shares) && shares >= 2)
@@ -362,6 +371,11 @@ export function TransactionDetailView({
                       )}
                     </div>
                     <div className="shrink-0 flex flex-col items-end">
+                      {hasDiscount && (
+                        <span className="text-[10px] font-mono text-foreground-secondary line-through">
+                          {formatCurrency(baseTotal, transaction.currency)}
+                        </span>
+                      )}
                       <span className="font-mono font-semibold text-foreground">
                         {formatCurrency(subtotal, transaction.currency)}
                       </span>

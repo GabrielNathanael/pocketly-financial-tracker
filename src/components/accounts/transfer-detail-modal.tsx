@@ -69,7 +69,7 @@ export function TransferDetailModal({
     >
       <div className="flex flex-col gap-4">
         {/* Hero Amount & Status */}
-        <div className="p-4 rounded-xl bg-canvas dark:bg-surface-subtle border border-border flex flex-col items-center justify-center text-center gap-1.5">
+        <div className="glass-strong p-4 rounded-xl flex flex-col items-center justify-center text-center gap-1.5">
           <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-success-muted text-success text-[10px] font-bold uppercase tracking-wider">
             <CheckCircle2 className="w-3 h-3" />
             <span>{t.transfer.completed}</span>
@@ -83,14 +83,14 @@ export function TransferDetailModal({
         </div>
 
         {/* Transfer Route Card */}
-        <div className="p-3.5 rounded-xl bg-surface border border-border flex flex-col gap-3">
+        <div className="glass p-3.5 rounded-xl flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-destructive-muted text-destructive flex items-center justify-center">
                 <ArrowDownRight className="w-4 h-4" />
               </div>
               <div className="flex flex-col">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.transfer.sourceLabel}
                 </span>
                 <span className="text-xs font-bold text-foreground">
@@ -99,11 +99,11 @@ export function TransferDetailModal({
               </div>
             </div>
 
-            <ArrowRightLeft className="w-4 h-4 text-foreground-muted" />
+            <ArrowRightLeft className="w-4 h-4 text-foreground-secondary" />
 
             <div className="flex items-center gap-2 text-right">
               <div className="flex flex-col">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.transfer.destLabel}
                 </span>
                 <span className="text-xs font-bold text-foreground">
@@ -142,7 +142,7 @@ export function TransferDetailModal({
         </div>
 
         {/* Metadata Details */}
-        <div className="p-3.5 rounded-xl bg-surface border border-border flex flex-col gap-2.5 text-xs">
+        <div className="glass p-3.5 rounded-xl flex flex-col gap-2.5 text-xs">
           <div className="flex items-center justify-between text-foreground-secondary">
             <div className="flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5" />

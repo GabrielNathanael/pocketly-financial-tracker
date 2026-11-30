@@ -47,7 +47,7 @@ export function AuditItemsList({
         return (
           <div
             key={idx}
-            className="flex items-center justify-between gap-2 rounded border border-border bg-surface p-2 text-xs"
+            className="glass-soft flex items-center justify-between gap-2 rounded p-2 text-xs"
           >
             <div className="flex min-w-0 flex-col">
               <span className="truncate font-medium text-foreground">

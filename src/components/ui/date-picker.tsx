@@ -88,12 +88,12 @@ export function DatePicker({
         <button
           type="button"
           className={cn(
-            'flex items-center justify-between gap-2 px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold bg-surface border border-border text-foreground hover:bg-canvas dark:hover:bg-surface-subtle focus:outline-none focus:border-border-strong transition-colors cursor-pointer w-full text-left',
+            'flex items-center justify-between gap-2 px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold glass text-foreground hover:glass-soft focus:outline-none focus:border-border-strong transition-colors cursor-pointer w-full text-left',
             className
           )}
         >
           <div className="flex items-center gap-2 truncate">
-            <CalendarIcon className="w-3.5 h-3.5 text-foreground-muted shrink-0" />
+            <CalendarIcon className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
             <span className="truncate">
               {value
                 ? format(selectedDate, language === 'en' ? 'MMMM d, yyyy' : 'd MMMM yyyy', { locale })
@@ -106,7 +106,7 @@ export function DatePicker({
               role="button"
               tabIndex={0}
               onClick={handleClear}
-              className="p-0.5 rounded hover:bg-accent text-foreground-muted hover:text-destructive transition-colors cursor-pointer shrink-0"
+              className="p-0.5 rounded hover:glass-soft text-foreground-secondary hover:text-destructive transition-colors cursor-pointer shrink-0"
               title="Reset"
             >
               <X className="w-3 h-3" />
@@ -119,21 +119,21 @@ export function DatePicker({
         <PopoverPrimitive.Content
           align="start"
           sideOffset={4}
-          className="z-50 w-64 p-3 rounded-xl bg-surface border border-border text-foreground shadow-xl animate-in fade-in-0 zoom-in-95"
+          className="glass-strong z-50 w-64 p-3 rounded-xl text-foreground animate-in fade-in-0 zoom-in-95"
         >
           {/* Quick Buttons */}
           <div className="grid grid-cols-2 gap-1.5 mb-2.5 pb-2 border-b border-border">
             <button
               type="button"
               onClick={() => setQuickDate('today')}
-              className="px-2 py-1 rounded-md text-[11px] font-semibold bg-secondary hover:bg-accent text-foreground transition-colors cursor-pointer text-center"
+              className="px-2 py-1 glass-soft rounded-md text-[11px] font-semibold text-foreground transition-colors cursor-pointer text-center hover:glass"
             >
               {t.common.today}
             </button>
             <button
               type="button"
               onClick={() => setQuickDate('yesterday')}
-              className="px-2 py-1 rounded-md text-[11px] font-semibold bg-secondary hover:bg-accent text-foreground transition-colors cursor-pointer text-center"
+              className="px-2 py-1 glass-soft rounded-md text-[11px] font-semibold text-foreground transition-colors cursor-pointer text-center hover:glass"
             >
               {t.common.yesterday}
             </button>
@@ -144,7 +144,7 @@ export function DatePicker({
             <button
               type="button"
               onClick={() => setNavMonth(subMonths(currentMonth, 1))}
-              className="p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              className="p-1 rounded-md hover:glass-soft text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -156,14 +156,14 @@ export function DatePicker({
             <button
               type="button"
               onClick={() => setNavMonth(addMonths(currentMonth, 1))}
-              className="p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              className="p-1 rounded-md hover:glass-soft text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
           {/* Day of Week Headers */}
-          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-foreground-muted mb-1">
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-foreground-secondary mb-1">
             {(language === 'en'
               ? ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
               : ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
@@ -190,10 +190,10 @@ export function DatePicker({
                   className={cn(
                     'h-7 w-7 rounded-md text-xs font-mono flex items-center justify-center transition-colors cursor-pointer',
                     isSelected
-                      ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                      ? 'gloss-strong font-bold shadow-2xs'
                       : isToday
                       ? 'border border-border-strong font-bold text-foreground'
-                      : 'hover:bg-secondary text-foreground'
+                      : 'hover:glass-soft text-foreground'
                   )}
                 >
                   {format(day, 'd')}

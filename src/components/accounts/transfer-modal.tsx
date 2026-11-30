@@ -389,7 +389,7 @@ function TransferForm({
                   <span className="truncate">
                     {a.name} ({a.currency})
                   </span>
-                  <span className="text-[10px] font-mono text-foreground-muted shrink-0 font-bold">
+                  <span className="text-[10px] font-mono text-foreground-secondary shrink-0 font-bold">
                     ({formatCurrency(a.current_balance, a.currency)})
                   </span>
                 </div>
@@ -415,7 +415,7 @@ function TransferForm({
                   <span className="truncate">
                     {a.name} ({a.currency})
                   </span>
-                  <span className="text-[10px] font-mono text-foreground-muted shrink-0 font-bold">
+                  <span className="text-[10px] font-mono text-foreground-secondary shrink-0 font-bold">
                     ({formatCurrency(a.current_balance, a.currency)})
                   </span>
                 </div>
@@ -466,7 +466,7 @@ function TransferForm({
       )}
 
       {isCrossCurrency && (
-        <div className="p-3 rounded-xl bg-canvas dark:bg-surface-subtle border border-border flex flex-col gap-2.5">
+        <div className="glass-soft p-3 rounded-xl flex flex-col gap-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.transfer.conversionTitle}
@@ -548,7 +548,7 @@ function TransferForm({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder={t.transfer.notePlaceholder}
-          className="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-border text-foreground placeholder:text-foreground-muted focus:outline-none focus:ring-1 focus:ring-ring resize-y min-h-14 max-h-40 transition-colors"
+          className="glass-soft w-full px-3 py-2 text-xs rounded-xl text-foreground placeholder:text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring resize-y min-h-14 max-h-40 transition-colors"
         />
       </div>
 

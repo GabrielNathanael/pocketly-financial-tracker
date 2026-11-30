@@ -38,6 +38,7 @@ export function GlobalSearch({
       title={t.common.search}
       description={t.transactions.searchPlaceholder}
       maxWidth="lg"
+      className="!glass-strong"
     >
       <GlobalSearchContent
         accounts={accounts}
@@ -136,14 +137,14 @@ function GlobalSearchContent({
     <div className="flex flex-col gap-3">
       {/* Search Input Bar */}
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground-muted" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground-secondary" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t.transactions.searchPlaceholder}
           autoFocus
-          className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-surface-subtle border border-border text-sm text-foreground placeholder:text-foreground-muted focus:outline-none focus:border-border-strong transition-colors"
+          className="w-full pl-9 pr-4 py-2.5 rounded-xl glass text-sm text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
         />
       </div>
 
@@ -152,24 +153,24 @@ function GlobalSearchContent({
         {/* Navigation Section */}
         {filteredRoutes.length > 0 && (
           <div className="flex flex-col gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted px-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-2">
               Menu
             </span>
             {filteredRoutes.map((r) => (
               <button
                 key={r.href}
                 onClick={() => handleSelect(r.href)}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-muted text-left transition-colors cursor-pointer group"
+                className="flex items-center justify-between p-2 rounded-lg hover:glass-soft text-left transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-6 h-6 rounded bg-muted flex items-center justify-center text-foreground-secondary">
+                  <div className="w-6 h-6 rounded glass-soft flex items-center justify-center text-foreground-secondary">
                     <DynamicIcon name={r.icon} className="w-3.5 h-3.5" />
                   </div>
                   <span className="text-xs font-semibold text-foreground">
                     {r.name}
                   </span>
                 </div>
-                <ArrowRight className="w-3.5 h-3.5 text-foreground-muted opacity-0 group-hover:opacity-100 transition-opacity" />
+                <ArrowRight className="w-3.5 h-3.5 text-foreground-secondary opacity-0 group-hover:opacity-100 transition-opacity" />
               </button>
             ))}
           </div>
@@ -178,17 +179,17 @@ function GlobalSearchContent({
         {/* Accounts */}
         {filteredAccounts.length > 0 && (
           <div className="flex flex-col gap-1 pt-1 border-t border-border">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted px-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-2">
               {t.accounts.title}
             </span>
             {filteredAccounts.map((a) => (
               <button
                 key={a.id}
                 onClick={() => handleSelect(`/accounts/${a.id}`)}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-muted text-left transition-colors cursor-pointer group"
+                className="flex items-center justify-between p-2 rounded-lg hover:glass-soft text-left transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-6 h-6 rounded bg-muted flex items-center justify-center text-foreground-secondary">
+                  <div className="w-6 h-6 rounded glass-soft flex items-center justify-center text-foreground-secondary">
                     <DynamicIcon name={a.icon || 'Wallet'} className="w-3.5 h-3.5" />
                   </div>
                   <span className="text-xs font-semibold text-foreground">
@@ -206,24 +207,24 @@ function GlobalSearchContent({
         {/* Categories */}
         {filteredCategories.length > 0 && (
           <div className="flex flex-col gap-1 pt-1 border-t border-border">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted px-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-2">
               {t.categories.title}
             </span>
             {filteredCategories.map((c) => (
               <button
                 key={c.id}
                 onClick={() => handleSelect('/categories')}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-muted text-left transition-colors cursor-pointer group"
+                className="flex items-center justify-between p-2 rounded-lg hover:glass-soft text-left transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-6 h-6 rounded bg-muted flex items-center justify-center text-foreground-secondary">
+                  <div className="w-6 h-6 rounded glass-soft flex items-center justify-center text-foreground-secondary">
                     <DynamicIcon name={c.icon || 'Tag'} className="w-3.5 h-3.5" />
                   </div>
                   <span className="text-xs font-semibold text-foreground">
                     {c.name}
                   </span>
                 </div>
-                <span className="text-[10px] font-mono text-foreground-muted uppercase">
+                <span className="text-[10px] font-mono text-foreground-secondary uppercase">
                   {c.type}
                 </span>
               </button>
@@ -234,17 +235,17 @@ function GlobalSearchContent({
         {/* Transactions */}
         {filteredTransactions.length > 0 && (
           <div className="flex flex-col gap-1 pt-1 border-t border-border">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted px-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-2">
               {t.transactions.title}
             </span>
             {filteredTransactions.map((tx) => (
               <button
                 key={tx.id}
                 onClick={() => handleSelect(`/transactions/${tx.id}`)}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-muted text-left transition-colors cursor-pointer group"
+                className="flex items-center justify-between p-2 rounded-lg hover:glass-soft text-left transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-6 h-6 rounded bg-muted flex items-center justify-center text-foreground-secondary shrink-0">
+                  <div className="w-6 h-6 rounded glass-soft flex items-center justify-center text-foreground-secondary shrink-0">
                     <DynamicIcon name={tx.category?.icon || 'Tag'} className="w-3.5 h-3.5" />
                   </div>
                   <div className="flex flex-col min-w-0">
@@ -274,17 +275,17 @@ function GlobalSearchContent({
         {/* Debts */}
         {filteredDebts.length > 0 && (
           <div className="flex flex-col gap-1 pt-1 border-t border-border">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted px-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-2">
               {t.debts.title}
             </span>
             {filteredDebts.map((d) => (
               <button
                 key={d.id}
                 onClick={() => handleSelect(`/debts/${d.id}`)}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-muted text-left transition-colors cursor-pointer group"
+                className="flex items-center justify-between p-2 rounded-lg hover:glass-soft text-left transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-6 h-6 rounded bg-muted flex items-center justify-center text-foreground-secondary">
+                  <div className="w-6 h-6 rounded glass-soft flex items-center justify-center text-foreground-secondary">
                     <DynamicIcon name="Scale" className="w-3.5 h-3.5" />
                   </div>
                   <span className="text-xs font-semibold text-foreground">
@@ -305,7 +306,7 @@ function GlobalSearchContent({
           filteredCategories.length === 0 &&
           filteredTransactions.length === 0 &&
           filteredDebts.length === 0 && (
-            <div className="py-8 text-center text-xs text-foreground-muted">
+            <div className="py-8 text-center text-xs text-foreground-secondary">
               {t.nav.noResultsFor ? t.nav.noResultsFor.replace('{query}', query) : `No results found for "${query}"`}
             </div>
           )}

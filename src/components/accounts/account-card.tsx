@@ -22,10 +22,10 @@ export function AccountCard({ account }: AccountCardProps) {
   return (
     <Link
       href={`/accounts/${account.id}`}
-      className="flex items-center justify-between p-4 rounded-xl bg-surface border border-border hover:border-border-strong transition-colors cursor-pointer group"
+      className="glass flex items-center justify-between p-4 rounded-xl transition-colors cursor-pointer group hover:outline-1 hover:outline-border-strong"
     >
       <div className="flex items-center gap-3 min-w-0">
-        <div className="w-9 h-9 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
+        <div className="glass-soft w-9 h-9 rounded-lg text-foreground flex items-center justify-center shrink-0">
           <DynamicIcon name={account.icon || "Wallet"} className="w-4 h-4" />
         </div>
 
@@ -62,7 +62,7 @@ export function AccountCard({ account }: AccountCardProps) {
             isPrivate,
           )}
         </span>
-        <ChevronRight className="w-4 h-4 text-foreground-muted group-hover:text-foreground transition-colors" />
+        <ChevronRight className="w-4 h-4 text-foreground-secondary group-hover:text-foreground transition-colors" />
       </div>
     </Link>
   );

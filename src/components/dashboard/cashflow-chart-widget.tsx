@@ -26,6 +26,15 @@ interface CashflowChartWidgetProps {
 
 type PeriodFilter = 'this_week' | 'this_month' | 'last_month' | 'all'
 
+// Celestial hues cycle across the category distribution bars.
+const CATEGORY_BAR_COLORS = [
+  'bg-chart-1',
+  'bg-chart-2',
+  'bg-chart-3',
+  'bg-chart-4',
+  'bg-chart-5',
+]
+
 export function CashflowChartWidget({
   transactions,
   exchangeRate = 16000,
@@ -120,11 +129,11 @@ export function CashflowChartWidget({
   const expenseBarWidth = Math.min(100, Math.max(2, (totalExpense / maxCompare) * 100))
 
   return (
-    <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col gap-4 shadow-2xs">
+    <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-4">
       {/* Header with Period Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-surface-muted border border-border text-foreground flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg glass-soft text-foreground flex items-center justify-center shrink-0">
             <BarChart3 className="w-4 h-4" />
           </div>
           <div>
@@ -153,7 +162,7 @@ export function CashflowChartWidget({
                 'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer border',
                 period === p.id
                   ? 'bg-surface-inverse text-foreground-inverse border-transparent'
-                  : 'bg-surface-subtle text-foreground-secondary border-border hover:bg-surface-muted'
+                  : 'glass-soft text-foreground-secondary hover:glass'
               )}
             >
               {p.label}
@@ -165,7 +174,7 @@ export function CashflowChartWidget({
       {/* Metric Cards Banner */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 font-mono tnum text-xs">
         {/* Income Card */}
-        <div className="p-2.5 sm:p-3 rounded-lg bg-surface-subtle border border-border flex flex-col gap-0.5">
+        <div className="p-2.5 sm:p-3 rounded-lg glass flex flex-col gap-0.5">
           <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-success flex items-center gap-1">
             <ArrowUpRight className="w-3 h-3 stroke-[2.5]" />
             {t.dashboard.inflow}
@@ -176,7 +185,7 @@ export function CashflowChartWidget({
         </div>
 
         {/* Expense Card */}
-        <div className="p-2.5 sm:p-3 rounded-lg bg-surface-subtle border border-border flex flex-col gap-0.5">
+        <div className="p-2.5 sm:p-3 rounded-lg glass flex flex-col gap-0.5">
           <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-destructive flex items-center gap-1">
             <ArrowDownRight className="w-3 h-3 stroke-[2.5]" />
             {t.dashboard.outflow}
@@ -187,7 +196,7 @@ export function CashflowChartWidget({
         </div>
 
         {/* Net Delta Card */}
-        <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-3 rounded-lg bg-surface-subtle border border-border flex flex-col gap-0.5">
+        <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-3 rounded-lg glass flex flex-col gap-0.5">
           <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-foreground-secondary">
             {t.dashboard.netSavings}
           </span>
@@ -207,14 +216,14 @@ export function CashflowChartWidget({
 
       {/* Sub-view Switcher Tabs */}
       <div className="flex items-center justify-between pt-1 border-t border-border">
-        <div className="grid grid-cols-2 w-full sm:w-auto p-0.5 bg-surface-muted rounded-lg border border-border">
+        <div className="grid grid-cols-2 w-full sm:w-auto p-0.5 glass-soft rounded-lg">
           <button
             type="button"
             onClick={() => setActiveTab('cashflow')}
             className={cn(
               'px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer text-center whitespace-nowrap',
               activeTab === 'cashflow'
-                ? 'bg-surface text-foreground shadow-2xs'
+                ? 'glass text-foreground'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -226,7 +235,7 @@ export function CashflowChartWidget({
             className={cn(
               'px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer text-center whitespace-nowrap',
               activeTab === 'categories'
-                ? 'bg-surface text-foreground shadow-2xs'
+                ? 'glass text-foreground'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -250,7 +259,7 @@ export function CashflowChartWidget({
             </div>
             <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
               <div
-                className="h-full bg-success rounded-full transition-all duration-500"
+                className="h-full bg-chart-1 rounded-full transition-all duration-500"
                 style={{ width: `${incomeBarWidth}%` }}
               />
             </div>
@@ -268,7 +277,7 @@ export function CashflowChartWidget({
             </div>
             <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
               <div
-                className="h-full bg-destructive rounded-full transition-all duration-500"
+                className="h-full bg-chart-2 rounded-full transition-all duration-500"
                 style={{ width: `${expenseBarWidth}%` }}
               />
             </div>
@@ -280,7 +289,7 @@ export function CashflowChartWidget({
       {activeTab === 'categories' && (
         <div className="flex flex-col gap-2.5">
           {categoryDistribution.length === 0 ? (
-            <div className="py-6 text-center text-xs text-foreground-muted">
+            <div className="py-6 text-center text-xs text-foreground-secondary">
               {t.dashboard.noExpenseInPeriod}
             </div>
           ) : (
@@ -297,7 +306,7 @@ export function CashflowChartWidget({
                       <span className="font-medium text-foreground truncate">
                         {cat.name}
                       </span>
-                      <span className="text-[10px] text-foreground-muted font-mono">
+                      <span className="text-[10px] text-foreground-secondary font-mono">
                         ({cat.count}x)
                       </span>
                     </div>
@@ -314,7 +323,10 @@ export function CashflowChartWidget({
 
                   <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-foreground rounded-full transition-all duration-300"
+                      className={cn(
+                        'h-full rounded-full transition-all duration-300',
+                        CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length]
+                      )}
                       style={{ width: `${Math.min(100, pct)}%` }}
                     />
                   </div>

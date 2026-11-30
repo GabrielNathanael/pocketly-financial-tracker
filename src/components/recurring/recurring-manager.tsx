@@ -224,7 +224,7 @@ export function RecurringManager({
     <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight text-foreground">
             {t.recurring.title}
           </h1>
@@ -239,7 +239,7 @@ export function RecurringManager({
             setModalOpen(true)
           }}
           size="sm"
-          className="gap-1.5 cursor-pointer text-xs font-bold bg-primary text-primary-foreground self-start sm:self-auto"
+          className="gap-1.5 cursor-pointer text-xs font-bold !gloss-strong self-start sm:self-auto shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span>{t.recurring.addBtn}</span>
@@ -249,7 +249,7 @@ export function RecurringManager({
       {/* Scorecard: 4 Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {/* Card 1: Monthly Outflow */}
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex flex-col justify-between gap-1.5 shadow-2xs">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.monthlyCommitment}
@@ -260,14 +260,14 @@ export function RecurringManager({
             <h3 className="text-sm sm:text-base font-bold font-mono text-destructive tracking-tight tnum">
               -{maskCurrency(formatCurrency(monthlyOutflow, displayCurrency), isPrivate)}
             </h3>
-            <span className="text-[10px] font-mono text-foreground-muted mt-0.5 block">
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
               /{t.recurring.perMonth}
             </span>
           </div>
         </div>
 
         {/* Card 2: Monthly Inflow */}
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex flex-col justify-between gap-1.5 shadow-2xs">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.monthlyIncome}
@@ -278,14 +278,14 @@ export function RecurringManager({
             <h3 className="text-sm sm:text-base font-bold font-mono text-success tracking-tight tnum">
               +{maskCurrency(formatCurrency(monthlyInflow, displayCurrency), isPrivate)}
             </h3>
-            <span className="text-[10px] font-mono text-foreground-muted mt-0.5 block">
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
               /{t.recurring.perMonth}
             </span>
           </div>
         </div>
 
         {/* Card 3: Net Cashflow */}
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex flex-col justify-between gap-1.5 shadow-2xs">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.netCommitment}
@@ -302,7 +302,7 @@ export function RecurringManager({
               {netMonthly >= 0 ? '+' : ''}
               {maskCurrency(formatCurrency(netMonthly, displayCurrency), isPrivate)}
             </h3>
-            <span className="text-[10px] font-mono text-foreground-muted mt-0.5 block">
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
               {netMonthly >= 0
                 ? t.recurring.surplusCash
                 : t.recurring.deficitNote}
@@ -311,7 +311,7 @@ export function RecurringManager({
         </div>
 
         {/* Card 4: Due in 7 Days */}
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex flex-col justify-between gap-1.5 shadow-2xs">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.dueSoonBadge}
@@ -347,14 +347,14 @@ export function RecurringManager({
       {/* Filter Tabs & Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Segmented Tabs without truncation */}
-        <div className="flex items-center gap-1 p-1 bg-surface-subtle rounded-xl border border-border overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 glass-soft rounded-xl overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('all')}
             className={cn(
               'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
               activeTab === 'all'
-                ? 'bg-surface text-foreground shadow-xs'
+                ? 'glass text-foreground'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -366,7 +366,7 @@ export function RecurringManager({
             className={cn(
               'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
               activeTab === 'expense'
-                ? 'bg-surface text-foreground shadow-xs'
+                ? 'glass text-foreground'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -378,7 +378,7 @@ export function RecurringManager({
             className={cn(
               'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
               activeTab === 'income'
-                ? 'bg-surface text-foreground shadow-xs'
+                ? 'glass text-foreground'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -390,7 +390,7 @@ export function RecurringManager({
             className={cn(
               'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
               activeTab === 'paused'
-                ? 'bg-surface text-foreground shadow-xs'
+                ? 'glass text-foreground'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -400,7 +400,7 @@ export function RecurringManager({
 
         {/* Search Bar */}
         <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted" />
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -440,14 +440,14 @@ export function RecurringManager({
               <div
                 key={item.id}
                 className={cn(
-                  'p-4 sm:p-5 rounded-2xl bg-surface border flex flex-col justify-between gap-4 transition-all shadow-2xs',
+                  'p-4 sm:p-5 rounded-2xl glass flex flex-col justify-between gap-4 transition-all',
                   !item.is_active
-                    ? 'border-border opacity-60'
+                    ? 'opacity-60'
                     : isDueNow
-                      ? 'border-destructive/30 bg-destructive/10'
+                      ? 'ring-1 ring-destructive/30'
                       : isDueSoon
-                        ? 'border-warning/30 bg-warning/10'
-                        : 'border-border hover:border-primary'
+                        ? 'ring-1 ring-warning/30'
+                        : 'hover:ring-1 hover:ring-primary/30'
                 )}
               >
                 {/* Card Clickable Top & Middle Area */}
@@ -478,7 +478,7 @@ export function RecurringManager({
                             {item.name}
                           </span>
                           {!item.is_active && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-surface-subtle text-foreground-secondary shrink-0">
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md glass-soft text-foreground-secondary shrink-0">
                               {t.recurring.statusPaused}
                             </span>
                           )}
@@ -492,7 +492,7 @@ export function RecurringManager({
                     </div>
 
                     {/* Frequency Badge */}
-                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded-md bg-surface-subtle border border-border text-foreground shrink-0">
+                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded-md glass-soft text-foreground shrink-0">
                       {item.frequency === 'daily'
                         ? t.recurring.frequencyDaily
                         : item.frequency === 'weekly'
@@ -506,7 +506,7 @@ export function RecurringManager({
                   {/* Card Middle: Amount & Next Due Date */}
                   <div className="flex items-end justify-between gap-3 pt-2 border-t border-border">
                     <div>
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-muted block">
+                      <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary block">
                         {t.recurring.nextDue}
                       </span>
                       <div className="flex items-center gap-1.5 mt-0.5">
@@ -560,7 +560,7 @@ export function RecurringManager({
                       type="button"
                       disabled={togglingId === item.id}
                       onClick={() => handleToggleActive(item)}
-                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
                       title={item.is_active ? t.recurring.pause : t.recurring.resume}
                     >
                       {togglingId === item.id ? (
@@ -584,8 +584,8 @@ export function RecurringManager({
                       className={cn(
                         'p-1.5 rounded-lg transition-colors cursor-pointer',
                         item.auto_process
-                          ? 'text-primary bg-surface-subtle'
-                          : 'text-foreground-secondary hover:text-foreground hover:bg-surface-subtle'
+                          ? 'text-primary glass-soft'
+                          : 'text-foreground-secondary hover:text-foreground hover:glass-soft'
                       )}
                     >
                       {togglingAutoId === item.id ? (
@@ -602,7 +602,7 @@ export function RecurringManager({
                         setEditingItem(item)
                         setModalOpen(true)
                       }}
-                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
                       title={t.common.edit}
                     >
                       <Edit2 className="w-3.5 h-3.5" />
@@ -628,7 +628,7 @@ export function RecurringManager({
                       'text-xs font-bold gap-1.5 cursor-pointer h-8 px-3.5 whitespace-nowrap shrink-0',
                       isDueNow
                         ? 'bg-destructive hover:bg-destructive-hover text-destructive-foreground'
-                        : 'bg-primary text-primary-foreground'
+                        : '!gloss-strong'
                     )}
                   >
                     {processingId === item.id ? (

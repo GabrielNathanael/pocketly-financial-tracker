@@ -27,14 +27,14 @@ export function BudgetCard({ budget, onEditClick }: BudgetCardProps) {
   const isOver = budgetAmount > 0 && spent > budgetAmount
 
   return (
-    <div className="p-4 rounded-xl bg-surface border border-border flex flex-col gap-3 transition-colors hover:border-foreground">
+    <div className="p-4 rounded-xl glass flex flex-col gap-3 transition-all hover:ring-1 hover:ring-foreground/30">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 min-w-0">
         <Link
           href={`/budget/${budget.category_id}?currency=${currency}`}
           className="flex items-center gap-2.5 min-w-0 flex-1 group cursor-pointer"
         >
-          <div className="w-8 h-8 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg glass-soft text-foreground flex items-center justify-center shrink-0">
             <DynamicIcon name={cat?.icon || 'Tag'} className="w-4 h-4" />
           </div>
           <div className="flex flex-col min-w-0">
@@ -42,12 +42,12 @@ export function BudgetCard({ budget, onEditClick }: BudgetCardProps) {
               <span className="text-xs sm:text-sm font-bold text-foreground truncate">
                 {cat?.name || t.common.category}
               </span>
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-subtle text-foreground-secondary dark:text-foreground-muted border border-border shrink-0">
+              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded glass-soft text-foreground-secondary shrink-0">
                 {currency}
               </span>
-              <ChevronRight className="w-3.5 h-3.5 text-foreground-muted opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+              <ChevronRight className="w-3.5 h-3.5 text-foreground-secondary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
             </div>
-            <span className="text-[11px] font-mono text-foreground-secondary dark:text-foreground-muted truncate">
+            <span className="text-[11px] font-mono text-foreground-secondary truncate">
               {budgetAmount > 0
                 ? `${percentage.toFixed(0)}% ${t.budgets.consumed}`
                 : t.dashboard.noBudgetsSet}
@@ -59,7 +59,7 @@ export function BudgetCard({ budget, onEditClick }: BudgetCardProps) {
           <button
             type="button"
             onClick={onEditClick}
-            className="shrink-0 whitespace-nowrap text-xs font-semibold text-foreground hover:bg-surface-subtle border border-border px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+            className="shrink-0 whitespace-nowrap text-xs font-semibold text-foreground glass-soft px-2.5 py-1 rounded-md transition-colors cursor-pointer"
           >
             {budgetAmount > 0 ? t.common.edit : `+ ${t.dashboard.setLimits}`}
           </button>
@@ -73,7 +73,7 @@ export function BudgetCard({ budget, onEditClick }: BudgetCardProps) {
       <div className="flex items-center justify-between text-xs pt-0.5 font-mono tnum">
         {/* Spent column */}
         <div className="flex flex-col">
-          <span className="text-foreground-muted text-[10px] uppercase tracking-wider">{t.common.spent}</span>
+          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider">{t.common.spent}</span>
           <span className="font-bold text-foreground">
             {maskCurrency(formatCurrency(spent, currency), isPrivate)}
           </span>
@@ -81,15 +81,15 @@ export function BudgetCard({ budget, onEditClick }: BudgetCardProps) {
 
         {/* Limit column */}
         <div className="flex flex-col items-center">
-          <span className="text-foreground-muted text-[10px] uppercase tracking-wider">{t.common.limit}</span>
-          <span className="font-medium text-foreground-secondary dark:text-foreground-muted">
+          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider">{t.common.limit}</span>
+          <span className="font-medium text-foreground-secondary">
             {budgetAmount > 0 ? maskCurrency(formatCurrency(budgetAmount, currency), isPrivate) : '—'}
           </span>
         </div>
 
         {/* Remaining / Deficit column */}
         <div className="flex flex-col items-end">
-          <span className="text-foreground-muted text-[10px] uppercase tracking-wider">
+          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider">
             {budgetAmount > 0 ? (isOver ? t.common.deficit : t.common.remaining) : t.common.remaining}
           </span>
           {budgetAmount > 0 ? (
@@ -103,7 +103,7 @@ export function BudgetCard({ budget, onEditClick }: BudgetCardProps) {
               {maskCurrency(formatCurrency(Math.abs(remaining), currency), isPrivate)}
             </span>
           ) : (
-            <span className="font-medium text-foreground-muted">
+            <span className="font-medium text-foreground-secondary">
               —
             </span>
           )}

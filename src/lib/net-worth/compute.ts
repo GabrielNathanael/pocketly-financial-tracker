@@ -5,6 +5,10 @@ export interface NetWorthBreakdownItem {
   id: string;
   name: string;
   amountIdr: number;
+  /** Modal value (IDR) — hanya untuk holding investasi. */
+  costIdr?: number;
+  /** (amountIdr - costIdr) / costIdr * 100 — null kalau cost tidak ada. */
+  pnlPercent?: number | null;
 }
 
 export interface NetWorthComputation {
@@ -12,6 +16,10 @@ export interface NetWorthComputation {
   totalStockHoldingsIdr: number;
   totalCryptoHoldingsIdr: number;
   totalEtfHoldingsIdr: number;
+  /** Total modal (IDR) per grup investasi, untuk menghitung P&L grup. */
+  totalStockCostIdr: number;
+  totalCryptoCostIdr: number;
+  totalEtfCostIdr: number;
   totalReceivablesIdr: number;
   totalSavingsGoalsIdr: number;
   totalDebtsIdr: number;
@@ -159,6 +167,8 @@ export async function computeNetWorthForUser(
     if (!cached || cached.price <= 0 || quantity <= 0) return costIdr;
     return toIdr(quantity * cached.price, cached.currency);
   };
+  const pnlPercentOf = (amountIdr: number, costIdr: number): number | null =>
+    costIdr > 0 ? ((amountIdr - costIdr) / costIdr) * 100 : null;
 
   const stockRows = (stocksRes.data || []) as unknown as StockRow[];
   const stocks: NetWorthBreakdownItem[] = stockRows.map((h) => {
@@ -168,13 +178,17 @@ export async function computeNetWorthForUser(
     );
     const shares =
       Number(h.total_shares) || Number(h.lots || 0) * 100 || 0;
+    const amountIdr = marketOrCost("stock", h.ticker || "", shares, costIdr);
     return {
       id: h.id,
       name: h.ticker || "Saham",
-      amountIdr: marketOrCost("stock", h.ticker || "", shares, costIdr),
+      amountIdr,
+      costIdr,
+      pnlPercent: pnlPercentOf(amountIdr, costIdr),
     };
   });
   const totalStockHoldingsIdr = stocks.reduce((s, x) => s + x.amountIdr, 0);
+  const totalStockCostIdr = stocks.reduce((s, x) => s + (x.costIdr ?? 0), 0);
 
   const cryptoRows = (cryptoRes.data || []) as unknown as CryptoRow[];
   const crypto: NetWorthBreakdownItem[] = cryptoRows.map((h) => {
@@ -182,18 +196,22 @@ export async function computeNetWorthForUser(
       Number(h.cost_basis) || 0,
       h.price_currency || "IDR",
     );
+    const amountIdr = marketOrCost(
+      "crypto",
+      h.symbol || "",
+      Number(h.quantity) || 0,
+      costIdr,
+    );
     return {
       id: h.id,
       name: h.symbol || "Kripto",
-      amountIdr: marketOrCost(
-        "crypto",
-        h.symbol || "",
-        Number(h.quantity) || 0,
-        costIdr,
-      ),
+      amountIdr,
+      costIdr,
+      pnlPercent: pnlPercentOf(amountIdr, costIdr),
     };
   });
   const totalCryptoHoldingsIdr = crypto.reduce((s, x) => s + x.amountIdr, 0);
+  const totalCryptoCostIdr = crypto.reduce((s, x) => s + (x.costIdr ?? 0), 0);
 
   const etfRows = (etfRes.data || []) as unknown as EtfRow[];
   const etf: NetWorthBreakdownItem[] = etfRows.map((h) => {
@@ -201,18 +219,22 @@ export async function computeNetWorthForUser(
       Number(h.total_cost) || 0,
       h.currency || h.account?.currency || "IDR",
     );
+    const amountIdr = marketOrCost(
+      "etf",
+      h.ticker || "",
+      Number(h.quantity) || 0,
+      costIdr,
+    );
     return {
       id: h.id,
       name: h.ticker || "ETF",
-      amountIdr: marketOrCost(
-        "etf",
-        h.ticker || "",
-        Number(h.quantity) || 0,
-        costIdr,
-      ),
+      amountIdr,
+      costIdr,
+      pnlPercent: pnlPercentOf(amountIdr, costIdr),
     };
   });
   const totalEtfHoldingsIdr = etf.reduce((s, x) => s + x.amountIdr, 0);
+  const totalEtfCostIdr = etf.reduce((s, x) => s + (x.costIdr ?? 0), 0);
 
   const receivables: NetWorthBreakdownItem[] = [];
   const debts: NetWorthBreakdownItem[] = [];
@@ -257,6 +279,9 @@ export async function computeNetWorthForUser(
     totalStockHoldingsIdr,
     totalCryptoHoldingsIdr,
     totalEtfHoldingsIdr,
+    totalStockCostIdr,
+    totalCryptoCostIdr,
+    totalEtfCostIdr,
     totalReceivablesIdr,
     totalSavingsGoalsIdr,
     totalDebtsIdr,

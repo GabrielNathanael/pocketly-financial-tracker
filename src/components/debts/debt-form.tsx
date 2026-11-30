@@ -198,7 +198,7 @@ export function DebtForm({
       )}
       {/* Type toggle */}
       {!isEditing && (
-        <div className="grid grid-cols-2 p-1 bg-surface-subtle rounded-lg border border-border">
+        <div className="grid grid-cols-2 p-1 glass-soft rounded-lg">
           <button
             type="button"
             onClick={() => setType("debt")}
@@ -206,7 +206,7 @@ export function DebtForm({
               "py-2 rounded-md font-bold text-xs transition-colors cursor-pointer text-center",
               type === "debt"
                 ? "bg-destructive text-destructive-foreground"
-                : "text-muted-foreground hover:text-foreground",
+                : "text-foreground-secondary hover:text-foreground",
             )}
           >
             {t.debts.debtType}
@@ -218,7 +218,7 @@ export function DebtForm({
               "py-2 rounded-md font-bold text-xs transition-colors cursor-pointer text-center",
               type === "receivable"
                 ? "bg-success text-success-foreground"
-                : "text-muted-foreground hover:text-foreground",
+                : "text-foreground-secondary hover:text-foreground",
             )}
           >
             {t.debts.receivableType}
@@ -239,7 +239,7 @@ export function DebtForm({
         <div className="flex flex-col gap-3">
           {/* Currency Selector */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.common.currency}
             </label>
             <Select
@@ -276,7 +276,7 @@ export function DebtForm({
 
       {/* Linked Account Selection & Sync Option */}
       {!isEditing && accounts && accounts.length > 0 && (
-        <div className="flex flex-col gap-2.5 p-3.5 rounded-xl bg-surface-subtle border border-border">
+        <div className="flex flex-col gap-2.5 p-3.5 rounded-xl glass-soft">
           <label className="flex items-start gap-2.5 cursor-pointer">
             <input
               type="checkbox"
@@ -288,7 +288,7 @@ export function DebtForm({
               <span className="text-xs font-bold text-foreground">
                 {t.debts.recordDisbursementCheck}
               </span>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-[11px] text-foreground-secondary">
                 {recordTransaction
                   ? type === "receivable"
                     ? t.debts.disbursementDeductDesc
@@ -300,7 +300,7 @@ export function DebtForm({
 
           {recordTransaction && (
             <div className="flex flex-col gap-1.5 pt-2 border-t border-border">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {t.debts.disbursementAccountLabel} ({currency})
               </label>
               {matchingAccounts.length > 0 ? (
@@ -333,7 +333,7 @@ export function DebtForm({
 
       {/* Due Date Picker */}
       <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
           {t.debts.dueDateLabel}
         </label>
         <DatePicker
@@ -345,7 +345,7 @@ export function DebtForm({
 
       {/* Free-Text Notes */}
       <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
           {t.debts.notesLabel}
         </label>
         <textarea
@@ -353,7 +353,7 @@ export function DebtForm({
           placeholder={t.debts.notesPlaceholder}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="w-full px-3.5 py-2.5 rounded-xl bg-surface-subtle border border-border text-xs text-foreground placeholder:text-foreground-muted focus:outline-none focus:ring-2 focus:ring-ring transition-all resize-y min-h-17.5 leading-relaxed"
+          className="glass-soft w-full px-3.5 py-2.5 rounded-xl text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none focus:ring-2 focus:ring-ring transition-all resize-y min-h-17.5 leading-relaxed"
         />
       </div>
 

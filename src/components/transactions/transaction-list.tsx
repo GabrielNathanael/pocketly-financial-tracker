@@ -118,7 +118,7 @@ export function TransactionList({
 
       {/* Pagination Load More Controls */}
       {hasMore && (
-        <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border text-xs">
+        <div className="glass pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl text-xs">
           <span className="text-foreground-secondary font-medium text-center sm:text-left">
             {t.common.showing}{" "}
             <span className="font-bold text-foreground">

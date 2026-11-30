@@ -866,7 +866,7 @@ export function CategoryForm({
 
       {/* Type Toggle */}
       {!isEditing && (
-        <div className="grid grid-cols-2 p-1 bg-surface-subtle rounded-lg border border-border">
+        <div className="glass-soft grid grid-cols-2 p-1 rounded-lg">
           <button
             type="button"
             onClick={() => setType("expense")}
@@ -909,7 +909,7 @@ export function CategoryForm({
             type="text"
             value={formatCategoryName(name, language)}
             disabled
-            className="w-full px-3.5 py-2.5 rounded-xl bg-surface-subtle border border-border text-xs text-foreground-secondary font-bold opacity-80 cursor-not-allowed"
+            className="glass-soft w-full px-3.5 py-2.5 rounded-xl text-xs text-foreground-secondary font-bold opacity-80 cursor-not-allowed"
           />
         </div>
       ) : (
@@ -950,14 +950,14 @@ export function CategoryForm({
         />
 
         {groupedIcons.length === 0 ? (
-          <div className="py-6 text-center text-xs text-foreground-muted">
+          <div className="py-6 text-center text-xs text-foreground-secondary">
             {t.categories.noIconsMatch}
           </div>
         ) : (
           <div className="flex flex-col gap-3 max-h-52 overflow-y-auto p-0.5">
             {groupedIcons.map((group) => (
               <div key={group.label} className="flex flex-col gap-1.5">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-foreground-muted px-0.5">
+                <span className="text-[9px] font-bold uppercase tracking-wider text-foreground-secondary px-0.5">
                   {group.label}
                 </span>
                 <div className="grid grid-cols-6 sm:grid-cols-8 gap-2">
@@ -970,8 +970,8 @@ export function CategoryForm({
                       className={cn(
                         "p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer",
                         icon === entry.name
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-surface-subtle text-foreground hover:bg-surface-muted",
+                          ? "gloss-strong border border-primary/20"
+                          : "glass-soft text-foreground hover:text-primary",
                       )}
                     >
                       <DynamicIcon name={entry.name} className="w-4 h-4" />

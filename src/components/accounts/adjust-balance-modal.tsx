@@ -100,7 +100,7 @@ export function AdjustBalanceModal({
         )}
 
         {/* Current Recorded Balance */}
-        <div className="p-3.5 rounded-xl bg-canvas dark:bg-surface-subtle border border-border flex items-center justify-between">
+        <div className="glass-soft p-3.5 rounded-xl flex items-center justify-between">
           <div className="flex flex-col gap-0.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.accounts.recordedBalanceLabel}

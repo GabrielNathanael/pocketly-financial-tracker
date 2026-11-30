@@ -13,14 +13,14 @@ export function BudgetProgressBar({ spent, budget, className }: BudgetProgressBa
   const percentage = budget > 0 ? (spent / budget) * 100 : 0
   const clampedPercentage = Math.min(100, Math.max(0, percentage))
 
-  // Flat color determination
-  let barColor = 'bg-success'
+  // Celestial hue by severity: mint → azure → peach → pink, each tier distinct.
+  let barColor = 'bg-chart-5'
   if (percentage >= 100) {
-    barColor = 'bg-destructive'
+    barColor = 'bg-chart-2'
   } else if (percentage >= 85) {
-    barColor = 'bg-warning'
+    barColor = 'bg-chart-4'
   } else if (percentage >= 70) {
-    barColor = 'bg-warning'
+    barColor = 'bg-chart-3'
   }
 
   return (

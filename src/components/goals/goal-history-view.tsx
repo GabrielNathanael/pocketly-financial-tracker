@@ -38,7 +38,7 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
             <History className="w-4 h-4 text-foreground-secondary shrink-0" />
             <span className="truncate">{t.goals.historyTitleLabel}</span>
           </h1>
-          <span className="text-xs font-mono text-foreground-muted shrink-0">
+          <span className="text-xs font-mono text-foreground-secondary shrink-0">
             {deposits.length} {t.goals.historyEntriesLabel}
           </span>
         </div>
@@ -47,7 +47,7 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
 
       {/* Deposit & Withdrawal History */}
       {deposits.length === 0 ? (
-        <div className="p-6 rounded-xl border border-dashed border-border text-center text-xs text-foreground-muted">
+        <div className="p-6 rounded-xl glass-soft border-dashed text-center text-xs text-foreground-secondary">
           {t.goals.emptyHistoryLabel}
         </div>
       ) : (
@@ -59,7 +59,7 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
                 <div
                   key={dep.id}
                   onClick={() => setSelectedDeposit(dep)}
-                  className="p-3 rounded-xl bg-surface border border-border hover:border-border-strong flex items-center gap-3 shadow-2xs group transition-all cursor-pointer"
+                  className="p-3 rounded-xl glass flex items-center gap-3 group transition-all cursor-pointer hover:ring-1 hover:ring-border-strong"
                 >
                   <div
                     className={cn(
@@ -103,7 +103,7 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
 
           {/* Pagination controls */}
           {displayLimit < deposits.length && (
-            <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl bg-canvas dark:bg-surface-subtle border border-border text-xs">
+            <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl glass-soft text-xs">
               <span className="text-foreground-secondary font-medium text-center sm:text-left text-[11px]">
                 {t.common.showing}{' '}
                 <span className="font-bold text-foreground">
@@ -149,7 +149,7 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
         >
           <div className="flex flex-col gap-4 pt-1">
             {/* Amount Badge Card */}
-            <div className="p-4 rounded-xl bg-canvas dark:bg-surface-subtle border border-border flex flex-col items-center justify-center text-center">
+            <div className="p-4 rounded-xl glass-strong flex flex-col items-center justify-center text-center">
               <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary">
                 {selectedDeposit.type === 'deposit'
                   ? t.goals.allocatedFundsAmountLabel
@@ -168,24 +168,24 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
 
             {/* Info Grid */}
             <div className="flex flex-col gap-2 text-xs">
-              <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface border border-border">
+              <div className="flex items-center justify-between p-2.5 rounded-lg glass">
                 <span className="text-foreground-secondary">{t.goals.receiptGoalLabel}</span>
                 <span className="font-bold text-foreground">{goal.name}</span>
               </div>
-              <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface border border-border">
+              <div className="flex items-center justify-between p-2.5 rounded-lg glass">
                 <span className="text-foreground-secondary">{t.goals.sourceAccountShortLabel}</span>
                 <span className="font-bold text-foreground">
                   {selectedDeposit.account?.name || '-'}
                 </span>
               </div>
-              <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface border border-border">
+              <div className="flex items-center justify-between p-2.5 rounded-lg glass">
                 <span className="text-foreground-secondary">{t.goals.receiptDateLabel}</span>
                 <span className="font-mono font-bold text-foreground">
                   {formatDate(selectedDeposit.deposit_date, 'd MMM yyyy, HH:mm', language)}
                 </span>
               </div>
               {selectedDeposit.notes && (
-                <div className="flex flex-col gap-1 p-2.5 rounded-lg bg-surface border border-border">
+                <div className="flex flex-col gap-1 p-2.5 rounded-lg glass">
                   <span className="text-foreground-secondary">{t.goals.receiptNotesLabel}</span>
                   <span className="font-medium text-foreground">{selectedDeposit.notes}</span>
                 </div>

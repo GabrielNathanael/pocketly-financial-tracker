@@ -254,7 +254,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
       )}
 
       {/* Default Account Checkbox Toggle */}
-      <label className="flex items-center gap-2.5 p-3 rounded-lg bg-canvas dark:bg-surface-subtle border border-border cursor-pointer">
+      <label className="glass-soft flex items-center gap-2.5 p-3 rounded-lg cursor-pointer">
         <input
           type="checkbox"
           checked={isDefault}
@@ -280,8 +280,8 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
               className={cn(
                 "p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer",
                 icon === ic
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-canvas dark:bg-surface-subtle text-foreground hover:bg-surface-subtle dark:hover:bg-surface-muted",
+                  ? "gloss-strong border border-primary/20"
+                  : "glass-soft text-foreground hover:text-primary",
               )}
             >
               <DynamicIcon name={ic} className="w-4 h-4" />

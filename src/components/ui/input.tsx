@@ -89,7 +89,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         )}
         <div className="relative flex items-center">
           {leftIcon && (
-            <div className="absolute left-3 text-foreground-muted pointer-events-none flex items-center">
+            <div className="absolute left-3 text-foreground-secondary pointer-events-none flex items-center">
               {leftIcon}
             </div>
           )}
@@ -97,7 +97,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             ref={ref}
             className={cn(
-              'w-full bg-canvas dark:bg-surface-subtle border border-border text-foreground rounded-lg px-3.5 py-2.5 text-sm transition-colors focus:border-border-strong placeholder:text-foreground-muted disabled:opacity-50',
+              'w-full glass text-foreground rounded-lg px-3.5 py-2.5 text-sm transition-colors focus:border-border-strong placeholder:text-foreground-secondary disabled:opacity-50',
               leftIcon && 'pl-9',
               rightIcon && 'pr-9',
               error && 'border-destructive focus:border-destructive',
@@ -106,7 +106,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             {...props}
           />
           {rightIcon && (
-            <div className="absolute right-3 text-foreground-muted flex items-center">
+            <div className="absolute right-3 text-foreground-secondary flex items-center">
               {rightIcon}
             </div>
           )}

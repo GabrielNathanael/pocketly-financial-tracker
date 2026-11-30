@@ -100,13 +100,13 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
         <h1 className="text-xl font-bold tracking-tight text-foreground">
           {t.settings.title}
         </h1>
-        <p className="text-xs text-muted-foreground font-mono">
+        <p className="text-xs text-foreground-secondary font-mono">
           {t.settings.subtitle}
         </p>
       </div>
 
       {/* Account Info */}
-      <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col gap-3">
+      <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
             <Shield className="w-4 h-4" />
@@ -115,7 +115,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground truncate">
               {t.settings.sessionTitle}
             </h3>
-            <span className="text-xs font-mono text-muted-foreground truncate">
+            <span className="text-xs font-mono text-foreground-secondary truncate">
               {userEmail ||
                 t.settings.authenticatedUser ||
                 "Pengguna Terautentikasi"}
@@ -125,7 +125,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
       </div>
 
       {/* Global Audit Log Shortcut Card */}
-      <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
             <History className="w-4 h-4" />
@@ -134,7 +134,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
               {t.auditLog.auditShortcutCardTitle}
             </h3>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-foreground-secondary">
               {t.auditLog.auditShortcutCardDesc}
             </p>
           </div>
@@ -142,7 +142,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
 
         <Link
           href="/audit-log"
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg gloss-strong text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
         >
           <span>{t.auditLog.openAuditBtn}</span>
           <ArrowRight className="w-3.5 h-3.5" />
@@ -150,7 +150,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
       </div>
 
       {/* Primary Display Currency Setting */}
-      <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
             <Coins className="w-4 h-4" />
@@ -159,7 +159,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
               {t.settings.primaryCurrencyTitle}
             </h3>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-foreground-secondary">
               {t.settings.primaryCurrencyDesc}
             </p>
           </div>
@@ -180,7 +180,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
                 <SelectItem key={curr.code} value={curr.code}>
                   <span className="flex items-center gap-1.5">
                     <span className="font-bold">{curr.code}</span>
-                    <span className="text-[11px] text-muted-foreground font-normal truncate">
+                    <span className="text-[11px] text-foreground-secondary font-normal truncate">
                       ({curr.name})
                     </span>
                   </span>
@@ -192,13 +192,13 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
       </div>
 
       {/* Foreign Exchange Rate Sync & Live Rates Matrix */}
-      <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col gap-3.5">
+      <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
               {t.settings.exchangeRateTitle}
             </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-xs text-foreground-secondary mt-0.5">
               {t.settings.forexMatrixDesc}
             </p>
           </div>
@@ -231,8 +231,8 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
 
         {/* Live Forex Matrix Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border font-mono text-xs">
-          <div className="p-2.5 rounded-lg bg-canvas dark:bg-surface-subtle border border-border flex flex-col">
-            <span className="text-[10px] font-sans font-bold text-foreground-muted">
+          <div className="p-2.5 rounded-lg glass flex flex-col">
+            <span className="text-[10px] font-sans font-bold text-foreground-secondary">
               USD / IDR
             </span>
             <span className="font-bold text-foreground mt-0.5">
@@ -240,8 +240,8 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             </span>
           </div>
 
-          <div className="p-2.5 rounded-lg bg-canvas dark:bg-surface-subtle border border-border flex flex-col">
-            <span className="text-[10px] font-sans font-bold text-foreground-muted">
+          <div className="p-2.5 rounded-lg glass flex flex-col">
+            <span className="text-[10px] font-sans font-bold text-foreground-secondary">
               USD / SGD
             </span>
             <span className="font-bold text-foreground mt-0.5">
@@ -249,8 +249,8 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             </span>
           </div>
 
-          <div className="p-2.5 rounded-lg bg-canvas dark:bg-surface-subtle border border-border flex flex-col">
-            <span className="text-[10px] font-sans font-bold text-foreground-muted">
+          <div className="p-2.5 rounded-lg glass flex flex-col">
+            <span className="text-[10px] font-sans font-bold text-foreground-secondary">
               SGD / IDR (Cross)
             </span>
             <span className="font-bold text-success mt-0.5">
@@ -261,7 +261,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
       </div>
 
       {/* Language Switcher */}
-      <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
             <Globe className="w-4 h-4" />
@@ -270,21 +270,21 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
               {t.settings.languageTitle}
             </h3>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-foreground-secondary">
               {t.settings.languageDesc}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 w-full sm:w-auto p-1 bg-surface-subtle rounded-lg border border-border shrink-0">
+        <div className="grid grid-cols-2 w-full sm:w-auto p-1 glass rounded-lg shrink-0">
           <button
             type="button"
             onClick={() => setLanguage("id")}
             className={cn(
               "px-3.5 py-1.5 rounded-md text-xs whitespace-nowrap transition-all cursor-pointer font-medium text-center",
               language === "id"
-                ? "bg-surface dark:bg-surface-muted text-foreground border border-border dark:border-transparent font-bold shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
+                ? "glass-strong text-foreground font-bold"
+                : "text-foreground-secondary hover:text-foreground",
             )}
           >
             Bahasa Indonesia
@@ -295,8 +295,8 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             className={cn(
               "px-3.5 py-1.5 rounded-md text-xs whitespace-nowrap transition-all cursor-pointer font-medium text-center",
               language === "en"
-                ? "bg-primary text-primary-foreground dark:bg-surface-muted dark:text-foreground font-bold shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
+                ? "glass-strong text-foreground font-bold"
+                : "text-foreground-secondary hover:text-foreground",
             )}
           >
             English
@@ -305,12 +305,12 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
       </div>
 
       {/* Theme Settings */}
-      <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
             {t.settings.themeTitle}
           </h3>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-foreground-secondary">
             {t.settings.themeDesc}
           </p>
         </div>
@@ -324,7 +324,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
       <PrivacyScreenCard />
 
       {/* User Guide Card */}
-      <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
             <BookOpen className="w-4 h-4" />
@@ -333,7 +333,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
               {t.settings.guideTitle}
             </h3>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-foreground-secondary">
               {t.settings.guideDesc}
             </p>
           </div>
@@ -341,7 +341,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
 
         <Link
           href="/guide"
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg gloss-strong text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
         >
           <span>{t.settings.openGuideBtn}</span>
           <ArrowRight className="w-3.5 h-3.5" />
@@ -390,12 +390,12 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
       )}
 
       {/* Sign Out */}
-      <div className="p-4 sm:p-5 rounded-xl bg-surface border border-border flex items-center justify-between">
+      <div className="p-4 sm:p-5 rounded-xl glass flex items-center justify-between">
         <div>
           <h3 className="text-xs font-bold uppercase tracking-wider text-destructive">
             {t.settings.terminateTitle}
           </h3>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-foreground-secondary">
             {t.settings.terminateDesc}
           </p>
         </div>

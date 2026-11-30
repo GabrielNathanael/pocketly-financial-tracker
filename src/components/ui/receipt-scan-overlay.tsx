@@ -16,16 +16,16 @@ function ScanEffect({ showCorners }: { showCorners: boolean }) {
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
       {showCorners && (
         <>
-          <span className="absolute left-0 top-0 h-6 w-6 border-l-2 border-t-2 border-white/90 rounded-tl-lg" />
-          <span className="absolute right-0 top-0 h-6 w-6 border-r-2 border-t-2 border-white/90 rounded-tr-lg" />
-          <span className="absolute bottom-0 left-0 h-6 w-6 border-b-2 border-l-2 border-white/90 rounded-bl-lg" />
-          <span className="absolute bottom-0 right-0 h-6 w-6 border-b-2 border-r-2 border-white/90 rounded-br-lg" />
+          <span className="absolute left-0 top-0 h-6 w-6 border-l-2 border-t-2 border-camera-ink/90 rounded-tl-lg" />
+          <span className="absolute right-0 top-0 h-6 w-6 border-r-2 border-t-2 border-camera-ink/90 rounded-tr-lg" />
+          <span className="absolute bottom-0 left-0 h-6 w-6 border-b-2 border-l-2 border-camera-ink/90 rounded-bl-lg" />
+          <span className="absolute bottom-0 right-0 h-6 w-6 border-b-2 border-r-2 border-camera-ink/90 rounded-br-lg" />
         </>
       )}
 
       {/* Beam: glow trail above a bright scan line, travels top -> bottom of the receipt */}
-      <div className="receipt-scan-trail absolute left-0 right-0 h-20 bg-linear-to-b from-transparent via-info/25 to-info/70">
-        <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-linear-to-r from-transparent via-white to-transparent shadow-[0_0_14px_3px_rgba(129,140,248,0.55),0_0_34px_8px_rgba(99,102,241,0.25)]" />
+      <div className="receipt-scan-trail absolute left-0 right-0 h-20 bg-linear-to-b from-transparent via-aurora-azure to-aurora-lavender">
+        <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-linear-to-r from-transparent via-camera-ink to-transparent scan-beam-glow" />
       </div>
     </div>
   );
@@ -130,7 +130,7 @@ export function ReceiptScanOverlay({
         className,
       )}
     >
-      {backdrop && !contained && <div className="absolute inset-0 bg-black" />}
+      {backdrop && !contained && <div className="absolute inset-0 bg-camera-scrim" />}
 
       {/* Receipt area */}
       <div ref={boxRef} className={cn("relative flex items-center justify-center w-full h-full", padding)}>
@@ -160,7 +160,7 @@ export function ReceiptScanOverlay({
           type="button"
           onClick={onClose}
           aria-label={closeLabel || "Close"}
-          className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] w-10 h-10 rounded-full bg-black/35 backdrop-blur-md border border-white/40 text-white flex items-center justify-center z-10"
+          className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] w-10 h-10 rounded-full bg-camera-scrim/35 backdrop-blur-md border border-camera-ink/40 text-camera-ink flex items-center justify-center z-10"
         >
           <X className="h-5 w-5" />
         </button>
@@ -168,21 +168,21 @@ export function ReceiptScanOverlay({
 
       {/* Status / progress / error */}
       {showStatus && (showScan || error) && (
-        <div className="absolute inset-x-0 bottom-0 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-black/80 via-black/45 to-transparent z-10">
+        <div className="absolute inset-x-0 bottom-0 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-camera-scrim/80 via-camera-scrim/45 to-transparent z-10">
           {showScan && (
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-white">{status}</p>
+                <p className="text-sm font-semibold text-camera-ink">{status}</p>
                 {typeof progress === "number" && (
-                  <span className="text-xs font-mono font-bold text-white/90 bg-white/15 px-2 py-1 rounded-md shrink-0">
+                  <span className="text-xs font-mono font-bold text-camera-ink/90 bg-camera-ink/15 px-2 py-1 rounded-md shrink-0">
                     {Math.round(progress)}%
                   </span>
                 )}
               </div>
               {typeof progress === "number" && (
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/25">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-camera-ink/25">
                   <div
-                    className="h-full rounded-full bg-white transition-all duration-300"
+                    className="h-full rounded-full bg-camera-ink transition-all duration-300"
                     style={{ width: `${Math.max(8, Math.round(progress))}%` }}
                   />
                 </div>
@@ -191,17 +191,17 @@ export function ReceiptScanOverlay({
           )}
           {error && (
             <div className="flex flex-col gap-2">
-              <p className="text-sm font-semibold text-white">{status || "Error"}</p>
-              {error && <p className="text-[11px] text-white/80 wrap-break-word">{error}</p>}
+              <p className="text-sm font-semibold text-camera-ink">{status || "Error"}</p>
+              {error && <p className="text-[11px] text-camera-ink wrap-break-word">{error}</p>}
               {(onRetry || onClose) && (
                 <div className="flex items-center gap-2 mt-1">
                   {onRetry && (
-                    <button type="button" onClick={onRetry} className="flex-1 h-11 rounded-xl bg-white text-black text-xs font-bold">
+                    <button type="button" onClick={onRetry} className="flex-1 h-11 rounded-xl bg-camera-ink text-camera-void text-xs font-bold">
                       {retryLabel || "Retry"}
                     </button>
                   )}
                   {onClose && (
-                    <button type="button" onClick={onClose} className="h-11 px-4 rounded-xl border border-white/50 text-white text-xs font-semibold bg-black/20">
+                    <button type="button" onClick={onClose} className="h-11 px-4 rounded-xl border border-camera-ink/50 text-camera-ink text-xs font-semibold bg-camera-scrim/20">
                       {closeLabel || "Close"}
                     </button>
                   )}

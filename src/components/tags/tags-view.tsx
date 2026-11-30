@@ -41,7 +41,7 @@ export function TagsView({
     <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-xl font-bold text-foreground">{t.tags.title}</h1>
-        <p className="mt-1 text-sm text-foreground-muted">{t.tags.subtitle}</p>
+        <p className="mt-1 text-sm text-foreground-secondary">{t.tags.subtitle}</p>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -53,8 +53,8 @@ export function TagsView({
             className={cn(
               "rounded-lg px-3 py-2 text-xs font-bold transition-colors",
               tab === item.id
-                ? "bg-primary text-primary-foreground"
-                : "bg-secondary text-foreground-secondary hover:bg-secondary/70",
+                ? "gloss-strong border border-primary/20"
+                : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
             {item.label}

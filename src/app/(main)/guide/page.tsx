@@ -158,18 +158,18 @@ export default function GuidePage() {
       <div className="flex items-center justify-between">
         <Link
           href="/dashboard"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground-muted hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground-secondary hover:text-foreground transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>{t.common.back}</span>
         </Link>
-        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-surface-muted text-foreground-muted border border-border">
+        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded glass-soft text-foreground-secondary">
           {g.badge}
         </span>
       </div>
 
       {/* Hero Header */}
-      <div className="p-5 sm:p-6 rounded-xl bg-surface border border-border flex flex-col gap-2.5">
+      <div className="p-5 sm:p-6 rounded-xl glass-strong flex flex-col gap-2.5">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-surface-inverse text-foreground-inverse flex items-center justify-center shrink-0">
             <BookOpen className="w-5 h-5" />
@@ -178,7 +178,7 @@ export default function GuidePage() {
             <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground">
               {g.title}
             </h1>
-            <p className="text-xs text-foreground-muted mt-0.5">
+            <p className="text-xs text-foreground-secondary mt-0.5">
               {g.subtitle}
             </p>
           </div>
@@ -195,7 +195,7 @@ export default function GuidePage() {
           return (
             <div
               key={sec.key}
-              className="rounded-xl bg-surface border border-border overflow-hidden transition-all"
+              className="rounded-xl glass overflow-hidden transition-all"
             >
               {/* Header Accordion Toggle */}
               <button
@@ -217,17 +217,17 @@ export default function GuidePage() {
                       <h2 className="text-xs sm:text-sm font-bold text-foreground truncate">
                         {sec.data.title}
                       </h2>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-surface-muted text-foreground-muted border border-border">
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded glass-soft text-foreground-secondary">
                         {sec.badge}
                       </span>
                     </div>
-                    <p className="text-[11px] text-foreground-muted mt-0.5 leading-relaxed">
+                    <p className="text-[11px] text-foreground-secondary mt-0.5 leading-relaxed">
                       {sec.data.subtitle}
                     </p>
                   </div>
                 </div>
 
-                <div className="shrink-0 text-foreground-muted">
+                <div className="shrink-0 text-foreground-secondary">
                   {isOpen ? (
                     <ChevronUp className="w-4 h-4" />
                   ) : (
@@ -244,7 +244,7 @@ export default function GuidePage() {
                   </p>
 
                   {/* Step by step checklist */}
-                  <div className="flex flex-col gap-2 p-3.5 rounded-lg bg-surface-subtle border border-border">
+                  <div className="flex flex-col gap-2 p-3.5 rounded-lg glass">
                     {sec.data.steps.map((step, sIdx) => (
                       <div
                         key={sIdx}

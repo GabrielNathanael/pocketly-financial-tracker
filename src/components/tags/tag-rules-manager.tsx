@@ -47,7 +47,7 @@ const emptyForm = (): FormState => ({
 });
 
 const inputClass =
-  "w-full rounded-xl border border-border bg-canvas px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30";
+  "glass-soft w-full rounded-xl px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30";
 
 export function TagRulesManager({ initialRules, allTags, categories, accounts }: Props) {
   const router = useRouter();
@@ -191,7 +191,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-bold text-foreground">{t.tags.rulesTitle}</h2>
-          <p className="mt-1 text-xs text-foreground-muted">{t.tags.rulesSubtitle}</p>
+          <p className="mt-1 text-xs text-foreground-secondary">{t.tags.rulesSubtitle}</p>
         </div>
         <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => setForm(emptyForm())}>
           <Plus className="mr-1.5 h-4 w-4" />
@@ -200,7 +200,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
       </div>
 
       {rules.length === 0 && (
-        <Card className="p-6 text-center text-sm text-foreground-muted">
+        <Card className="p-6 text-center text-sm text-foreground-secondary">
           {t.tags.rulesNoRules}
         </Card>
       )}
@@ -213,7 +213,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                 <span className="text-sm font-bold text-foreground">
                   {fieldLabel(rule.field)}
                 </span>
-                <span className="text-xs text-foreground-muted">
+                <span className="text-xs text-foreground-secondary">
                   {rule.field === "description"
                     ? rule.operator === "contains"
                       ? t.tags.rulesOperatorContains
@@ -232,7 +232,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                 {rule.tags.map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-bold text-foreground"
+                    className="glass-soft inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold text-foreground"
                   >
                     <Hash className="h-3 w-3" /> #{tag}
                   </span>
@@ -247,7 +247,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                 className={`rounded-lg px-2 py-1 text-[11px] font-bold ${
                   rule.is_active
                     ? "bg-success/15 text-success"
-                    : "bg-surface-muted text-foreground-muted"
+                    : "glass-soft text-foreground-secondary"
                 }`}
               >
                 {rule.is_active ? t.tags.rulesActive : t.tags.rulesCancel}
@@ -259,7 +259,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                   setForm({ ...rule, isActive: rule.is_active, applyToOld: false });
                   setPreview(null);
                 }}
-                className="rounded-lg p-2 text-foreground-muted hover:bg-secondary hover:text-foreground"
+                className="rounded-lg p-2 text-foreground-secondary hover:glass-soft hover:text-foreground"
               >
                 <Pencil className="h-4 w-4" />
               </button>
@@ -267,7 +267,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                 type="button"
                 aria-label={t.tags.rulesDelete}
                 onClick={() => handleDelete(rule)}
-                className="rounded-lg p-2 text-foreground-muted hover:bg-danger/10 hover:text-danger"
+                className="rounded-lg p-2 text-foreground-secondary hover:bg-destructive/10 hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -416,7 +416,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
             </label>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas p-3">
+            <div className="glass-soft flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
               <button
                 type="button"
                 role="switch"
@@ -428,15 +428,15 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                   className={cn(
                     "relative h-5 w-9 shrink-0 rounded-full border transition-colors",
                     form.isActive
-                      ? "border-primary bg-primary"
-                      : "border-border bg-surface-muted",
+                      ? "gloss-strong border border-primary/20"
+                      : "glass-soft",
                   )}
                 >
                   <span
                     className={cn(
                       "absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all",
                       form.isActive
-                        ? "left-[18px] bg-primary-foreground"
+                        ? "left-[18px] bg-surface-inverse"
                         : "left-0.5 bg-foreground-muted",
                     )}
                   />
@@ -467,15 +467,15 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                       className={cn(
                         "relative h-5 w-9 shrink-0 rounded-full border transition-colors",
                         form.applyToOld
-                          ? "border-primary bg-primary"
-                          : "border-border bg-surface-muted",
+                          ? "gloss-strong border border-primary/20"
+                          : "glass-soft",
                       )}
                     >
                       <span
                         className={cn(
                           "absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all",
                           form.applyToOld
-                            ? "left-[18px] bg-primary-foreground"
+                            ? "left-[18px] bg-surface-inverse"
                             : "left-0.5 bg-foreground-muted",
                         )}
                       />

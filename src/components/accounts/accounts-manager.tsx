@@ -56,7 +56,7 @@ export function AccountsManager({ accounts, exchangeRate }: AccountsManagerProps
       </div>
 
       {/* Top Banner Card */}
-      <div className="p-5 rounded-xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="glass-strong p-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0">
           <span className="text-[10px] font-bold text-foreground-secondary uppercase tracking-wider block">
             {t.accounts.aggregateLiquidity}

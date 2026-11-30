@@ -148,7 +148,7 @@ export function CameraCaptureModal({
         className="fixed inset-0 bg-overlay"
         onClick={handleClose}
       />
-      <div className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+      <div className="glass-strong relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl">
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
           <h3 className="text-sm font-bold text-foreground">
             {t.quickAdd.cameraTitle}
@@ -156,14 +156,14 @@ export function CameraCaptureModal({
           <button
             type="button"
             onClick={handleClose}
-            className="rounded-md p-1 text-foreground-muted transition-colors hover:bg-secondary hover:text-foreground"
+            className="rounded-md p-1 text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="relative flex min-h-0 flex-col gap-3 p-4">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-black">
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-camera-scrim">
             <video
               ref={videoRef}
               autoPlay
@@ -173,12 +173,12 @@ export function CameraCaptureModal({
             />
             {isStarting && (
               <div className="absolute inset-0 flex items-center justify-center">
-                <Loader2 className="h-6 w-6 animate-spin text-white" />
+                <Loader2 className="h-6 w-6 animate-spin text-camera-ink" />
               </div>
             )}
             {error && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/60 p-4 text-center">
-                <p className="text-xs font-medium text-white">{error}</p>
+              <div className="absolute inset-0 flex items-center justify-center bg-camera-scrim/60 p-4 text-center">
+                <p className="text-xs font-medium text-camera-ink">{error}</p>
               </div>
             )}
             <button
@@ -186,7 +186,7 @@ export function CameraCaptureModal({
               onClick={handleSwitchCamera}
               disabled={isStarting || !!error}
               title={t.quickAdd.switchCamera}
-              className="absolute right-2 top-2 rounded-full bg-black/50 p-2 text-white transition-colors hover:bg-black/70 disabled:opacity-50"
+              className="absolute right-2 top-2 rounded-full bg-camera-scrim/50 p-2 text-camera-ink transition-colors hover:bg-camera-scrim/70 disabled:opacity-50"
             >
               <RefreshCw className="h-4 w-4" />
             </button>
@@ -197,7 +197,7 @@ export function CameraCaptureModal({
             onClick={handleCapture}
             disabled={isStarting || !!error}
             className={cn(
-              "flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-bold text-primary-foreground transition-all active:scale-95 disabled:opacity-50",
+              "flex w-full items-center justify-center gap-2 rounded-xl gloss-strong py-3 text-sm font-bold transition-all hover:brightness-105 active:scale-95 disabled:opacity-50",
             )}
           >
             <Camera className="h-4 w-4" />

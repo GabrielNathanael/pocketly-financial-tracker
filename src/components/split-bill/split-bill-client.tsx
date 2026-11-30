@@ -114,7 +114,7 @@ export function SplitBillClient({
         <div className="flex items-center gap-2 min-w-0">
           <Link
             href="/split-bill"
-            className="w-10 h-10 shrink-0 rounded-full border border-border bg-surface flex items-center justify-center hover:bg-canvas dark:hover:bg-surface-subtle transition-colors"
+            className="glass-soft w-10 h-10 shrink-0 rounded-full flex items-center justify-center hover:text-primary transition-colors"
             aria-label={t.common.back}
             title={t.common.back}
           >
@@ -132,14 +132,14 @@ export function SplitBillClient({
                 <button
                   type="button"
                   onClick={selectAllFiltered}
-                  className="h-9 px-3 rounded-full border border-border bg-surface text-xs font-semibold text-foreground hover:bg-canvas dark:hover:bg-surface-subtle transition-colors"
+                  className="glass-soft h-9 px-3 rounded-full text-xs font-semibold text-foreground hover:text-primary transition-colors"
                 >
                   {allFilteredSelected ? (language === "id" ? "Batal pilih semua" : "Deselect all") : (language === "id" ? "Pilih semua" : "Select all")}
                 </button>
                 <button
                   type="button"
                   onClick={clearSelection}
-                  className="w-9 h-9 rounded-full border border-border bg-surface flex items-center justify-center text-foreground-secondary hover:bg-canvas dark:hover:bg-surface-subtle transition-colors"
+                  className="glass-soft w-9 h-9 rounded-full flex items-center justify-center text-foreground-secondary hover:text-primary transition-colors"
                   aria-label={t.common.cancel}
                   title={t.common.cancel}
                 >
@@ -150,7 +150,7 @@ export function SplitBillClient({
               <button
                 type="button"
                 onClick={() => setSelectMode(true)}
-                className="h-9 px-3 rounded-full border border-border bg-surface text-xs font-semibold text-foreground hover:bg-canvas dark:hover:bg-surface-subtle transition-colors"
+                className="glass-soft h-9 px-3 rounded-full text-xs font-semibold text-foreground hover:text-primary transition-colors"
               >
                 {language === "id" ? "Pilih" : "Select"}
               </button>
@@ -174,8 +174,8 @@ export function SplitBillClient({
                 className={cn(
                   "shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
                   active
-                    ? "bg-primary text-primary-foreground border-transparent"
-                    : "bg-surface border-border text-foreground-secondary hover:border-foreground-muted",
+                    ? "gloss-strong border-transparent"
+                    : "glass-soft text-foreground-secondary hover:text-foreground",
                 )}
               >
                 {f.label}
@@ -187,13 +187,13 @@ export function SplitBillClient({
       )}
 
       {bills.length === 0 ? (
-        <div className="rounded-xl border border-border bg-surface p-8 text-center">
-          <Split className="w-8 h-8 mx-auto text-foreground-muted mb-2" />
+        <div className="glass rounded-xl p-8 text-center">
+          <Split className="w-8 h-8 mx-auto text-foreground-secondary mb-2" />
           <p className="text-sm font-semibold text-foreground">{t.splitBill.noBills}</p>
           <p className="text-xs text-foreground-secondary mt-1">{t.splitBill.noBillsDesc}</p>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border-strong/40 bg-surface p-8 text-center">
+        <div className="glass rounded-xl p-8 text-center">
           <p className="text-sm font-semibold text-foreground">
             {language === "id" ? "Tidak ada patungan di filter ini" : "No split bills in this filter"}
           </p>
@@ -206,10 +206,10 @@ export function SplitBillClient({
               <div
                 key={b.id}
                 className={cn(
-                  "group flex items-center gap-3 p-3.5 rounded-2xl border bg-surface transition-colors",
+                  "group flex items-center gap-3 p-3.5 rounded-2xl transition-colors",
                   selected
-                    ? "border-border-strong"
-                    : "border-border hover:border-border-strong/40",
+                    ? "glass-strong outline-1 outline-border-strong"
+                    : "glass hover:outline-1 hover:outline-border-strong/40",
                 )}
               >
                 {selectMode ? (
@@ -223,7 +223,7 @@ export function SplitBillClient({
                       className={cn(
                         "w-5 h-5 rounded-[5px] border flex items-center justify-center transition-colors",
                         selected
-                          ? "bg-primary border-border-strong text-primary-foreground"
+                          ? "gloss-strong border-transparent"
                           : "border-foreground-muted bg-transparent",
                       )}
                     >
@@ -231,7 +231,7 @@ export function SplitBillClient({
                     </span>
                   </button>
                 ) : (
-                  <span className="w-10 h-10 shrink-0 rounded-xl bg-surface-subtle flex items-center justify-center text-foreground-secondary">
+                  <span className="glass-soft w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-foreground-secondary">
                     <Receipt className="w-4 h-4" />
                   </span>
                 )}
@@ -250,16 +250,16 @@ export function SplitBillClient({
                       {b.title || "Split Bill"}
                     </p>
                     <span className={cn("text-[10px] px-2 py-0.5 rounded-full font-semibold",
-                      b.status === "balanced" ? "bg-success-muted text-success" : "bg-surface-subtle text-foreground-muted dark:text-foreground-secondary")}>
+                      b.status === "balanced" ? "bg-success-muted text-success" : "glass-soft text-foreground-secondary")}>
                       {b.status === "balanced" ? t.splitBill.balanced : t.splitBill.draft}
                     </span>
                     {b.split_mode === "equal" && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border border-border text-foreground-secondary">
+                      <span className="glass-soft text-[10px] px-2 py-0.5 rounded-full font-bold text-foreground-secondary">
                         {t.splitBill.equalSplit}
                       </span>
                     )}
                     {b.my_recorded_transaction_id && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-surface-subtle text-foreground dark:bg-border dark:text-foreground">{t.splitBill.recorded}</span>
+                      <span className="glass-soft text-[10px] px-2 py-0.5 rounded-full font-semibold text-foreground">{t.splitBill.recorded}</span>
                     )}
                   </div>
                   <p className="text-xs text-foreground-secondary mt-1">
@@ -269,7 +269,7 @@ export function SplitBillClient({
                   </p>
                 </Link>
                 {!selectMode && (
-                  <button onClick={() => setPendingDelete(b)} className="p-2 text-foreground-muted hover:text-destructive cursor-pointer shrink-0" title={t.splitBill.delete} aria-label={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+                  <button onClick={() => setPendingDelete(b)} className="p-2 text-foreground-secondary hover:text-destructive cursor-pointer shrink-0" title={t.splitBill.delete} aria-label={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
                 )}
               </div>
             );
@@ -278,7 +278,7 @@ export function SplitBillClient({
       )}
 
       {selectMode && selectedIds.size > 0 && (
-        <div className="sticky bottom-3 mt-2 flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 backdrop-blur p-3 shadow-sm">
+        <div className="glass sticky bottom-3 mt-2 flex items-center justify-between gap-3 rounded-2xl p-3">
           <p className="text-sm font-semibold text-foreground">
             {selectedIds.size} {language === "id" ? "dipilih" : "selected"}
           </p>

@@ -37,6 +37,7 @@ import {
   ListPlus,
   AlignLeft,
   Plus,
+  Percent,
   Trash2,
   Pin,
   X,
@@ -244,6 +245,21 @@ export function TransactionForm({
     initialItems.length > 0,
   );
 
+  // Auto-focus / auto-scroll baris item baru (sama seperti quick-add).
+  // Indeks dipakai sebagai kunci karena item dirender dengan key={idx}.
+  const itemNameRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+  const pendingItemFocus = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    const index = pendingItemFocus.current;
+    if (index === null) return;
+    pendingItemFocus.current = null;
+    const input = itemNameRefs.current[index];
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [items]);
+
   // Free text memo
   const [freeTextMemo, setFreeTextMemo] = useDraftState<string>(
     formKey,
@@ -343,6 +359,45 @@ export function TransactionForm({
 
   const filteredCategories = categories.filter((c) => c.type === type);
 
+  // Diskon per item — sama seperti quick-add: hasilnya ditulis ke `subtotal`.
+  const [openDiscountIndex, setOpenDiscountIndex] = useState<number | null>(null);
+  const [discountMode, setDiscountMode] = useState<"%" | "amount">("%");
+  const [discountValue, setDiscountValue] = useState("");
+
+  const getCurrencyFactor = () => {
+    const code = currentCurrency.toUpperCase() as keyof typeof SUPPORTED_CURRENCIES;
+    return 10 ** (SUPPORTED_CURRENCIES[code]?.decimals ?? 0);
+  };
+
+  const roundToCurrency = (value: number) => {
+    const factor = getCurrencyFactor();
+    return Math.round(value * factor) / factor;
+  };
+
+  const getItemBaseTotal = (item: ItemRow): number => {
+    const qRaw = parseFloat(item.quantity);
+    const q = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
+    return roundToCurrency(q * (parseFloat(item.price) || 0));
+  };
+
+  const getDiscountedTotal = (
+    item: ItemRow,
+    mode: "%" | "amount",
+    raw: string,
+  ): number => {
+    const base = getItemBaseTotal(item);
+    const value = parseFloat(raw) || 0;
+    if (base <= 0 || value <= 0) return base;
+    const result = mode === "%" ? base * (1 - value / 100) : base - value;
+    return roundToCurrency(Math.max(0, result));
+  };
+
+  const hasItemDiscount = (item: ItemRow): boolean => {
+    const sub = parseFloat(item.subtotal ?? "");
+    const base = getItemBaseTotal(item);
+    return !isNaN(sub) && base > 0 && base - sub >= 1 / getCurrencyFactor();
+  };
+
   // Sub-items calculation: printed subtotal wins, else qty * unit price
   // rounded to currency decimals (legacy rows without stored subtotal).
   const itemsTotal = items.reduce(
@@ -399,6 +454,23 @@ export function TransactionForm({
 
   // Sub-items CRUD
   const handleAddItem = () => {
+    const lastIndex = items.length - 1;
+    if (
+      lastIndex >= 0 &&
+      !items[lastIndex].name.trim() &&
+      !items[lastIndex].price.trim() &&
+      !items[lastIndex].subtotal?.trim()
+    ) {
+      // Baris terakhir masih kosong — cukup fokus, jangan tumpuk baris kosong.
+      const input = itemNameRefs.current[lastIndex];
+      if (input) {
+        input.focus({ preventScroll: true });
+        input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      return;
+    }
+
+    pendingItemFocus.current = items.length;
     setItems((prev) => [...prev, { name: "", quantity: "1", price: "" }]);
   };
 
@@ -441,6 +513,84 @@ export function TransactionForm({
       };
       return updated;
     });
+  };
+
+  const applyDiscountValue = (
+    index: number,
+    mode: "%" | "amount",
+    raw: string,
+  ) => {
+    setItems((prev) => {
+      const current = prev[index];
+      if (!current) return prev;
+      const base = getItemBaseTotal(current);
+      let nextSubtotal: string | undefined;
+
+      if (raw.trim() === "") {
+        const sub = parseFloat(current.subtotal ?? "");
+        const isDiscount =
+          !isNaN(sub) && base > 0 && base - sub >= 1 / getCurrencyFactor();
+        if (!isDiscount) return prev;
+        nextSubtotal = undefined;
+      } else {
+        const total = getDiscountedTotal(current, mode, raw);
+        if (base <= 0 || total <= 0) return prev;
+        nextSubtotal = String(total);
+      }
+
+      if (current.subtotal === nextSubtotal) return prev;
+      const updated = [...prev];
+      updated[index] = { ...current, subtotal: nextSubtotal };
+      return updated;
+    });
+  };
+
+  const handleToggleDiscount = (index: number) => {
+    if (openDiscountIndex === index) {
+      setOpenDiscountIndex(null);
+      return;
+    }
+    const item = items[index];
+    const base = getItemBaseTotal(item);
+    const sub = parseFloat(item.subtotal ?? "");
+    if (!isNaN(sub) && base > 0 && sub > 0 && sub < base) {
+      const implied = base - sub;
+      const pct = (implied / base) * 100;
+      setDiscountValue(
+        discountMode === "%"
+          ? String(Number(pct.toFixed(2)))
+          : String(roundToCurrency(implied)),
+      );
+    } else {
+      setDiscountValue("");
+    }
+    setOpenDiscountIndex(index);
+  };
+
+  const handleDiscountModeChange = (next: "%" | "amount") => {
+    if (next === discountMode) return;
+    const index = openDiscountIndex;
+    setDiscountMode(next);
+    if (index === null) return;
+    const item = items[index];
+    const base = getItemBaseTotal(item);
+    const value = parseFloat(discountValue) || 0;
+    let nextValue = discountValue;
+    if (base > 0 && value > 0) {
+      const implied = base - getDiscountedTotal(item, discountMode, discountValue);
+      nextValue =
+        next === "%"
+          ? String(Number(((implied / base) * 100).toFixed(2)))
+          : String(roundToCurrency(implied));
+    }
+    setDiscountValue(nextValue);
+    applyDiscountValue(index, next, nextValue);
+  };
+
+  const handleClearDiscount = (index: number) => {
+    handleUpdateItem(index, "subtotal", "");
+    setDiscountValue("");
+    setOpenDiscountIndex(null);
   };
 
   const handleRemoveItem = (index: number) => {
@@ -665,7 +815,7 @@ export function TransactionForm({
       )}
 
       {/* 1. Transaction Type Toggle */}
-      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-secondary border border-border">
+      <div className="glass-soft grid grid-cols-2 gap-2 p-1 rounded-xl">
         <button
           type="button"
           onClick={() => handleTypeChange("expense")}
@@ -719,7 +869,7 @@ export function TransactionForm({
             "absolute right-2 top-2 z-10 rounded-lg p-1.5 transition-colors",
             isPinned
               ? "bg-warning-muted text-warning"
-              : "text-foreground-muted hover:text-foreground",
+              : "text-foreground-secondary hover:text-foreground",
           )}
         >
           <Pin className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
@@ -731,7 +881,7 @@ export function TransactionForm({
             disabled={isScanning}
             onClick={() => setShowScanMenu((v) => !v)}
             title={t.quickAdd.scanReceiptBtn}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-60"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground disabled:opacity-60"
           >
             {isScanning ? (
               <Loader2 className="h-4 w-4 animate-spin text-info" />
@@ -745,7 +895,7 @@ export function TransactionForm({
                 className="fixed inset-0 z-10"
                 onClick={() => setShowScanMenu(false)}
               />
-              <div className="absolute right-0 top-full z-20 mt-1 w-44 overflow-hidden rounded-xl border border-border bg-surface shadow-lg">
+              <div className="glass absolute right-0 top-full z-20 mt-1 w-44 overflow-hidden rounded-xl">
                 <button
                   type="button"
                   onClick={() => {
@@ -758,7 +908,7 @@ export function TransactionForm({
                       setShowCameraModal(true);
                     }
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-foreground hover:bg-secondary"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-foreground hover:glass-soft"
                 >
                   <Camera className="h-3.5 w-3.5" />
                   {t.transactions.takePhoto}
@@ -769,7 +919,7 @@ export function TransactionForm({
                     setShowScanMenu(false);
                     fileInputRef.current?.click();
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-foreground hover:bg-secondary"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-foreground hover:glass-soft"
                 >
                   <AlignLeft className="h-3.5 w-3.5" />
                   {t.transactions.uploadFromDevice}
@@ -823,7 +973,7 @@ export function TransactionForm({
           placeholder={t.quickAdd.selectAccount}
           searchPlaceholder={t.transactions.searchAccountPlaceholder}
           emptyText={t.transactions.noAccountFound}
-          triggerClassName="py-2.5 rounded-xl bg-surface"
+          triggerClassName="py-2.5 rounded-xl"
         />
       </div>
 
@@ -845,7 +995,7 @@ export function TransactionForm({
           placeholder={t.quickAdd.selectCategory}
           searchPlaceholder={t.transactions.searchCategoryPlaceholder}
           emptyText={t.transactions.noCategoryFound}
-          triggerClassName="py-2.5 rounded-xl bg-surface"
+          triggerClassName="py-2.5 rounded-xl"
         />
       </div>
 
@@ -856,7 +1006,7 @@ export function TransactionForm({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder={t.quickAdd.notePlaceholder}
-          className="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-border text-xs font-medium text-foreground placeholder:text-foreground-muted focus:outline-none focus:border-primary"
+          className="glass-soft w-full px-3.5 py-2.5 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-primary"
         />
 
         {/* Hidden File Input for Receipt Photo */}
@@ -900,14 +1050,14 @@ export function TransactionForm({
             className={cn(
               "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
               showItemsBreakdown
-                ? "bg-primary text-primary-foreground border-transparent shadow-xs"
-                : "bg-canvas dark:bg-surface-subtle text-foreground-muted hover:text-foreground border-border",
+                ? "gloss-strong border border-primary/20 shadow-xs"
+                : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
             <ListPlus className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{t.transactions.itemsLabel}</span>
             {items.length > 0 && (
-              <span className="px-1 py-0.2 rounded-full bg-primary-foreground/20 text-[9px] font-bold">
+              <span className="px-1 py-0.2 rounded-full glass-soft text-[9px] font-bold">
                 {items.length}
               </span>
             )}
@@ -920,8 +1070,8 @@ export function TransactionForm({
             className={cn(
               "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
               showFreeMemo
-                ? "bg-primary text-primary-foreground border-transparent shadow-xs"
-                : "bg-canvas dark:bg-surface-subtle text-foreground-muted hover:text-foreground border-border",
+                ? "gloss-strong border border-primary/20 shadow-xs"
+                : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
             <AlignLeft className="w-3.5 h-3.5 shrink-0" />
@@ -935,14 +1085,14 @@ export function TransactionForm({
             className={cn(
               "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
               showTags
-                ? "bg-primary text-primary-foreground border-transparent shadow-xs"
-                : "bg-canvas dark:bg-surface-subtle text-foreground-muted hover:text-foreground border-border",
+                ? "gloss-strong border border-primary/20 shadow-xs"
+                : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
             <Hash className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Tags</span>
             {tags.length > 0 && (
-              <span className="px-1 py-0.2 rounded-full bg-primary-foreground/20 text-[9px] font-bold">
+              <span className="px-1 py-0.2 rounded-full glass-soft text-[9px] font-bold">
                 {tags.length}
               </span>
             )}
@@ -952,7 +1102,7 @@ export function TransactionForm({
 
       {/* 6.5 Expandable Tags (#tags) Drawer */}
       {showTags && (
-        <div className="p-3 rounded-xl bg-canvas dark:bg-surface-subtle border border-border flex flex-col gap-2 animate-in fade-in duration-150">
+        <div className="p-3 rounded-xl glass-soft flex flex-col gap-2 animate-in fade-in duration-150">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.transactions.tagLabel}
           </span>
@@ -975,7 +1125,7 @@ export function TransactionForm({
 
       {/* 7. Expandable Sub-items Breakdown Drawer */}
       {showItemsBreakdown && (
-        <div className="p-3 rounded-xl bg-canvas dark:bg-surface-subtle border border-border flex flex-col gap-2">
+        <div className="p-3 rounded-xl glass-soft flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary truncate">
               {t.quickAdd.itemizedBreakdownTitle}
@@ -983,7 +1133,7 @@ export function TransactionForm({
             <button
               type="button"
               onClick={handleAddItem}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface border border-border text-[11px] font-bold text-foreground hover:bg-secondary active:scale-95 transition-all cursor-pointer shrink-0"
+              className="glass-soft inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-foreground hover:text-primary active:scale-95 transition-all cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.quickAdd.addItem}</span>
@@ -991,7 +1141,7 @@ export function TransactionForm({
           </div>
 
           {items.length === 0 ? (
-            <div className="text-center py-3 text-xs text-foreground-muted">
+            <div className="text-center py-3 text-xs text-foreground-secondary">
               {t.quickAdd.emptyItems}
             </div>
           ) : (
@@ -1004,13 +1154,23 @@ export function TransactionForm({
                   {/* Row 1: Name + Total */}
                   <div className="flex items-center justify-between gap-2">
                     <input
+                      ref={(el) => {
+                        itemNameRefs.current[idx] = el;
+                      }}
                       type="text"
                       placeholder={`Item ${idx + 1}`}
                       value={item.name}
                       onChange={(e) =>
                         handleUpdateItem(idx, "name", e.target.value)
                       }
-                      className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-muted focus:outline-none"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddItem();
+                        }
+                      }}
+                      enterKeyHint="next"
+                      className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none"
                     />
                     <div className="w-28 shrink-0">
                       <NumberInput
@@ -1088,7 +1248,7 @@ export function TransactionForm({
                     </button>
 
                     {/* Multiply + unit price */}
-                    <span className="text-xs text-foreground-muted">×</span>
+                    <span className="text-xs text-foreground-secondary">×</span>
                     <div className="flex-1 min-w-0">
                       <NumberInput
                         value={item.price}
@@ -1105,18 +1265,108 @@ export function TransactionForm({
                       />
                     </div>
 
+                    {/* Diskon per item */}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDiscount(idx)}
+                      title={t.quickAdd.discountTitle}
+                      aria-label={t.quickAdd.discountTitle}
+                      className={cn(
+                        "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all cursor-pointer active:scale-95",
+                        hasItemDiscount(item)
+                          ? "gloss-strong"
+                          : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
+                      )}
+                    >
+                      <Percent className="w-3.5 h-3.5" />
+                    </button>
+
                     {/* Trash */}
                     <button
                       type="button"
                       onClick={() => handleRemoveItem(idx)}
-                      className="p-1 text-foreground-muted hover:text-destructive active:scale-90 transition-all cursor-pointer shrink-0"
+                      className="p-1 text-foreground-secondary hover:text-destructive active:scale-90 transition-all cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
+                  {/* Panel diskon — auto-apply ke `subtotal` */}
+                  {openDiscountIndex === idx && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-lg glass px-2 py-1.5 mt-1">
+                      <div className="flex rounded-md border border-border p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDiscountModeChange("%")}
+                          className={cn(
+                            "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                            discountMode === "%"
+                              ? "gloss-strong"
+                              : "text-foreground-secondary",
+                          )}
+                        >
+                          %
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDiscountModeChange("amount")}
+                          className={cn(
+                            "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                            discountMode === "amount"
+                              ? "gloss-strong"
+                              : "text-foreground-secondary",
+                          )}
+                        >
+                          {t.quickAdd.discountNominal}
+                        </button>
+                      </div>
+
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="any"
+                        value={discountValue}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setDiscountValue(next);
+                          applyDiscountValue(idx, discountMode, next);
+                        }}
+                        placeholder="0"
+                        aria-label={t.quickAdd.discount}
+                        className="w-14 bg-transparent text-xs text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+
+                      <span className="text-[10px] text-foreground-secondary">
+                        {t.quickAdd.discountPreview}
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-foreground">
+                        {formatCurrency(
+                          getDiscountedTotal(item, discountMode, discountValue),
+                          currentCurrency,
+                        )}
+                      </span>
+
+                      {discountValue.trim() !== "" &&
+                        getDiscountedTotal(item, discountMode, discountValue) <= 0 && (
+                          <span className="text-[10px] text-foreground-secondary">
+                            {t.quickAdd.discountZeroHint}
+                          </span>
+                        )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleClearDiscount(idx)}
+                        className="ml-auto px-2 py-0.5 rounded-md text-[10px] glass text-foreground-secondary hover:text-foreground hover:glass-strong cursor-pointer"
+                      >
+                        {t.quickAdd.discountClear}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Row 3: Split/patungan controls (optional) */}
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="grid grid-cols-[auto_1fr_auto] items-center gap-1.5 pt-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
                     <span className="text-[10px] text-foreground-secondary shrink-0">
                       {language === "id" ? "Dibagi ke" : "Split with"}
                     </span>
@@ -1146,8 +1396,17 @@ export function TransactionForm({
                     <span className="text-[10px] text-foreground-secondary shrink-0">
                       {language === "id" ? "orang" : "people"}
                     </span>
+                    </div>
 
-                    <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
+                    {/* Pemisah di tengah: kolom 1fr mengisi sisa ruang */}
+                    <div className="flex min-w-0 items-center justify-center">
+                      <span
+                        className="h-4 w-px shrink-0 bg-border-strong"
+                        aria-hidden="true"
+                      />
+                    </div>
+
+                    <div className="flex min-w-0 items-center justify-end gap-1.5">
                       <span className="text-[10px] text-foreground-secondary shrink-0">
                         {t.quickAdd.myPortionTotalLabel}:
                       </span>
@@ -1229,7 +1488,7 @@ export function TransactionForm({
                     setAmountStr(String(Math.round(myPortionTotal)));
                     setError(null);
                   }}
-                  className="w-full py-1.5 px-2 rounded-lg bg-surface border border-dashed border-border-strong hover:border-foreground text-[11px] font-medium text-foreground-secondary flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="w-full py-1.5 px-2 rounded-lg glass-soft border border-dashed border-border-strong hover:border-foreground text-[11px] font-medium text-foreground-secondary flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Check className="w-3 h-3 text-success" />
                   <span>
@@ -1247,13 +1506,13 @@ export function TransactionForm({
 
       {/* 8. Expandable Free Text Memo Drawer */}
       {showFreeMemo && (
-        <div className="p-3 rounded-xl bg-canvas dark:bg-surface-subtle border border-border">
+        <div className="p-3 rounded-xl glass-soft">
           <textarea
             rows={2}
             value={freeTextMemo}
             onChange={(e) => setFreeTextMemo(e.target.value)}
             placeholder={t.quickAdd.memoPlaceholder}
-            className="w-full p-2 rounded-lg bg-surface border border-border text-xs text-foreground placeholder:text-foreground-muted focus:outline-none"
+            className="glass-soft w-full p-2 rounded-lg text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none"
           />
         </div>
       )}
@@ -1270,7 +1529,7 @@ export function TransactionForm({
         <button
           type="submit"
           disabled={isLoading}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary-hover active:scale-95 transition-all shadow-sm cursor-pointer disabled:opacity-60"
+          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold gloss-strong hover:opacity-90 active:scale-95 transition-all shadow-sm cursor-pointer disabled:opacity-60"
         >
           {isLoading ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

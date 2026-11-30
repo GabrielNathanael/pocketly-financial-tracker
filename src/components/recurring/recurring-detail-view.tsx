@@ -101,7 +101,7 @@ export function RecurringDetailView({
       <div className="flex items-center gap-3">
         <Link
           href="/recurring"
-          className="h-9 w-9 p-0 flex items-center justify-center shrink-0 rounded-xl bg-surface border border-border text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors"
+          className="h-9 w-9 p-0 flex items-center justify-center shrink-0 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors"
           aria-label={t.common.back}
           title={t.common.back}
         >
@@ -114,7 +114,7 @@ export function RecurringDetailView({
         </div>
         <Link
           href={`/recurring/${recurring.id}/history`}
-          className="h-9 w-9 p-0 flex items-center justify-center shrink-0 ml-auto rounded-xl bg-surface border border-border text-foreground-secondary hover:text-foreground hover:bg-surface-subtle transition-colors"
+          className="h-9 w-9 p-0 flex items-center justify-center shrink-0 ml-auto rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors"
           aria-label={t.recurring.viewFullHistory}
           title={t.recurring.viewFullHistory}
         >
@@ -123,9 +123,9 @@ export function RecurringDetailView({
       </div>
 
       {/* Hero */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-canvas dark:bg-surface-subtle border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-2xl glass-strong flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-xl bg-surface border border-border flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-12 h-12 rounded-xl glass-soft flex items-center justify-center shrink-0">
             <DynamicIcon
               name={recurring.category?.icon || (isExpense ? 'CreditCard' : 'Wallet')}
               className="w-6 h-6 text-foreground"
@@ -168,7 +168,7 @@ export function RecurringDetailView({
             {isExpense ? '-' : '+'}
             {formatCurrency(amount, recurring.currency)}
           </span>
-          <span className="text-[10px] font-mono uppercase tracking-wider text-foreground-muted">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-foreground-secondary">
             / {freqLabel.toLowerCase()}
           </span>
         </div>
@@ -176,7 +176,7 @@ export function RecurringDetailView({
 
       {/* Schedule */}
       <div className="flex flex-col gap-2.5">
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.nextDueDate}
           </span>
@@ -188,7 +188,7 @@ export function RecurringDetailView({
           </div>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.paymentAccount}
           </span>
@@ -200,7 +200,7 @@ export function RecurringDetailView({
           </div>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.annualProjection}
           </span>
@@ -209,7 +209,7 @@ export function RecurringDetailView({
           </span>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl bg-surface border border-border flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.autoProcessLabel}
           </span>
@@ -233,7 +233,7 @@ export function RecurringDetailView({
           onClick={() =>
             runAction('pay', () => processRecurringPayment(recurring.id), t.recurring.processSuccess)
           }
-          className="w-full h-10 py-0 px-3 cursor-pointer text-xs font-bold bg-primary text-primary-foreground rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
+          className="w-full h-10 py-0 px-3 cursor-pointer text-xs font-bold !gloss-strong rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
         >
           {busy === 'pay' ? (
             <Loader2 className="w-4 h-4 animate-spin" />

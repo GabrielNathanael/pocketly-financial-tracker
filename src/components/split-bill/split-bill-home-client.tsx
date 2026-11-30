@@ -55,10 +55,10 @@ export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
     .slice(0, 3);
 
   const cardBase =
-    "group flex flex-col rounded-2xl border border-border bg-surface p-5 transition-colors hover:border-foreground-muted hover:bg-canvas dark:hover:bg-surface-subtle";
-  // Scan Struk = kartu utama (hitam), Manual Input = kartu sekunder (putih)
+    "glass group flex flex-col rounded-2xl p-5 transition-colors hover:outline-1 hover:outline-foreground-muted";
+  // Scan Struk = kartu utama (iridescent), Manual Input = kartu sekunder (glass)
   const cardPrimary =
-    "group flex flex-col rounded-2xl border border-border-strong bg-primary p-5 transition-opacity hover:opacity-95";
+    "glass-strong group flex flex-col rounded-2xl p-5 transition-opacity hover:opacity-95";
 
   return (
     <div className="max-w-3xl mx-auto flex flex-col gap-5">
@@ -76,11 +76,11 @@ export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
           href="/split-bill/history"
           title={t.splitBill.history}
           aria-label={t.splitBill.history}
-          className="relative w-11 h-11 shrink-0 rounded-full border border-border bg-surface flex items-center justify-center hover:bg-canvas dark:hover:bg-surface-subtle transition-colors"
+          className="glass-soft relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center hover:text-primary transition-colors"
         >
           <History className="w-5 h-5 text-foreground" />
           {total > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center">
+            <span className="gloss-strong absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full text-[10px] font-bold flex items-center justify-center">
               {total}
             </span>
           )}
@@ -90,23 +90,23 @@ export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
       {/* Pilihan cara mulai */}
       <div className="grid sm:grid-cols-2 gap-3">
         <Link href="/split-bill?mode=scan" className={cardPrimary}>
-          <span className="w-11 h-11 rounded-xl bg-primary-foreground/15 text-primary-foreground flex items-center justify-center">
+          <span className="w-11 h-11 rounded-xl flex items-center justify-center">
             <Camera className="w-5 h-5" />
           </span>
-          <span className="block text-base font-bold mt-4 text-primary-foreground">
+          <span className="block text-base font-bold mt-4">
             {t.splitBill.startScan}
           </span>
-          <span className="block text-xs text-primary-foreground/70 mt-1 leading-relaxed">
+          <span className="block text-xs opacity-70 mt-1 leading-relaxed">
             {t.splitBill.startScanDesc}
           </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary-foreground/70 mt-4 transition-opacity group-hover:opacity-100">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold opacity-70 mt-4 transition-opacity group-hover:opacity-100">
             {language === "id" ? "Mulai" : "Start"}
             <ChevronRight className="w-3.5 h-3.5" />
           </span>
         </Link>
 
         <button type="button" onClick={startManual} disabled={isStartingManual} className={cn(cardBase, "text-left w-full", isStartingManual && "opacity-70 cursor-not-allowed")}>
-          <span className="w-11 h-11 rounded-xl bg-surface-subtle text-foreground flex items-center justify-center">
+          <span className="glass-soft w-11 h-11 rounded-xl text-foreground flex items-center justify-center">
             <PenLine className="w-5 h-5" />
           </span>
           <span className="block text-base font-bold mt-4 text-foreground">
@@ -115,7 +115,7 @@ export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
           <span className="block text-xs text-foreground-secondary mt-1 leading-relaxed">
             {t.splitBill.startManualDesc}
           </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-foreground-muted mt-4 group-hover:text-foreground transition-colors">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-foreground-secondary mt-4 group-hover:text-foreground transition-colors">
             {language === "id" ? "Mulai" : "Start"}
             <ChevronRight className="w-3.5 h-3.5" />
           </span>
@@ -126,7 +126,7 @@ export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
       {recent.length > 0 && (
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-foreground-muted">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-foreground-secondary">
               {language === "id" ? "Terakhir dibuka" : "Recently opened"}
             </p>
             <Link
@@ -141,20 +141,20 @@ export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
               <Link
                 key={b.id}
                 href={`/split-bill/${b.id}`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5 hover:bg-canvas dark:hover:bg-surface-subtle transition-colors"
+                className="glass flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 hover:outline-1 hover:outline-foreground-muted transition-colors"
               >
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-foreground truncate">
                     {b.title || t.splitBill.title}
                   </span>
-                  <span className="block text-[11px] text-foreground-muted mt-0.5 truncate">
+                  <span className="block text-[11px] text-foreground-secondary mt-0.5 truncate">
                     {formatRecentDate(b.updated_at, language)} ·{" "}
                     {formatCurrency(Number(b.grand_total_amount) || 0, b.currency)}
                   </span>
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   {b.split_mode === "equal" && (
-                    <span className="text-[10px] font-bold rounded-full border border-border px-2 py-0.5 text-foreground-secondary">
+                    <span className="glass-soft text-[10px] font-bold rounded-full px-2 py-0.5 text-foreground-secondary">
                       {t.splitBill.equalSplit}
                     </span>
                   )}
@@ -163,7 +163,7 @@ export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
                       "text-[10px] px-2 py-0.5 rounded-full font-semibold",
                       b.status === "balanced"
                         ? "bg-success-muted text-success"
-                        : "bg-surface-subtle text-foreground-muted dark:text-foreground-secondary",
+                        : "glass-soft text-foreground-secondary",
                     )}
                   >
                     {b.status === "balanced" ? t.splitBill.balanced : t.splitBill.draft}

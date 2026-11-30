@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useId } from "react";
 import Link from "next/link";
 import {
   formatCurrency,
@@ -38,6 +38,15 @@ interface NetWorthViewProps {
   snapshots: NetWorthSnapshotPoint[];
 }
 
+// Each celestial hue blends into the next for the iridescent allocation arcs.
+const CELESTIAL_NEXT_HUE: Record<string, string> = {
+  "var(--token-chart-1)": "var(--token-chart-2)",
+  "var(--token-chart-2)": "var(--token-chart-3)",
+  "var(--token-chart-3)": "var(--token-chart-4)",
+  "var(--token-chart-4)": "var(--token-chart-5)",
+  "var(--token-chart-5)": "var(--token-chart-1)",
+};
+
 type RangeKey = "1M" | "3M" | "6M" | "1Y" | "ALL";
 const RANGE_DAYS: Record<RangeKey, number | null> = {
   "1M": 30,
@@ -51,6 +60,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
   const { t, language } = useLanguage();
   const isPrivate = usePrivacyMode();
   const displayCurrency = usePreferredCurrency();
+  // Stable per-instance prefix keeps SVG gradient IDs collision-free.
+  const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [selectedSlice, setSelectedSlice] = useState<string | null>(null);
   const [range, setRange] = useState<RangeKey>("3M");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -76,83 +87,113 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
     totalAccounts + totalStocks + totalCrypto + totalEtf + totalReceivables + totalGoals;
   const netWorth = totalAssets - totalDebts;
 
+  const pnlOf = (valueIdr: number, costIdr: number): number | null =>
+    costIdr > 0 ? ((valueIdr - costIdr) / costIdr) * 100 : null;
+  const pnlLabel = (value: number | null) =>
+    value === null ? null : (
+      <span
+        className={cn(
+          "font-mono text-[10px] font-bold",
+          value >= 0 ? "text-success" : "text-destructive",
+        )}
+      >
+        {value >= 0 ? "+" : ""}
+        {value.toFixed(1)}%
+      </span>
+    );
+  const stockPnl = pnlOf(data.totalStockHoldingsIdr, data.totalStockCostIdr);
+  const cryptoPnl = pnlOf(data.totalCryptoHoldingsIdr, data.totalCryptoCostIdr);
+  const etfPnl = pnlOf(data.totalEtfHoldingsIdr, data.totalEtfCostIdr);
+
   const assetCategories = [
     {
       id: "accounts",
       name: t.netWorth.cashBank,
       total: totalAccounts,
-      color: "var(--token-info)",
+      color: "var(--token-chart-1)",
       href: "/accounts",
       icon: <Wallet className="w-3.5 h-3.5" />,
+      pnlPercent: null,
       items: data.accounts.map((a) => ({
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        pnlPercent: null,
       })),
     },
     {
       id: "stocks",
       name: t.netWorth.stocks,
       total: totalStocks,
-      color: "var(--token-info)",
+      color: "var(--token-chart-2)",
       href: "/investments",
       icon: <TrendingUp className="w-3.5 h-3.5" />,
+      pnlPercent: stockPnl,
       items: data.stocks.map((a) => ({
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        pnlPercent: a.pnlPercent ?? null,
       })),
     },
     {
       id: "crypto",
       name: t.netWorth.crypto,
       total: totalCrypto,
-      color: "var(--token-warning)",
+      color: "var(--token-chart-3)",
       href: "/investments",
       icon: <Bitcoin className="w-3.5 h-3.5" />,
+      pnlPercent: cryptoPnl,
       items: data.crypto.map((a) => ({
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        pnlPercent: a.pnlPercent ?? null,
       })),
     },
     {
       id: "etf",
       name: "ETF",
       total: totalEtf,
-      color: "var(--token-info)",
+      color: "var(--token-chart-4)",
       href: "/investments",
       icon: <LineChart className="w-3.5 h-3.5" />,
+      pnlPercent: etfPnl,
       items: data.etf.map((a) => ({
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        pnlPercent: a.pnlPercent ?? null,
       })),
     },
     {
       id: "goals",
       name: t.netWorth.savingsGoals,
       total: totalGoals,
-      color: "var(--token-success)",
+      color: "var(--token-chart-5)",
       href: "/goals",
       icon: <Target className="w-3.5 h-3.5" />,
+      pnlPercent: null,
       items: data.goals.map((a) => ({
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        pnlPercent: null,
       })),
     },
     {
       id: "receivables",
       name: t.netWorth.receivables,
       total: totalReceivables,
-      color: "var(--token-success)",
+      color: "var(--token-chart-1)",
       href: "/debts",
       icon: <ArrowUpRight className="w-3.5 h-3.5" />,
+      pnlPercent: null,
       items: data.receivables.map((a) => ({
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        pnlPercent: null,
       })),
     },
   ].map((c) => ({
@@ -252,26 +293,26 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
       </div>
 
       {/* HERO — balance-sheet card */}
-      <div className="relative overflow-hidden rounded-2xl border border-border-inverse/40 bg-linear-to-br from-surface-inverse to-surface-inverse-hover p-5 sm:p-8 text-foreground-inverse shadow-md">
+      <div className="glass-strong relative overflow-hidden rounded-2xl p-5 sm:p-8 text-foreground">
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-16 -left-16 h-48 w-48 rounded-full bg-primary/20 blur-3xl" />
         <div className="relative flex flex-col gap-3">
-          <span className="text-[10px] font-bold uppercase tracking-widest text-foreground-inverse/70">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-foreground-secondary">
             {t.netWorth.netWorthLabel} ({displayCurrency})
           </span>
-          <h1 className="font-mono text-4xl sm:text-5xl font-black tracking-tight tnum leading-none wrap-break-word text-foreground-inverse">
+          <h1 className="font-mono text-4xl sm:text-5xl font-black tracking-tight tnum leading-none wrap-break-word text-foreground">
             {fmt(netWorth)}
           </h1>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs">
             <span className="font-bold text-success">
               +{fmt(totalAssets)} {t.netWorth.assets}
             </span>
-            <span className="text-foreground-inverse/60">−</span>
+            <span className="text-foreground-secondary">−</span>
             <span className="font-bold text-destructive">
               {fmt(totalDebts)} {t.netWorth.debts}
             </span>
             {displayCurrency !== "IDR" && (
-              <span className="text-foreground-inverse/60 tnum">
+              <span className="text-foreground-secondary tnum">
                 (≈ {maskCurrency(formatCurrency(data.netWorthIdr, "IDR"), isPrivate)})
               </span>
             )}
@@ -281,8 +322,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
               className={cn(
                 "inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
                 trendDelta >= 0
-                  ? "bg-success-muted text-success"
-                  : "bg-destructive-muted text-destructive",
+                  ? "bg-success text-success-foreground"
+                  : "bg-destructive text-destructive-foreground",
               )}
             >
               {trendDelta >= 0 ? (
@@ -298,7 +339,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
             (data.stocks.length > 0 ||
               data.crypto.length > 0 ||
               data.etf.length > 0) && (
-              <span className="text-[10px] text-foreground-inverse/60">
+              <span className="text-[10px] text-foreground-secondary">
                 {language === "en" ? "Prices as of " : "Harga per "}
                 {new Date(data.latestPriceFetchedAt).toLocaleString(
                   language === "en" ? "en-US" : "id-ID",
@@ -315,7 +356,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
       </div>
 
       {/* TREND CHART */}
-      <div className="rounded-2xl bg-surface border border-border p-4 sm:p-5 flex flex-col gap-3 shadow-2xs">
+      <div className="glass rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
             {t.netWorth.trendTitle}
@@ -341,7 +382,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
 
         {trendData.length < 2 ? (
           <div className="flex flex-col items-center gap-1 py-8 text-center">
-            <Coins className="w-6 h-6 text-foreground-muted" />
+            <Coins className="w-6 h-6 text-foreground-secondary" />
             <p className="text-xs text-foreground-secondary max-w-xs">
               {t.netWorth.trendEmpty}
             </p>
@@ -355,9 +396,9 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
           <ResponsiveContainer width="100%" height={200}>
             <AreaChart data={trendData} margin={{ top: 4, right: 8, left: 8, bottom: 0 }}>
               <defs>
-                <linearGradient id="nwFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--token-info)" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="var(--token-info)" stopOpacity={0} />
+                <linearGradient id={`${chartUid}-fill`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--token-chart-1)" stopOpacity={0.45} />
+                  <stop offset="100%" stopColor="var(--token-chart-3)" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--token-border)" vertical={false} />
@@ -396,7 +437,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                   return (
                     <div
                       style={{ fontSize: 11, borderRadius: 12 }}
-                      className="border border-border bg-surface px-2.5 py-2 shadow-lg"
+                      className="glass px-2.5 py-2"
                     >
                       <div className="mb-1 font-bold text-foreground">
                         {new Date(String(label ?? "")).toLocaleDateString(
@@ -440,9 +481,9 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
               <Area
                 type="monotone"
                 dataKey="netWorth"
-                stroke="var(--token-info)"
+                stroke="var(--token-chart-1)"
                 strokeWidth={2}
-                fill="url(#nwFill)"
+                fill={`url(#${chartUid}-fill)`}
                 dot={trendData.length <= 10}
                 activeDot={{ r: 4 }}
               />
@@ -452,19 +493,34 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
       </div>
 
       {/* ALLOCATION — donut + legend/bars */}
-      <div className="rounded-2xl bg-surface border border-border p-4 sm:p-5 shadow-2xs">
+      <div className="glass rounded-2xl p-4 sm:p-5">
         <h2 className="text-xs font-bold uppercase tracking-wider text-foreground pb-3">
           {t.netWorth.allocationTitle}
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-5 items-center">
           <div className="relative mx-auto h-50 w-50 shrink-0">
             <svg width="200" height="200" viewBox="0 0 200 200" className="select-none">
+              <defs>
+                {donut.map((seg) => (
+                  <linearGradient
+                    key={seg.id}
+                    id={`${chartUid}-alloc-${seg.id}`}
+                    x1="0" y1="0" x2="1" y2="1"
+                  >
+                    <stop offset="0%" stopColor={seg.color} />
+                    <stop
+                      offset="100%"
+                      stopColor={CELESTIAL_NEXT_HUE[seg.color] ?? seg.color}
+                    />
+                  </linearGradient>
+                ))}
+              </defs>
               <circle cx="100" cy="100" r="73" fill="none" stroke="var(--token-surface-subtle)" strokeWidth="22" />
               {donut.map((seg) => (
                 <path
                   key={seg.id}
                   d={seg.path}
-                  fill={seg.color}
+                  fill={`url(#${chartUid}-alloc-${seg.id})`}
                   onClick={() => setSelectedSlice(selectedSlice === seg.id ? null : seg.id)}
                   className={cn(
                     "cursor-pointer transition-opacity",
@@ -490,7 +546,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                     : full;
                 })()}
               </span>
-              <span className="font-mono text-xs font-bold text-warning">
+              <span className="font-mono text-xs font-bold text-foreground-secondary">
                 {activeCategory ? `${activeCategory.percentage.toFixed(1)}%` : "100%"}
               </span>
             </div>
@@ -503,10 +559,10 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 type="button"
                 onClick={() => setSelectedSlice(selectedSlice === c.id ? null : c.id)}
                 className={cn(
-                  "flex flex-col gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
+                  "flex flex-col gap-1 rounded-xl p-2.5 text-left transition-all cursor-pointer",
                   selectedSlice === c.id
-                    ? "border-border-strong bg-canvas"
-                    : "border-border hover:border-foreground-muted",
+                    ? "glass-strong"
+                    : "glass-soft hover:text-primary",
                 )}
               >
                 <span className="flex items-center justify-between gap-2">
@@ -515,7 +571,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                     {c.name}
                   </span>
                   <span className="font-mono text-xs font-bold tnum">
-                    {fmt(c.total)} <span className="text-foreground-muted font-semibold">{c.percentage.toFixed(1)}%</span>
+                    {fmt(c.total)} <span className="text-foreground-secondary font-semibold">{c.percentage.toFixed(1)}%</span>
                   </span>
                 </span>
                 <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
@@ -532,7 +588,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
 
       {/* BREAKDOWN 2-col */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-2xl bg-surface border border-border p-4 sm:p-5 flex flex-col gap-3 shadow-2xs">
+        <div className="glass rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
             {t.netWorth.assets} — {fmt(totalAssets)}
           </h2>
@@ -543,7 +599,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
               <div className="flex items-center justify-between gap-2">
                 <Link href={c.href} className="flex items-center gap-2 group min-w-0">
                   <span className="flex items-center gap-2 text-xs font-bold text-foreground group-hover:underline truncate">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-lg shrink-0" style={{ backgroundColor: `${c.color}1A`, color: c.color }}>
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg shrink-0" style={{ backgroundColor: `color-mix(in oklab, ${c.color} 14%, transparent)`, color: c.color }}>
                       {c.icon}
                     </span>
                     <span className="truncate">{c.name}</span>
@@ -551,13 +607,14 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 </Link>
                 <span className="flex items-center gap-1 shrink-0">
                   <span className="font-mono text-xs font-bold tnum">{fmt(c.total)}</span>
+                  {pnlLabel(c.pnlPercent)}
                   {c.items.length > 0 && (
                     <button
                       type="button"
                       onClick={() => toggleExpanded(c.id)}
                       aria-expanded={isExpanded}
                       aria-label={isExpanded ? "Collapse" : "Expand"}
-                      className="rounded-md p-1 text-foreground-muted hover:text-foreground transition-colors cursor-pointer"
+                      className="rounded-md p-1 text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
                     >
                       <ChevronDown className={cn("w-4 h-4 transition-transform", isExpanded && "rotate-180")} />
                     </button>
@@ -569,7 +626,10 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                   {c.items.map((it) => (
                     <div key={it.id} className="flex items-center justify-between gap-2 text-[11px] text-foreground-secondary">
                       <span className="truncate">{it.name}</span>
-                      <span className="font-mono shrink-0 tnum">{fmt(it.amount)}</span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-mono tnum">{fmt(it.amount)}</span>
+                        {pnlLabel(it.pnlPercent ?? null)}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -579,12 +639,12 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
           })}
         </div>
 
-        <div className="rounded-2xl bg-surface border border-border p-4 sm:p-5 flex flex-col gap-3 shadow-2xs">
+        <div className="glass rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
             {t.netWorth.liabilitiesTitle} — {fmt(totalDebts)}
           </h2>
           {data.debts.length === 0 ? (
-            <p className="text-xs text-foreground-muted py-4 text-center">
+            <p className="text-xs text-foreground-secondary py-4 text-center">
               {t.netWorth.noActiveDebts}
             </p>
           ) : (

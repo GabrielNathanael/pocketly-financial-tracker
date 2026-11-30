@@ -68,141 +68,304 @@
   --color-info-foreground: var(--token-info-foreground); /* Text/icons on info backgrounds */
   --color-info-muted: var(--token-info-muted); /* Soft info background/badge tint */
 
+  /* Decorative aurora tints (hero glow, empty states, charts) */
+  --color-aurora-lavender: var(--token-aurora-lavender);
+  --color-aurora-azure: var(--token-aurora-azure);
+  --color-aurora-pink: var(--token-aurora-pink);
+  --color-aurora-peach: var(--token-aurora-peach);
+
+  /* Camera / scan chrome: constant role tokens (always light ink on dark scrim) */
+  --color-camera-scrim: var(--token-camera-scrim);
+  --color-camera-ink: var(--token-camera-ink);
+  --color-camera-void: var(--token-camera-void);
+  --color-on-color-ink: var(--token-on-color-ink);
+  --color-glass-fill: var(--token-glass-fill);
+  --color-glass-stroke: var(--token-glass-stroke);
+  --color-glass-iridescence: var(--token-glass-iridescence);
+  --color-chart-1: var(--token-chart-1);
+  --color-chart-2: var(--token-chart-2);
+  --color-chart-3: var(--token-chart-3);
+  --color-chart-4: var(--token-chart-4);
+  --color-chart-5: var(--token-chart-5);
+
   /* Focus & overlays */
   --color-ring: var(--token-ring); /* Focus ring / outline color */
   --color-overlay: var(--token-overlay); /* Modal/scrim/backdrop overlay */
 }
 
+/* Iridescent celestial surfaces. Gradient-valued semantic tokens consumed by role,
+   never as raw palette colors. Each gradient has its own matching foreground token. */
+@utility gloss-strong {
+  background-color: var(--token-surface);
+  background-image: var(--token-gloss-iridescent);
+  color: var(--token-gloss-foreground) !important;
+}
+
+/* Any text forced white by solid-primary utilities would vanish on the light
+   iridescent gradient. Keep the whole subtree on the matching dark ink. */
+.gloss-strong [class*="text-primary-foreground"],
+.gloss-strong [class*="bg-primary-foreground"] {
+  color: var(--token-gloss-foreground) !important;
+}
+
+@utility gloss-surface {
+  background-color: var(--token-surface);
+  background-image: var(--token-gloss-surface);
+  color: var(--token-gloss-foreground-surface);
+}
+
+@utility scan-beam-glow {
+  box-shadow:
+    0 0 14px 3px var(--token-aurora-lavender),
+    0 0 34px 8px var(--token-aurora-azure);
+}
+
+/* User-chosen colors: token-based scrim guarantees light ink stays readable
+   no matter which swatch the user picked, in both light and dark mode. */
+@utility on-color-surface {
+  background-image: linear-gradient(var(--token-overlay), var(--token-overlay));
+  color: var(--token-on-color-ink);
+}
+
+/* Liquid glass: translucent fill + frosted blur + iridescent sheen + fine stroke.
+   Every value is a semantic token; components only pick a role, never a color. */
+@utility glass {
+  background-color: var(--token-glass-fill);
+  background-image: var(--token-glass-sheen);
+  border: 1px solid var(--token-glass-stroke);
+  box-shadow: var(--token-glass-shadow);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+}
+
+@utility glass-strong {
+  background-color: var(--token-glass-fill-strong);
+  background-image: var(--token-glass-iridescence), var(--token-glass-sheen);
+  border: 1px solid var(--token-glass-stroke);
+  box-shadow: var(--token-glass-shadow);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+}
+
+@utility glass-soft {
+  background-color: var(--token-glass-fill);
+  background-image: var(--token-glass-iridescence);
+  border: 1px solid var(--token-glass-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+}
+
+@utility iridescent-text {
+  background-image: var(--token-gloss-iridescent);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Keep the unprefixed property: the CSS minifier otherwise emits only the
+   -webkit- form, which some engines ignore and leaves the glass unblurred. */
+@supports (backdrop-filter: blur(1px)) {
+  .glass,
+  .glass-strong,
+  .glass-soft {
+    backdrop-filter: blur(var(--token-glass-blur));
+  }
+}
+
 @layer base {
   :root {
-    --font-sans: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-mono: var(--font-mono), monospace;
+    --font-sans: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: var(--font-geist-mono), monospace;
+
+    /* Camera / scan chrome (constant across light and dark) */
+    --token-camera-scrim: #0A080E;
+    --token-camera-ink: #FFFFFF;
+    --token-camera-void: #141019;
+    --token-on-color-ink: #FFFFFF;
+
+    /* Print statements stay neutral regardless of the active theme */
+    --token-print-canvas: #FFFFFF;
+    --token-print-ink: #0F172A;
+    --token-print-border: #E2E8F0;
+
+    /* Liquid glass — light */
+    --token-glass-fill: rgba(255, 255, 255, 0.58);
+    --token-glass-fill-strong: rgba(255, 255, 255, 0.78);
+    --token-glass-stroke: rgba(255, 255, 255, 0.72);
+    --token-glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0) 46%);
+    --token-glass-iridescence: linear-gradient(135deg, rgba(199, 180, 240, 0.24) 0%, rgba(242, 187, 216, 0.20) 50%, rgba(169, 210, 244, 0.24) 100%);
+    --token-glass-shadow: 0 8px 32px rgba(46, 36, 64, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.62);
+    --token-glass-blur: 18px;
+
+    /* Celestial data-viz palette */
+    --token-chart-1: #C7B4F0;
+    --token-chart-2: #F2BBD8;
+    --token-chart-3: #A9D2F4;
+    --token-chart-4: #F6D9BE;
+    --token-chart-5: #B8E0CC;
 
     /* Backward-compatible aliases */
-    --canvas: #FFFAFB;
-    --surface: #FFFFFF;
-    --surface-sub: #FFF1F4;
-    --border: #EDD9DE;
-    --border-active: #C98998;
-    --ink-primary: #2C2225;
-    --ink-secondary: #6F5C61;
-    --ink-muted: #9C888D;
+    --canvas: #F8F4FD;
+    --surface: #FDFBFF;
+    --surface-sub: #F1E8FB;
+    --border: #E7DDF0;
+    --border-active: #B88CD8;
+    --ink-primary: #2E2440;
+    --ink-secondary: #6B5C80;
+    --ink-muted: #6E607F;
 
-    /* Semantic tokens (light) - Sakura (cherry blossom) */
-    --token-canvas: #FFFAFB;
-    --token-surface: #FFFFFF;
-    --token-surface-subtle: #FFF1F4;
-    --token-surface-muted: #FCE6EB;
-    --token-surface-inverse: #4A353A;
-    --token-surface-inverse-hover: #584046;
+    /* Semantic tokens (light) - Celestial (soft pastel sky) */
+    --token-canvas: #F8F4FD;
+    --token-surface: #FDFBFF;
+    --token-surface-subtle: #F1E8FB;
+    --token-surface-muted: #E7D9F4;
+    --token-surface-inverse: #3A2C52;
+    --token-surface-inverse-hover: #4B3A68;
     --token-surface-contrast: #FFFFFF;
 
-    --token-border: #EDD9DE;
-    --token-border-strong: #C98998;
-    --token-border-inverse: #6B5057;
+    --token-border: #E7DDF0;
+    --token-border-strong: #B88CD8;
+    --token-border-inverse: #6C5A8A;
 
-    --token-foreground: #2C2225;
-    --token-foreground-secondary: #6F5C61;
-    --token-foreground-muted: #9C888D;
+    --token-foreground: #2E2440;
+    --token-foreground-secondary: #6B5C80;
+    --token-foreground-muted: #6E607F;
     --token-foreground-inverse: #FFFFFF;
 
-    --token-primary: #D48497;
-    --token-primary-hover: #C57286;
+    --token-primary: #7B52A8;
+    --token-primary-hover: #69418F;
     --token-primary-foreground: #FFFFFF;
 
-    --token-secondary: #FFF1F4;
-    --token-secondary-hover: #F9E3E8;
-    --token-secondary-foreground: #4A353A;
+    --token-secondary: #E9E2F2;
+    --token-secondary-hover: #E3D0F3;
+    --token-secondary-foreground: #46325F;
 
-    --token-accent: #F9E3E8;
-    --token-accent-foreground: #4A353A;
+    --token-accent: #F0E6D2;
+    --token-accent-foreground: #5B421A;
 
-    --token-muted: #FFF1F4;
-    --token-muted-foreground: #7C686D;
+    --token-muted: #EDE9F2;
+    --token-muted-foreground: #6B5C80;
 
-    --token-destructive: #B85C5C;
-    --token-destructive-hover: #A24E4E;
+    --token-destructive: #8E5261;
+    --token-destructive-hover: #7E4654;
     --token-destructive-foreground: #FFFFFF;
-    --token-destructive-muted: #FAF0EF;
+    --token-destructive-muted: #FBEAEE;
 
-    --token-success: #5F8F74;
+    --token-success: #3A6A57;
     --token-success-foreground: #FFFFFF;
-    --token-success-muted: #EEF6F1;
+    --token-success-muted: #E4F3EC;
 
-    --token-warning: #B8874A;
+    --token-warning: #785E31;
     --token-warning-foreground: #FFFFFF;
-    --token-warning-muted: #F8F2E8;
+    --token-warning-muted: #F9F0DF;
 
-    --token-info: #5F84A8;
+    --token-info: #496A85;
     --token-info-foreground: #FFFFFF;
-    --token-info-muted: #EDF3F8;
+    --token-info-muted: #E7F0F8;
 
-    --token-ring: #D48497;
-    --token-overlay: rgba(44, 34, 37, 0.45);
+    --token-ring: #7B52A8;
+    --token-overlay: rgba(46, 36, 64, 0.42);
+
+    /* Aurora wash behind the canvas (lavender / azure / pink / peach) */
+    --token-aurora-lavender: rgba(196, 164, 235, 0.22);
+    --token-aurora-azure: rgba(160, 205, 240, 0.20);
+    --token-aurora-pink: rgba(244, 190, 220, 0.18);
+    --token-aurora-peach: rgba(250, 205, 195, 0.16);
+
+    /* Celestial iridescence: gradient-valued semantic tokens (lavender -> pink -> blue) */
+    --token-gloss-iridescent: linear-gradient(120deg, #E7DFF1 0%, #F5EAF1 48%, #E3EDF6 100%);
+    --token-gloss-surface: linear-gradient(120deg, rgba(199, 180, 240, 0.38) 0%, rgba(242, 187, 216, 0.32) 50%, rgba(169, 210, 244, 0.38) 100%);
+    --token-gloss-foreground: #2E2440;
+    --token-gloss-foreground-surface: #2E2440;
   }
 
   .dark {
     /* Backward-compatible aliases */
-    --canvas: #171318;
-    --surface: #1E181E;
-    --surface-sub: #261E26;
-    --border: #3A2E38;
-    --border-active: #F0C4CF;
-    --ink-primary: #F7EEF1;
-    --ink-secondary: #CDBEC4;
-    --ink-muted: #9E8C93;
+    --canvas: #1A1426;
+    --surface: #241C33;
+    --surface-sub: #2E2342;
+    --border: #3D3054;
+    --border-active: #C9A6EA;
+    --ink-primary: #F6F0FF;
+    --ink-secondary: #C4B6D8;
+    --ink-muted: #B4A6C9;
 
-    /* Semantic tokens (dark) - Yozakura (sakura at night) */
-    --token-canvas: #171318;
-    --token-surface: #1E181E;
-    --token-surface-subtle: #261E26;
-    --token-surface-muted: #2F252F;
-    --token-surface-inverse: #FCEEF1;
-    --token-surface-inverse-hover: #FFF5F7;
-    --token-surface-contrast: #2F252F;
+    /* Semantic tokens (dark) - Celestial Night (soft pastel after dark) */
+    --token-canvas: #1A1426;
+    --token-surface: #241C33;
+    --token-surface-subtle: #2E2342;
+    --token-surface-muted: #3A2C52;
+    --token-surface-inverse: #F0E7FA;
+    --token-surface-inverse-hover: #FAF4FF;
+    --token-surface-contrast: #3A2C52;
 
-    --token-border: #3A2E38;
-    --token-border-strong: #F0C4CF;
-    --token-border-inverse: #564651;
+    --token-border: #3D3054;
+    --token-border-strong: #B391D8;
+    --token-border-inverse: #6C5A8A;
 
-    --token-foreground: #F7EEF1;
-    --token-foreground-secondary: #CDBEC4;
-    --token-foreground-muted: #9E8C93;
-    --token-foreground-inverse: #1E181E;
+    --token-foreground: #F6F0FF;
+    --token-foreground-secondary: #C4B6D8;
+    --token-foreground-muted: #B4A6C9;
+    --token-foreground-inverse: #241C33;
 
-    --token-primary: #F0B7C6;
-    --token-primary-hover: #F7C6D2;
-    --token-primary-foreground: #2A1C22;
+    --token-primary: #C9A6EA;
+    --token-primary-hover: #D9BDF2;
+    --token-primary-foreground: #241532;
 
-    --token-secondary: #261E26;
-    --token-secondary-hover: #312632;
-    --token-secondary-foreground: #F7EEF1;
+    --token-secondary: #392B52;
+    --token-secondary-hover: #483664;
+    --token-secondary-foreground: #F6F0FF;
 
-    --token-accent: #312632;
-    --token-accent-foreground: #F7EEF1;
+    --token-accent: #3B3021;
+    --token-accent-foreground: #F7DFAF;
 
-    --token-muted: #261E26;
-    --token-muted-foreground: #B5A4AB;
+    --token-muted: #2E2342;
+    --token-muted-foreground: #B5A5CB;
 
-    --token-destructive: #D48787;
-    --token-destructive-hover: #C97878;
-    --token-destructive-foreground: #1A1010;
-    --token-destructive-muted: rgba(212, 135, 135, 0.16);
+    --token-destructive: #D69AA5;
+    --token-destructive-hover: #E3A9B4;
+    --token-destructive-foreground: #2A1018;
+    --token-destructive-muted: rgba(229, 138, 153, 0.16);
 
-    --token-success: #88B89A;
-    --token-success-foreground: #102018;
-    --token-success-muted: rgba(136, 184, 154, 0.16);
+    --token-success: #7FC5A5;
+    --token-success-foreground: #10241A;
+    --token-success-muted: rgba(127, 197, 165, 0.16);
 
-    --token-warning: #D4AA72;
-    --token-warning-foreground: #1F170D;
-    --token-warning-muted: rgba(212, 170, 114, 0.16);
+    --token-warning: #D2B787;
+    --token-warning-foreground: #241A0C;
+    --token-warning-muted: rgba(224, 184, 114, 0.16);
 
-    --token-info: #90ABC4;
-    --token-info-foreground: #101A24;
-    --token-info-muted: rgba(144, 171, 196, 0.16);
+    --token-info: #A3C2D9;
+    --token-info-foreground: #0F1E2C;
+    --token-info-muted: rgba(143, 191, 230, 0.16);
 
-    --token-ring: #F0B7C6;
-    --token-overlay: rgba(10, 8, 11, 0.64);
+    --token-ring: #C9A6EA;
+    --token-overlay: rgba(8, 5, 14, 0.66);
+
+    --token-aurora-lavender: rgba(150, 105, 200, 0.20);
+    --token-aurora-azure: rgba(80, 130, 190, 0.16);
+    --token-aurora-pink: rgba(200, 120, 170, 0.12);
+    --token-aurora-peach: rgba(210, 145, 140, 0.10);
+
+    --token-gloss-iridescent: linear-gradient(120deg, #B0A3CC 0%, #D2BECB 48%, #A6BECE 100%);
+    --token-gloss-surface: linear-gradient(120deg, rgba(169, 139, 224, 0.28) 0%, rgba(224, 163, 204, 0.24) 50%, rgba(139, 189, 232, 0.28) 100%);
+    --token-gloss-foreground: #241532;
+    --token-gloss-foreground-surface: #F6F0FF;
+
+    /* Liquid glass — dark */
+    --token-glass-fill: rgba(46, 35, 66, 0.52);
+    --token-glass-fill-strong: rgba(58, 44, 82, 0.80);
+    --token-glass-stroke: rgba(255, 255, 255, 0.16);
+    --token-glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 46%);
+    --token-glass-iridescence: linear-gradient(135deg, rgba(176, 160, 208, 0.22) 0%, rgba(208, 178, 198, 0.20) 50%, rgba(164, 186, 208, 0.22) 100%);
+    --token-glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    --token-glass-blur: 18px;
+
+    --token-chart-1: #CBB4F5;
+    --token-chart-2: #F5C4DE;
+    --token-chart-3: #B2DCF8;
+    --token-chart-4: #F8DFC4;
+    --token-chart-5: #C4EAD8;
   }
 }
 
@@ -213,6 +376,12 @@ body {
 
 body {
   background-color: var(--token-canvas);
+  background-image:
+    radial-gradient(48rem 32rem at 5% -10%, var(--token-aurora-lavender), transparent 70%),
+    radial-gradient(42rem 30rem at 100% 0%, var(--token-aurora-azure), transparent 70%),
+    radial-gradient(38rem 30rem at 50% 45%, var(--token-aurora-pink), transparent 72%),
+    radial-gradient(40rem 28rem at 50% 110%, var(--token-aurora-peach), transparent 70%);
+  background-attachment: fixed;
   color: var(--token-foreground);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -282,8 +451,8 @@ path:focus {
 @media print {
   html,
   body {
-    background-color: #ffffff !important;
-    color: #0f172a !important;
+    background-color: var(--token-print-canvas) !important;
+    color: var(--token-print-ink) !important;
     font-size: 9.5pt;
     line-height: 1.4;
   }
@@ -322,7 +491,7 @@ path:focus {
   th,
   td {
     padding: 5px 8px !important;
-    border-bottom: 1px solid #e2e8f0 !important;
+    border-bottom: 1px solid var(--token-print-border) !important;
   }
 
   * {

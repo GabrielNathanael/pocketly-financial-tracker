@@ -9,37 +9,32 @@ export default function manifest(): MetadataRoute.Manifest {
     id: '/',
     display: 'standalone',
     orientation: 'portrait-primary',
-    background_color: '#FFFAFB',
-    theme_color: '#D48497',
+    background_color: '#F8F4FD',
+    theme_color: '#7B52A8',
     icons: [
       {
-        src: '/favicon/web-app-manifest-192x192.png',
+        src: '/favicon/android-chrome-192x192.png',
         sizes: '192x192',
         type: 'image/png',
         purpose: 'maskable',
       },
       {
-        src: '/favicon/web-app-manifest-192x192.png',
+        src: '/favicon/android-chrome-192x192.png',
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/favicon/web-app-manifest-512x512.png',
+        src: '/favicon/android-chrome-512x512.png',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',
       },
       {
-        src: '/favicon/web-app-manifest-512x512.png',
+        src: '/favicon/android-chrome-512x512.png',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
-      },
-      {
-        src: '/favicon/favicon-96x96.png',
-        sizes: '96x96',
-        type: 'image/png',
       },
     ],
   }

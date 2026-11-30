@@ -93,8 +93,8 @@ export function TagMultiSelect({
         type="button"
         onClick={() => setOpen(!open)}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-lg border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-canvas sm:py-2",
-          tags.length > 0 ? "border-primary" : "border-border",
+          "glass-soft flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-foreground hover:text-primary sm:py-2",
+          tags.length > 0 ? "outline-1 outline-primary" : "",
         )}
       >
         <span className="flex items-center gap-1.5 truncate">
@@ -109,20 +109,20 @@ export function TagMultiSelect({
       </button>
 
       {open && (
-        <div className="absolute z-30 mt-1.5 w-full rounded-xl border border-border bg-surface p-2 shadow-lg">
+        <div className="glass absolute z-30 mt-1.5 w-full rounded-xl p-2">
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={searchPlaceholder}
-            className="mb-2 w-full rounded-lg border border-border bg-canvas px-2.5 py-1.5 text-xs outline-none"
+            className="glass-soft mb-2 w-full rounded-lg px-2.5 py-1.5 text-xs outline-none"
           />
-          {showMode && <div className="mb-2 flex gap-1 rounded-lg bg-secondary p-0.5">
+          {showMode && <div className="glass-soft mb-2 flex gap-1 rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => onChange(tags, "any")}
               className={cn(
                 "flex-1 rounded-md px-2 py-1 text-[11px] font-bold",
-                mode === "any" ? "bg-surface text-foreground" : "text-foreground-muted",
+                mode === "any" ? "glass text-foreground" : "text-foreground-secondary",
               )}
             >
               {anyLabel}
@@ -132,7 +132,7 @@ export function TagMultiSelect({
               onClick={() => onChange(tags, "all")}
               className={cn(
                 "flex-1 rounded-md px-2 py-1 text-[11px] font-bold",
-                mode === "all" ? "bg-surface text-foreground" : "text-foreground-muted",
+                mode === "all" ? "glass text-foreground" : "text-foreground-secondary",
               )}
             >
               {allLabel}
@@ -146,12 +146,12 @@ export function TagMultiSelect({
                   key={option.value}
                   type="button"
                   onClick={() => toggle(option.value)}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-secondary"
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:glass-soft"
                 >
                   <span
                     className={cn(
                       "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-                      checked ? "border-primary bg-primary text-primary-foreground" : "border-border",
+                      checked ? "gloss-strong border border-primary/20" : "border-border",
                     )}
                   >
                     {checked && <Check className="h-3 w-3" />}
@@ -161,7 +161,7 @@ export function TagMultiSelect({
               );
             })}
             {filtered.length === 0 && (
-              <p className="px-2 py-3 text-center text-xs text-foreground-muted">
+              <p className="px-2 py-3 text-center text-xs text-foreground-secondary">
                 {searchPlaceholder}
               </p>
             )}

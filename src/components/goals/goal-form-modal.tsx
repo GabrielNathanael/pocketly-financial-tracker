@@ -201,8 +201,8 @@ export function GoalFormModal({
               className={cn(
                 'h-9 px-3 rounded-lg border transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1.5 text-xs font-medium',
                 showMemo
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-canvas dark:bg-surface-subtle text-foreground-secondary hover:text-foreground border-border'
+                  ? 'gloss-strong border border-primary/20'
+                  : 'glass-soft text-foreground-secondary hover:text-foreground'
               )}
             >
               <AlignLeft className="w-3.5 h-3.5" />
@@ -213,13 +213,13 @@ export function GoalFormModal({
 
         {/* Expandable Memo Drawer */}
         {showMemo && (
-          <div className="p-3 rounded-xl bg-canvas dark:bg-surface-subtle border border-border animate-in fade-in duration-150">
+          <div className="p-3 rounded-xl glass-soft animate-in fade-in duration-150">
             <textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={t.goals.memoPlaceholder}
-              className="w-full p-2 rounded-lg bg-surface border border-border text-xs text-foreground placeholder:text-foreground-muted focus:outline-none"
+              className="glass-soft w-full p-2 rounded-lg text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none"
             />
           </div>
         )}
@@ -291,7 +291,7 @@ export function GoalFormModal({
         </div>
 
         {/* Icon Picker Grid & Color Theme (Matching Category Form Style) */}
-        <div className="flex flex-col gap-2 p-3 rounded-xl bg-canvas dark:bg-surface-subtle border border-border">
+        <div className="flex flex-col gap-2 p-3 rounded-xl glass-soft">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.categories.iconLabel} & {t.goals.colorThemeLabel}
           </span>
@@ -306,8 +306,8 @@ export function GoalFormModal({
                 className={cn(
                   'p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer',
                   icon === ic
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-surface text-foreground hover:bg-surface-subtle dark:hover:bg-surface-muted'
+                    ? 'gloss-strong border border-primary/20'
+                    : 'glass-soft text-foreground'
                 )}
               >
                 <DynamicIcon name={ic} className="w-4 h-4" />
@@ -347,7 +347,7 @@ export function GoalFormModal({
             type="submit"
             size="sm"
             disabled={loading}
-            className="text-xs font-bold bg-primary text-primary-foreground cursor-pointer"
+            className="text-xs font-bold !gloss-strong cursor-pointer"
           >
             {loading ? t.common.loading : t.common.save}
           </Button>

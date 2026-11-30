@@ -41,6 +41,7 @@ import {
   Pin,
   Star,
   Plus,
+  Percent,
   Trash2,
   ListPlus,
   AlignLeft,
@@ -106,7 +107,12 @@ export function QuickAddSheet({
   const { t } = useLanguage();
 
   return (
-    <BottomSheet isOpen={isOpen} onClose={onClose} title={t.quickAdd.title}>
+    <BottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      title={t.quickAdd.title}
+      className="!glass-strong"
+    >
       {isOpen ? (
         <QuickAddSheetContent
           accounts={accounts}
@@ -168,6 +174,31 @@ function QuickAddSheetContent({
     "showItemsBreakdown",
     false,
   );
+
+  // Diskon per item. Hasilnya ditulis ke `subtotal` — field yang sudah
+  // dipakai util bersama untuk menyimpan total setelah potongan/rounding,
+  // jadi tidak perlu kolom baru di DB / TransactionItem.
+  const [openDiscountIndex, setOpenDiscountIndex] = React.useState<number | null>(
+    null,
+  );
+  const [discountMode, setDiscountMode] = React.useState<"%" | "amount">("%");
+  const [discountValue, setDiscountValue] = React.useState("");
+
+  // Refs untuk baris item: dipakai supaya baris baru langsung difokus &
+  // ter-scroll ke viewport (list-nya dibatasi max-h-36 / overflow-y-auto).
+  // Indeks dipakai sebagai kunci karena item dirender dengan key={idx}.
+  const itemNameRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+  const pendingItemFocus = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    const index = pendingItemFocus.current;
+    if (index === null) return;
+    pendingItemFocus.current = null;
+    const input = itemNameRefs.current[index];
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [items]);
 
   // Free text memo
   const [freeTextMemo, setFreeTextMemo] = useDraftState<string>(
@@ -400,6 +431,43 @@ function QuickAddSheetContent({
   const getItemTotal = (item: ItemRow): number =>
     getSharedItemTotal(item, currentCurrency);
 
+  const getCurrencyFactor = () => {
+    const code = currentCurrency.toUpperCase() as keyof typeof SUPPORTED_CURRENCIES;
+    return 10 ** (SUPPORTED_CURRENCIES[code]?.decimals ?? 0);
+  };
+
+  const roundToCurrency = (value: number) => {
+    const factor = getCurrencyFactor();
+    return Math.round(value * factor) / factor;
+  };
+
+  // Basis diskon selalu harga asli (qty × price), bukan `subtotal` OCR,
+  // karena subtotal adalah hasil akhir yang sudah dipotong / dibulatkan.
+  const getItemBaseTotal = (item: ItemRow): number => {
+    const qRaw = parseFloat(item.quantity);
+    const q = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
+    const p = parseFloat(item.price) || 0;
+    return roundToCurrency(q * p);
+  };
+
+  const hasItemDiscount = (item: ItemRow): boolean => {
+    const sub = parseFloat(item.subtotal ?? "");
+    const base = getItemBaseTotal(item);
+    return !isNaN(sub) && base > 0 && base - sub >= 1 / getCurrencyFactor();
+  };
+
+  const getDiscountedTotal = (
+    item: ItemRow,
+    mode: "%" | "amount",
+    raw: string,
+  ): number => {
+    const base = getItemBaseTotal(item);
+    const value = parseFloat(raw) || 0;
+    if (base <= 0 || value <= 0) return base;
+    const result = mode === "%" ? base * (1 - value / 100) : base - value;
+    return roundToCurrency(Math.max(0, result));
+  };
+
   // Sub-items calculation
   const itemsTotal = items.reduce((sum, item) => sum + getItemTotal(item), 0);
   // Personal portion total (handles patungan/share + manual override/rounding)
@@ -512,6 +580,24 @@ function QuickAddSheetContent({
 
   // Sub-items CRUD
   const handleAddItem = () => {
+    const lastIndex = items.length - 1;
+    if (
+      lastIndex >= 0 &&
+      !items[lastIndex].name.trim() &&
+      !items[lastIndex].price.trim() &&
+      !items[lastIndex].subtotal?.trim()
+    ) {
+      // Baris terakhir masih kosong: jangan tumpuk baris kosong baru,
+      // cukup fokus & scroll ke baris yang sudah ada.
+      const input = itemNameRefs.current[lastIndex];
+      if (input) {
+        input.focus({ preventScroll: true });
+        input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+      return;
+    }
+
+    pendingItemFocus.current = items.length;
     setItems((prev) => [...prev, { name: "", quantity: "1", price: "" }]);
   };
 
@@ -554,6 +640,96 @@ function QuickAddSheetContent({
       };
       return updated;
     });
+  };
+
+  // Auto-apply: setiap kali nilai/mode berubah, tulis langsung ke `subtotal`.
+  // Ini masih draft form — baru masuk DB saat handleSave dipanggil.
+  const applyDiscountValue = (
+    index: number,
+    mode: "%" | "amount",
+    raw: string,
+  ) => {
+    setItems((prev) => {
+      const current = prev[index];
+      if (!current) return prev;
+
+      const base = getItemBaseTotal(current);
+      let nextSubtotal: string | undefined;
+
+      if (raw.trim() === "") {
+        // Angka dikosongkan -> hapus diskon. Tapi jangan hapus subtotal
+        // hasil OCR yang memang bukan diskon (mis. pembulatan timbangan).
+        const sub = parseFloat(current.subtotal ?? "");
+        const isDiscount =
+          !isNaN(sub) && base > 0 && base - sub >= 1 / getCurrencyFactor();
+        if (!isDiscount) return prev;
+        nextSubtotal = undefined;
+      } else {
+        const total = getDiscountedTotal(current, mode, raw);
+        if (base <= 0 || total <= 0) return prev;
+        nextSubtotal = String(total);
+      }
+
+      if (current.subtotal === nextSubtotal) return prev;
+      const updated = [...prev];
+      updated[index] = { ...current, subtotal: nextSubtotal };
+      return updated;
+    });
+    setError(null);
+  };
+
+  const handleToggleDiscount = (index: number) => {
+    if (openDiscountIndex === index) {
+      setOpenDiscountIndex(null);
+      return;
+    }
+    const item = items[index];
+    const base = getItemBaseTotal(item);
+    const sub = parseFloat(item.subtotal ?? "");
+    if (!isNaN(sub) && base > 0 && sub > 0 && sub < base) {
+      // Isi ulang nilainya, tapi MODE tetap mengikuti pilihan terakhir user.
+      // Jangan dipaksa ke % hanya karena persennya kebetulan bulat —
+      // diskon nominal Rp5.000 dari Rp25.000 juga persis 20%.
+      const implied = base - sub;
+      const pct = (implied / base) * 100;
+      setDiscountValue(
+        discountMode === "%"
+          ? String(Number(pct.toFixed(2)))
+          : String(roundToCurrency(implied)),
+      );
+    } else {
+      setDiscountValue("");
+    }
+    setOpenDiscountIndex(index);
+  };
+
+  const handleDiscountModeChange = (next: "%" | "amount") => {
+    if (next === discountMode) return;
+    const index = openDiscountIndex;
+    setDiscountMode(next);
+    if (index === null) return;
+
+    const item = items[index];
+    const base = getItemBaseTotal(item);
+    const value = parseFloat(discountValue) || 0;
+    let nextValue = discountValue;
+    if (base > 0 && value > 0) {
+      // Konversi supaya total preview tetap sama saat pindah mode,
+      // mis. 20% dari 25.000 -> Nominal 5.000.
+      const implied = base - getDiscountedTotal(item, discountMode, discountValue);
+      nextValue =
+        next === "%"
+          ? String(Number(((implied / base) * 100).toFixed(2)))
+          : String(roundToCurrency(implied));
+    }
+    setDiscountValue(nextValue);
+    applyDiscountValue(index, next, nextValue);
+  };
+
+  const handleClearDiscount = (index: number) => {
+    handleUpdateItem(index, "subtotal", "");
+    setDiscountValue("");
+    setOpenDiscountIndex(null);
   };
 
   const handleRemoveItem = (index: number) => {
@@ -784,7 +960,7 @@ function QuickAddSheetContent({
               key={tpl.id}
               type="button"
               onClick={() => handleApplyTemplate(tpl)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted hover:bg-secondary text-foreground border border-border shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold glass hover:glass-strong text-foreground shrink-0 cursor-pointer active:scale-95 transition-all"
             >
               <span className="whitespace-nowrap font-medium">{tpl.name}</span>
               <span className="font-mono font-bold text-[11px] tnum opacity-90">
@@ -798,7 +974,7 @@ function QuickAddSheetContent({
       {/* 1. Header: Segmented Type Switcher (compacts while numpad is open) */}
       <div
         className={cn(
-          "grid grid-cols-2 p-0.5 bg-muted rounded-lg border border-border transition-all",
+          "grid grid-cols-2 p-0.5 glass rounded-lg transition-all",
           isNumpadOpen && "scale-[0.97] opacity-90",
         )}
       >
@@ -837,20 +1013,20 @@ function QuickAddSheetContent({
       <div className="relative">
         <div
           className={cn(
-            "relative rounded-xl bg-surface border shadow-2xs overflow-hidden transition-all group",
+            "relative rounded-xl glass overflow-hidden transition-all group hover:glass-strong",
             isAmountShaking
-              ? "border-destructive ring-2 ring-destructive/20 animate-[shake_0.3s_ease-in-out]"
+              ? "!border-destructive ring-2 ring-destructive/20 animate-[shake_0.3s_ease-in-out]"
               : highlightScan
-                ? "border-info/70 ring-2 ring-info/30"
+                ? "!border-info/70 ring-2 ring-info/30"
                 : isNumpadOpen
-                  ? "border-border-strong ring-2 ring-ring/10"
-                  : "border-border",
+                  ? "!border-border-strong ring-2 ring-ring/10"
+                  : "",
           )}
         >
           <div
             onClick={() => setIsNumpadOpen(!isNumpadOpen)}
             className={cn(
-              "w-full flex flex-col text-left cursor-pointer hover:bg-surface-subtle transition-all",
+              "w-full flex flex-col text-left cursor-pointer transition-all",
               isNumpadOpen ? "p-4 gap-1.5" : "p-3 gap-1",
             )}
           >
@@ -864,7 +1040,7 @@ function QuickAddSheetContent({
                   "w-4 h-4 transition-colors",
                   isNumpadOpen
                     ? "text-foreground"
-                    : "text-foreground-muted group-hover:text-info",
+                    : "text-foreground-secondary group-hover:text-info",
                 )}
               />
             </div>
@@ -900,7 +1076,7 @@ function QuickAddSheetContent({
                     : "text-2xl sm:text-3xl",
                   numericAmount > 0
                     ? "text-foreground"
-                    : "text-foreground-muted",
+                    : "text-foreground-secondary",
                 )}
               >
                 {formatCurrency(numericAmount, currentCurrency)}
@@ -921,7 +1097,7 @@ function QuickAddSheetContent({
                 "p-1.5 rounded-lg transition-colors cursor-pointer",
                 isPinned
                   ? "bg-warning-muted text-warning"
-                  : "text-foreground-muted hover:text-foreground",
+                  : "text-foreground-secondary hover:text-foreground",
               )}
             >
               <Pin className={cn("w-3.5 h-3.5", isPinned && "fill-current")} />
@@ -943,7 +1119,7 @@ function QuickAddSheetContent({
             }}
             title={t.quickAdd.scanReceiptBtn}
             aria-label={t.quickAdd.scanReceiptBtn}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground disabled:opacity-60"
           >
             {isScanning ? (
               <Loader2 className="h-4 w-4 animate-spin text-info" />
@@ -978,7 +1154,7 @@ function QuickAddSheetContent({
                 type="button"
                 tabIndex={isNumpadOpen ? 0 : -1}
                 onClick={() => handleKeypadPress(n)}
-                className="h-full min-h-16 sm:min-h-19 rounded-xl bg-muted font-mono font-bold text-2xl sm:text-3xl hover:bg-secondary text-foreground border border-border active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+                className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-2xl sm:text-3xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
               >
                 {n}
               </button>
@@ -987,7 +1163,7 @@ function QuickAddSheetContent({
               type="button"
               tabIndex={isNumpadOpen ? 0 : -1}
               onClick={handleKeypadBackspace}
-              className="h-full min-h-16 sm:min-h-19 rounded-xl bg-muted flex items-center justify-center text-foreground-secondary hover:text-foreground hover:bg-secondary border border-border active:scale-95 transition-all cursor-pointer select-none"
+              className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft flex items-center justify-center text-foreground-secondary hover:text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none"
             >
               <Delete className="w-6 h-6" />
             </button>
@@ -998,7 +1174,7 @@ function QuickAddSheetContent({
                 type="button"
                 tabIndex={isNumpadOpen ? 0 : -1}
                 onClick={() => handleKeypadPress(n)}
-                className="h-full min-h-16 sm:min-h-19 rounded-xl bg-muted font-mono font-bold text-2xl sm:text-3xl hover:bg-secondary text-foreground border border-border active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+                className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-2xl sm:text-3xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
               >
                 {n}
               </button>
@@ -1007,7 +1183,7 @@ function QuickAddSheetContent({
               type="button"
               tabIndex={isNumpadOpen ? 0 : -1}
               onClick={() => handleKeypadPress("000")}
-              className="h-full min-h-16 sm:min-h-19 rounded-xl bg-muted font-mono font-bold text-base sm:text-lg hover:bg-secondary text-foreground border border-border active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+              className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-base sm:text-lg text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
             >
               .000
             </button>
@@ -1018,7 +1194,7 @@ function QuickAddSheetContent({
                 type="button"
                 tabIndex={isNumpadOpen ? 0 : -1}
                 onClick={() => handleKeypadPress(n)}
-                className="h-full min-h-16 sm:min-h-19 rounded-xl bg-muted font-mono font-bold text-2xl sm:text-3xl hover:bg-secondary text-foreground border border-border active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+                className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-2xl sm:text-3xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
               >
                 {n}
               </button>
@@ -1039,7 +1215,7 @@ function QuickAddSheetContent({
               type="button"
               tabIndex={isNumpadOpen ? 0 : -1}
               onClick={() => handleKeypadPress("00")}
-              className="h-full min-h-16 sm:min-h-19 rounded-xl bg-muted font-mono font-bold text-lg sm:text-xl hover:bg-secondary text-foreground border border-border active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+              className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-lg sm:text-xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
             >
               00
             </button>
@@ -1047,7 +1223,7 @@ function QuickAddSheetContent({
               type="button"
               tabIndex={isNumpadOpen ? 0 : -1}
               onClick={() => handleKeypadPress("0")}
-              className="h-full min-h-16 sm:min-h-19 rounded-xl bg-muted font-mono font-bold text-2xl sm:text-3xl hover:bg-secondary text-foreground border border-border active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+              className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-2xl sm:text-3xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
             >
               0
             </button>
@@ -1061,7 +1237,7 @@ function QuickAddSheetContent({
               triggerHaptic();
               setIsNumpadOpen(false);
             }}
-            className="w-full min-h-14 rounded-xl bg-primary text-primary-foreground font-bold text-sm sm:text-base flex items-center justify-center gap-1.5 hover:bg-primary-hover active:scale-95 shadow-md transition-all cursor-pointer select-none"
+            className="w-full min-h-14 rounded-xl gloss-strong font-bold text-sm sm:text-base flex items-center justify-center gap-1.5 hover:brightness-105 active:scale-95 shadow-md transition-all cursor-pointer select-none"
           >
             <Check className="w-5 h-5 stroke-3" />
             <span>{t.quickAdd.done}</span>
@@ -1102,7 +1278,7 @@ function QuickAddSheetContent({
               placeholder={t.quickAdd.selectAccount}
               searchPlaceholder={t.quickAdd.searchAccount}
               emptyText={t.quickAdd.noAccountFound}
-              triggerClassName="py-2.5 rounded-xl bg-surface-subtle"
+              triggerClassName="py-2.5 rounded-xl"
             />
           </div>
 
@@ -1124,7 +1300,7 @@ function QuickAddSheetContent({
               placeholder={t.quickAdd.selectCategory}
               searchPlaceholder={t.quickAdd.searchCategory}
               emptyText={t.quickAdd.noCategoryFound}
-              triggerClassName="py-2.5 rounded-xl bg-surface-subtle"
+              triggerClassName="py-2.5 rounded-xl"
             />
           </div>
 
@@ -1136,10 +1312,10 @@ function QuickAddSheetContent({
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t.quickAdd.notePlaceholder}
               className={cn(
-                "w-full px-3 py-2 rounded-xl bg-surface border text-xs font-medium text-foreground placeholder:text-foreground-muted focus:outline-none focus:border-border-strong transition-all",
+                "w-full px-3 py-2 rounded-xl glass text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:!border-border-strong transition-all",
                 highlightScan
-                  ? "border-info/70 ring-2 ring-info/30"
-                  : "border-border",
+                  ? "!border-info/70 ring-2 ring-info/30"
+                  : "",
               )}
             />
 
@@ -1161,8 +1337,8 @@ function QuickAddSheetContent({
                 className={cn(
                   "py-1.5 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
                   showItemsBreakdown
-                    ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                    : "bg-surface-subtle text-foreground-secondary hover:text-foreground border-border",
+                    ? "gloss-strong shadow-xs"
+                    : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
                 )}
               >
                 <ListPlus className="w-3 h-3 shrink-0" />
@@ -1181,8 +1357,8 @@ function QuickAddSheetContent({
                 className={cn(
                   "py-1.5 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
                   showFreeMemo
-                    ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                    : "bg-surface-subtle text-foreground-secondary hover:text-foreground border-border",
+                    ? "gloss-strong shadow-xs"
+                    : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
                 )}
               >
                 <AlignLeft className="w-3 h-3 shrink-0" />
@@ -1196,8 +1372,8 @@ function QuickAddSheetContent({
                 className={cn(
                   "py-1.5 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
                   showTags
-                    ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                    : "bg-surface-subtle text-foreground-secondary hover:text-foreground border-border",
+                    ? "gloss-strong shadow-xs"
+                    : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
                 )}
               >
                 <Hash className="w-3 h-3 shrink-0" />
@@ -1213,7 +1389,7 @@ function QuickAddSheetContent({
 
           {/* 6.5 Expandable Tags (#tags) Drawer */}
           {showTags && (
-            <div className="p-3 rounded-xl bg-surface-subtle border border-border flex flex-col gap-2 animate-in fade-in duration-150">
+            <div className="p-3 rounded-xl glass flex flex-col gap-2 animate-in fade-in duration-150">
               <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {t.transactions.tagLabel}
               </span>
@@ -1236,7 +1412,7 @@ function QuickAddSheetContent({
 
           {/* 7. Expandable Sub-items Breakdown Drawer */}
           {showItemsBreakdown && (
-            <div className="p-3 rounded-xl bg-surface-subtle border border-border flex flex-col gap-2">
+            <div className="p-3 rounded-xl glass flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary truncate">
                   {t.quickAdd.itemizedBreakdownTitle}
@@ -1244,7 +1420,7 @@ function QuickAddSheetContent({
                 <button
                   type="button"
                   onClick={handleAddItem}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface border border-border text-[11px] font-bold text-foreground hover:bg-muted active:scale-95 transition-all cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg glass text-[11px] font-bold text-foreground hover:glass-strong active:scale-95 transition-all cursor-pointer shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{t.quickAdd.addItem}</span>
@@ -1252,7 +1428,7 @@ function QuickAddSheetContent({
               </div>
 
               {items.length === 0 ? (
-                <div className="text-center py-3 text-xs text-foreground-muted">
+                <div className="text-center py-3 text-xs text-foreground-secondary">
                   {t.quickAdd.emptyItems}
                 </div>
               ) : (
@@ -1265,13 +1441,23 @@ function QuickAddSheetContent({
                       {/* Row 1: Name + Total */}
                       <div className="flex items-center justify-between gap-2">
                         <input
+                          ref={(el) => {
+                            itemNameRefs.current[idx] = el;
+                          }}
                           type="text"
                           placeholder={`Item ${idx + 1}`}
                           value={item.name}
                           onChange={(e) =>
                             handleUpdateItem(idx, "name", e.target.value)
                           }
-                          className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-muted focus:outline-none"
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleAddItem();
+                            }
+                          }}
+                          enterKeyHint="next"
+                          className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none"
                         />
                         <div className="w-28 shrink-0">
                           <NumberInput
@@ -1346,7 +1532,7 @@ function QuickAddSheetContent({
                         </button>
 
                         {/* Multiply + unit price */}
-                        <span className="text-xs text-foreground-muted">×</span>
+                        <span className="text-xs text-foreground-secondary">×</span>
                         <div className="flex-1 min-w-0">
                           <NumberInput
                             value={item.price}
@@ -1363,18 +1549,116 @@ function QuickAddSheetContent({
                           />
                         </div>
 
+                        {/* Diskon per item */}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleDiscount(idx)}
+                          title={t.quickAdd.discountTitle}
+                          aria-label={t.quickAdd.discountTitle}
+                          className={cn(
+                            "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all cursor-pointer active:scale-95",
+                            hasItemDiscount(item)
+                              ? "gloss-strong"
+                              : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
+                          )}
+                        >
+                          <Percent className="w-3.5 h-3.5" />
+                        </button>
+
                         {/* Trash */}
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
-                          className="p-1 text-foreground-muted hover:text-destructive active:scale-90 transition-all cursor-pointer shrink-0"
+                          className="p-1 text-foreground-secondary hover:text-destructive active:scale-90 transition-all cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
+                      {/* Panel diskon — hasilnya ditulis ke `subtotal` */}
+                      {openDiscountIndex === idx && (
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-lg glass px-2 py-1.5">
+                          <div className="flex rounded-md border border-border p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDiscountModeChange("%")}
+                              className={cn(
+                                "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                                discountMode === "%"
+                                  ? "gloss-strong"
+                                  : "text-foreground-secondary",
+                              )}
+                            >
+                              %
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDiscountModeChange("amount")}
+                              className={cn(
+                                "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                                discountMode === "amount"
+                                  ? "gloss-strong"
+                                  : "text-foreground-secondary",
+                              )}
+                            >
+                              {t.quickAdd.discountNominal}
+                            </button>
+                          </div>
+
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            step="any"
+                            value={discountValue}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setDiscountValue(next);
+                              applyDiscountValue(idx, discountMode, next);
+                            }}
+                            placeholder="0"
+                            aria-label={t.quickAdd.discount}
+                            className="w-14 bg-transparent text-xs text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+
+                          <span className="text-[10px] text-foreground-secondary">
+                            {t.quickAdd.discountPreview}
+                          </span>
+                          <span className="font-mono text-[11px] font-bold text-foreground">
+                            {formatCurrency(
+                              getDiscountedTotal(
+                                item,
+                                discountMode,
+                                discountValue,
+                              ),
+                              currentCurrency,
+                            )}
+                          </span>
+
+                          {discountValue.trim() !== "" &&
+                            getDiscountedTotal(
+                              item,
+                              discountMode,
+                              discountValue,
+                            ) <= 0 && (
+                              <span className="text-[10px] text-foreground-secondary">
+                                {t.quickAdd.discountZeroHint}
+                              </span>
+                            )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleClearDiscount(idx)}
+                            className="ml-auto px-2 py-0.5 rounded-md text-[10px] glass text-foreground-secondary hover:text-foreground hover:glass-strong cursor-pointer"
+                          >
+                            {t.quickAdd.discountClear}
+                          </button>
+                        </div>
+                      )}
+
                       {/* Row 3: Split/patungan controls (optional) */}
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="grid grid-cols-[auto_1fr_auto] items-center gap-1.5 pt-1">
+                        <div className="flex min-w-0 items-center gap-1.5">
                         <span className="text-[10px] text-foreground-secondary shrink-0">
                           {language === "id" ? "Dibagi ke" : "Split with"}
                         </span>
@@ -1404,8 +1688,17 @@ function QuickAddSheetContent({
                         <span className="text-[10px] text-foreground-secondary shrink-0">
                           {language === "id" ? "orang" : "people"}
                         </span>
+                        </div>
 
-                        <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
+                        {/* Pemisah di tengah: kolom 1fr mengisi sisa ruang */}
+                        <div className="flex min-w-0 items-center justify-center">
+                          <span
+                            className="h-4 w-px shrink-0 bg-border-strong"
+                            aria-hidden="true"
+                          />
+                        </div>
+
+                        <div className="flex min-w-0 items-center justify-end gap-1.5">
                           <span className="text-[10px] text-foreground-secondary shrink-0">
                             {t.quickAdd.myPortionTotalLabel}:
                           </span>
@@ -1487,7 +1780,7 @@ function QuickAddSheetContent({
                         setAmountStr(String(Math.round(myPortionTotal)));
                         setError(null);
                       }}
-                      className="w-full py-1.5 px-2 rounded-lg bg-surface border border-dashed border-border-strong hover:border-foreground text-[11px] font-medium text-foreground-secondary flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="w-full py-1.5 px-2 rounded-lg glass border-dashed border-border-strong hover:glass-strong text-[11px] font-medium text-foreground-secondary flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Check className="w-3 h-3 text-success" />
                       <span>
@@ -1505,13 +1798,13 @@ function QuickAddSheetContent({
 
           {/* 8. Expandable Free Text Memo Drawer */}
           {showFreeMemo && (
-            <div className="p-3 rounded-xl bg-surface-subtle border border-border">
+            <div className="p-3 rounded-xl glass">
               <textarea
                 rows={2}
                 value={freeTextMemo}
                 onChange={(e) => setFreeTextMemo(e.target.value)}
                 placeholder={t.quickAdd.memoPlaceholder}
-                className="w-full p-2 rounded-lg bg-surface border border-border text-xs text-foreground placeholder:text-foreground-muted focus:outline-none"
+                className="w-full p-2 rounded-lg glass text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none"
               />
             </div>
           )}
@@ -1528,7 +1821,7 @@ function QuickAddSheetContent({
               type="button"
               onClick={onClose}
               disabled={isLoading}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-foreground-secondary hover:text-foreground bg-muted hover:bg-secondary border border-border active:scale-95 transition-all cursor-pointer"
+              className="px-4 py-2 rounded-xl text-xs font-bold text-foreground-secondary hover:text-foreground glass hover:glass-strong active:scale-95 transition-all cursor-pointer"
             >
               {t.common.cancel}
             </button>
@@ -1537,7 +1830,7 @@ function QuickAddSheetContent({
               type="button"
               onClick={handleSave}
               disabled={numericAmount <= 0 || isLoading}
-              className="flex-1 py-2.5 h-auto font-bold text-xs rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover active:scale-95 shadow-sm"
+              className="flex-1 py-2.5 h-auto font-bold text-xs rounded-xl active:scale-95 shadow-sm"
             >
               {isLoading ? (
                 <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
@@ -1584,11 +1877,11 @@ function QuickAddSheetContent({
                   }}
                   closeLabel={t.common.close}
                 />
-                <div className="absolute inset-x-0 bottom-0 z-90 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-black/85 via-black/50 to-transparent">
-                  <p className="text-sm font-semibold text-white text-center">
+                <div className="absolute inset-x-0 bottom-0 z-90 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-camera-scrim/85 via-camera-scrim/50 to-transparent">
+                  <p className="text-sm font-semibold text-camera-ink text-center">
                     {t.quickAdd.scanPreviewTitle}
                   </p>
-                  <p className="text-[11px] text-white/70 text-center mt-0.5 mb-3">
+                  <p className="text-[11px] text-camera-ink text-center mt-0.5 mb-3">
                     {t.quickAdd.scanPreviewHint}
                   </p>
                   <div className="flex items-center gap-2">
@@ -1598,14 +1891,14 @@ function QuickAddSheetContent({
                         clearScanPreview();
                         setCameraError(null);
                       }}
-                      className="h-12 flex-1 rounded-xl border border-white/50 text-white text-xs font-semibold bg-black/25 active:scale-[0.98] transition-transform"
+                      className="h-12 flex-1 rounded-xl border border-camera-ink/50 text-camera-ink text-xs font-semibold bg-camera-scrim/25 active:scale-[0.98] transition-transform"
                     >
                       {t.quickAdd.retakePhoto}
                     </button>
                     <button
                       type="button"
                       onClick={() => void runReceiptScan()}
-                      className="h-12 flex-2 rounded-xl bg-white text-black text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+                      className="h-12 flex-2 rounded-xl bg-camera-ink text-camera-void text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
                     >
                       <ScanLine className="w-4 h-4" />
                       {t.quickAdd.useThisPhoto}

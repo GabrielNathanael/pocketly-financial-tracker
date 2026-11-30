@@ -71,10 +71,10 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
       </Link>
 
       {/* Account Info Card */}
-      <div className="p-4 sm:p-6 rounded-xl bg-surface border border-border flex flex-col gap-4 shadow-2xs">
+      <div className="glass-strong p-4 sm:p-6 rounded-xl flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
+            <div className="glass-soft w-11 h-11 sm:w-12 sm:h-12 rounded-xl text-foreground flex items-center justify-center shrink-0">
               <DynamicIcon name={account.icon || 'Wallet'} className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div className="flex flex-col min-w-0">
@@ -113,7 +113,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
         </div>
 
         <div className="pt-3 border-t border-border">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted block">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary block">
             {t.accounts.settledBalance}
           </span>
           <span className="text-2xl sm:text-3xl font-mono font-bold text-foreground tracking-tight tnum">
@@ -145,7 +145,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
         </div>
 
         {mutations.length === 0 ? (
-          <div className="p-8 text-center bg-surface border border-border rounded-xl text-foreground-muted text-xs">
+          <div className="glass p-8 text-center rounded-xl text-foreground-secondary text-xs">
             {t.accounts.historyEmpty}
           </div>
         ) : (
@@ -158,10 +158,10 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
               
               const content = (
                 <div
-                  className="flex items-center justify-between p-3 sm:p-3.5 rounded-xl bg-surface border border-border hover:border-border-strong transition-all shadow-2xs group cursor-pointer"
+                  className="glass flex items-center justify-between p-3 sm:p-3.5 rounded-xl transition-all group cursor-pointer hover:outline-1 hover:outline-border-strong"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <div className="glass-soft w-8 h-8 rounded-lg text-foreground flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                       {m.type === 'transfer_out' ? (
                         <ArrowDownRight className="w-4 h-4 text-destructive" />
                       ) : m.type === 'transfer_in' ? (
@@ -228,7 +228,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
 
             {/* Pagination Controls (server-side) */}
             {totalPages > 1 && (
-              <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border text-xs">
+              <div className="glass pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl text-xs">
                 <span className="text-foreground-secondary font-medium text-center sm:text-left">
                   {t.common.showing} <span className="font-bold text-foreground">{mutations.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1} - {(page - 1) * PAGE_SIZE + mutations.length}</span> / {totalMutations}
                 </span>

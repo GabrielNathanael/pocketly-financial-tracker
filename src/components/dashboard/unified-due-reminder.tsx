@@ -133,24 +133,24 @@ export function UnifiedDueReminder({
 
   if (items.length === 0) {
     return (
-      <div className="p-3.5 rounded-2xl bg-success-muted border border-success flex items-center justify-between gap-3 text-xs text-success">
+      <div className="p-3.5 rounded-2xl glass flex items-center justify-between gap-3 text-xs text-success">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-xl bg-surface text-success flex items-center justify-center shrink-0 border border-border">
+          <div className="w-7 h-7 rounded-xl glass-soft text-success flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-4 h-4" />
           </div>
           <span className="font-medium">{t.dueCenter.allClear}</span>
         </div>
-        <Sparkles className="w-4 h-4 text-success shrink-0 opacity-75 hidden sm:block" />
+        <Sparkles className="w-4 h-4 text-success shrink-0 hidden sm:block" />
       </div>
     )
   }
 
   return (
-    <div className="rounded-2xl bg-surface border border-border shadow-xs overflow-hidden">
+    <div className="rounded-2xl glass overflow-hidden">
       {/* Header Bar */}
       <div
         onClick={() => setIsExpanded(!isExpanded)}
-        className="p-3.5 sm:p-4 flex items-center justify-between gap-3 cursor-pointer hover:bg-surface-subtle transition-colors"
+        className="p-3.5 sm:p-4 flex items-center justify-between gap-3 cursor-pointer hover:glass-strong transition-all"
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-warning-muted text-warning flex items-center justify-center shrink-0">
@@ -169,18 +169,18 @@ export function UnifiedDueReminder({
         {/* Right side: Badges & Chevron Toggle */}
         <div className="flex items-center gap-2 shrink-0">
           {urgentCount > 0 && (
-            <span className="whitespace-nowrap px-2.5 py-1 rounded-full bg-destructive text-foreground-inverse text-[10px] font-bold animate-pulse leading-none flex items-center gap-1 shadow-2xs">
-              <span className="w-1.5 h-1.5 rounded-full bg-foreground-inverse animate-ping" />
+            <span className="whitespace-nowrap px-2.5 py-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold animate-pulse leading-none flex items-center gap-1 shadow-2xs">
+              <span className="w-1.5 h-1.5 rounded-full bg-destructive-foreground animate-ping" />
               {urgentCount} {t.dashboard.urgentBadge}
             </span>
           )}
           {urgentCount === 0 && soonCount > 0 && (
-            <span className="whitespace-nowrap px-2.5 py-1 rounded-full bg-warning text-foreground-inverse text-[10px] font-bold leading-none flex items-center shadow-2xs">
+            <span className="whitespace-nowrap px-2.5 py-1 rounded-full bg-warning text-warning-foreground text-[10px] font-bold leading-none flex items-center shadow-2xs">
               {soonCount} {t.dashboard.dueSoonBadge}
             </span>
           )}
 
-          <div className="p-1 rounded-lg text-foreground-muted hover:text-foreground">
+          <div className="p-1 rounded-lg text-foreground hover:text-foreground">
             {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </div>
         </div>
@@ -198,17 +198,17 @@ export function UnifiedDueReminder({
                 <div
                   key={item.id}
                   className={cn(
-                    'p-3 rounded-xl border flex flex-col justify-between gap-3 transition-all',
+                    'p-3 rounded-xl glass flex flex-col justify-between gap-3 transition-all',
                     isOverdue || isToday
-                      ? 'bg-destructive-muted border-destructive'
+                      ? 'outline outline-1 outline-destructive'
                       : item.daysDiff <= 7
-                        ? 'bg-warning-muted border-warning'
-                        : 'bg-surface-subtle border-border'
+                        ? 'outline outline-1 outline-warning'
+                        : ''
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-surface border border-border flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-lg glass-soft flex items-center justify-center shrink-0">
                         {item.source === 'recurring' && <Repeat className="w-4 h-4 text-info" />}
                         {item.source === 'debt' && <Scale className="w-4 h-4 text-warning" />}
                         {item.source === 'goal' && <Target className="w-4 h-4 text-success" />}
@@ -230,10 +230,10 @@ export function UnifiedDueReminder({
                         isOverdue
                           ? 'bg-destructive-muted text-destructive'
                           : isToday
-                            ? 'bg-destructive text-foreground-inverse animate-pulse'
+                            ? 'bg-destructive text-destructive-foreground animate-pulse'
                             : item.daysDiff <= 7
                               ? 'bg-warning-muted text-warning'
-                              : 'bg-surface-muted text-foreground-secondary'
+                              : 'glass-soft text-foreground-secondary'
                       )}
                     >
                       {isOverdue && <AlertTriangle className="w-3 h-3 shrink-0" />}
@@ -247,7 +247,7 @@ export function UnifiedDueReminder({
 
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-border">
                     <div>
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-muted block">
+                      <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary block">
                         {item.source === 'goal' ? 'Sisa Target' : 'Nominal'}
                       </span>
                       <span className="text-xs font-mono font-bold text-foreground tnum">
@@ -257,7 +257,7 @@ export function UnifiedDueReminder({
 
                     <Link
                       href={item.link}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface border border-border text-[11px] font-bold text-foreground hover:bg-surface-inverse hover:text-foreground-inverse transition-all cursor-pointer shadow-2xs"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg gloss-strong hover:opacity-90 text-[11px] font-bold transition-all cursor-pointer shadow-2xs"
                     >
                       <span>{item.ctaText}</span>
                       <ArrowRight className="w-3 h-3" />

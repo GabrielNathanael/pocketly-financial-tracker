@@ -153,8 +153,8 @@ export function NumberInput({
       className="max-w-lg"
     >
       <div className="flex flex-col gap-3">
-        <div className="rounded-xl border border-border bg-surface p-4">
-          <div className="overflow-x-auto whitespace-nowrap text-right text-xs font-mono font-semibold tracking-wide text-muted-foreground no-scrollbar">
+        <div className="glass rounded-xl p-4">
+          <div className="overflow-x-auto whitespace-nowrap text-right text-xs font-mono font-semibold tracking-wide text-foreground-secondary no-scrollbar">
             {formattedValue}
           </div>
           <div className="flex items-baseline gap-2 pt-1 text-4xl sm:text-5xl">
@@ -171,10 +171,8 @@ export function NumberInput({
       <>
         <div
           className={cn(
-            "relative overflow-hidden rounded-xl border bg-surface shadow-2xs transition-all",
-            isOpen
-              ? "border-border-strong ring-2 ring-ring/10"
-              : "border-border",
+            "relative overflow-hidden rounded-xl glass transition-all hover:glass-strong",
+            isOpen ? "!border-border-strong ring-2 ring-ring/10" : "",
             className,
           )}
         >
@@ -183,15 +181,15 @@ export function NumberInput({
             disabled={disabled}
             data-required={required || undefined}
             onClick={() => setOpen(!isOpen)}
-            className="group w-full cursor-pointer p-4 text-left transition-all hover:bg-canvas dark:hover:bg-surface-subtle"
+            className="group w-full cursor-pointer p-4 text-left transition-all focus:outline-none"
           >
             <div className="flex items-center justify-between pr-8">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {label}
               </span>
-              <Calculator className="h-4 w-4 text-foreground-muted group-hover:text-info" />
+              <Calculator className="h-4 w-4 text-foreground-secondary group-hover:text-info" />
             </div>
-            <div className="mt-1 overflow-x-auto whitespace-nowrap text-right text-xs font-mono font-semibold tracking-wide text-muted-foreground no-scrollbar">
+            <div className="mt-1 overflow-x-auto whitespace-nowrap text-right text-xs font-mono font-semibold tracking-wide text-foreground-secondary no-scrollbar">
               {formattedValue}
             </div>
             <div className="flex items-baseline gap-2 pt-1 text-4xl">{display}</div>
@@ -216,11 +214,10 @@ export function NumberInput({
         autoFocus={autoFocus}
         onClick={() => setOpen(!isOpen)}
         className={cn(
-          "flex w-full items-center justify-between rounded-lg border border-border bg-canvas dark:bg-surface-subtle text-left text-sm text-foreground transition-colors",
+          "flex w-full items-center justify-between rounded-lg text-left text-sm text-foreground transition-colors focus:outline-none",
+          !bare && "glass",
           compact ? "min-h-8 px-2 py-1.5" : "min-h-10 px-3.5 py-2.5",
-          isOpen
-            ? "border-border-strong ring-1 ring-ring/10"
-            : "",
+          isOpen ? "border-border-strong ring-1 ring-ring/10" : "",
           error && "border-destructive",
           bare &&
             "justify-end border-0 bg-transparent p-0 min-h-0 ring-0 hover:bg-transparent dark:bg-transparent dark:border-0",
@@ -228,7 +225,7 @@ export function NumberInput({
       >
         <span className={cn("flex min-w-0 flex-1 items-baseline gap-2 text-base", bare && "justify-end")}>
           {leftIcon}
-          <span className={cn("flex min-w-0 flex-1 items-baseline gap-2 truncate", !value && "text-foreground-muted", compact ? "text-sm" : "text-base", bare && "justify-end text-right")}>
+          <span className={cn("flex min-w-0 flex-1 items-baseline gap-2 truncate", !value && "text-foreground-secondary", compact ? "text-sm" : "text-base", bare && "justify-end text-right")}>
             {display}
           </span>
         </span>

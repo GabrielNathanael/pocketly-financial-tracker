@@ -320,7 +320,7 @@ export function BottomNav({
   return (
     <>
       {/* 1. Mobile Bottom Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-surface border-t border-border pb-safe md:hidden print:hidden">
+      <nav className="fixed bottom-0 left-0 right-0 z-40 glass-strong pb-safe md:hidden print:hidden">
         <div className="flex items-center justify-around h-14 px-1">
           {mobileNavItems.map((item, idx) => {
             if (item.isAction) {
@@ -328,7 +328,7 @@ export function BottomNav({
                 <button
                   key={idx}
                   onClick={item.onClick}
-                  className="flex flex-col items-center justify-center -mt-5 bg-primary text-primary-foreground w-12 h-12 rounded-full shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                  className="flex flex-col items-center justify-center -mt-5 gloss-strong w-12 h-12 rounded-full shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
                   aria-label={item.label}
                 >
                   <item.icon className="w-5 h-5 stroke-[2.5]" />
@@ -345,7 +345,7 @@ export function BottomNav({
                     "flex flex-col items-center justify-center flex-1 py-1 text-[10px] font-semibold transition-colors cursor-pointer",
                     item.isActive
                       ? "text-foreground"
-                      : "text-foreground-muted hover:text-foreground",
+                      : "text-foreground-secondary hover:text-foreground",
                   )}
                 >
                   <item.icon className="w-4 h-4 mb-0.5" />
@@ -362,7 +362,7 @@ export function BottomNav({
                   "flex flex-col items-center justify-center flex-1 py-1 text-[10px] font-semibold transition-colors cursor-pointer",
                   item.isActive
                     ? "text-foreground"
-                    : "text-foreground-muted hover:text-foreground",
+                    : "text-foreground-secondary hover:text-foreground",
                 )}
               >
                 <item.icon className="w-4 h-4 mb-0.5" />
@@ -374,23 +374,23 @@ export function BottomNav({
       </nav>
 
       {/* 2. Modern Desktop Fixed Sidebar */}
-      <aside className="hidden md:flex flex-col fixed left-0 top-0 bottom-0 w-64 bg-surface border-r border-border z-40 select-none print:hidden">
+      <aside className="hidden md:flex flex-col fixed left-0 top-0 bottom-0 w-64 glass-strong z-40 select-none print:hidden">
         {/* Brand Header */}
         <div className="p-4 flex items-center justify-between border-b border-border">
           <Link href="/dashboard" className="flex items-center gap-2.5 group">
             <Image
-              src="/logo.png"
+              src="/favicon/android-chrome-512x512.png"
               alt="Pocketly"
               width={28}
               height={28}
-              className="w-7 h-7 object-contain group-hover:scale-105 transition-transform"
+              className="w-7 h-7 object-contain"
               priority
             />
             <div className="flex flex-col">
               <span className="font-extrabold text-base tracking-tight text-foreground leading-tight">
                 Pocketly
               </span>
-              <span className="text-[10px] font-mono text-foreground-muted leading-none">
+              <span className="text-[10px] font-mono text-foreground-secondary leading-none">
                 Financial Tracker
               </span>
             </div>
@@ -403,7 +403,7 @@ export function BottomNav({
           <button
             type="button"
             onClick={() => setIsQuickAddOpen(true)}
-            className="w-full h-9 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+            className="w-full h-9 rounded-xl gloss-strong text-xs font-bold transition-all hover:brightness-105 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer shadow-xs"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>{t.nav.quickLog}</span>
@@ -413,13 +413,13 @@ export function BottomNav({
           <button
             type="button"
             onClick={() => setIsSearchOpen(true)}
-            className="w-full h-8 px-3 rounded-lg text-xs text-foreground-secondary hover:text-foreground bg-surface-subtle hover:bg-muted border border-border transition-colors flex items-center justify-between cursor-pointer"
+            className="w-full h-8 px-3 rounded-lg text-xs text-foreground-secondary hover:text-foreground glass hover:glass-strong transition-colors flex items-center justify-between cursor-pointer"
           >
             <div className="flex items-center gap-2">
-              <Search className="w-3.5 h-3.5 text-foreground-muted" />
+              <Search className="w-3.5 h-3.5 text-foreground-secondary" />
               <span className="font-medium">{t.common.search}</span>
             </div>
-            <kbd className="text-[10px] font-mono px-1 py-0.2 rounded bg-surface text-foreground-secondary border border-border">
+            <kbd className="text-[10px] font-mono px-1 py-0.2 rounded glass text-foreground-secondary">
               ⌘K
             </kbd>
           </button>
@@ -429,7 +429,7 @@ export function BottomNav({
         <div className="flex-1 px-3 py-2 overflow-y-auto no-scrollbar flex flex-col gap-4">
           {sidebarGroups.map((group, gIdx) => (
             <div key={gIdx} className="flex flex-col gap-1">
-              <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-foreground-muted">
+              <span className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {group.title}
               </span>
               <div className="flex flex-col gap-0.5">
@@ -438,10 +438,10 @@ export function BottomNav({
                     key={idx}
                     href={item.href}
                     className={cn(
-                      "px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-all cursor-pointer",
+                      "px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer",
                       item.isActive
-                        ? "bg-primary text-primary-foreground shadow-2xs font-bold"
-                        : "text-foreground-secondary hover:bg-muted hover:text-foreground",
+                        ? "gloss-strong font-bold"
+                        : "text-foreground-secondary hover:glass-soft hover:text-foreground",
                     )}
                   >
                     <item.icon className="w-4 h-4 shrink-0" />
@@ -454,7 +454,7 @@ export function BottomNav({
         </div>
 
         {/* Footer: Privacy, Theme & Logout */}
-        <div className="p-3 border-t border-border flex flex-col gap-2 bg-surface-subtle/50">
+        <div className="p-3 glass flex flex-col gap-2">
           <div className="flex items-center justify-between gap-1">
             <PrivacyToggle />
             <ThemeToggle />
@@ -479,14 +479,14 @@ export function BottomNav({
             className="fixed inset-0 bg-overlay"
             onClick={() => setIsMoreMenuOpen(false)}
           />
-          <div className="relative w-full bg-surface rounded-t-xl border-t border-border p-5 z-10 max-h-[85vh] overflow-y-auto">
+          <div className="relative w-full glass-strong rounded-t-xl p-5 z-10 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-sm uppercase tracking-wider text-foreground">
                 {t.nav.more}
               </h3>
               <button
                 onClick={() => setIsMoreMenuOpen(false)}
-                className="p-1 text-foreground-muted hover:text-foreground rounded-md cursor-pointer"
+                className="p-1 text-foreground-secondary hover:text-foreground rounded-md cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -498,7 +498,7 @@ export function BottomNav({
                 setIsMoreMenuOpen(false);
                 setIsSearchOpen(true);
               }}
-              className="w-full flex items-center justify-between p-3 rounded-lg bg-surface-subtle hover:bg-muted transition-colors border border-border mb-3 text-left cursor-pointer"
+              className="w-full flex items-center justify-between p-3 rounded-lg glass hover:glass-strong transition-colors mb-3 text-left cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <Search className="w-4 h-4 text-foreground-secondary" />
@@ -506,7 +506,7 @@ export function BottomNav({
                   {t.nav.globalSearch}
                 </span>
               </div>
-              <span className="text-[10px] font-mono text-foreground-muted">
+              <span className="text-[10px] font-mono text-foreground-secondary">
                 Ctrl+K
               </span>
             </button>
@@ -517,9 +517,9 @@ export function BottomNav({
                   key={link.href}
                   href={link.href}
                   onClick={() => setIsMoreMenuOpen(false)}
-                  className="flex items-center gap-3 p-3 rounded-lg bg-surface-subtle hover:bg-muted transition-colors border border-border"
+                  className="flex items-center gap-3 p-3 rounded-lg glass hover:glass-strong transition-colors"
                 >
-                  <div className="w-8 h-8 rounded-md bg-surface text-foreground border border-border flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-md glass text-foreground flex items-center justify-center shrink-0">
                     <link.icon className="w-4 h-4" />
                   </div>
                   <div className="flex flex-col min-w-0">

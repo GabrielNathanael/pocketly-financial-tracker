@@ -10,13 +10,13 @@ interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
 export function Card({ className, variant = 'default', children, ...props }: CardProps) {
   const variants = {
     default:
-      'bg-surface border border-border shadow-none rounded-xl',
+      'glass rounded-xl',
     flat:
-      'bg-canvas border border-border rounded-xl',
+      'glass rounded-xl',
     contrast:
       'bg-surface-inverse text-foreground-inverse border border-border-inverse rounded-xl',
     inset:
-      'bg-surface-subtle border border-transparent rounded-lg',
+      'glass-soft rounded-lg',
   }
 
   return (

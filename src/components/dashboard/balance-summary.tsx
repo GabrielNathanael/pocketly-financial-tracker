@@ -52,7 +52,7 @@ export function BalanceSummary({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="p-5 sm:p-6 rounded-xl bg-surface border border-border flex flex-col gap-4 shadow-2xs">
+      <div className="p-5 sm:p-6 rounded-xl glass-strong flex flex-col gap-4">
         {/* Header row */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -84,7 +84,7 @@ export function BalanceSummary({
             {formattedTotal}
           </h2>
           {displayCurrency !== 'IDR' && (
-            <span className="text-xs font-mono text-foreground-muted tnum">
+            <span className="text-xs font-mono text-foreground-secondary tnum">
               ≈ {maskCurrency(formatCurrency(totalBalanceIdr, 'IDR'), isPrivate)}
             </span>
           )}
@@ -95,7 +95,7 @@ export function BalanceSummary({
           {/* Income this month */}
           <div className="flex flex-col gap-1 min-w-0">
             <div className="flex items-center gap-1 text-[11px] font-medium text-foreground-secondary">
-              <div className="w-4 h-4 rounded-full bg-success-muted flex items-center justify-center text-success shrink-0">
+              <div className="w-4 h-4 rounded-full bg-chart-1/20 flex items-center justify-center text-chart-1 shrink-0">
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </div>
               <span className="truncate">{t.dashboard.incomeMonth}</span>
@@ -108,7 +108,7 @@ export function BalanceSummary({
           {/* Expense this month */}
           <div className="flex flex-col gap-1 min-w-0">
             <div className="flex items-center gap-1 text-[11px] font-medium text-foreground-secondary">
-              <div className="w-4 h-4 rounded-full bg-destructive-muted flex items-center justify-center text-destructive shrink-0">
+              <div className="w-4 h-4 rounded-full bg-chart-2/20 flex items-center justify-center text-chart-2 shrink-0">
                 <ArrowDownRight className="w-3.5 h-3.5" />
               </div>
               <span className="truncate">{t.dashboard.expenseMonth}</span>
