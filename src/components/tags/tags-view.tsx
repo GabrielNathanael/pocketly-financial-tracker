@@ -5,6 +5,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import type { Account, Category, TagRule } from "@/types/database";
 import type { TagAnalytics, TagStat } from "@/actions/tag-analytics";
+import type { ForexRatesMap } from "@/lib/utils/currency";
 import { TagAnalyticsPanel } from "@/components/tags/tag-analytics-panel";
 import { TagRulesManager } from "@/components/tags/tag-rules-manager";
 import { TagManagePanel } from "@/components/tags/tag-manage-panel";
@@ -18,6 +19,7 @@ interface Props {
   categories: Category[];
   accounts: Account[];
   initialAnalytics: TagAnalytics | null;
+  rates: ForexRatesMap;
 }
 
 export function TagsView({
@@ -27,6 +29,7 @@ export function TagsView({
   categories,
   accounts,
   initialAnalytics,
+  rates,
 }: Props) {
   const { t } = useLanguage();
   const [tab, setTab] = useState<Tab>("analytics");
@@ -63,7 +66,7 @@ export function TagsView({
       </div>
 
       {tab === "analytics" && (
-        <TagAnalyticsPanel stats={stats} initialAnalytics={initialAnalytics} />
+        <TagAnalyticsPanel stats={stats} initialAnalytics={initialAnalytics} rates={rates} />
       )}
       {tab === "rules" && (
         <TagRulesManager

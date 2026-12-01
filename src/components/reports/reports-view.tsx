@@ -131,11 +131,16 @@ export function ReportsView({
     end: format(endOfMonth(new Date()), "yyyy-MM-dd"),
   });
   const [excludedCategoryIds, setExcludedCategoryIds] = useState<string[]>([]);
+  const [excludedTags, setExcludedTags] = useState<string[]>([]);
+  const [excludedTransactionIds, setExcludedTransactionIds] = useState<string[]>([]);
   const [isExcludeSheetOpen, setIsExcludeSheetOpen] = useState<boolean>(false);
   const [sheetCategoryType, setSheetCategoryType] = useState<
     "expense" | "income"
   >("expense");
   const [categorySearchQuery, setCategorySearchQuery] = useState<string>("");
+  const [tagSearchQuery, setTagSearchQuery] = useState<string>("");
+  const [txSearchQuery, setTxSearchQuery] = useState<string>("");
+  const [excludeSection, setExcludeSection] = useState<"categories" | "tags" | "transactions">("categories");
   const [insightSlideIdx, setInsightSlideIdx] = useState(0);
   const INSIGHTS_PER_SLIDE = 4;
 
@@ -289,13 +294,19 @@ export function ReportsView({
     );
   };
 
-  // Helper to identify if transaction belongs to an excluded category
+  // Helper to identify if transaction is temporarily excluded from report calculations
   const isExcludedTx = useCallback(
-    (tx: { category_id?: string | null }) => {
+    (tx: { id?: string; category_id?: string | null; description?: string | null; tags?: string[] | null }) => {
       const catId = tx.category_id || "uncategorized";
-      return excludedCategoryIds.includes(catId);
+      if (excludedCategoryIds.includes(catId)) return true;
+      if (tx.id && excludedTransactionIds.includes(tx.id)) return true;
+      if (excludedTags.length > 0) {
+        const txTags = buildTransactionTags(tx.description, tx.tags ?? []);
+        if (txTags.some((tag) => excludedTags.includes(tag))) return true;
+      }
+      return false;
     },
-    [excludedCategoryIds],
+    [excludedCategoryIds, excludedTransactionIds, excludedTags],
   );
 
   // Aggregate Current Period Totals Normalized to Display Currency
@@ -566,36 +577,31 @@ export function ReportsView({
   const {
     totalExcludedExpense,
     totalExcludedIncome,
-    excludedExpenseCount,
-    excludedIncomeCount,
     excludedCategoryNames,
+    excludedTagNames,
+    excludedTxCount,
   } = useMemo(() => {
     let expSum = 0;
     let incSum = 0;
-    const expCats = new Set<string>();
-    const incCats = new Set<string>();
     const catNames: string[] = [];
+    const excludedTxIdsSet = new Set(excludedTransactionIds);
 
     currentPeriodTx.forEach((tx) => {
       if (isSavingsTransfer(tx)) return;
+      if (!isExcludedTx(tx)) return;
+      const val = convertAmount(
+        tx.amount,
+        tx.currency || tx.account?.currency || "IDR",
+        displayCurrency,
+        rates,
+      );
+      if (tx.type === "expense") expSum += val;
+      else incSum += val;
+
       const catId = tx.category_id || "uncategorized";
       if (excludedCategoryIds.includes(catId)) {
-        const val = convertAmount(
-          tx.amount,
-          tx.currency || tx.account?.currency || "IDR",
-          displayCurrency,
-          rates,
-        );
         const name = tx.category?.name || t.reports.uncategorized;
         if (!catNames.includes(name)) catNames.push(name);
-
-        if (tx.type === "expense") {
-          expSum += val;
-          expCats.add(catId);
-        } else {
-          incSum += val;
-          incCats.add(catId);
-        }
       }
     });
 
@@ -605,25 +611,30 @@ export function ReportsView({
         if (!catNames.includes(name)) catNames.push(name);
       } else {
         const found = categories.find((c) => c.id === id);
-        if (found && !catNames.includes(found.name)) {
-          catNames.push(found.name);
-        }
+        if (found && !catNames.includes(found.name)) catNames.push(found.name);
       }
     });
+
+    const excludedTxCountInPeriod = currentPeriodTx.filter(
+      (tx) => !isSavingsTransfer(tx) && tx.id && excludedTxIdsSet.has(tx.id) && isExcludedTx(tx),
+    ).length;
 
     return {
       totalExcludedExpense: expSum,
       totalExcludedIncome: incSum,
-      excludedExpenseCount: expCats.size,
-      excludedIncomeCount: incCats.size,
       excludedCategoryNames: catNames,
+      excludedTagNames: excludedTags,
+      excludedTxCount: excludedTxCountInPeriod,
     };
   }, [
     currentPeriodTx,
     excludedCategoryIds,
+    excludedTags,
+    excludedTransactionIds,
     displayCurrency,
     rates,
     categories,
+    isExcludedTx,
     t.reports.uncategorized,
   ]);
 
@@ -637,16 +648,53 @@ export function ReportsView({
     return list.filter((item) => item.name.toLowerCase().includes(q));
   }, [sheetCategoryType, rawCategorySummary, categorySearchQuery]);
 
+  const filteredSheetTags = useMemo(() => {
+    if (!tagSearchQuery.trim()) return availableTags;
+    const q = tagSearchQuery.toLowerCase();
+    return availableTags.filter((tag) => tag.toLowerCase().includes(q));
+  }, [availableTags, tagSearchQuery]);
+
+  const filteredSheetTransactions = useMemo(() => {
+    const base = currentPeriodTx.filter((tx) => !isSavingsTransfer(tx));
+    if (!txSearchQuery.trim()) return base.slice(0, 80);
+    const q = txSearchQuery.toLowerCase();
+    return base
+      .filter((tx) => {
+        const desc = getCleanDescription(tx.description) || tx.category?.name || "";
+        return desc.toLowerCase().includes(q) || (tx.id || "").toLowerCase().includes(q);
+      })
+      .slice(0, 80);
+  }, [currentPeriodTx, txSearchQuery]);
+
   const toggleExcludeCategory = (catId: string) => {
     setExcludedCategoryIds((prev) =>
-      prev.includes(catId)
-        ? prev.filter((id) => id !== catId)
-        : [...prev, catId],
+      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId],
     );
     if (selectedCategoryFilter === catId) {
       setSelectedCategoryFilter(null);
     }
   };
+
+  const toggleExcludeTag = (tag: string) => {
+    setExcludedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+    );
+  };
+
+  const toggleExcludeTransaction = (txId: string) => {
+    setExcludedTransactionIds((prev) =>
+      prev.includes(txId) ? prev.filter((id) => id !== txId) : [...prev, txId],
+    );
+  };
+
+  const clearAllExclusions = () => {
+    setExcludedCategoryIds([]);
+    setExcludedTags([]);
+    setExcludedTransactionIds([]);
+  };
+
+  const totalExclusionCount =
+    excludedCategoryIds.length + excludedTags.length + excludedTransactionIds.length;
 
   // Account Breakdown Aggregation
   const accountBreakdown = useMemo(() => {
@@ -1722,17 +1770,17 @@ export function ReportsView({
                 className={cn(
                   "h-10 px-3 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors",
                   availableTags.length === 0 ? "w-full sm:w-auto" : "",
-                  excludedCategoryIds.length > 0
-                    ? "bg-warning-muted border-warning/40 text-warning font-bold"
+                  totalExclusionCount > 0
+                    ? "glass border border-border-strong text-foreground font-bold"
                     : "glass-soft text-foreground",
                 )}
-                title={t.reports.excludeCategoriesTitle}
+                title={t.reports.exclude}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 <span>{t.reports.exclude}</span>
-                {excludedCategoryIds.length > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-warning text-warning-foreground font-bold">
-                    {excludedCategoryIds.length}
+                {totalExclusionCount > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground font-bold">
+                    {totalExclusionCount}
                   </span>
                 )}
               </Button>
@@ -1775,27 +1823,27 @@ export function ReportsView({
             </div>
           )}
 
-          {/* Active Category Exclusion Warning Banner */}
-          {excludedCategoryIds.length > 0 && (
-            <div className="p-3.5 rounded-xl bg-warning-muted/80 border border-warning/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          {/* Active Exclusion Banner */}
+          {totalExclusionCount > 0 && (
+            <div className="p-4 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="flex items-start sm:items-center gap-2.5 text-foreground min-w-0">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-warning mt-0.5 sm:mt-0" />
-                <div className="truncate">
-                  <span className="font-bold">
-                    {excludedCategoryIds.length} {t.reports.categoriesExcluded}
-                  </span>
-                  <span className="mx-1.5 opacity-60">•</span>
-                  <span className="text-[11px] text-warning">
-                    {categoryTab === "expense"
-                      ? `${t.reports.hiddenExpense}: ${maskCurrency(formatCurrency(totalExcludedExpense, displayCurrency), isPrivate)}`
-                      : `${t.reports.hiddenIncome}: ${maskCurrency(formatCurrency(totalExcludedIncome, displayCurrency), isPrivate)}`}
-                  </span>
-                  {excludedCategoryNames.length > 0 && (
-                    <span className="hidden md:inline text-[11px] text-warning/80 ml-1.5 truncate">
-                      ({excludedCategoryNames.slice(0, 3).join(", ")}
-                      {excludedCategoryNames.length > 3 ? "..." : ""})
+                <SlidersHorizontal className="w-4 h-4 shrink-0 text-foreground-secondary mt-0.5 sm:mt-0" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-bold">{totalExclusionCount} {t.reports.excludedItems}</span>
+                    <span className="text-[11px] text-foreground-secondary">
+                      {categoryTab === "expense"
+                        ? `${t.reports.hiddenExpense}: ${maskCurrency(formatCurrency(totalExcludedExpense, displayCurrency), isPrivate)}`
+                        : `${t.reports.hiddenIncome}: ${maskCurrency(formatCurrency(totalExcludedIncome, displayCurrency), isPrivate)}`}
                     </span>
-                  )}
+                  </div>
+                  <div className="text-[11px] text-foreground-secondary truncate">
+                    {[
+                      excludedCategoryIds.length > 0 ? `${excludedCategoryIds.length} ${t.reports.categoriesExcluded}` : null,
+                      excludedTags.length > 0 ? `${excludedTags.length} ${t.reports.tagsExcluded}` : null,
+                      excludedTransactionIds.length > 0 ? `${excludedTransactionIds.length} ${t.reports.transactionsExcluded}` : null,
+                    ].filter(Boolean).join(" · ")}
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
@@ -1805,14 +1853,14 @@ export function ReportsView({
                     setSheetCategoryType(categoryTab);
                     setIsExcludeSheetOpen(true);
                   }}
-                  className="text-xs font-semibold text-warning underline hover:opacity-80 cursor-pointer"
+                  className="text-xs font-semibold text-foreground underline hover:opacity-80 cursor-pointer"
                 >
                   {t.reports.adjust}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setExcludedCategoryIds([])}
-                  className="text-xs font-bold px-2.5 py-1 rounded-lg bg-warning/20 text-foreground hover:bg-warning/30 cursor-pointer transition-colors"
+                  onClick={clearAllExclusions}
+                  className="text-xs font-bold px-2.5 py-1 rounded-lg glass-soft border border-border text-foreground hover:bg-surface-strong cursor-pointer transition-colors"
                 >
                   {t.reports.resetAll}
                 </button>
@@ -2578,7 +2626,7 @@ export function ReportsView({
                     setSheetCategoryType(categoryTab);
                     setIsExcludeSheetOpen(true);
                   }}
-                  className="text-warning font-bold hover:underline cursor-pointer"
+                  className="text-foreground-secondary font-bold hover:underline cursor-pointer"
                 >
                   {t.common.actions}
                 </button>
@@ -2642,20 +2690,17 @@ export function ReportsView({
                         </span>
                       </div>
                     </div>
-                    <span
-                      className={cn(
-                        "font-bold font-mono shrink-0 tnum",
-                        categoryTab === "income"
-                          ? "text-success"
-                          : "text-destructive",
-                      )}
-                    >
-                      {categoryTab === "income" ? "+" : "-"}
-                      {maskCurrency(
-                        formatCurrency(tx.convertedAmount, displayCurrency),
-                        isPrivate,
-                      )}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={cn(
+                          "font-bold font-mono tnum",
+                          categoryTab === "income" ? "text-success" : "text-destructive",
+                        )}
+                      >
+                        {categoryTab === "income" ? "+" : "-"}
+                        {maskCurrency(formatCurrency(tx.convertedAmount, displayCurrency), isPrivate)}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -2764,19 +2809,18 @@ export function ReportsView({
                         </div>
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <span className="text-xs font-bold font-mono text-destructive tnum">
-                          -
-                          {maskCurrency(
-                            formatCurrency(tx.convertedAmount, displayCurrency),
-                            isPrivate,
-                          )}
-                        </span>
-                        {tx.currency && tx.currency !== displayCurrency && (
-                          <span className="text-[10px] font-mono text-foreground-secondary block">
-                            ({formatCurrency(tx.amount, tx.currency)})
+                      <div className="flex items-start gap-2 shrink-0">
+                        <div className="text-right">
+                          <span className="text-xs font-bold font-mono text-destructive tnum">
+                            -
+                            {maskCurrency(formatCurrency(tx.convertedAmount, displayCurrency), isPrivate)}
                           </span>
-                        )}
+                          {tx.currency && tx.currency !== displayCurrency && (
+                            <span className="text-[10px] font-mono text-foreground-secondary block">
+                              ({formatCurrency(tx.amount, tx.currency)})
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -2960,202 +3004,145 @@ export function ReportsView({
         topExpenses={topExpenses}
         excludedCategoryIds={excludedCategoryIds}
         excludedCategoryNames={excludedCategoryNames}
+        excludedTagNames={excludedTagNames}
+        excludedTransactionCount={excludedTxCount}
       />
-      {/* Exclude Categories Bottom Sheet / Modal (Responsive Mobile Drawer & Desktop Dialog) */}
+      {/* Exclude Bottom Sheet / Modal */}
       <BottomSheet
         isOpen={isExcludeSheetOpen}
         onClose={() => {
           setIsExcludeSheetOpen(false);
           setCategorySearchQuery("");
+          setTagSearchQuery("");
+          setTxSearchQuery("");
         }}
-        title={t.reports.excludeCategoriesTitle}
+        title={t.reports.exclude}
       >
         <div className="flex flex-col gap-3">
-          <p className="text-xs text-foreground-secondary leading-relaxed">
-            {t.reports.excludeCategoriesDesc}
-          </p>
-
-          {/* Type Switcher (Pengeluaran / Pemasukan) */}
           <div className="glass-soft flex items-center p-1 rounded-xl w-full">
-            <button
-              type="button"
-              onClick={() => setSheetCategoryType("expense")}
-              className={cn(
-                "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
-                sheetCategoryType === "expense"
-                  ? "glass text-destructive"
-                  : "text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              <span>{t.reports.expenses}</span>
-              {excludedExpenseCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-destructive text-destructive-foreground">
-                  {excludedExpenseCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSheetCategoryType("income")}
-              className={cn(
-                "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
-                sheetCategoryType === "income"
-                  ? "glass text-success"
-                  : "text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              <span>{t.reports.income}</span>
-              {excludedIncomeCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-success text-success-foreground">
-                  {excludedIncomeCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {/* Search Box */}
-          <div className="relative">
-            <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-            <input
-              type="text"
-              placeholder={t.reports.searchCategoryPlaceholder}
-              value={categorySearchQuery}
-              onChange={(e) => setCategorySearchQuery(e.target.value)}
-              className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary"
-            />
-            {categorySearchQuery && (
+            {([
+              ["categories", t.reports.excludedSectionCategories, excludedCategoryIds.length],
+              ["tags", t.reports.excludedSectionTags, excludedTags.length],
+              ["transactions", t.reports.excludedSectionTransactions, excludedTransactionIds.length],
+            ] as const).map(([key, label, count]) => (
               <button
+                key={key}
                 type="button"
-                onClick={() => setCategorySearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"
+                onClick={() => setExcludeSection(key)}
+                className={cn(
+                  "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
+                  excludeSection === key ? "glass text-foreground" : "text-foreground-secondary hover:text-foreground",
+                )}
               >
-                <X className="w-3 h-3" />
+                <span>{label}</span>
+                {count > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground">{count}</span>
+                )}
               </button>
-            )}
+            ))}
           </div>
 
-          {/* List Meta & Quick Action */}
-          <div className="flex items-center justify-between text-[11px] text-foreground-secondary px-0.5 pt-1">
-            <span>
-              {filteredSheetCategories.length} {t.reports.activeCategories}
-            </span>
-            {excludedCategoryIds.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setExcludedCategoryIds([])}
-                className="text-warning font-bold hover:underline cursor-pointer flex items-center gap-1"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>{t.reports.resetAll}</span>
-              </button>
-            )}
-          </div>
-
-          {/* Scrollable Categories List */}
-          <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
-            {filteredSheetCategories.length === 0 ? (
-              <div className="py-8 text-center text-xs text-foreground-secondary">
-                {t.reports.noDataDesc}
+          {excludeSection === "categories" && (
+            <>
+              <p className="text-xs text-foreground-secondary leading-relaxed">{t.reports.excludeCategoriesDesc}</p>
+              <div className="glass-soft flex items-center p-1 rounded-xl w-full">
+                <button type="button" onClick={() => setSheetCategoryType("expense")} className={cn("flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer", sheetCategoryType === "expense" ? "glass text-destructive" : "text-foreground-secondary hover:text-foreground")}>{t.reports.expenses}</button>
+                <button type="button" onClick={() => setSheetCategoryType("income")} className={cn("flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer", sheetCategoryType === "income" ? "glass text-success" : "text-foreground-secondary hover:text-foreground")}>{t.reports.income}</button>
               </div>
-            ) : (
-              filteredSheetCategories.map((cat) => {
-                const isExcluded = excludedCategoryIds.includes(cat.id);
-                return (
-                  <div
-                    key={cat.id}
-                    onClick={() => toggleExcludeCategory(cat.id)}
-                    className={cn(
-                      "flex items-center justify-between p-2.5 rounded-xl transition-all cursor-pointer select-none",
-                      isExcluded
-                        ? "border border-destructive/30 bg-destructive-muted/70"
-                        : "glass-soft hover:text-foreground",
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {/* Checkbox */}
-                      <div
-                        className={cn(
-                          "w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0",
-                          isExcluded
-                            ? "bg-destructive border-destructive text-destructive-foreground"
-                            : "border-border bg-transparent",
-                        )}
-                      >
-                        {isExcluded && <Check className="w-3 h-3 stroke-3" />}
+              <div className="relative">
+                <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
+                <input type="text" placeholder={t.reports.searchCategoryPlaceholder} value={categorySearchQuery} onChange={(e) => setCategorySearchQuery(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
+                {categorySearchQuery && <button type="button" onClick={() => setCategorySearchQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
+              </div>
+              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
+                {filteredSheetCategories.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noDataDesc}</div>
+                ) : filteredSheetCategories.map((cat) => {
+                  const isExcluded = excludedCategoryIds.includes(cat.id);
+                  return (
+                    <div key={cat.id} onClick={() => toggleExcludeCategory(cat.id)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-all cursor-pointer select-none", isExcluded ? "border border-destructive/30 bg-destructive-muted/70" : "glass-soft hover:text-foreground")}>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
+                        <div className="glass-soft w-7 h-7 rounded-lg flex items-center justify-center shrink-0"><DynamicIcon name={cat.category?.icon || (sheetCategoryType === "income" ? "TrendingUp" : "Tag")} className="w-3.5 h-3.5 text-foreground" /></div>
+                        <div className="flex flex-col min-w-0">
+                          <span className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>{cat.name}</span>
+                          <span className="text-[10px] text-foreground-secondary font-mono">{cat.count} {t.reports.transactionCount}</span>
+                        </div>
                       </div>
-
-                      {/* Icon */}
-                      <div className="glass-soft w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
-                        <DynamicIcon
-                          name={
-                            cat.category?.icon ||
-                            (sheetCategoryType === "income"
-                              ? "TrendingUp"
-                              : "Tag")
-                          }
-                          className="w-3.5 h-3.5 text-foreground"
-                        />
-                      </div>
-
-                      {/* Name & Count */}
-                      <div className="flex flex-col min-w-0">
-                        <span
-                          className={cn(
-                            "text-xs font-bold truncate",
-                            isExcluded
-                              ? "line-through text-foreground-secondary"
-                              : "text-foreground",
-                          )}
-                        >
-                          {cat.name}
-                        </span>
-                        <span className="text-[10px] text-foreground-secondary font-mono">
-                          {cat.count} {t.reports.transactionCount}
-                        </span>
-                      </div>
+                      <span className={cn("text-xs font-bold font-mono tnum shrink-0 pl-2", isExcluded ? "text-destructive" : "text-foreground")}>{maskCurrency(formatCurrency(cat.total, displayCurrency), isPrivate)}</span>
                     </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
-                    {/* Amount & Status Badge */}
-                    <div className="flex flex-col items-end shrink-0 pl-2">
-                      <span
-                        className={cn(
-                          "text-xs font-bold font-mono tnum",
-                          isExcluded
-                            ? "text-destructive"
-                            : "text-foreground",
-                        )}
-                      >
-                        {maskCurrency(
-                          formatCurrency(cat.total, displayCurrency),
-                          isPrivate,
-                        )}
-                      </span>
-                      {isExcluded && (
-                        <span className="text-[9px] font-bold text-destructive uppercase tracking-wider">
-                          {t.reports.excluded}
-                        </span>
-                      )}
+          {excludeSection === "tags" && (
+            <>
+              <div className="relative">
+                <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
+                <input type="text" placeholder={t.reports.searchTagPlaceholder} value={tagSearchQuery} onChange={(e) => setTagSearchQuery(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
+                {tagSearchQuery && <button type="button" onClick={() => setTagSearchQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
+              </div>
+              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
+                {filteredSheetTags.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noDataDesc}</div>
+                ) : filteredSheetTags.map((tag) => {
+                  const isExcluded = excludedTags.includes(tag);
+                  return (
+                    <div key={tag} onClick={() => toggleExcludeTag(tag)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-all cursor-pointer select-none", isExcluded ? "border border-destructive/30 bg-destructive-muted/70" : "glass-soft hover:text-foreground")}>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
+                        <span className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>#{tag}</span>
+                      </div>
+                      {isExcluded && <span className="text-[9px] font-bold text-destructive uppercase tracking-wider">{t.reports.excluded}</span>}
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {excludeSection === "transactions" && (
+            <>
+              <p className="text-xs text-foreground-secondary leading-relaxed">{t.reports.excludedTransactionsHint}</p>
+              <div className="relative">
+                <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
+                <input type="text" placeholder={t.reports.searchTransactionPlaceholder} value={txSearchQuery} onChange={(e) => setTxSearchQuery(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
+                {txSearchQuery && <button type="button" onClick={() => setTxSearchQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
+              </div>
+              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
+                {filteredSheetTransactions.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noTransactions}</div>
+                ) : filteredSheetTransactions.map((tx) => {
+                  const isExcluded = excludedTransactionIds.includes(tx.id);
+                  const desc = getCleanDescription(tx.description) || tx.category?.name || t.common.custom;
+                  const converted = convertAmount(tx.amount, tx.currency || tx.account?.currency || "IDR", displayCurrency, rates);
+                  return (
+                    <div key={tx.id} onClick={() => toggleExcludeTransaction(tx.id)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-all cursor-pointer select-none gap-2", isExcluded ? "border border-destructive/30 bg-destructive-muted/70" : "glass-soft hover:text-foreground")}>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
+                        <div className="min-w-0">
+                          <p className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>{desc}</p>
+                          <p className="text-[10px] text-foreground-secondary font-mono truncate">{format(parseISO(tx.transaction_date), "dd MMM yyyy", { locale: dateFnsLocale })} • {tx.category?.name || t.reports.uncategorized}</p>
+                        </div>
+                      </div>
+                      <span className={cn("text-xs font-bold font-mono tnum shrink-0", tx.type === "expense" ? "text-destructive" : "text-success")}>{tx.type === "expense" ? "-" : "+"}{maskCurrency(formatCurrency(converted, displayCurrency), isPrivate)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          <div className="pt-2 mt-1 border-t border-border flex gap-2">
+            {totalExclusionCount > 0 && (
+              <Button type="button" variant="outline" onClick={clearAllExclusions} className="py-2.5 px-3 rounded-xl font-bold text-xs cursor-pointer">
+                <RotateCcw className="w-3.5 h-3.5" />
+              </Button>
             )}
-          </div>
-
-          {/* Sticky Bottom Apply Button */}
-          <div className="pt-2 mt-1 border-t border-border">
-            <Button
-              type="button"
-              onClick={() => {
-                setIsExcludeSheetOpen(false);
-                setCategorySearchQuery("");
-              }}
-              className="w-full py-2.5 rounded-xl font-bold text-xs bg-primary text-primary-foreground cursor-pointer"
-            >
-              {t.reports.applyFilter.replace(
-                "{count}",
-                String(excludedCategoryIds.length),
-              )}
+            <Button type="button" onClick={() => { setIsExcludeSheetOpen(false); setCategorySearchQuery(""); setTagSearchQuery(""); setTxSearchQuery(""); }} className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-primary text-primary-foreground cursor-pointer">
+              {t.reports.applyFilter.replace("{count}", String(totalExclusionCount))}
             </Button>
           </div>
         </div>

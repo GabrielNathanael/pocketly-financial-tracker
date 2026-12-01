@@ -29,21 +29,24 @@ export interface TagMonthPoint {
   currency: string;
 }
 
+export interface TagAnalyticsTransaction {
+  id: string;
+  date: string;
+  description: string;
+  amount: number;
+  currency: string;
+  type: "income" | "expense";
+  categoryName: string;
+}
+
 export interface TagAnalytics {
   tag: string;
   count: number;
   totalsByCurrency: Record<string, TagCurrencyTotals>;
   byCategory: TagCategorySlice[];
   byMonth: TagMonthPoint[];
-  recent: Array<{
-    id: string;
-    date: string;
-    description: string;
-    amount: number;
-    currency: string;
-    type: "income" | "expense";
-    categoryName: string;
-  }>;
+  recent: TagAnalyticsTransaction[];
+  transactions: TagAnalyticsTransaction[];
 }
 
 interface AnalyticsRow {
@@ -168,6 +171,16 @@ export async function getTagAnalytics(rawTag: string): Promise<TagAnalytics | nu
     else point.expense += amount;
   }
 
+  const transactions = matched.map((row) => ({
+    id: row.id,
+    date: row.transaction_date,
+    description: row.description ?? "",
+    amount: Number(row.amount) || 0,
+    currency: row.currency,
+    type: row.type as "income" | "expense",
+    categoryName: categoryName(row),
+  }));
+
   return {
     tag,
     count: matched.length,
@@ -178,14 +191,7 @@ export async function getTagAnalytics(rawTag: string): Promise<TagAnalytics | nu
       return bTotal - aTotal;
     }),
     byMonth: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
-    recent: matched.slice(0, 20).map((row) => ({
-      id: row.id,
-      date: row.transaction_date,
-      description: row.description ?? "",
-      amount: Number(row.amount) || 0,
-      currency: row.currency,
-      type: row.type as "income" | "expense",
-      categoryName: categoryName(row),
-    })),
+    recent: transactions.slice(0, 20),
+    transactions,
   };
 }

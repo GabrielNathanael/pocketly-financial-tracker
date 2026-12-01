@@ -54,6 +54,8 @@ interface ReportsPrintViewProps {
   topExpenses: TopExpense[];
   excludedCategoryIds: string[];
   excludedCategoryNames: string[];
+  excludedTagNames?: string[];
+  excludedTransactionCount?: number;
 }
 
 export function ReportsPrintView({
@@ -82,8 +84,20 @@ export function ReportsPrintView({
   topExpenses,
   excludedCategoryIds,
   excludedCategoryNames,
+  excludedTagNames = [],
+  excludedTransactionCount = 0,
 }: ReportsPrintViewProps) {
   const { t, language } = useLanguage();
+  const exclusionParts: string[] = [];
+  if (excludedCategoryIds.length > 0) {
+    exclusionParts.push(`${excludedCategoryIds.length} ${t.reports.categoriesExcluded}${excludedCategoryNames.length > 0 ? ` (${excludedCategoryNames.join(", ")})` : ""}`);
+  }
+  if (excludedTagNames.length > 0) {
+    exclusionParts.push(`${excludedTagNames.length} ${t.reports.tagsExcluded} (${excludedTagNames.map((tag) => `#${tag}`).join(", ")})`);
+  }
+  if (excludedTransactionCount > 0) {
+    exclusionParts.push(`${excludedTransactionCount} ${t.reports.transactionsExcluded}`);
+  }
 
   return (
     <div className="hidden print:block print-only w-full">
@@ -175,12 +189,10 @@ export function ReportsPrintView({
               </td>
               <td>{t.reports.calculatedForDays.replace("{days}", String(elapsedDays))}</td>
             </tr>
-            {excludedCategoryIds.length > 0 && (
+            {exclusionParts.length > 0 && (
               <tr className="bg-surface-subtle">
                 <td colSpan={3} className="text-foreground-secondary text-[11px] italic">
-                  {t.reports.noteExcluded
-                    .replace("{count}", String(excludedCategoryIds.length))
-                    .replace("{categories}", excludedCategoryNames.join(", "))}
+                  * {exclusionParts.join(" · ")}
                 </td>
               </tr>
             )}

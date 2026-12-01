@@ -1387,29 +1387,6 @@ function QuickAddSheetContent({
             </div>
           </div>
 
-          {/* 6.5 Expandable Tags (#tags) Drawer */}
-          {showTags && (
-            <div className="p-3 rounded-xl glass flex flex-col gap-2 animate-in fade-in duration-150">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                {t.transactions.tagLabel}
-              </span>
-              <TagInput
-                value={tags}
-                onChange={setTags}
-                suggestions={tagSuggestions}
-                inputValue={tagInput}
-                onInputChange={setTagInput}
-                placeholder={
-                  tags.length === 0
-                    ? t.transactions.tagPlaceholder
-                    : t.common.moreTagsPlaceholder
-                }
-                suggestionsLabel={t.tags.manageSearch}
-                removeLabel={(tag) => `Hapus ${tag}`}
-              />
-            </div>
-          )}
-
           {/* 7. Expandable Sub-items Breakdown Drawer */}
           {showItemsBreakdown && (
             <div className="p-3 rounded-xl glass flex flex-col gap-2">
@@ -1805,6 +1782,29 @@ function QuickAddSheetContent({
                 onChange={(e) => setFreeTextMemo(e.target.value)}
                 placeholder={t.quickAdd.memoPlaceholder}
                 className="w-full p-2 rounded-lg glass text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none"
+              />
+            </div>
+          )}
+
+          {/* 6.5 Expandable Tags (#tags) Drawer */}
+          {showTags && (
+            <div className="p-3 rounded-xl glass flex flex-col gap-2 animate-in fade-in duration-150">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.transactions.tagLabel}
+              </span>
+              <TagInput
+                value={tags}
+                onChange={setTags}
+                suggestions={tagSuggestions}
+                inputValue={tagInput}
+                onInputChange={setTagInput}
+                placeholder={
+                  tags.length === 0
+                    ? t.transactions.tagPlaceholder
+                    : t.common.moreTagsPlaceholder
+                }
+                suggestionsLabel={t.tags.manageSearch}
+                removeLabel={(tag) => `Hapus ${tag}`}
               />
             </div>
           )}

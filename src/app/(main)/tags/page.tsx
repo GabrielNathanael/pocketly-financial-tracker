@@ -4,6 +4,7 @@ import { getCategories } from "@/actions/categories";
 import { getAllUserTags } from "@/actions/transactions";
 import { getTagAnalytics, getTagStats } from "@/actions/tag-analytics";
 import { getTagRules } from "@/actions/tag-rules";
+import { getLatestForexRates } from "@/actions/exchange-rate";
 
 export const dynamic = "force-dynamic";
 
@@ -14,12 +15,13 @@ export default async function TagsPage({
 }) {
   const { tag } = await searchParams;
 
-  const [rules, stats, allTags, categories, accounts] = await Promise.all([
+  const [rules, stats, allTags, categories, accounts, rates] = await Promise.all([
     getTagRules(),
     getTagStats(),
     getAllUserTags(),
     getCategories(),
     getAccounts(),
+    getLatestForexRates(),
   ]);
 
   // Tanpa ?tag, langsung tampilkan tag paling sering dipakai.
@@ -35,6 +37,7 @@ export default async function TagsPage({
       categories={categories}
       accounts={accounts}
       initialAnalytics={analytics}
+      rates={rates}
     />
   );
 }

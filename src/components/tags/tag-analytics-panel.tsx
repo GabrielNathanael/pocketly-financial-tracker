@@ -1,24 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Hash } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Hash, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import type { TagStat } from "@/actions/tag-analytics";
 import { getTagAnalytics, type TagAnalytics } from "@/actions/tag-analytics";
-import { formatCurrency } from "@/lib/utils/currency";
+import { convertAmount, formatCurrency, type ForexRatesMap } from "@/lib/utils/currency";
+import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
 import { getCleanDescription } from "@/lib/utils/description";
 import { formatDate } from "@/lib/utils/date";
+import { cn } from "@/lib/utils/cn";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 
 interface Props {
   stats: TagStat[];
   initialAnalytics: TagAnalytics | null;
+  rates: ForexRatesMap;
 }
 
-export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
+export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
   const { t, language } = useLanguage();
   const monthFormatter = new Intl.DateTimeFormat(language === "id" ? "id-ID" : "en-US", {
     month: "short",
@@ -32,9 +36,23 @@ export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
   const [selected, setSelected] = useState(initialAnalytics?.tag ?? "all");
   const [analytics, setAnalytics] = useState<TagAnalytics | null>(initialAnalytics);
   const [isLoading, setIsLoading] = useState(false);
+  const [excludedCategoryNames, setExcludedCategoryNames] = useState<string[]>([]);
+  const [excludedTransactionIds, setExcludedTransactionIds] = useState<string[]>([]);
+  const [isExclusionSheetOpen, setIsExclusionSheetOpen] = useState(false);
+  const [excludeSection, setExcludeSection] = useState<"categories" | "transactions">("categories");
+  const [categorySearch, setCategorySearch] = useState("");
+  const [txSearch, setTxSearch] = useState("");
+
+  const resetExclusions = () => {
+    setExcludedCategoryNames([]);
+    setExcludedTransactionIds([]);
+    setCategorySearch("");
+    setTxSearch("");
+  };
 
   const handleSelect = async (value: string) => {
     setSelected(value);
+    resetExclusions();
     if (value === "all") {
       setAnalytics(null);
       return;
@@ -45,15 +63,71 @@ export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
     setAnalytics(result);
   };
 
-  const maxCategoryTotal = analytics
-    ? Math.max(
-        1,
-        ...analytics.byCategory.map((slice) =>
-          Object.values(slice.totalsByCurrency).reduce((sum, n) => sum + n, 0),
-        ),
-      )
-    : 1;
-  const currencyCount = analytics ? Object.keys(analytics.totalsByCurrency).length : 0;
+  const filtered = useMemo(() => {
+    if (!analytics) return null;
+    const excludedCatSet = new Set(excludedCategoryNames);
+    const excludedTxSet = new Set(excludedTransactionIds);
+    const txs = analytics.transactions.filter(
+      (tx) => !excludedCatSet.has(tx.categoryName) && !excludedTxSet.has(tx.id),
+    );
+
+    const totalsByCurrency: Record<string, { income: number; expense: number }> = {};
+    const categoryMap = new Map<string, { categoryName: string; count: number; totalsByCurrency: Record<string, number> }>();
+    const monthMap = new Map<string, { month: string; income: number; expense: number; currency: string }>();
+
+    for (const tx of txs) {
+      if (!totalsByCurrency[tx.currency]) totalsByCurrency[tx.currency] = { income: 0, expense: 0 };
+      if (tx.type === "income") totalsByCurrency[tx.currency].income += tx.amount;
+      else totalsByCurrency[tx.currency].expense += tx.amount;
+
+      if (!categoryMap.has(tx.categoryName)) {
+        categoryMap.set(tx.categoryName, { categoryName: tx.categoryName, count: 0, totalsByCurrency: {} });
+      }
+      const slice = categoryMap.get(tx.categoryName)!;
+      slice.count += 1;
+      slice.totalsByCurrency[tx.currency] = (slice.totalsByCurrency[tx.currency] ?? 0) + tx.amount;
+
+      const month = tx.date.substring(0, 7);
+      const monthKey = `${month}|${tx.currency}`;
+      if (!monthMap.has(monthKey)) monthMap.set(monthKey, { month, income: 0, expense: 0, currency: tx.currency });
+      const point = monthMap.get(monthKey)!;
+      if (tx.type === "income") point.income += tx.amount;
+      else point.expense += tx.amount;
+    }
+
+    return {
+      count: txs.length,
+      totalsByCurrency,
+      byCategory: Array.from(categoryMap.values()).sort((a, b) => {
+        const aTotal = Object.values(a.totalsByCurrency).reduce((s, n) => s + n, 0);
+        const bTotal = Object.values(b.totalsByCurrency).reduce((s, n) => s + n, 0);
+        return bTotal - aTotal;
+      }),
+      byMonth: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
+      recent: txs.slice(0, 20),
+    };
+  }, [analytics, excludedCategoryNames, excludedTransactionIds]);
+
+  const filteredTransactions = useMemo(() => {
+    if (!analytics) return [];
+    const q = txSearch.trim().toLowerCase();
+    return analytics.transactions.filter((tx) => {
+      if (!q) return true;
+      const desc = getCleanDescription(tx.description) || tx.categoryName;
+      return desc.toLowerCase().includes(q) || tx.categoryName.toLowerCase().includes(q) || tx.currency.toLowerCase().includes(q);
+    });
+  }, [analytics, txSearch]);
+
+  const filteredSheetCategories = useMemo(() => {
+    if (!analytics) return [];
+    const q = categorySearch.trim().toLowerCase();
+    return analytics.byCategory.filter((slice) => !q || slice.categoryName.toLowerCase().includes(q));
+  }, [analytics, categorySearch]);
+
+  const display = filtered ?? analytics;
+  const currencyCount = display ? Object.keys(display.totalsByCurrency).length : 0;
+  const hasExclusions = excludedCategoryNames.length > 0 || excludedTransactionIds.length > 0;
+  const totalExclusionCount = excludedCategoryNames.length + excludedTransactionIds.length;
   const currencyGridClass =
     currencyCount <= 1
       ? "grid-cols-1"
@@ -68,28 +142,55 @@ export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
         <p className="mt-1 text-xs text-foreground-secondary">{t.tags.subtitle}</p>
       </div>
 
-      <SearchableSelect
-        value={selected}
-        onValueChange={handleSelect}
-        options={[
-          { value: "all", label: t.tags.analyticsAllTags },
-          ...stats.map((stat) => ({
-            value: stat.tag,
-            label: `#${stat.tag} · ${stat.count} ${t.tags.analyticsTransactions}`,
-          })),
-        ]}
-        placeholder={t.tags.analyticsSelectTag}
-        searchPlaceholder={t.tags.manageSearch}
-        emptyText={t.tags.manageNoTags}
-      />
+      <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0">
+          <SearchableSelect
+            value={selected}
+            onValueChange={handleSelect}
+            options={[
+              { value: "all", label: t.tags.analyticsAllTags },
+              ...stats.map((stat) => ({
+                value: stat.tag,
+                label: `#${stat.tag} · ${stat.count} ${t.tags.analyticsTransactions}`,
+              })),
+            ]}
+            placeholder={t.tags.analyticsSelectTag}
+            searchPlaceholder={t.tags.manageSearch}
+            emptyText={t.tags.manageNoTags}
+          />
+        </div>
+        {analytics && (
+          <button
+            type="button"
+            onClick={() => setIsExclusionSheetOpen(true)}
+            className={cn(
+              "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-colors",
+              totalExclusionCount > 0
+                ? "glass border border-border-strong text-foreground"
+                : "glass-soft text-foreground-secondary hover:text-foreground",
+            )}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t.tags.analyticsExclude}</span>
+            {totalExclusionCount > 0 && (
+              <span className="rounded-full glass-strong border border-border-strong text-foreground px-1.5 py-0.5 text-[10px] font-mono">
+                {totalExclusionCount}
+              </span>
+            )}
+          </button>
+        )}
+      </div>
 
       {isLoading && (
         <div className="flex flex-col gap-4" aria-busy="true" aria-live="polite">
           <Card className="p-4">
-            <Skeleton className="h-5 w-32 rounded-md glass-strong" />
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-5 w-32 rounded-md glass-strong" />
+              <Skeleton className="h-3 w-24 rounded glass-strong" />
+            </div>
             <Skeleton className="mt-2 h-3 w-56 rounded-md glass-strong" />
-            <div className="mt-4 grid gap-2 grid-cols-1 sm:grid-cols-2">
-              {[1, 2].map((i) => (
+            <div className="mt-3 grid gap-2 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+              {[1, 2, 3].map((i) => (
                 <div key={i} className="glass-soft rounded-xl p-3">
                   <Skeleton className="h-2.5 w-12 rounded glass" />
                   <Skeleton className="mt-2 h-4 w-28 rounded glass" />
@@ -98,14 +199,27 @@ export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
                 </div>
               ))}
             </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Skeleton className="h-8 w-32 rounded-lg glass-strong" />
+              <Skeleton className="h-8 w-28 rounded-lg glass-strong" />
+            </div>
           </Card>
           <Card className="p-4">
             <Skeleton className="h-4 w-40 rounded glass-strong" />
-            <div className="mt-4 flex flex-col gap-3">
+            <div className="mt-3 flex flex-col gap-1">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="flex flex-col gap-1.5">
-                  <Skeleton className="h-3 w-24 rounded glass-strong" />
-                  <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
+                <div key={i} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Skeleton className="h-3 w-24 rounded glass-strong" />
+                    <Skeleton className="h-3.5 w-16 rounded-full glass-strong" />
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex flex-col items-end gap-0.5">
+                      <Skeleton className="h-3 w-20 rounded glass-strong" />
+                      <Skeleton className="h-2.5 w-14 rounded glass-strong" />
+                    </div>
+                    <Skeleton className="h-3.5 w-3.5 rounded glass-strong" />
+                  </div>
                 </div>
               ))}
             </div>
@@ -119,20 +233,47 @@ export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
         </Card>
       )}
 
-      {!isLoading && analytics && (
+      {!isLoading && analytics && display && (
         <>
+          {hasExclusions && (
+            <div className="flex items-center justify-between gap-2 rounded-xl glass p-4 text-xs">
+              <span className="text-foreground-secondary">
+                {t.tags.analyticsExcludedSummary
+                  .replace("{categories}", String(excludedCategoryNames.length))
+                  .replace("{transactions}", String(excludedTransactionIds.length))}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsExclusionSheetOpen(true)}
+                  className="font-semibold text-foreground hover:underline"
+                >
+                  {t.tags.analyticsExclude}
+                </button>
+                <button
+                  type="button"
+                  onClick={resetExclusions}
+                  className="inline-flex items-center gap-1 font-semibold text-foreground-secondary hover:text-foreground"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  {t.tags.analyticsClearExclusions}
+                </button>
+              </div>
+            </div>
+          )}
+
           <Card className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-lg font-bold text-foreground">
                 <Hash className="h-4 w-4 text-primary" />{analytics.tag}
               </div>
               <span className="text-xs font-semibold text-foreground-secondary">
-                {analytics.count} {t.tags.analyticsTransactions}
+                {display.count} / {analytics.count} {t.tags.analyticsTransactions}
               </span>
             </div>
             <p className="mt-1 text-[11px] text-foreground-secondary">{t.tags.analyticsHint}</p>
             <div className={`mt-3 grid gap-2 ${currencyGridClass}`}>
-              {Object.entries(analytics.totalsByCurrency).map(([currency, totals]) => {
+              {Object.entries(display.totalsByCurrency).map(([currency, totals]) => {
                 const net = totals.income - totals.expense;
                 return (
                   <div key={currency} className="glass-soft rounded-xl p-3">
@@ -156,82 +297,63 @@ export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
                 );
               })}
             </div>
-            <Link
-              href={`/transactions?tag=${encodeURIComponent(analytics.tag)}`}
-              className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-primary"
-            >
-              {t.tags.analyticsOpenTransactions}
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                href={`/transactions?tag=${encodeURIComponent(analytics.tag)}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-bold text-foreground transition-colors hover:bg-surface-muted"
+              >
+                {t.tags.analyticsOpenTransactions}
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </Card>
 
           <Card className="p-4">
-            <h3 className="text-sm font-bold text-foreground">
-              {t.tags.analyticsByCategory}
-            </h3>
-            <div className="mt-3 flex flex-col gap-3">
-              {analytics.byCategory.length === 0 && (
+            <h3 className="text-sm font-bold text-foreground">{t.tags.analyticsByCategory}</h3>
+            <div className="mt-3 flex flex-col gap-1">
+              {display.byCategory.length === 0 && (
                 <p className="text-sm text-foreground-secondary">{t.tags.analyticsEmpty}</p>
               )}
-              {analytics.byCategory.map((slice) => {
-                const total = Object.values(slice.totalsByCurrency).reduce(
-                  (sum, n) => sum + n,
-                  0,
-                );
-                return (
-                  <div key={slice.categoryName}>
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-foreground">
-                        {slice.categoryName}
-                      </span>
-                      <span className="text-foreground-secondary">
-                        {Object.entries(slice.totalsByCurrency)
-                          .map(([currency, amount]) =>
-                            formatCurrency(amount, currency, { compact: true }),
-                          )
-                          .join(" · ")}
-                      </span>
-                    </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-muted">
-                      <div
-                        className="h-full rounded-full gloss-strong"
-                        style={{ width: `${Math.max(3, (Math.abs(total) / maxCategoryTotal) * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+              {display.byCategory.map((slice) => (
+                <CategoryBreakdownRow
+                  key={slice.categoryName}
+                  name={slice.categoryName}
+                  totalsByCurrency={slice.totalsByCurrency}
+                  rates={rates}
+                  targetCurrency={DEFAULT_CURRENCY}
+                />
+              ))}
             </div>
           </Card>
 
           <Card className="p-4">
             <h3 className="text-sm font-bold text-foreground">{t.tags.analyticsByMonth}</h3>
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-max text-left text-xs">
                 <thead className="text-foreground-secondary">
                   <tr>
-                    <th className="pb-2">{t.tags.analyticsMonth}</th>
-                    <th className="pb-2">{t.tags.analyticsCurrency}</th>
-                    <th className="pb-2 text-right">{t.tags.analyticsExpense}</th>
-                    <th className="pb-2 text-right">{t.tags.analyticsIncome}</th>
-                    <th className="pb-2 text-right">{t.tags.analyticsNet}</th>
+                    <th className="pb-2 pr-4 whitespace-nowrap">{t.tags.analyticsMonth}</th>
+                    <th className="pb-2 pr-4 whitespace-nowrap">{t.tags.analyticsCurrency}</th>
+                    <th className="pb-2 pr-4 text-right whitespace-nowrap">{t.tags.analyticsExpense}</th>
+                    <th className="pb-2 pr-4 text-right whitespace-nowrap">{t.tags.analyticsIncome}</th>
+                    <th className="pb-2 text-right whitespace-nowrap">{t.tags.analyticsNet}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {analytics.byMonth.map((point) => {
+                  {display.byMonth.map((point) => {
                     const net = point.income - point.expense;
                     return (
                       <tr key={`${point.month}-${point.currency}`} className="border-t border-border">
-                        <td className="py-2 font-semibold">{formatMonth(point.month)}</td>
-                        <td className="py-2 text-foreground-secondary">{point.currency}</td>
-                        <td className="py-2 text-right text-destructive">
+                        <td className="py-2 pr-4 font-semibold whitespace-nowrap">{formatMonth(point.month)}</td>
+                        <td className="py-2 pr-4 text-foreground-secondary whitespace-nowrap">{point.currency}</td>
+                        <td className="py-2 pr-4 text-right text-destructive whitespace-nowrap">
                           {formatCurrency(point.expense, point.currency, { compact: true })}
                         </td>
-                        <td className="py-2 text-right text-success">
+                        <td className="py-2 pr-4 text-right text-success whitespace-nowrap">
                           {formatCurrency(point.income, point.currency, { compact: true })}
                         </td>
                         <td
-                          className={`py-2 text-right font-semibold ${
+                          className={`py-2 text-right font-semibold whitespace-nowrap ${
                             net >= 0 ? "text-success" : "text-destructive"
                           }`}
                         >
@@ -248,20 +370,16 @@ export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
           <Card className="p-4">
             <h3 className="text-sm font-bold text-foreground">{t.tags.analyticsRecent}</h3>
             <div className="mt-3 flex flex-col divide-y divide-border">
-              {analytics.recent.map((tx) => (
-                <Link
-                  key={tx.id}
-                  href={`/transactions/${tx.id}`}
-                  className="flex items-center justify-between gap-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
+              {display.recent.map((tx) => (
+                <div key={tx.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+                  <Link href={`/transactions/${tx.id}`} className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-foreground">
                       {getCleanDescription(tx.description) || tx.categoryName}
                     </p>
                     <p className="text-foreground-secondary">
                       {formatDate(tx.date, "d MMM yyyy", language)} · {tx.categoryName}
                     </p>
-                  </div>
+                  </Link>
                   <span
                     className={`shrink-0 font-bold ${
                       tx.type === "expense" ? "text-destructive" : "text-success"
@@ -270,11 +388,246 @@ export function TagAnalyticsPanel({ stats, initialAnalytics }: Props) {
                     {tx.type === "expense" ? "-" : "+"}
                     {formatCurrency(tx.amount, tx.currency)}
                   </span>
-                </Link>
+                </div>
               ))}
             </div>
           </Card>
+
+          <BottomSheet
+            isOpen={isExclusionSheetOpen}
+            onClose={() => { setIsExclusionSheetOpen(false); setCategorySearch(""); setTxSearch(""); }}
+            title={t.tags.analyticsExclude}
+          >
+            <div className="flex flex-col gap-3 p-4">
+              <div className="glass-soft flex items-center p-1 rounded-xl w-full">
+                {([
+                  ["categories", t.reports.excludedSectionCategories, excludedCategoryNames.length],
+                  ["transactions", t.reports.excludedSectionTransactions, excludedTransactionIds.length],
+                ] as const).map(([key, label, count]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setExcludeSection(key)}
+                    className={cn(
+                      "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
+                      excludeSection === key ? "glass text-foreground" : "text-foreground-secondary hover:text-foreground",
+                    )}
+                  >
+                    <span>{label}</span>
+                    {count > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground">{count}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {excludeSection === "categories" && (
+                <>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-muted" />
+                    <input
+                      type="text"
+                      value={categorySearch}
+                      onChange={(e) => setCategorySearch(e.target.value)}
+                      placeholder={t.reports.searchCategoryPlaceholder}
+                      className="w-full rounded-xl border border-border bg-surface py-2 pl-9 pr-8 text-sm text-foreground outline-none"
+                    />
+                    {categorySearch && (
+                      <button type="button" onClick={() => setCategorySearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-[55vh] overflow-y-auto space-y-2 pr-1">
+                    {filteredSheetCategories.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-foreground-secondary">{t.tags.analyticsEmpty}</p>
+                    ) : filteredSheetCategories.map((slice) => {
+                      const isExcluded = excludedCategoryNames.includes(slice.categoryName);
+                      return (
+                        <button
+                          key={slice.categoryName}
+                          type="button"
+                          onClick={() =>
+                            setExcludedCategoryNames((prev) =>
+                              prev.includes(slice.categoryName) ? prev.filter((n) => n !== slice.categoryName) : [...prev, slice.categoryName],
+                            )
+                          }
+                          className={cn(
+                            "flex w-full items-center justify-between gap-3 rounded-xl p-2.5 text-left transition-all",
+                            isExcluded ? "glass-strong border border-border-strong" : "glass-soft hover:text-foreground",
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>
+                              {isExcluded && <Check className="w-3 h-3 stroke-3" />}
+                            </div>
+                            <span className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>
+                              {slice.categoryName}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-foreground-secondary font-mono shrink-0">
+                            {Object.entries(slice.totalsByCurrency).map(([c, a]) => formatCurrency(a, c, { compact: true })).join(" · ")}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {excludeSection === "transactions" && (
+                <>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground-muted" />
+                    <input
+                      type="text"
+                      value={txSearch}
+                      onChange={(e) => setTxSearch(e.target.value)}
+                      placeholder={t.tags.analyticsSearchTransactions}
+                      className="w-full rounded-xl border border-border bg-surface py-2 pl-9 pr-8 text-sm text-foreground outline-none"
+                    />
+                    {txSearch && (
+                      <button type="button" onClick={() => setTxSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-[55vh] overflow-y-auto space-y-2 pr-1">
+                    {filteredTransactions.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-foreground-secondary">{t.tags.analyticsNoTransactions}</p>
+                    ) : filteredTransactions.map((tx) => {
+                      const isExcluded = excludedTransactionIds.includes(tx.id);
+                      return (
+                        <button
+                          key={tx.id}
+                          type="button"
+                          onClick={() =>
+                            setExcludedTransactionIds((prev) =>
+                              prev.includes(tx.id) ? prev.filter((id) => id !== tx.id) : [...prev, tx.id],
+                            )
+                          }
+                          className={cn(
+                            "flex w-full items-center justify-between gap-3 rounded-xl p-2.5 text-left transition-all",
+                            isExcluded ? "glass-strong border border-border-strong" : "glass-soft hover:text-foreground",
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>
+                              {isExcluded && <Check className="w-3 h-3 stroke-3" />}
+                            </div>
+                            <div className="min-w-0">
+                              <p className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>
+                                {getCleanDescription(tx.description) || tx.categoryName}
+                              </p>
+                              <p className="text-[10px] text-foreground-secondary truncate">
+                                {formatDate(tx.date, "d MMM yyyy", language)} · {tx.categoryName}
+                              </p>
+                            </div>
+                          </div>
+                          <span className={cn("text-xs font-bold font-mono shrink-0", tx.type === "expense" ? "text-destructive" : "text-success")}>
+                            {tx.type === "expense" ? "-" : "+"}{formatCurrency(tx.amount, tx.currency)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              <div className="pt-2 mt-1 border-t border-border flex gap-2">
+                {totalExclusionCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetExclusions}
+                    className="inline-flex items-center justify-center rounded-xl glass-soft px-3 py-2.5 text-xs font-bold text-foreground-secondary hover:text-foreground"
+                    title={t.tags.analyticsClearExclusions}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setIsExclusionSheetOpen(false); setCategorySearch(""); setTxSearch(""); }}
+                  className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-primary text-primary-foreground cursor-pointer"
+                >
+                  {t.reports.applyFilter.replace("{count}", String(totalExclusionCount))}
+                </button>
+              </div>
+            </div>
+          </BottomSheet>
         </>
+      )}
+    </div>
+  );
+}
+
+function CategoryBreakdownRow({
+  name,
+  totalsByCurrency,
+  rates,
+  targetCurrency,
+}: {
+  name: string;
+  totalsByCurrency: Record<string, number>;
+  rates: ForexRatesMap;
+  targetCurrency: string;
+}) {
+  const { t } = useLanguage();
+  const [expanded, setExpanded] = useState(false);
+
+  const entries = Object.entries(totalsByCurrency)
+    .filter(([, amount]) => amount !== 0)
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const multi = entries.length > 1;
+  const convertedTotal = entries.reduce(
+    (sum, [currency, amount]) => sum + convertAmount(amount, currency, targetCurrency, rates),
+    0,
+  );
+
+  return (
+    <div className="rounded-lg">
+      <button
+        type="button"
+        onClick={() => multi && setExpanded((v) => !v)}
+        disabled={!multi}
+        aria-expanded={multi ? expanded : undefined}
+        className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-transparent disabled:cursor-default"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-xs font-semibold text-foreground">{name}</span>
+          {multi && (
+            <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[9px] font-semibold text-foreground-secondary">
+              {t.tags.analyticsCurrencies.replace("{count}", String(entries.length))}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex flex-col items-end gap-0.5">
+            <span className="text-xs font-semibold text-foreground">
+              ≈ {formatCurrency(convertedTotal, targetCurrency, { compact: true })}
+            </span>
+            {multi && (
+              <span className="text-[9px] text-foreground-secondary">
+                {entries.map(([currency]) => currency).join(" · ")}
+              </span>
+            )}
+          </div>
+          {multi && (
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-foreground-secondary transition-transform ${expanded ? "rotate-180" : ""}`}
+            />
+          )}
+        </div>
+      </button>
+      {expanded && multi && (
+        <div className="mx-2 mt-1 space-y-1 rounded-lg border border-border p-2">
+          {entries.map(([currency, amount]) => (
+            <div key={currency} className="flex items-center justify-between text-[11px] text-foreground-secondary">
+              <span className="font-semibold text-foreground-secondary">{currency}</span>
+              <span>{formatCurrency(amount, currency, { compact: true })}</span>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
