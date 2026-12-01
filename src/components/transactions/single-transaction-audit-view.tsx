@@ -3,7 +3,7 @@
 import React from 'react'
 import Link from 'next/link'
 import { AuditLog } from '@/types/database'
-import { formatDate } from '@/lib/utils/date'
+import { formatDateTime } from '@/lib/utils/date'
 import { humanizeAuditLog } from '@/lib/utils/audit-humanizer'
 import { AuditItemsList } from '@/components/audit/audit-items-list'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -80,7 +80,7 @@ export function SingleTransactionAuditView({
 
                   <div className="flex items-center gap-1 text-[10px] font-mono text-foreground-secondary">
                     <Clock className="w-3 h-3" />
-                    <span>{formatDate(log.changed_at, 'd MMM yyyy, HH:mm:ss', language)}</span>
+                    <span>{formatDateTime(log.changed_at, language, { style: 'short', seconds: true })}</span>
                   </div>
                 </div>
 

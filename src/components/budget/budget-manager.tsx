@@ -251,7 +251,7 @@ export function BudgetManager({
       <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-2.5">
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
+            <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
             <input
               type="text"
               placeholder={t.budgets.searchPlaceholder}

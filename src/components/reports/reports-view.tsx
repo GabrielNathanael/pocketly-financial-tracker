@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useMemo, useRef, useCallback, useId } from "react";
-import Link from "next/link";
 import { EnrichedTransaction, Account, Category } from "@/types/database";
 import {
   formatCurrency,
@@ -43,6 +42,7 @@ import {
   isWeekend,
 } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
+import { formatDateTime } from "@/lib/utils/date";
 import {
   Printer,
   TrendingUp,
@@ -57,7 +57,6 @@ import {
   CheckCircle2,
   PieChart as PieChartIcon,
   Scale,
-  Hash,
   X,
   SlidersHorizontal,
   Search,
@@ -506,28 +505,6 @@ export function ReportsView({
       ? allExpenseCategories
       : allIncomeCategories;
   }, [categoryTab, allExpenseCategories, allIncomeCategories]);
-
-  // Tag breakdown lintas kategori (dikonversi ke displayCurrency).
-  const tagBreakdown = useMemo(() => {
-    const map = new Map<string, { tag: string; count: number; expense: number; income: number }>();
-    for (const tx of currentPeriodTx) {
-      if (isExcludedTx(tx)) continue;
-      const amount = convertAmount(
-        tx.amount,
-        tx.currency || tx.account?.currency || "IDR",
-        displayCurrency,
-        rates,
-      );
-      for (const tag of buildTransactionTags(tx.description, tx.tags ?? [])) {
-        if (!map.has(tag)) map.set(tag, { tag, count: 0, expense: 0, income: 0 });
-        const entry = map.get(tag)!;
-        entry.count += 1;
-        if (tx.type === "expense") entry.expense += amount;
-        else entry.income += amount;
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => b.expense - a.expense);
-  }, [currentPeriodTx, displayCurrency, rates, isExcludedTx]);
 
   // Raw Category Breakdown for Bottom Sheet Category Exclude Modal (unfiltered by exclusion)
   const rawCategorySummary = useMemo(() => {
@@ -1417,7 +1394,7 @@ export function ReportsView({
       );
       y += 4;
       doc.text(
-        `${t.reports.pdfGenerated}: ${format(new Date(), "dd MMM yyyy, HH:mm")} | ${t.reports.pdfCurrency}: ${displayCurrency}`,
+        `${t.reports.pdfGenerated}: ${formatDateTime(new Date(), language, { style: "medium" })} | ${t.reports.pdfCurrency}: ${displayCurrency}`,
         margin,
         y,
       );
@@ -1496,13 +1473,34 @@ export function ReportsView({
       addCategoryTable(`4. ${t.reports.pdfExpenseBreakdown}`, allExpenseCategories);
       addCategoryTable(`5. ${t.reports.pdfIncomeBreakdown}`, allIncomeCategories);
 
-      if (tagBreakdown.length > 0) {
+      const pdfTagBreakdown = (() => {
+        const map = new Map<string, { tag: string; count: number; expense: number; income: number }>();
+        for (const tx of currentPeriodTx) {
+          if (isExcludedTx(tx) || isSavingsTransfer(tx)) continue;
+          const amount = convertAmount(
+            tx.amount,
+            tx.currency || tx.account?.currency || "IDR",
+            displayCurrency,
+            rates,
+          );
+          for (const tag of buildTransactionTags(tx.description, tx.tags ?? [])) {
+            if (!map.has(tag)) map.set(tag, { tag, count: 0, expense: 0, income: 0 });
+            const entry = map.get(tag)!;
+            entry.count += 1;
+            if (tx.type === "expense") entry.expense += amount;
+            else entry.income += amount;
+          }
+        }
+        return Array.from(map.values()).sort((a, b) => b.expense - a.expense);
+      })();
+
+      if (pdfTagBreakdown.length > 0) {
         addSection(`6. ${t.tags.analyticsByCategory}`);
         autoTable(doc, {
           ...tableOpts,
           startY: y,
           head: [["#", t.tags.title, t.reports.pdfCount, t.tags.analyticsExpense, t.tags.analyticsIncome]],
-          body: tagBreakdown.slice(0, 15).map((entry, i) => [
+          body: pdfTagBreakdown.slice(0, 15).map((entry, i) => [
             String(i + 1),
             `#${entry.tag}`,
             String(entry.count),
@@ -1513,13 +1511,13 @@ export function ReportsView({
         y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
       }
 
-      addSection(`7. ${t.reports.pdfTopOutflows}`);
+      addSection(`${pdfTagBreakdown.length > 0 ? 7 : 6}. ${t.reports.pdfTopOutflows}`);
       autoTable(doc, {
         ...tableOpts,
         startY: y,
         head: [["Date", t.reports.csvDescription, t.reports.pdfCategory, t.reports.csvAccount, t.reports.nominal]],
         body: topExpenses.slice(0, 10).map((tx) => [
-          format(parseISO(tx.transaction_date), "dd/MM/yyyy"),
+          format(parseISO(tx.transaction_date), "dd MMM yyyy", { locale: language === "en" ? enUS : idLocale }),
           getCleanDescription(tx.description) || tx.category?.name || "-",
           tx.category?.name || "-",
           tx.account?.name || "-",
@@ -1550,7 +1548,7 @@ export function ReportsView({
         })),
       ];
       if (holdingRows.length > 0) {
-        addSection(`8. ${t.reports.pdfPortfolioHoldings}`);
+        addSection(`${pdfTagBreakdown.length > 0 ? 8 : 7}. ${t.reports.pdfPortfolioHoldings}`);
         const totalH = holdingRows.reduce((s, r) => s + r.cost, 0);
         autoTable(doc, {
           ...tableOpts,
@@ -2589,45 +2587,7 @@ export function ReportsView({
           </div>
         </div>
 
-        {/* Tag breakdown across categories */}
-        {tagBreakdown.length > 0 && (
-          <div className="p-5 glass rounded-xl flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                <Hash className="w-3.5 h-3.5 text-primary" />
-                {t.tags.analyticsByCategory}
-              </h3>
-              <Link
-                href="/tags"
-                className="text-[11px] font-bold text-primary hover:underline"
-              >
-                {t.tags.title}
-              </Link>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {tagBreakdown.slice(0, 12).map((entry) => (
-                <Link
-                  key={entry.tag}
-                  href={`/tags?tag=${encodeURIComponent(entry.tag)}`}
-                  className="glass-soft rounded-lg p-2.5 hover:outline-1 hover:outline-primary/40"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-bold text-foreground">#{entry.tag}</span>
-                    <span className="text-[10px] text-foreground-secondary">
-                      {entry.count} {t.tags.analyticsTransactions}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] font-semibold text-destructive">
-                    {t.tags.analyticsExpense}: {formatCurrency(entry.expense, displayCurrency)}
-                  </p>
-                  <p className="text-[11px] font-semibold text-success">
-                    {t.tags.analyticsIncome}: {formatCurrency(entry.income, displayCurrency)}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
+
 
         {/* Drill-down Section when a Category is Selected */}
         {selectedCategoryFilter && (
@@ -2842,6 +2802,7 @@ export function ReportsView({
                         month: "short",
                         hour: "2-digit",
                         minute: "2-digit",
+                        hour12: language === "en",
                       },
                     )
                   : null;
@@ -3054,7 +3015,7 @@ export function ReportsView({
 
           {/* Search Box */}
           <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary" />
+            <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
             <input
               type="text"
               placeholder={t.reports.searchCategoryPlaceholder}

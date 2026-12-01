@@ -1212,6 +1212,7 @@ export function PortfolioInvestmentView({
                       month: "short",
                       hour: "2-digit",
                       minute: "2-digit",
+                      hour12: isEn,
                     },
                   )}
                 </p>
@@ -1505,7 +1506,7 @@ export function PortfolioInvestmentView({
 
             {/* Search Input */}
             <div className="relative w-full">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-foreground-secondary" />
+              <Search className="z-10 absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
               <input
                 type="text"
                 value={activitySearch}
@@ -1603,6 +1604,7 @@ export function PortfolioInvestmentView({
                             {
                               hour: "2-digit",
                               minute: "2-digit",
+                              hour12: isEn,
                             },
                           )}
                           <span className="block">
@@ -2202,23 +2204,18 @@ export function PortfolioInvestmentView({
                       const isProfit = val >= 0;
                       return (
                         <div style={{ fontSize: 11, borderRadius: 12, border: "1px solid var(--token-border)", backgroundColor: "var(--token-surface)", color: "var(--token-foreground)" }} className="px-2.5 py-1.5 shadow-lg">
-                          <div className="font-bold text-foreground">{String(label ?? "")}</div>
+                          <div className="font-bold text-foreground">
+                            {new Date(String(label ?? "")).toLocaleDateString(
+                              isEn ? "en-US" : "id-ID",
+                              { day: "numeric", month: "long", year: "numeric" },
+                            )}
+                          </div>
                           <div className={cn("font-mono font-bold", isProfit ? "text-success" : "text-destructive")}>
                             {isProfit ? "+" : ""}{fmt(val, "IDR")}
                           </div>
                         </div>
                       );
                     }}
-                    labelFormatter={(d) =>
-                      new Date(String(d)).toLocaleDateString(
-                        isEn ? "en-US" : "id-ID",
-                        {
-                          day: "numeric",
-                          month: "long",
-                          year: "numeric",
-                        },
-                      )
-                    }
                     contentStyle={{
                       fontSize: 11,
                       borderRadius: 12,
@@ -2361,6 +2358,7 @@ export function PortfolioInvestmentView({
                     <span className="text-[11px] text-foreground-secondary">
                       {new Date(detail.date).toLocaleDateString(
                         isEn ? "en-US" : "id-ID",
+                        { day: "numeric", month: "short", year: "numeric" },
                       )}
                     </span>
                     <div className="min-w-0">
@@ -3079,6 +3077,7 @@ function EtfCard({
         month: "short",
         hour: "2-digit",
         minute: "2-digit",
+        hour12: isEn,
       })
     : "";
   return (
@@ -3174,6 +3173,7 @@ function StockCard({
         month: "short",
         hour: "2-digit",
         minute: "2-digit",
+        hour12: isEn,
       })
     : "";
 
@@ -3275,6 +3275,7 @@ function CryptoCard({
         month: "short",
         hour: "2-digit",
         minute: "2-digit",
+        hour12: isEn,
       })
     : "";
 

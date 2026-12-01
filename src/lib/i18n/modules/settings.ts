@@ -4,8 +4,12 @@ export const settings = {
       title: "Pengaturan Sistem",
       subtitle:
         "Preferensi antarmuka, tema tampilan dan konfigurasi kurs mata uang",
-      sessionTitle: "Sesi Akun Terautentikasi",
-      authenticatedUser: "Pengguna Terautentikasi",
+      sectionPreferences: "Preferensi",
+      sectionSecurity: "Keamanan & Privasi",
+      sectionData: "Data & Alat",
+      sectionAccount: "Akun",
+      sessionTitle: "Akun",
+      authenticatedUser: "Pengguna",
       primaryCurrencyTitle: "Mata Uang Utama Tampilan",
       primaryCurrencyDesc:
         "Mata uang acuan untuk total saldo dashboard & ringkasan kekayaan bersih",
@@ -51,15 +55,6 @@ export const settings = {
         "Filter tanggal berlaku untuk transaksi, transfer, dan riwayat perdagangan. Data kepemilikan (holding) menampilkan posisi saat ini; harga pasar dan laba/rugi mengambang menggunakan data harga terakhir yang tersimpan (lihat waktu pembaruan harga).",
       exportConfirm: "Unduh",
       exportCancel: "Batal",
-      demoTitle: "Data Contoh & Seeder Demo",
-      demoDesc:
-        "Isi akun dengan data contoh realistis (rekening bank, puluhan transaksi, anggaran & utang piutang) untuk melihat visual penuh aplikasi.",
-      seedBtn: "Muat Data Contoh Demo",
-      clearDataBtn: "Kosongkan Seluruh Data",
-      clearConfirm:
-        "Apakah Anda yakin ingin mengosongkan seluruh data transaksi, akun, dan anggaran?",
-      seedSuccess: "Data demo berhasil dimuat!",
-      clearSuccess: "Data berhasil dikosongkan!",
       guideTitle: "Buku Panduan Penggunaan",
       guideDesc:
         "Pelajari panduan langkah demi langkah pemanfaatan seluruh fitur keuangan Pocketly",
@@ -103,8 +98,12 @@ export const settings = {
       title: "System Settings",
       subtitle:
         "Interface preferences, theme, and currency exchange configuration",
-      sessionTitle: "Authenticated Session",
-      authenticatedUser: "Authenticated User",
+      sectionPreferences: "Preferences",
+      sectionSecurity: "Security & Privacy",
+      sectionData: "Data & Tools",
+      sectionAccount: "Account",
+      sessionTitle: "Account",
+      authenticatedUser: "User",
       primaryCurrencyTitle: "Primary Display Currency",
       primaryCurrencyDesc:
         "Base currency used to calculate dashboard total net worth & cashflow analytics",
@@ -150,15 +149,6 @@ export const settings = {
         "The date filter applies to transactions, transfers, and trade history. Holdings show the current position; market prices and unrealized P/L use the latest saved price data (see the price update time).",
       exportConfirm: "Download",
       exportCancel: "Cancel",
-      demoTitle: "Demo Data Seeder",
-      demoDesc:
-        "Populate your workspace with realistic demo financial data (accounts, dozens of transactions, budgets & debts) to experience full visual metrics.",
-      seedBtn: "Load Sample Demo Data",
-      clearDataBtn: "Clear All User Data",
-      clearConfirm:
-        "Are you sure you want to clear all transactions, accounts, and budgets?",
-      seedSuccess: "Demo data loaded successfully!",
-      clearSuccess: "All data cleared successfully!",
       guideTitle: "Comprehensive User Guide",
       guideDesc:
         "Learn step-by-step instructions on how to use every feature in Pocketly",

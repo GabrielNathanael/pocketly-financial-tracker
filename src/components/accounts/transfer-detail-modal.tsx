@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { AccountMutation } from '@/actions/accounts'
 import { deleteTransfer } from '@/actions/transfers'
 import { formatCurrency, formatNaturalForexRate } from '@/lib/utils/currency'
-import { formatDate } from '@/lib/utils/date'
+import { formatDateTime } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ArrowRightLeft, ArrowUpRight, ArrowDownRight, Calendar, FileText, CheckCircle2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -28,7 +28,7 @@ export function TransferDetailModal({
   currentAccountName,
   onSuccess,
 }: TransferDetailModalProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const router = useRouter()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -149,7 +149,7 @@ export function TransferDetailModal({
               <span>{t.transfer.dateLabel}</span>
             </div>
             <span className="font-medium text-foreground">
-              {formatDate(mutation.date, 'dd MMMM yyyy, HH:mm')}
+              {formatDateTime(mutation.date, language, { style: 'long' })}
             </span>
           </div>
 

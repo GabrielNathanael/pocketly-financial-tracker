@@ -1,16 +1,30 @@
-import React from 'react'
-import { Skeleton } from '@/components/ui/skeleton'
+import React from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 
-const CARD = 'p-4 sm:p-5 rounded-xl glass'
-const ICON = 'w-9 h-9 rounded-lg glass-strong border border-border shrink-0'
+const CARD = "p-4 sm:p-5 rounded-xl glass";
+const ICON = "w-10 h-10 rounded-xl glass-strong border border-border shrink-0";
 
-function TextBars({ title, description }: { title: string; description: string }) {
+function SectionLabel({ width }: { width: string }) {
+  return (
+    <div className="px-1">
+      <Skeleton className={`h-2.5 ${width} rounded-md`} />
+    </div>
+  );
+}
+
+function TextBars({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}) {
   return (
     <div className="flex flex-col gap-1.5 min-w-0">
-      <Skeleton className={`h-3 ${title} rounded-md glass`} />
-      <Skeleton className={`h-2.5 ${description} rounded-md glass`} />
+      <Skeleton className={`h-3.5 ${title} rounded-md`} />
+      <Skeleton className={`h-2.5 ${description} rounded-md`} />
     </div>
-  )
+  );
 }
 
 function RowCard({
@@ -18,154 +32,174 @@ function RowCard({
   description,
   control,
 }: {
-  title: string
-  description: string
-  control?: React.ReactNode
+  title: string;
+  description: string;
+  control?: React.ReactNode;
 }) {
   return (
-    <div className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+    <div
+      className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+    >
       <div className="flex items-center gap-3 min-w-0">
         <Skeleton className={ICON} />
         <TextBars title={title} description={description} />
       </div>
       {control}
     </div>
-  )
+  );
 }
 
 export default function SettingsLoading() {
   return (
-    <div className="flex flex-col gap-4 max-w-xl mx-auto animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
-      {/* 1. Header */}
+    <div
+      className="flex flex-col gap-6 max-w-xl mx-auto animate-in fade-in-50 duration-150"
+      aria-busy="true"
+      aria-live="polite"
+    >
       <div className="flex flex-col gap-1.5">
-        <Skeleton className="h-6 w-40 rounded-md" />
-        <Skeleton className="h-3 w-64 max-w-full rounded-md" />
+        <Skeleton className="h-7 w-40 rounded-md" />
+        <Skeleton className="h-3.5 w-64 max-w-full rounded-md" />
       </div>
 
-      {/* 2. Account Info */}
-      <div className={`${CARD} flex flex-col gap-3`}>
-        <div className="flex items-center gap-3">
-          <Skeleton className={ICON} />
-          <div className="flex flex-col gap-1.5 min-w-0">
-            <Skeleton className="h-3 w-36 rounded-md glass-strong" />
-            <Skeleton className="h-3 w-48 max-w-full rounded-md glass-strong" />
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Audit Log Shortcut */}
-      <RowCard
-        title="w-44"
-        description="w-56"
-        control={<Skeleton className="h-8 w-32 rounded-lg glass-strong shrink-0 self-start sm:self-auto" />}
-      />
-
-      {/* 4. Primary Display Currency */}
-      <RowCard
-        title="w-36"
-        description="w-56"
-        control={<Skeleton className="h-9 w-full sm:w-48 rounded-lg glass-strong border border-border shrink-0" />}
-      />
-
-      {/* 5. Forex Sync + Live Rates Matrix */}
-      <div className={`${CARD} flex flex-col gap-3.5`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <TextBars title="w-32" description="w-56" />
-          <Skeleton className="h-8 w-24 rounded-lg glass-strong border border-border self-start sm:self-auto" />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="p-2.5 rounded-lg glass flex flex-col gap-1.5">
-              <Skeleton className="h-2.5 w-14 rounded-md glass-strong" />
-              <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* 6. Language Switcher */}
-      <RowCard
-        title="w-28"
-        description="w-52"
-        control={
-          <div className="grid grid-cols-2 w-full sm:w-auto p-1 glass-soft rounded-lg gap-1">
-            <Skeleton className="h-6 w-full sm:w-24 rounded-md glass" />
-            <Skeleton className="h-6 w-full sm:w-20 rounded-md glass" />
-          </div>
-        }
-      />
-
-      {/* 7. Theme Settings */}
       <div className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
-        <TextBars title="w-32" description="w-48" />
-        <div className="p-0.5 glass-soft rounded-lg grid grid-cols-3 w-full sm:w-auto gap-0.5">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-7 w-full sm:w-20 rounded-md glass" />
-          ))}
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <Skeleton className="h-2.5 w-14 rounded-md" />
+          <Skeleton className="h-4 w-52 max-w-full rounded-md" />
         </div>
+        <Skeleton className="h-8 w-24 rounded-lg glass-strong border border-border shrink-0 self-start sm:self-auto" />
       </div>
 
-      {/* 8. App Lock */}
-      <div className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
-        <div className="flex items-center gap-3 min-w-0">
-          <Skeleton className={ICON} />
-          <div className="flex flex-col gap-1.5 min-w-0">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-3 w-28 rounded-md glass-strong" />
-              <Skeleton className="h-4 w-14 rounded-full glass-strong border border-border" />
+      <section className="flex flex-col gap-3">
+        <SectionLabel width="w-20" />
+        <div className="flex flex-col gap-3">
+          <RowCard
+            title="w-40"
+            description="w-56"
+            control={
+              <Skeleton className="h-9 w-full sm:w-52 rounded-lg glass-strong border border-border shrink-0" />
+            }
+          />
+
+          <div className={`${CARD} flex flex-col gap-4`}>
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <TextBars title="w-32" description="w-56" />
+              <Skeleton className="h-8 w-28 rounded-lg glass-strong border border-border self-start sm:self-auto" />
             </div>
-            <Skeleton className="h-2.5 w-56 max-w-full rounded-md glass-strong" />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="p-3 rounded-xl bg-surface-subtle/50 border border-border/60 flex flex-col gap-1.5"
+                >
+                  <Skeleton className="h-2.5 w-14 rounded-md" />
+                  <Skeleton className="h-3.5 w-24 rounded-md" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <RowCard
+            title="w-28"
+            description="w-52"
+            control={
+              <div className="grid grid-cols-2 w-full sm:w-auto p-1 bg-surface-subtle/60 border border-border/60 rounded-xl gap-1 shrink-0">
+                <Skeleton className="h-8 w-full sm:w-28 rounded-lg glass-strong" />
+                <Skeleton className="h-8 w-full sm:w-20 rounded-lg glass" />
+              </div>
+            }
+          />
+
+          <div
+            className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+          >
+            <TextBars title="w-32" description="w-48" />
+            <div className="p-0.5 glass-soft rounded-lg grid grid-cols-3 w-full sm:w-auto gap-0.5">
+              {[1, 2, 3].map((i) => (
+                <Skeleton
+                  key={i}
+                  className="h-7 w-full sm:w-20 rounded-md glass"
+                />
+              ))}
+            </div>
           </div>
         </div>
-        <Skeleton className="h-8 w-24 rounded-lg glass-strong shrink-0 self-start sm:self-auto" />
-      </div>
+      </section>
 
-      {/* 9. Privacy Screen Card */}
-      <RowCard
-        title="w-40"
-        description="w-56"
-        control={
-          <div className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl glass-soft self-start sm:self-auto">
-            <Skeleton className="relative w-8 h-4.5 rounded-full glass">
-              <span className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-surface shadow-xs" />
-            </Skeleton>
-            <Skeleton className="h-3 w-8 rounded-md glass" />
+      <section className="flex flex-col gap-3">
+        <SectionLabel width="w-28" />
+        <div className="flex flex-col gap-3">
+          <div
+            className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <Skeleton className={ICON} />
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-3.5 w-28 rounded-md" />
+                  <Skeleton className="h-4 w-16 rounded-full glass-strong border border-border" />
+                </div>
+                <Skeleton className="h-2.5 w-56 max-w-full rounded-md" />
+              </div>
+            </div>
+            <Skeleton className="h-8 w-24 rounded-lg glass-strong shrink-0 self-start sm:self-auto" />
           </div>
-        }
-      />
 
-      {/* 10. User Guide */}
-      <RowCard
-        title="w-40"
-        description="w-56"
-        control={<Skeleton className="h-8 w-28 rounded-lg glass-strong shrink-0 self-start sm:self-auto" />}
-      />
-
-      {/* 11. Export Data Card */}
-      <div className={`${CARD} flex flex-col gap-4`}>
-        <div className="flex items-center gap-2.5">
-          <Skeleton className="w-8 h-8 rounded-lg glass-strong border border-border shrink-0" />
-          <TextBars title="w-32" description="w-56" />
+          <RowCard
+            title="w-44"
+            description="w-56"
+            control={
+              <div className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl glass-soft self-start sm:self-auto">
+                <Skeleton className="relative w-8 h-4.5 rounded-full glass">
+                  <span className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-surface shadow-xs" />
+                </Skeleton>
+                <Skeleton className="h-3 w-8 rounded-md glass" />
+              </div>
+            }
+          />
         </div>
-        <div className="flex flex-col gap-3 pt-3.5 border-t border-border">
-          <Skeleton className="h-2.5 w-28 rounded-md glass-strong" />
-          <div className="flex flex-wrap gap-1.5">
-            {['w-10', 'w-16', 'w-16', 'w-16', 'w-12'].map((w, i) => (
-              <Skeleton key={i} className={`h-7 ${w} rounded-lg glass-strong border border-border`} />
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2 pt-0.5">
-            <Skeleton className="h-8 w-28 rounded-lg glass-strong border border-border" />
-            <Skeleton className="h-8 w-24 rounded-lg glass-strong border border-border" />
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <SectionLabel width="w-24" />
+        <div className="flex flex-col gap-3">
+          <RowCard
+            title="w-36"
+            description="w-56"
+            control={
+              <Skeleton className="h-9 w-28 rounded-xl glass-strong shrink-0 self-start sm:self-auto" />
+            }
+          />
+          <RowCard
+            title="w-40"
+            description="w-56"
+            control={
+              <Skeleton className="h-9 w-28 rounded-xl glass-strong shrink-0 self-start sm:self-auto" />
+            }
+          />
+
+          <div className={`${CARD} flex flex-col gap-4`}>
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="w-8 h-8 rounded-lg glass-strong border border-border shrink-0" />
+              <TextBars title="w-32" description="w-56" />
+            </div>
+            <div className="flex flex-col gap-3 pt-3.5 border-t border-border">
+              <Skeleton className="h-2.5 w-28 rounded-md" />
+              <div className="flex flex-wrap gap-1.5">
+                {["w-10", "w-16", "w-16", "w-16", "w-12"].map((w, i) => (
+                  <Skeleton
+                    key={i}
+                    className={`h-7 ${w} rounded-lg glass-strong border border-border`}
+                  />
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-0.5">
+                <Skeleton className="h-8 w-28 rounded-lg glass-strong border border-border" />
+                <Skeleton className="h-8 w-24 rounded-lg glass-strong border border-border" />
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-
-      {/* 12. Sign Out */}
-      <div className={`${CARD} flex items-center justify-between gap-4`}>
-        <TextBars title="w-28" description="w-44" />
-        <Skeleton className="h-8 w-20 rounded-lg glass-strong shrink-0" />
-      </div>
+      </section>
     </div>
-  )
+  );
 }

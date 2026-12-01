@@ -348,6 +348,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                     month: "short",
                     hour: "2-digit",
                     minute: "2-digit",
+                    hour12: language === "en",
                   },
                 )}
               </span>

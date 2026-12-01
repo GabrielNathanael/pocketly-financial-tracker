@@ -364,7 +364,7 @@ export function RecurringFormModal({
 
         {/* Expandable Free Text Memo Box (Matching Transaction Form) */}
         {showMemo && (
-          <div className="p-3 rounded-xl glass-soft animate-in fade-in duration-150">
+          <div className="p-3 rounded-2xl glass-soft animate-in fade-in duration-150">
             <textarea
               rows={2}
               value={notes}
@@ -423,7 +423,7 @@ export function RecurringFormModal({
           <label className="text-xs font-semibold text-foreground">
             {t.recurring.frequencyLabel}
           </label>
-          <div className="grid grid-cols-4 gap-1 p-1 glass-soft rounded-xl">
+          <div className="grid grid-cols-4 gap-1 p-1 glass-soft rounded-2xl">
             {(
               ["daily", "weekly", "monthly", "yearly"] as RecurringFrequency[]
             ).map((f) => (
@@ -544,7 +544,7 @@ export function RecurringFormModal({
         </div>
 
         {/* Auto-process Option */}
-        <div className="p-3.5 rounded-xl glass-soft">
+        <div className="p-3.5 rounded-2xl glass-soft">
           <label className="flex items-start gap-2.5 cursor-pointer">
             <input
               type="checkbox"

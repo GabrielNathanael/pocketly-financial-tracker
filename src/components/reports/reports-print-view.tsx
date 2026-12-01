@@ -7,6 +7,7 @@ import { getCleanDescription } from "@/lib/utils/description";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { format, parseISO } from "date-fns";
+import { formatDateTime } from "@/lib/utils/date";
 import { Locale } from "date-fns";
 
 interface CategorySummary {
@@ -82,7 +83,7 @@ export function ReportsPrintView({
   excludedCategoryIds,
   excludedCategoryNames,
 }: ReportsPrintViewProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   return (
     <div className="hidden print:block print-only w-full">
@@ -104,7 +105,7 @@ export function ReportsPrintView({
             </div>
             <div className="mt-0.5">
               <strong>{t.reports.generatedOn}:</strong>{" "}
-              {format(new Date(), "dd MMM yyyy, HH:mm")}
+              {formatDateTime(new Date(), language, { style: "medium" })}
             </div>
             <div className="mt-0.5">
               <strong>{t.common.currency}:</strong> {displayCurrency}
@@ -292,7 +293,7 @@ export function ReportsPrintView({
             ) : (
               topExpenses.map((tx) => (
                 <tr key={tx.id}>
-                  <td className="font-mono text-foreground-secondary">{format(parseISO(tx.transaction_date), "dd/MM/yyyy")}</td>
+                  <td className="font-mono text-foreground-secondary">{format(parseISO(tx.transaction_date), "dd MMM yyyy", { locale: dateFnsLocale })}</td>
                   <td className="font-semibold">{getCleanDescription(tx.description) || tx.category?.name || "-"}</td>
                   <td>{tx.category?.name || "-"}</td>
                   <td className="text-foreground-secondary">{tx.account?.name || "-"}</td>

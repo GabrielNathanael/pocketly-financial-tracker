@@ -36,19 +36,71 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* 2. Chart Widget Card Skeleton */}
-      <div className="p-4 sm:p-5 rounded-2xl glass shadow-2xs flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-4 w-32 rounded-md glass-strong" />
-          <Skeleton className="h-7 w-24 rounded-lg glass-strong" />
+      {/* 2. Cashflow Chart Widget Skeleton */}
+      <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Skeleton className="w-8 h-8 rounded-lg glass-strong" />
+            <div className="flex flex-col gap-1">
+              <Skeleton className="h-3 w-36 rounded-md glass-strong" />
+              <Skeleton className="h-2.5 w-28 rounded-md glass-strong" />
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-7 flex-1 sm:flex-none sm:w-20 rounded-md glass-strong" />
+            ))}
+          </div>
         </div>
-        <Skeleton className="h-40 sm:h-48 w-full rounded-xl glass-strong" />
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className={`p-2.5 sm:p-3 rounded-lg glass flex flex-col gap-1 ${i === 3 ? 'col-span-2 sm:col-span-1' : ''}`}
+            >
+              <Skeleton className="h-2.5 w-14 rounded-md glass-strong" />
+              <Skeleton className="h-4 w-20 rounded-md glass-strong" />
+            </div>
+          ))}
+        </div>
+
+        <div className="pt-1 border-t border-border">
+          <div className="grid grid-cols-2 w-full sm:w-auto sm:max-w-xs gap-1 p-0.5 glass-soft rounded-lg">
+            <Skeleton className="h-7 rounded-md glass-strong" />
+            <Skeleton className="h-7 rounded-md glass-strong" />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          {[1, 2].map((i) => (
+            <div key={i} className="flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <Skeleton className="h-3 w-24 rounded-md glass-strong" />
+                <Skeleton className="h-3 w-20 rounded-md glass-strong" />
+              </div>
+              <Skeleton className="h-3 w-full rounded-full glass-strong" />
+            </div>
+          ))}
+        </div>
       </div>
 
-      {/* 3. Accounts Widget Skeleton */}
+      {/* 3. Pinned Transactions Widget Skeleton */}
       <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between px-1">
-          <Skeleton className="h-4 w-28 rounded-md" />
+        <div className="flex items-center justify-between px-0.5">
+          <Skeleton className="h-3 w-32 rounded-md" />
+        </div>
+        <div className="flex gap-2 overflow-hidden">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-9 w-28 rounded-lg shrink-0 glass-strong" />
+          ))}
+        </div>
+      </div>
+
+      {/* 4. Accounts Widget Skeleton */}
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between px-0.5">
+          <Skeleton className="h-3 w-28 rounded-md" />
           <Skeleton className="h-3 w-16 rounded-md" />
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -69,13 +121,39 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* 4. Recent Transactions Skeleton */}
+      {/* 5. Budget Overview Widget Skeleton */}
       <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between px-1">
-          <Skeleton className="h-4 w-32 rounded-md" />
+        <div className="flex items-center justify-between px-0.5">
+          <Skeleton className="h-3 w-28 rounded-md" />
+          <Skeleton className="h-3 w-20 rounded-md" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="p-3.5 rounded-xl glass flex flex-col gap-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Skeleton className="w-6 h-6 rounded-md glass-strong" />
+                  <Skeleton className="h-3 w-16 rounded-md glass-strong" />
+                </div>
+                <Skeleton className="h-3 w-8 rounded-md glass-strong" />
+              </div>
+              <Skeleton className="h-2 w-full rounded-full glass-strong" />
+              <div className="flex items-center justify-between">
+                <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 6. Recent Transactions Skeleton */}
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between px-0.5">
+          <Skeleton className="h-3 w-32 rounded-md" />
           <Skeleton className="h-3 w-16 rounded-md" />
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           {[1, 2, 3].map((i) => (
             <div
               key={i}

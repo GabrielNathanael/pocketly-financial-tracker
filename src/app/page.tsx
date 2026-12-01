@@ -309,7 +309,7 @@ export default function LandingPage() {
           <div className="px-4 py-3 glass border-b flex items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
               <div className="w-3 h-3 rounded-full bg-destructive/80" />
-              <div className="w-3 h-3 rounded-full bg-warning/80" />
+              <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
               <div className="w-3 h-3 rounded-full bg-success/80" />
             </div>
 
@@ -359,7 +359,7 @@ export default function LandingPage() {
                     }
                   >
                     {isDemoPrivate ? (
-                      <EyeOff className="w-3.5 h-3.5 text-warning" />
+                      <EyeOff className="w-3.5 h-3.5" />
                     ) : (
                       <Eye className="w-3.5 h-3.5" />
                     )}
@@ -648,7 +648,7 @@ export default function LandingPage() {
 
             {/* 6. AI OCR & Pinned Fast Presets */}
             <div className="p-5 rounded-2xl glass flex flex-col gap-2.5 hover:glass-strong transition-all">
-              <div className="w-9 h-9 rounded-xl glass-soft flex items-center justify-center text-warning shadow-xs">
+              <div className="w-9 h-9 rounded-xl glass-soft flex items-center justify-center text-primary shadow-xs">
                 <ScanLine className="w-4.5 h-4.5" />
               </div>
               <h3 className="text-sm font-bold text-foreground">

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Hash, Merge, Pencil, Trash2, WandSparkles } from "lucide-react";
+import { Hash, Merge, Pencil, Trash2 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import type { TagStat } from "@/actions/tag-analytics";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,6 @@ import { Modal } from "@/components/ui/modal";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { TagInput } from "@/components/tags/tag-input";
 import {
-  backfillTagDescriptions,
   mergeTags,
   removeTagEverywhere,
   renameTag,
@@ -77,23 +76,6 @@ export function TagManagePanel({ stats, allTags }: Props) {
     }
   };
 
-  const handleBackfill = async () => {
-    setIsBusy(true);
-    const result = await backfillTagDescriptions();
-    setIsBusy(false);
-    if ("error" in result && result.error) {
-      toast.error(result.error);
-      return;
-    }
-    toast.success(
-      t.tags.manageBackfillDone.replace(
-        "{count}",
-        String("updated" in result ? result.updated : 0),
-      ),
-    );
-    router.refresh();
-  };
-
   const modalTitle =
     action === "rename"
       ? t.tags.manageRenameTitle
@@ -106,19 +88,6 @@ export function TagManagePanel({ stats, allTags }: Props) {
       <div>
         <h2 className="text-base font-bold text-foreground">{t.tags.manageTitle}</h2>
         <p className="mt-1 text-xs text-foreground-secondary">{t.tags.manageSubtitle}</p>
-      </div>
-
-      <div className="glass rounded-xl p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-bold text-foreground">{t.tags.manageBackfill}</p>
-            <p className="mt-1 text-xs text-foreground-secondary">{t.tags.manageBackfillHint}</p>
-          </div>
-          <Button variant="outline" size="sm" onClick={handleBackfill} isLoading={isBusy}>
-            <WandSparkles className="mr-1.5 h-4 w-4" />
-            {t.tags.manageBackfill}
-          </Button>
-        </div>
       </div>
 
       <Input
@@ -139,7 +108,7 @@ export function TagManagePanel({ stats, allTags }: Props) {
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-sm font-bold text-foreground">
                 <Hash className="h-3.5 w-3.5 text-primary" />
-                #{stat.tag}
+                {stat.tag}
               </div>
               <p className="mt-0.5 text-[11px] text-foreground-secondary">
                 {t.tags.manageTransactions.replace("{count}", String(stat.count))}

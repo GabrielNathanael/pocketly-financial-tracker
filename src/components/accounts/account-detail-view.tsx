@@ -10,9 +10,9 @@ import { Button } from '@/components/ui/button'
 import { formatCurrency, formatNaturalForexRate } from '@/lib/utils/currency'
 import { formatCategoryName } from '@/lib/utils/category-i18n'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
-import { formatDate } from '@/lib/utils/date'
+import { formatDateTime } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
-import { ArrowLeft, ArrowDownRight, ArrowUpRight, ArrowRightLeft, Scale } from 'lucide-react'
+import { ArrowLeft, ArrowDownRight, ArrowUpRight, ArrowRightLeft, Scale, BadgeCheck } from 'lucide-react'
 import { AccountEditTrigger } from '@/components/accounts/account-edit-trigger'
 import { AdjustBalanceModal } from '@/components/accounts/adjust-balance-modal'
 import { TransferModal } from '@/components/accounts/transfer-modal'
@@ -78,9 +78,20 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
               <DynamicIcon name={account.icon || 'Wallet'} className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div className="flex flex-col min-w-0">
-              <h1 className="text-base sm:text-lg font-bold text-foreground truncate">
-                {account.name}
-              </h1>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h1 className="text-base sm:text-lg font-bold text-foreground truncate min-w-0">
+                  {account.name}
+                </h1>
+                {account.is_default && (
+                  <span
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold glass-soft text-foreground-secondary border border-border shrink-0"
+                    title={t.common.defaultBadge}
+                  >
+                    <BadgeCheck className="w-2.5 h-2.5" />
+                    <span className="hidden lg:inline">{t.common.defaultBadge}</span>
+                  </span>
+                )}
+              </div>
               <span className="text-xs text-foreground-secondary truncate">
                 {t.accounts.types[account.type] || account.type} • {account.currency}
               </span>
@@ -195,7 +206,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                             <span>•</span>
                           </>
                         ) : null}
-                        <span>{formatDate(m.date, 'dd MMM yyyy, HH:mm')}</span>
+                        <span>{formatDateTime(m.date, language, { style: 'medium' })}</span>
                       </div>
                     </div>
                   </div>

@@ -25,6 +25,36 @@ export function formatDate(
   }
 }
 
+type DateTimeStyle = "short" | "medium" | "long" | "weekday";
+
+const DATE_TIME_FORMATS: Record<
+  DateTimeStyle,
+  { id: string; en: string }
+> = {
+  short: { id: "d MMM yyyy", en: "MMM d, yyyy" },
+  medium: { id: "dd MMM yyyy", en: "MMM dd, yyyy" },
+  long: { id: "dd MMMM yyyy", en: "MMMM d, yyyy" },
+  weekday: { id: "EEEE, d MMM yyyy", en: "EEEE, MMM d, yyyy" },
+};
+
+export function formatDateTime(
+  dateInput: string | Date,
+  lang: "id" | "en" = "id",
+  options?: { style?: DateTimeStyle; seconds?: boolean; separator?: string },
+): string {
+  const style = options?.style ?? "short";
+  const separator = options?.separator ?? ", ";
+  const dateFmt = DATE_TIME_FORMATS[style][lang];
+  const timeFmt = options?.seconds
+    ? lang === "en"
+      ? "h:mm:ss a"
+      : "HH:mm:ss"
+    : lang === "en"
+      ? "h:mm a"
+      : "HH:mm";
+  return formatDate(dateInput, `${dateFmt}${separator}${timeFmt}`, lang);
+}
+
 export function formatRelativeDate(
   dateInput: string | Date,
   lang: "id" | "en" = "id",

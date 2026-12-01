@@ -41,16 +41,7 @@ const CURRENCY_LIST = [
   { code: 'SGD', name: 'Singapore Dollar' },
 ]
 
-const GOAL_COLORS = [
-  '#0D9488',
-  '#0F172A',
-  '#3B82F6',
-  '#8B5CF6',
-  '#E11D48',
-  '#F59E0B',
-  '#10B981',
-  '#EC4899',
-]
+
 
 export function GoalFormModal({
   isOpen,
@@ -67,7 +58,6 @@ export function GoalFormModal({
   const [currency, setCurrency] = useDraftState<CurrencyCode>('goal', 'currency', 'IDR')
   const [targetDate, setTargetDate] = useDraftState('goal', 'targetDate', format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
   const [icon, setIcon] = useDraftState('goal', 'icon', 'Target')
-  const [color, setColor] = useDraftState('goal', 'color', '#0D9488')
   const [status, setStatus] = useDraftState<GoalStatus>('goal', 'status', 'in_progress')
   const [notes, setNotes] = useDraftState('goal', 'notes', '')
   const [showMemo, setShowMemo] = useDraftState('goal', 'showMemo', false)
@@ -84,7 +74,6 @@ export function GoalFormModal({
         if (!hasFormDraft('goal', 'currency')) setCurrency(editItem.currency)
         if (!hasFormDraft('goal', 'targetDate')) setTargetDate(editItem.target_date.split('T')[0])
         if (!hasFormDraft('goal', 'icon')) setIcon(editItem.icon || 'Target')
-        if (!hasFormDraft('goal', 'color')) setColor(editItem.color || '#0D9488')
         if (!hasFormDraft('goal', 'status')) setStatus(editItem.status)
         if (!hasFormDraft('goal', 'notes')) setNotes(editItem.notes || '')
         if (!hasFormDraft('goal', 'showMemo')) setShowMemo(!!editItem.notes)
@@ -95,14 +84,13 @@ export function GoalFormModal({
         if (!hasFormDraft('goal', 'currency')) setCurrency('IDR')
         if (!hasFormDraft('goal', 'targetDate')) setTargetDate(format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
         if (!hasFormDraft('goal', 'icon')) setIcon('Target')
-        if (!hasFormDraft('goal', 'color')) setColor('#0D9488')
         if (!hasFormDraft('goal', 'status')) setStatus('in_progress')
         if (!hasFormDraft('goal', 'notes')) setNotes('')
         if (!hasFormDraft('goal', 'showMemo')) setShowMemo(false)
       }
       setErrorMsg(null)
     })
-  }, [editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setColor, setStatus, setNotes, setShowMemo])
+  }, [editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setStatus, setNotes, setShowMemo])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -129,7 +117,6 @@ export function GoalFormModal({
           currency,
           targetDate,
           icon,
-          color,
           status,
           notes: showMemo && notes.trim() ? notes.trim() : null,
         })
@@ -145,7 +132,6 @@ export function GoalFormModal({
           currency,
           targetDate,
           icon,
-          color,
           status,
           notes: showMemo && notes.trim() ? notes.trim() : null,
         })
@@ -213,7 +199,7 @@ export function GoalFormModal({
 
         {/* Expandable Memo Drawer */}
         {showMemo && (
-          <div className="p-3 rounded-xl glass-soft animate-in fade-in duration-150">
+          <div className="p-3 rounded-2xl glass-soft animate-in fade-in duration-150">
             <textarea
               rows={2}
               value={notes}
@@ -290,13 +276,12 @@ export function GoalFormModal({
           />
         </div>
 
-        {/* Icon Picker Grid & Color Theme (Matching Category Form Style) */}
-        <div className="flex flex-col gap-2 p-3 rounded-xl glass-soft">
+        {/* Icon Picker */}
+        <div className="flex flex-col gap-2 p-3 sm:p-4 rounded-2xl glass-soft">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-            {t.categories.iconLabel} & {t.goals.colorThemeLabel}
+            {t.categories.iconLabel}
           </span>
 
-          {/* Icon Picker Grid matching Category Form */}
           <div className="grid grid-cols-6 sm:grid-cols-8 gap-2 max-h-36 overflow-y-auto p-0.5">
             {AVAILABLE_ICONS.map((ic) => (
               <button
@@ -304,30 +289,14 @@ export function GoalFormModal({
                 type="button"
                 onClick={() => setIcon(ic)}
                 className={cn(
-                  'p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer',
+                  'p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring',
                   icon === ic
-                    ? 'gloss-strong border border-primary/20'
+                    ? 'gloss-strong border-primary/40'
                     : 'glass-soft text-foreground'
                 )}
               >
                 <DynamicIcon name={ic} className="w-4 h-4" />
               </button>
-            ))}
-          </div>
-
-          {/* Color palette */}
-          <div className="flex items-center gap-2 pt-2 border-t border-border">
-            {GOAL_COLORS.map((col) => (
-              <button
-                key={col}
-                type="button"
-                onClick={() => setColor(col)}
-                style={{ backgroundColor: col }}
-                className={cn(
-                  'w-5 h-5 rounded-full transition-all cursor-pointer shrink-0',
-                  color === col ? 'ring-2 ring-offset-2 ring-ring scale-110' : 'opacity-80 hover:opacity-100'
-                )}
-              />
             ))}
           </div>
         </div>

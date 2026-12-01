@@ -278,9 +278,9 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
               type="button"
               onClick={() => setIcon(ic)}
               className={cn(
-                "p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer",
+                "p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
                 icon === ic
-                  ? "gloss-strong border border-primary/20"
+                  ? "gloss-strong border-primary/40"
                   : "glass-soft text-foreground hover:text-primary",
               )}
             >

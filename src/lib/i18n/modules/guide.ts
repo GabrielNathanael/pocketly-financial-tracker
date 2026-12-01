@@ -8,9 +8,9 @@ export const guide = {
       auditTrailBadge: "Riwayat Perubahan",
       sections: {
         quickStart: {
-          title: "1. Pengenalan, Pencatatan Kilat & Tagar (#tags)",
+          title: "1. Pengenalan & Pencatatan Kilat",
           subtitle:
-            "Pencatatan keuangan cepat, ergonomis, dan pengelompokan tagar",
+            "Pencatatan keuangan cepat, ergonomis, dan minim langkah",
           content:
             "Pocketly dirancang sebagai buku kas keuangan pribadi yang mengutamakan kecepatan input dan akurasi tanpa jeda waktu.",
           steps: [
@@ -18,13 +18,29 @@ export const guide = {
             "Tombol Tanggal: Klik untuk memilih tanggal transaksi lewat kalender interaktif.",
             "Tombol Akun & Kategori: Geser dan pilih dompet serta pos kategori belanja dengan mudah.",
             "Ketik nominal uang pada papan angka, lalu tekan tombol Simpan untuk mencatat dalam 1-2 detik.",
-            "Tagar (#tags): Tambahkan tagar seperti #liburan, #proyek, #ngedate untuk memfilter dan mengelompokkan laporan belanja multi-kategori.",
+            "Tagar (#tags): Tambahkan tagar seperti #liburan, #proyek, #ngedate langsung dari form. Saran tag otomatis muncul dari tag yang pernah Anda pakai.",
             "Sematan Favorit (Pinned Preset): Tekan ikon Pin pada form transaksi untuk menjadikannya tombol pintasan 1-klik di Dashboard.",
             "Saldo rekening dompet otomatis terpotong (pengeluaran) atau bertambah (pemasukan) seketika.",
           ],
         },
+        tagsAndBulk: {
+          title: "2. Tagar Cerdas, Analitik Tag & Aksi Massal",
+          subtitle:
+            "Kelompokkan transaksi lintas kategori, otomatisasi tag, dan kelola banyak transaksi sekaligus",
+          content:
+            "Sistem tagar Pocketly membantu mengelompokkan transaksi lintas kategori, menganalisis total per tag, dan mempercepat pengelolaan data dalam jumlah besar:",
+          steps: [
+            "Halaman Tag (/tags): Buka menu Tag untuk melihat 3 tab — Analitik (total per mata uang, breakdown kategori, tren bulanan, transaksi terbaru), Aturan Otomatis, dan Kelola Tag.",
+            "Aturan Otomatis: Buat aturan berdasarkan deskripsi/merchant, kategori, akun, atau tipe transaksi (mengandung/sama dengan) agar transaksi baru otomatis diberi tag. Aturan bisa diterapkan juga ke transaksi lama.",
+            "Kelola Tag: Cari, ganti nama, gabungkan tag duplikat, atau hapus tag dari semua transaksi sekaligus.",
+            "Filter Multi-Tag di Transaksi: Di halaman Transaksi, pilih beberapa tag sekaligus dengan mode 'Salah satu tag' atau 'Semua tag' untuk menyaring data dengan presisi.",
+            "Aksi Massal Transaksi: Aktifkan mode pilih (ikon checklist) di halaman Transaksi, pilih satu/banyak transaksi, lalu gunakan toolbar massal untuk Tambah Tag, Hapus Tag, Ubah Kategori, atau Hapus transaksi terpilih.",
+            "Total Terpilih: Saat mode massal aktif, Anda bisa menampilkan total nominal transaksi yang dipilih (per mata uang) sebelum melakukan aksi.",
+            "Aman & Transparan: Aksi massal kategori hanya diterapkan ke transaksi dengan tipe yang cocok, dan penghapusan massal menampilkan konfirmasi sebelum dieksekusi.",
+          ],
+        },
         ocrReceiptScanner: {
-          title: "2. Scan Struk Belanja Otomatis (OCR Cepat & Gratis)",
+          title: "3. Scan Struk Belanja Otomatis (OCR Cepat & Gratis)",
           subtitle:
             "Ekstraksi otomatis struk belanja fisik langsung ke buku kas tanpa biaya penyimpanan",
           content:
@@ -39,7 +55,7 @@ export const guide = {
         },
         dueCenter: {
           title:
-            "3. Pusat Tagihan & Jadwal Jatuh Tempo (Due Dates & Bills Hub)",
+            "4. Pusat Tagihan & Jadwal Jatuh Tempo (Due Dates & Bills Hub)",
           subtitle:
             "Satu pusat kendali untuk seluruh tagihan rutin, cicilan utang, dan target tabungan",
           content:
@@ -52,7 +68,7 @@ export const guide = {
           ],
         },
         investments: {
-          title: "4. Portofolio Saham, Deposito & Reksa Dana",
+          title: "5. Portofolio Saham, Deposito & Reksa Dana",
           subtitle:
             "Kelola aset saham BEI (IDX), tabungan deposito berjangka, dan reksa dana terintegrasi",
           content:
@@ -65,7 +81,7 @@ export const guide = {
           ],
         },
         savingsGoals: {
-          title: "5. Target Tabungan & Celengan Impian (Savings Goals)",
+          title: "6. Target Tabungan & Celengan Impian (Savings Goals)",
           subtitle:
             "Pantau progres pencapaian dana darurat, liburan, dan impian finansial",
           content:
@@ -78,7 +94,7 @@ export const guide = {
           ],
         },
         recurring: {
-          title: "6. Tagihan Rutin & Pemasukan Tetap (Subscriptions & Inflow)",
+          title: "7. Tagihan Rutin & Pemasukan Tetap (Subscriptions & Inflow)",
           subtitle:
             "Jadwal otomatis untuk langganan bulanan dan arus kas masuk berkala",
           content:
@@ -91,7 +107,7 @@ export const guide = {
           ],
         },
         accounts: {
-          title: "7. Rekening Likuid, Transfer Valas Alami & Koreksi Saldo",
+          title: "8. Rekening Likuid, Transfer Valas Alami & Koreksi Saldo",
           subtitle:
             "Pengelolaan dompet multi-valas, transfer valas alami, dan rekonsiliasi saldo riil",
           content:
@@ -106,7 +122,7 @@ export const guide = {
           ],
         },
         debts: {
-          title: "8. Buku Catatan Utang & Piutang Multi-Valas",
+          title: "9. Buku Catatan Utang & Piutang Multi-Valas",
           subtitle:
             "Pencatatan pinjaman, piutang uang, filter mata uang, dan cicilan pelunasan",
           content:
@@ -121,7 +137,7 @@ export const guide = {
           ],
         },
         budgets: {
-          title: "9. Alokasi Anggaran Bulanan & Pagu Otomatis",
+          title: "10. Alokasi Anggaran Bulanan & Pagu Otomatis",
           subtitle:
             "Kendalikan batas pengeluaran per kategori agar disiplin finansial",
           content:
@@ -134,7 +150,7 @@ export const guide = {
           ],
         },
         netWorth: {
-          title: "10. Laporan Kekayaan Bersih & Rasio Solvabilitas (Net Worth)",
+          title: "11. Laporan Kekayaan Bersih & Rasio Solvabilitas (Net Worth)",
           subtitle:
             "Ketahui posisi riil seluruh aset, portofolio investasi, dan liabilitas Anda",
           content:
@@ -147,7 +163,7 @@ export const guide = {
           ],
         },
         cashflowAnalytics: {
-          title: "11. Laporan & Analitik Keuangan Mendalam",
+          title: "12. Laporan & Analitik Keuangan Mendalam",
           subtitle:
             "Wawasan komprehensif atas arus kas, rasio tabungan, dan distribusi belanja",
           content:
@@ -159,7 +175,7 @@ export const guide = {
           ],
         },
         auditTrail: {
-          title: "12. Riwayat Aktivitas Universal (Audit Trail)",
+          title: "13. Riwayat Aktivitas Universal (Audit Trail)",
           subtitle:
             "Pantau seluruh kronologi perubahan data di semua modul aplikasi",
           content:
@@ -171,25 +187,28 @@ export const guide = {
           ],
         },
         search: {
-          title: "13. Pencarian Cepat Global (Ctrl + K / Cmd + K)",
+          title: "14. Pencarian Cepat Global (Ctrl + K / Cmd + K)",
           subtitle:
-            "Temukan transaksi, akun, atau menu secara instan dari papan ketik",
+            "Temukan transaksi, akun, tag, atau menu secara instan dari papan ketik",
           content:
             "Tekan tombol Ctrl+K (Windows) atau Cmd+K (Mac) dari halaman mana saja:",
           steps: [
             "Ketik nama toko, catatan memo, tagar (#tags), nominal angka, atau kategori untuk mencari transaksi.",
+            "Ketik nama tag untuk langsung melompat ke transaksi dengan tag tersebut.",
             "Ketik nama rekening untuk langsung membuka riwayat mutasi dompet tersebut.",
             "Navigasi kilat ke halaman mana pun tanpa perlu menggeser kursor mouse.",
           ],
         },
         backup: {
-          title: "14. Mode Privasi, Tema Tampilan & Ekspor Data",
+          title: "15. Keamanan Perangkat, Privasi, Tema & Ekspor Data",
           subtitle:
-            "Kustomisasi preferensi tampilan, privasi saldo, dan pencadangan data",
-          content: "Fitur pengaturan lengkap pada menu Pengaturan:",
+            "Kunci aplikasi, privasi layar, tema tampilan, dan pencadangan data",
+          content: "Kelola keamanan perangkat, preferensi tampilan, dan cadangan data pada menu Pengaturan:",
           steps: [
+            "Kunci Aplikasi (Perangkat Ini): Aktifkan Face ID, sidik jari, atau kunci layar agar Pocketly meminta verifikasi setiap kali dibuka di perangkat ini. Pengaturan ini hanya berlaku di perangkat yang mengaktifkannya.",
             "Mode Privasi (Sensor Saldo): Tekan ikon mata di navigasi atas untuk menyamarkan seluruh angka nominal saat berada di tempat umum.",
-            "Tema Gelap & Terang: Beralih tema tampilan sesuai kenyamanan mata Anda.",
+            "Layar Privasi Recent Apps: Aktifkan untuk menutup layar otomatis saat aplikasi berpindah ke recent apps, sehingga saldo tidak terlihat di pratinjau.",
+            "Tema Tampilan: Pilih mode Terang, Gelap, atau Ikuti Sistem sesuai kenyamanan mata dan preferensi perangkat Anda.",
             "Pilihan Bahasa: Beralih antara Bahasa Indonesia dan English secara instan.",
             "Instalasi PWA ke Layar HP: Gunakan menu 'Add to Home Screen' di browser HP (Chrome/Safari) untuk memasang Pocketly seperti aplikasi native.",
             "Ekspor Cadangan Data: Unduh seluruh data keuangan Anda dalam format Excel (.CSV) atau JSON.",
@@ -205,9 +224,9 @@ export const guide = {
       auditTrailBadge: "Activity History",
       sections: {
         quickStart: {
-          title: "1. Overview, Rapid Logging & Tags (#tags)",
+          title: "1. Overview & Rapid Logging",
           subtitle:
-            "Fast, ergonomic, and frictionless daily expense logging with tags",
+            "Fast, ergonomic, and frictionless daily expense logging",
           content:
             "Pocketly is designed as a high-precision personal financial ledger optimized for rapid recordkeeping without lag or unnecessary steps.",
           steps: [
@@ -215,13 +234,29 @@ export const guide = {
             "Date Button: Tap to select custom dates via the interactive popup calendar.",
             "Account & Category Buttons: Easily switch wallets and spending categories with smooth scrolling.",
             "Type the amount on the keypad and tap Save to record transactions in 1-2 seconds.",
-            "Tags (#tags): Add hashtags like #vacation, #project, #dining to filter and group multi-category expenses.",
+            "Tags (#tags): Add hashtags like #vacation, #project, #dining directly in the form. Tag suggestions appear from tags you've used before.",
             "Pinned Presets: Tap the Pin icon on the transaction form to create a 1-tap quick logging shortcut on your Dashboard.",
             "Your account balance automatically synchronizes immediately upon saving.",
           ],
         },
+        tagsAndBulk: {
+          title: "2. Smart Tags, Tag Analytics & Bulk Actions",
+          subtitle:
+            "Group transactions across categories, automate tagging, and manage many records at once",
+          content:
+            "Pocketly's tag system helps you group transactions across categories, analyze totals per tag, and speed up large-scale data management:",
+          steps: [
+            "Tags Page (/tags): Open the Tags menu to access 3 tabs — Analytics (per-currency totals, category breakdown, monthly trend, recent transactions), Auto Rules, and Manage Tags.",
+            "Auto Rules: Create rules based on description/merchant, category, account, or transaction type (contains/equals) so new transactions get tagged automatically. Rules can also be applied to old transactions.",
+            "Manage Tags: Search, rename, merge duplicate tags, or remove a tag from every transaction at once.",
+            "Multi-Tag Filter in Transactions: On the Transactions page, pick several tags at once with 'Any of these tags' or 'All of these tags' mode for precise filtering.",
+            "Bulk Transaction Actions: Enable select mode (checkbox icon) on the Transactions page, choose one or many transactions, then use the bulk toolbar to Add Tags, Remove Tags, Change Category, or Delete selected transactions.",
+            "Selected Total: While bulk mode is active, you can show the total amount of selected transactions (per currency) before taking action.",
+            "Safe & Transparent: Bulk category changes only apply to transactions with a compatible type, and bulk deletes ask for confirmation before execution.",
+          ],
+        },
         ocrReceiptScanner: {
-          title: "2. Automated Receipt Scanner (Fast & Free In-Memory OCR)",
+          title: "3. Automated Receipt Scanner (Fast & Free In-Memory OCR)",
           subtitle:
             "Instantly scan paper receipts directly into your ledger with zero cloud storage costs",
           content:
@@ -235,7 +270,7 @@ export const guide = {
           ],
         },
         dueCenter: {
-          title: "3. Due Dates & Bills Center (Obligation Hub)",
+          title: "4. Due Dates & Bills Center (Obligation Hub)",
           subtitle:
             "Unified command center for recurring bills, debt installments, and goal milestones",
           content:
@@ -248,7 +283,7 @@ export const guide = {
           ],
         },
         investments: {
-          title: "4. Stock Portfolio, Deposits & Mutual Funds",
+          title: "5. Stock Portfolio, Deposits & Mutual Funds",
           subtitle:
             "Track Indonesian stock trades (IDX), bank time deposits, and mutual funds seamlessly",
           content:
@@ -261,7 +296,7 @@ export const guide = {
           ],
         },
         savingsGoals: {
-          title: "5. Savings Goals & Dream Piggybanks",
+          title: "6. Savings Goals & Dream Piggybanks",
           subtitle:
             "Track progress towards emergency funds, vacations, and financial milestones",
           content:
@@ -274,7 +309,7 @@ export const guide = {
           ],
         },
         recurring: {
-          title: "6. Recurring Bills & Inflow Schedules",
+          title: "7. Recurring Bills & Inflow Schedules",
           subtitle:
             "Automated schedules for subscriptions and predictable cash inflows",
           content:
@@ -288,7 +323,7 @@ export const guide = {
         },
         accounts: {
           title:
-            "7. Liquid Accounts, Natural Forex Transfer & Balance Adjustment",
+            "8. Liquid Accounts, Natural Forex Transfer & Balance Adjustment",
           subtitle:
             "Multi-currency wallet management, smart forex quoting, and physical cash reconciliation",
           content:
@@ -303,7 +338,7 @@ export const guide = {
           ],
         },
         debts: {
-          title: "8. Multi-Currency Debts & Receivables Ledger",
+          title: "9. Multi-Currency Debts & Receivables Ledger",
           subtitle:
             "Track borrowed loans, lent funds, currency filtering, and installment settlements",
           content:
@@ -318,7 +353,7 @@ export const guide = {
           ],
         },
         budgets: {
-          title: "9. Monthly Budget Allocations & Automated Limits",
+          title: "10. Monthly Budget Allocations & Automated Limits",
           subtitle:
             "Keep category spending disciplined with automated month-to-month limits",
           content:
@@ -331,7 +366,7 @@ export const guide = {
           ],
         },
         netWorth: {
-          title: "10. Net Worth Balance Sheet & Solvency Ratio",
+          title: "11. Net Worth Balance Sheet & Solvency Ratio",
           subtitle:
             "Understand your real net wealth, portfolio assets, and debt solvency",
           content:
@@ -344,7 +379,7 @@ export const guide = {
           ],
         },
         cashflowAnalytics: {
-          title: "11. Comprehensive Reports & Cashflow Analytics",
+          title: "12. Comprehensive Reports & Cashflow Analytics",
           subtitle:
             "Deep insights into cashflow, savings rates, and expense distribution",
           content:
@@ -356,7 +391,7 @@ export const guide = {
           ],
         },
         auditTrail: {
-          title: "12. Universal Activity History & Audit Trail",
+          title: "13. Universal Activity History & Audit Trail",
           subtitle:
             "Review your complete financial timeline and data modifications across all modules",
           content:
@@ -368,24 +403,27 @@ export const guide = {
           ],
         },
         search: {
-          title: "13. Quick Global Search (Ctrl + K / Cmd + K)",
+          title: "14. Quick Global Search (Ctrl + K / Cmd + K)",
           subtitle:
-            "Quickly find any transaction, account, or page directly from your keyboard",
+            "Quickly find any transaction, account, tag, or page directly from your keyboard",
           content: "Press Ctrl+K (Windows) or Cmd+K (Mac) from any screen:",
           steps: [
             "Type a vendor name, memo note, tag (#tags), amount, or category to find transactions.",
+            "Type a tag name to jump directly to transactions carrying that tag.",
             "Type an account name to jump directly into its ledger history.",
             "Navigate anywhere in the app instantly without reaching for your mouse.",
           ],
         },
         backup: {
-          title: "14. Privacy Mode, Display Themes & Data Backups",
+          title: "15. Device Security, Privacy, Themes & Data Backups",
           subtitle:
-            "Display preferences, balance privacy, and data export features",
-          content: "Manage your system settings in the Settings menu:",
+            "App lock, screen privacy, display themes, and data export features",
+          content: "Manage device security, display preferences, and backups in the Settings menu:",
           steps: [
+            "App Lock (This Device): Enable Face ID, fingerprint, or device screen lock so Pocketly requires verification every time it is opened on this device. This setting only applies to the device where it is enabled.",
             "Privacy Mode (Hide Balances): Tap the eye icon in the header to blur all sensitive figures in public spaces.",
-            "Dark & Light Themes: Switch theme modes anytime for optimal visual comfort.",
+            "Recent Apps Privacy Screen: Enable it to automatically cover the screen when the app moves to recent apps, keeping balances out of previews.",
+            "Display Theme: Choose Light, Dark, or System to match your visual comfort and device preference.",
             "Language Switcher: Toggle between English and Bahasa Indonesia on-the-fly.",
             "Install PWA to Home Screen: Use 'Add to Home Screen' in your mobile browser (Chrome/Safari) for a native fullscreen experience.",
             "Download Backups: Export your financial records to Excel spreadsheets (.CSV) or JSON backup files.",

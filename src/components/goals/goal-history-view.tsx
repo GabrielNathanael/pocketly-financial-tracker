@@ -4,7 +4,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { EnrichedSavingsGoal, EnrichedSavingsGoalDeposit } from '@/types/database'
 import { formatCurrency } from '@/lib/utils/currency'
-import { formatDate } from '@/lib/utils/date'
+import { formatDate, formatDateTime } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
 import { Modal } from '@/components/ui/modal'
@@ -181,7 +181,7 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
               <div className="flex items-center justify-between p-2.5 rounded-lg glass">
                 <span className="text-foreground-secondary">{t.goals.receiptDateLabel}</span>
                 <span className="font-mono font-bold text-foreground">
-                  {formatDate(selectedDeposit.deposit_date, 'd MMM yyyy, HH:mm', language)}
+                  {formatDateTime(selectedDeposit.deposit_date, language, { style: 'short' })}
                 </span>
               </div>
               {selectedDeposit.notes && (

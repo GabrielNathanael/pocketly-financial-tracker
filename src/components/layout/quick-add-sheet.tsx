@@ -954,7 +954,7 @@ function QuickAddSheetContent({
       {/* Pinned Templates Shortcuts (hidden while numpad is open to free up vertical space) */}
       {pinnedTemplates.length > 0 && !isNumpadOpen && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 no-scrollbar scroll-smooth">
-          <Star className="w-3.5 h-3.5 text-warning shrink-0" />
+          <Star className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
           {pinnedTemplates.map((tpl) => (
             <button
               key={tpl.id}

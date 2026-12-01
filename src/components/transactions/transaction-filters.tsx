@@ -148,7 +148,7 @@ export function TransactionFilters({
           {isPending ? (
             <Loader2 className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-info animate-spin pointer-events-none" />
           ) : (
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
+            <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
           )}
           <input
             type="text"

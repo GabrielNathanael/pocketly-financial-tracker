@@ -71,7 +71,6 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
       target_date: validated.data.targetDate,
       category_id: validated.data.categoryId || null,
       icon: validated.data.icon || 'Target',
-      color: validated.data.color || '#0D9488',
       status: isCompleted ? 'completed' : validated.data.status || 'in_progress',
       notes: validated.data.notes || null,
     })
@@ -116,7 +115,6 @@ export async function updateSavingsGoal(id: string, input: Partial<SavingsGoalIn
   if (input.targetDate !== undefined) updateData.target_date = input.targetDate
   if (input.categoryId !== undefined) updateData.category_id = input.categoryId || null
   if (input.icon !== undefined) updateData.icon = input.icon
-  if (input.color !== undefined) updateData.color = input.color
   if (input.status !== undefined) updateData.status = input.status
   if (input.notes !== undefined) updateData.notes = input.notes || null
   updateData.updated_at = new Date().toISOString()

@@ -24,7 +24,7 @@ interface CashflowChartWidgetProps {
   exchangeRate?: number
 }
 
-type PeriodFilter = 'this_week' | 'this_month' | 'last_month' | 'all'
+type PeriodFilter = 'this_week' | 'this_month' | 'last_month'
 
 // Celestial hues cycle across the category distribution bars.
 const CATEGORY_BAR_COLORS = [
@@ -63,14 +63,10 @@ export function CashflowChartWidget({
         return isWithinInterval(txDate, { start, end })
       }
 
-      if (period === 'last_month') {
-        const lastMonth = subMonths(now, 1)
-        const start = startOfMonth(lastMonth)
-        const end = endOfMonth(lastMonth)
-        return isWithinInterval(txDate, { start, end })
-      }
-
-      return true
+      const lastMonth = subMonths(now, 1)
+      const start = startOfMonth(lastMonth)
+      const end = endOfMonth(lastMonth)
+      return isWithinInterval(txDate, { start, end })
     })
   }, [transactions, period])
 
@@ -147,19 +143,18 @@ export function CashflowChartWidget({
         </div>
 
         {/* Period Chips */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar shrink-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar w-full sm:w-auto">
           {[
             { id: 'this_week', label: t.dashboard.periodThisWeek },
             { id: 'this_month', label: t.dashboard.periodThisMonth },
             { id: 'last_month', label: t.dashboard.periodLastMonth },
-            { id: 'all', label: t.dashboard.periodAll },
           ].map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => setPeriod(p.id as PeriodFilter)}
               className={cn(
-                'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer border',
+                'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors flex-1 sm:flex-none whitespace-nowrap cursor-pointer border text-center',
                 period === p.id
                   ? 'bg-surface-inverse text-foreground-inverse border-transparent'
                   : 'glass-soft text-foreground-secondary hover:glass'

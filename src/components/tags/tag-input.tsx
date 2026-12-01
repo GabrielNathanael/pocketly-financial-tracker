@@ -74,7 +74,7 @@ export function TagInput({
     <div className={cn("relative", className)}>
       <div
         className={cn(
-          "glass-soft flex min-h-10 flex-wrap items-center gap-1.5 rounded-xl px-2.5 py-1.5",
+          "glass-soft flex min-h-10 max-h-28 flex-wrap items-center gap-1.5 overflow-y-auto rounded-xl px-2.5 py-1.5",
           focused && "ring-2 ring-primary/30",
         )}
         onClick={() => document.getElementById(inputId)?.focus()}
@@ -117,11 +117,11 @@ export function TagInput({
         />
       </div>
       {focused && recommended.length > 0 && (
-        <div className="glass absolute z-30 mt-1 w-full rounded-xl p-1.5">
+        <div className="glass mt-1 w-full rounded-xl p-1.5">
           <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-foreground-secondary">
             {suggestionsLabel}
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
             {recommended.map((tag) => (
               <button
                 key={tag}

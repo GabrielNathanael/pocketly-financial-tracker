@@ -89,7 +89,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         )}
         <div className="relative flex items-center">
           {leftIcon && (
-            <div className="absolute left-3 text-foreground-secondary pointer-events-none flex items-center">
+            <div className="z-10 absolute left-3 text-foreground-secondary pointer-events-none flex items-center">
               {leftIcon}
             </div>
           )}

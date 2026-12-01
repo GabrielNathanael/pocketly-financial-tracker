@@ -254,7 +254,7 @@ export function GoalsManager({
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.completedCount}
             </span>
-            <Trophy className="w-3.5 h-3.5 text-warning shrink-0" />
+            <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
           </div>
           <div>
             <div className="flex items-baseline gap-1">
@@ -265,7 +265,7 @@ export function GoalsManager({
                 / {savingsGoals.length}
               </span>
             </div>
-            <span className="text-[10px] font-bold text-warning mt-0.5 flex items-center gap-1">
+            <span className="text-[10px] font-bold text-success mt-0.5 flex items-center gap-1">
               <Sparkles className="w-2.5 h-2.5" />
               {completedGoalsCount > 0
                 ? t.goals.goalsReachedLabel
@@ -309,7 +309,7 @@ export function GoalsManager({
             className={cn(
               'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
               activeTab === 'completed'
-                ? 'glass text-warning'
+                ? 'glass text-success'
                 : 'text-foreground-secondary hover:text-foreground'
             )}
           >
@@ -331,7 +331,7 @@ export function GoalsManager({
 
         {/* Search Bar */}
         <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-foreground-secondary" />
+          <Search className="z-10 absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-foreground-secondary pointer-events-none" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -396,23 +396,7 @@ export function GoalsManager({
                   {/* Card Top: Icon, Name, Category & Badges */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={cn(
-                          'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
-                          goal.color
-                            ? 'border'
-                            : 'glass-soft border-transparent text-foreground-secondary'
-                        )}
-                        style={
-                          goal.color
-                            ? {
-                                backgroundColor: `${goal.color}15`,
-                                borderColor: `${goal.color}40`,
-                                color: goal.color,
-                              }
-                            : undefined
-                        }
-                      >
+                      <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 glass-soft border border-transparent text-foreground-secondary">
                         <DynamicIcon name={goal.icon || 'Target'} className="w-5 h-5" />
                       </div>
 
@@ -422,7 +406,7 @@ export function GoalsManager({
                             {goal.name}
                           </span>
                           {isCompleted && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-warning-muted text-warning flex items-center gap-0.5 shrink-0">
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-success-muted text-success flex items-center gap-0.5 shrink-0">
                               <Trophy className="w-2.5 h-2.5" />
                               {t.goals.statusCompleted}
                             </span>
@@ -486,11 +470,8 @@ export function GoalsManager({
                     <div className="flex items-center gap-2.5">
                       <div className="h-2.5 w-full rounded-full bg-border overflow-hidden p-0.5">
                         <div
-                          className="h-full rounded-full transition-all duration-500 ease-out"
-                          style={{
-                            width: `${progressPct}%`,
-                            backgroundColor: goal.color || '#0D9488',
-                          }}
+                          className="h-full rounded-full bg-success transition-all duration-500 ease-out"
+                          style={{ width: `${progressPct}%` }}
                         />
                       </div>
                       <span className="text-xs font-mono font-bold text-foreground shrink-0">
@@ -503,13 +484,13 @@ export function GoalsManager({
                       className={cn(
                         'p-2 rounded-lg text-xs leading-relaxed flex items-center gap-2 glass-soft',
                         isCompleted
-                          ? 'text-warning font-bold'
+                          ? 'text-success font-bold'
                           : 'text-foreground-secondary'
                       )}
                     >
                       {isCompleted ? (
                         <>
-                          <Sparkles className="w-3.5 h-3.5 text-warning shrink-0" />
+                          <Sparkles className="w-3.5 h-3.5 text-success shrink-0" />
                           <span>{t.goals.goalReached}</span>
                         </>
                       ) : (
@@ -577,7 +558,7 @@ export function GoalsManager({
                     className={cn(
                       'text-xs font-bold gap-1.5 cursor-pointer h-8 px-3',
                       isCompleted
-                        ? 'bg-warning text-warning-foreground hover:opacity-90'
+                        ? 'bg-success text-success-foreground hover:opacity-90'
                         : 'bg-success text-success-foreground hover:opacity-90'
                     )}
                   >

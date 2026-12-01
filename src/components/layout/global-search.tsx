@@ -17,6 +17,7 @@ interface GlobalSearchProps {
   categories: Category[]
   transactions?: EnrichedTransaction[]
   debts?: Debt[]
+  allTags?: string[]
 }
 
 export function GlobalSearch({
@@ -26,6 +27,7 @@ export function GlobalSearch({
   categories = [],
   transactions = [],
   debts = [],
+  allTags = [],
 }: GlobalSearchProps) {
   const { t } = useLanguage()
 
@@ -45,6 +47,7 @@ export function GlobalSearch({
         categories={categories}
         transactions={transactions}
         debts={debts}
+        allTags={allTags}
         onClose={onClose}
       />
     </Modal>
@@ -56,6 +59,7 @@ interface GlobalSearchContentProps {
   categories: Category[]
   transactions: EnrichedTransaction[]
   debts: Debt[]
+  allTags: string[]
   onClose: () => void
 }
 
@@ -64,6 +68,7 @@ function GlobalSearchContent({
   categories,
   transactions,
   debts,
+  allTags,
   onClose,
 }: GlobalSearchContentProps) {
   const router = useRouter()
@@ -74,6 +79,7 @@ function GlobalSearchContent({
     () => [
       { name: t.nav.home, href: '/dashboard', icon: 'LayoutDashboard' },
       { name: t.nav.transactions, href: '/transactions', icon: 'Receipt' },
+      { name: t.nav.splitBill, href: '/split-bill', icon: 'Split' },
       { name: t.nav.budget, href: '/budget', icon: 'PieChart' },
       { name: t.dueCenter?.title || 'Pusat Tagihan', href: '/due-center', icon: 'CalendarClock' },
       { name: t.investments?.title || 'Portofolio Investasi', href: '/investments', icon: 'TrendingUp' },
@@ -83,6 +89,7 @@ function GlobalSearchContent({
       { name: t.nav.accounts, href: '/accounts', icon: 'Wallet' },
       { name: t.nav.debts, href: '/debts', icon: 'Scale' },
       { name: t.nav.categories, href: '/categories', icon: 'Tags' },
+      { name: t.tags.title, href: '/tags', icon: 'Hash' },
       { name: t.nav.netWorth, href: '/net-worth', icon: 'Coins' },
       { name: t.nav.guide, href: '/guide', icon: 'BookOpen' },
       { name: t.nav.settings, href: '/settings', icon: 'Settings' },
@@ -128,6 +135,12 @@ function GlobalSearchContent({
       .slice(0, 4)
   }, [debts, q])
 
+  const filteredTags = useMemo(() => {
+    if (!q) return []
+    const cleanQ = q.replace(/^#/, '')
+    return allTags.filter((tag) => tag.toLowerCase().includes(cleanQ)).slice(0, 6)
+  }, [allTags, q])
+
   const handleSelect = (href: string) => {
     onClose()
     router.push(href)
@@ -137,7 +150,7 @@ function GlobalSearchContent({
     <div className="flex flex-col gap-3">
       {/* Search Input Bar */}
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground-secondary" />
+        <Search className="z-10 absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground-secondary pointer-events-none" />
         <input
           type="text"
           value={query}
@@ -300,12 +313,39 @@ function GlobalSearchContent({
           </div>
         )}
 
+        {/* Tags */}
+        {filteredTags.length > 0 && (
+          <div className="flex flex-col gap-1 pt-1 border-t border-border">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-2">
+              {t.tags.title}
+            </span>
+            {filteredTags.map((tag) => (
+              <button
+                key={tag}
+                onClick={() => handleSelect(`/transactions?tag=${encodeURIComponent(tag)}`)}
+                className="flex items-center justify-between p-2 rounded-lg hover:glass-soft text-left transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-6 h-6 rounded glass-soft flex items-center justify-center text-foreground-secondary shrink-0">
+                    <DynamicIcon name="Hash" className="w-3.5 h-3.5" />
+                  </div>
+                  <span className="text-xs font-semibold text-foreground truncate">
+                    #{tag}
+                  </span>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 text-foreground-secondary opacity-0 group-hover:opacity-100 transition-opacity" />
+              </button>
+            ))}
+          </div>
+        )}
+
         {q &&
           filteredRoutes.length === 0 &&
           filteredAccounts.length === 0 &&
           filteredCategories.length === 0 &&
           filteredTransactions.length === 0 &&
-          filteredDebts.length === 0 && (
+          filteredDebts.length === 0 &&
+          filteredTags.length === 0 && (
             <div className="py-8 text-center text-xs text-foreground-secondary">
               {t.nav.noResultsFor ? t.nav.noResultsFor.replace('{query}', query) : `No results found for "${query}"`}
             </div>

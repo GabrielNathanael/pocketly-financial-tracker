@@ -44,6 +44,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         root.classList.remove('dark')
         setResolvedTheme('light')
       }
+
+      // Keep browser/PWA chrome (including iOS recent-apps card) in sync with the
+      // active theme, especially when the user manually overrides system theme.
+      const themeColor = isDark ? '#1A1426' : '#F8F4FD'
+      let meta = document.querySelector('meta[name="theme-color"]:not([media])') as HTMLMetaElement | null
+      if (!meta) {
+        meta = document.createElement('meta')
+        meta.name = 'theme-color'
+        document.head.appendChild(meta)
+      }
+      meta.content = themeColor
+      document.querySelectorAll('meta[name="theme-color"][media]').forEach((el) => {
+        el.setAttribute('content', themeColor)
+      })
     }
 
     applyTheme()

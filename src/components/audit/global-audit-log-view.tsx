@@ -4,7 +4,7 @@ import React, { useState, useEffect, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuditLog } from "@/types/database";
-import { formatDate } from "@/lib/utils/date";
+import { formatDateTime } from "@/lib/utils/date";
 import { humanizeAuditLog } from "@/lib/utils/audit-humanizer";
 import { AuditItemsList } from "@/components/audit/audit-items-list";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
@@ -196,7 +196,7 @@ export function GlobalAuditLogView({
         {/* Row 1: Search & Date Range */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div className="relative sm:col-span-2">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
+            <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
             <input
               type="text"
               placeholder={
@@ -343,11 +343,10 @@ export function GlobalAuditLogView({
                   </div>
 
                   <span className="text-[11px] font-mono text-foreground-secondary shrink-0">
-                    {formatDate(
-                      log.changed_at,
-                      "EEEE, d MMM yyyy - HH:mm",
-                      language,
-                    )}
+                    {formatDateTime(log.changed_at, language, {
+                      style: "weekday",
+                      separator: " - ",
+                    })}
                   </span>
                 </div>
 

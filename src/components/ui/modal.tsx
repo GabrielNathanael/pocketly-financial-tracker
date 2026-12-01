@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/utils/scroll-lock'
@@ -54,7 +55,7 @@ export function Modal({
     xl: 'max-w-xl',
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       {/* Crisp Solid Backdrop */}
       <div
@@ -94,6 +95,7 @@ export function Modal({
         )}
         <div className="p-5 overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

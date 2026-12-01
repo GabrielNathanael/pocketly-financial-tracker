@@ -6,6 +6,7 @@ import { getCategories, seedUserDefaultCategories } from "@/actions/categories";
 import {
   getTransactions,
   getMostUsedCategoriesByAccount,
+  getAllUserTags,
 } from "@/actions/transactions";
 import { getDebts } from "@/actions/debts";
 import { BottomNav } from "@/components/layout/bottom-nav";
@@ -30,13 +31,14 @@ export default async function MainLayout({
   // Ensure default categories seeded for new users
   await seedUserDefaultCategories(user.id);
 
-  const [accounts, categories, transactions, debts, mostUsedCategoryByAccount] =
+  const [accounts, categories, transactions, debts, mostUsedCategoryByAccount, allTags] =
     await Promise.all([
       getAccounts(),
       getCategories(),
       getTransactions({ limit: 50 }),
       getDebts("all", "all"),
       getMostUsedCategoriesByAccount(),
+      getAllUserTags(),
     ]);
 
   return (
@@ -52,6 +54,7 @@ export default async function MainLayout({
         transactions={transactions}
         debts={debts}
         mostUsedCategoryByAccount={mostUsedCategoryByAccount}
+        allTags={allTags}
       />
     </div>
   );

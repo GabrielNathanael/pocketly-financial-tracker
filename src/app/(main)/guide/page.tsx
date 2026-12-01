@@ -11,7 +11,6 @@ import {
   PieChart,
   Scale,
   Coins,
-  Download,
   Search,
   CheckCircle2,
   ChevronDown,
@@ -23,6 +22,8 @@ import {
   TrendingUp,
   Target,
   RefreshCw,
+  Hash,
+  ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
@@ -31,6 +32,7 @@ export default function GuidePage() {
   const g = t.guide;
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     quickStart: true,
+    tagsAndBulk: true,
     ocrReceiptScanner: true,
     dueCenter: true,
     investments: true,
@@ -59,6 +61,13 @@ export default function GuidePage() {
       color: "text-success bg-success/10 border-success/20",
     },
     {
+      key: "tagsAndBulk",
+      icon: Hash,
+      data: g.sections.tagsAndBulk,
+      badge: "Tags & Bulk",
+      color: "text-primary bg-primary/10 border-primary/20",
+    },
+    {
       key: "ocrReceiptScanner",
       icon: Camera,
       data: g.sections.ocrReceiptScanner,
@@ -70,7 +79,7 @@ export default function GuidePage() {
       icon: CalendarClock,
       data: g.sections.dueCenter,
       badge: "Obligation Hub",
-      color: "text-warning bg-warning/10 border-warning/20",
+      color: "text-primary bg-primary/10 border-primary/20",
     },
     {
       key: "investments",
@@ -145,9 +154,9 @@ export default function GuidePage() {
     },
     {
       key: "backup",
-      icon: Download,
+      icon: ShieldCheck,
       data: g.sections.backup,
-      badge: "Privacy & Backup",
+      badge: "Security & Backup",
       color: "text-info bg-info/10 border-info/20",
     },
   ];

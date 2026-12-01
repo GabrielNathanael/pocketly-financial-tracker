@@ -234,7 +234,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                     key={tag}
                     className="glass-soft inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold text-foreground"
                   >
-                    <Hash className="h-3 w-3" /> #{tag}
+                    <Hash className="h-3 w-3" /> {tag}
                   </span>
                 ))}
               </div>

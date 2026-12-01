@@ -162,7 +162,7 @@ export function TransactionCard({
           <span className="block text-[9px]">
             {new Date(transaction.transaction_date).toLocaleTimeString(
               language === "en" ? "en-US" : "id-ID",
-              { hour: "2-digit", minute: "2-digit" },
+              { hour: "2-digit", minute: "2-digit", hour12: language === "en" },
             )}
           </span>
         </span>

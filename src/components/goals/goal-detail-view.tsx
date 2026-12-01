@@ -141,13 +141,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
       <div className="p-4 sm:p-5 rounded-2xl glass-strong flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={cn(
-                'w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-xs',
-                goal.color ? 'on-color-surface' : 'glass-soft text-foreground-secondary'
-              )}
-              style={goal.color ? { backgroundColor: goal.color } : undefined}
-            >
+            <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-xs glass-soft text-foreground-secondary">
               <DynamicIcon name={goal.icon || 'Target'} className="w-6 h-6" />
             </div>
             <div className="flex flex-col min-w-0">
@@ -161,7 +155,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
                     isCompleted
                       ? 'bg-success-muted text-success'
                       : isPaused
-                        ? 'bg-warning-muted text-warning'
+                        ? 'glass-soft text-foreground-secondary'
                         : 'bg-success-muted text-success',
                   )}
                 >
@@ -194,8 +188,8 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
         <div className="flex flex-col gap-1.5">
           <div className="h-3 w-full rounded-full bg-border overflow-hidden p-0.5">
             <div
-              className="h-full rounded-full transition-all duration-700 ease-out"
-              style={{ width: `${progressPct}%`, backgroundColor: goal.color || '#0D9488' }}
+              className="h-full rounded-full bg-success transition-all duration-700 ease-out"
+              style={{ width: `${progressPct}%` }}
             />
           </div>
           <div className="flex items-center justify-between text-xs font-mono font-bold">
@@ -247,7 +241,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
               'p-2 rounded-lg text-xs leading-relaxed flex items-center gap-2 glass-soft',
               daysUntil < 0
                 ? 'text-destructive'
-                : 'text-warning',
+                : 'text-foreground-secondary',
             )}
           >
             {daysUntil < 0 ? <Trophy className="w-3.5 h-3.5 shrink-0" /> : <Target className="w-3.5 h-3.5 shrink-0" />}

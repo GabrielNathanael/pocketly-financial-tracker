@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { EnrichedRecurringTransaction, EnrichedSavingsGoal, Account } from '@/types/database'
 import { EnrichedDebtWithPayments } from '@/actions/debts'
 import { processRecurringPayment } from '@/actions/recurring'
+import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { formatCurrency } from '@/lib/utils/currency'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
@@ -17,13 +18,13 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
-  CalendarClock,
   CheckCircle2,
   AlertTriangle,
   ArrowRight,
   Search,
   Check,
   Clock,
+  Plus,
 } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
@@ -59,6 +60,7 @@ export function DueCenterView({
   recurringTransactions,
   debts,
   goals,
+  accounts,
 }: DueCenterViewProps) {
   const { t } = useLanguage()
   const router = useRouter()
@@ -66,6 +68,9 @@ export function DueCenterView({
   const [filterUrgency, setFilterUrgency] = useState<'all' | 'overdue' | 'today' | 'soon' | 'later'>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [processingId, setProcessingId] = useState<string | null>(null)
+  const [paymentDebtId, setPaymentDebtId] = useState<string | null>(null)
+
+  const paymentDebt = paymentDebtId ? debts.find((d) => d.id === paymentDebtId) ?? null : null
 
   const today = new Date()
   const items: DueItem[] = []
@@ -112,9 +117,8 @@ export function DueCenterView({
       dueDate: debt.due_date,
       daysDiff,
       icon: 'Scale',
-      color: debt.type === 'debt' ? 'var(--token-destructive)' : 'var(--token-success)',
       link: `/debts/${debt.id}`,
-      ctaText: t.dueCenter.payInstallment,
+      ctaText: t.dueCenter.viewDetails,
     })
   })
 
@@ -136,7 +140,6 @@ export function DueCenterView({
       dueDate: goal.target_date,
       daysDiff,
       icon: goal.icon || 'Target',
-      color: goal.color,
       link: `/goals/${goal.id}`,
       ctaText: t.dueCenter.depositGoal,
       categoryName: goal.category?.name,
@@ -196,11 +199,8 @@ export function DueCenterView({
     <div className="flex flex-col gap-6">
       {/* Header */}
       <div>
-        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-warning-muted text-warning flex items-center justify-center shrink-0">
-            <CalendarClock className="w-5 h-5" />
-          </div>
-          <span>{t.dueCenter.centerTitle}</span>
+        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
+          {t.dueCenter.centerTitle}
         </h1>
         <p className="text-xs sm:text-sm text-foreground-secondary mt-1">
           {t.dueCenter.subtitle}
@@ -208,10 +208,10 @@ export function DueCenterView({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 sm:p-4 rounded-2xl glass-soft">
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 sm:p-4 rounded-2xl glass-soft">
         {/* Search Bar */}
-        <div className="relative flex-1 min-w-50">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-foreground-secondary" />
+        <div className="relative flex-1 min-w-0">
+          <Search className="z-10 w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -222,16 +222,16 @@ export function DueCenterView({
         </div>
 
         {/* Dropdown Filters Container */}
-        <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center gap-2.5">
           {/* Source Select */}
-          <div className="flex-1 sm:flex-none min-w-40">
+          <div className="flex-1 md:flex-none md:w-44 min-w-0">
             <Select
               value={filterSource}
               onValueChange={(val) =>
                 setFilterSource(val as "all" | "recurring" | "debt" | "goal")
               }
             >
-              <SelectTrigger className="px-3 py-2 rounded-xl text-xs font-semibold">
+              <SelectTrigger className="w-full px-3 py-2 rounded-xl text-xs font-semibold">
                 <SelectValue placeholder={t.dueCenter.allSources} />
               </SelectTrigger>
               <SelectContent>
@@ -252,14 +252,14 @@ export function DueCenterView({
           </div>
 
           {/* Urgency Select */}
-          <div className="flex-1 sm:flex-none min-w-40">
+          <div className="flex-1 md:flex-none md:w-44 min-w-0">
             <Select
               value={filterUrgency}
               onValueChange={(val) =>
                 setFilterUrgency(val as "all" | "overdue" | "today" | "soon" | "later")
               }
             >
-              <SelectTrigger className="px-3 py-2 rounded-xl text-xs font-semibold">
+              <SelectTrigger className="w-full px-3 py-2 rounded-xl text-xs font-semibold">
                 <SelectValue placeholder={t.dueCenter.allUrgencies} />
               </SelectTrigger>
               <SelectContent>
@@ -300,7 +300,7 @@ export function DueCenterView({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
           {filteredItems.map((item) => {
             const isOverdue = item.daysDiff < 0
             const isToday = item.daysDiff === 0
@@ -370,7 +370,7 @@ export function DueCenterView({
                 </div>
 
                 {/* Amount & Action Row */}
-                <div className="pt-3 border-t border-border flex items-center justify-between gap-3">
+                <div className="pt-3 border-t border-border flex flex-col gap-3">
                   <div>
                     <span className="text-[9px] uppercase font-bold text-foreground-secondary block leading-none">
                       {t.dueCenter.amountDue}
@@ -380,28 +380,39 @@ export function DueCenterView({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 w-full">
                     <Link
                       href={item.link}
-                      className="px-3.5 py-1.5 rounded-xl glass-soft text-foreground text-xs font-bold active:scale-95 transition-all cursor-pointer flex items-center gap-1 shrink-0"
+                      className="px-3.5 py-2 rounded-xl glass-soft text-foreground text-xs font-bold active:scale-95 transition-all cursor-pointer inline-flex flex-1 items-center justify-center gap-1 min-w-0"
                     >
-                      <span>{item.ctaText}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <span className="truncate">{item.ctaText}</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </Link>
+
+                    {item.source === 'debt' && (
+                      <button
+                        type="button"
+                        onClick={() => setPaymentDebtId(item.rawId)}
+                        className="px-3.5 py-2 rounded-xl gloss-strong hover:opacity-90 text-xs font-bold active:scale-95 transition-all cursor-pointer inline-flex flex-1 items-center justify-center gap-1.5 min-w-0"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{t.dueCenter.payInstallment}</span>
+                      </button>
+                    )}
 
                     {item.source === 'recurring' && (
                       <button
                         type="button"
                         disabled={processingId === item.rawId}
                         onClick={() => handleQuickPayRecurring(item.rawId)}
-                        className="px-3.5 py-1.5 rounded-xl gloss-strong hover:opacity-90 text-xs font-bold active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
+                        className="px-3.5 py-2 rounded-xl gloss-strong hover:opacity-90 text-xs font-bold active:scale-95 transition-all cursor-pointer inline-flex flex-1 items-center justify-center gap-1.5 min-w-0"
                       >
                         {processingId === item.rawId ? (
-                          <span>{t.dueCenter.processing}</span>
+                          <span className="truncate">{t.dueCenter.processing}</span>
                         ) : (
                           <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>{t.dueCenter.payBill}</span>
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{t.dueCenter.payBill}</span>
                           </>
                         )}
                       </button>
@@ -413,6 +424,17 @@ export function DueCenterView({
           })}
         </div>
       )}
+
+      <DebtPaymentModal
+        isOpen={!!paymentDebt}
+        onClose={() => setPaymentDebtId(null)}
+        debt={paymentDebt}
+        accounts={accounts}
+        onSuccess={() => {
+          setPaymentDebtId(null)
+          router.refresh()
+        }}
+      />
     </div>
   )
 }

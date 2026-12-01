@@ -149,7 +149,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | `receipt-ai.ts` | Gemini receipt scan → transaction draft (`ParsedReceipt`) |
 | `split-bill-scan.ts` | Gemini receipt scan → structured split-bill draft (items/charges/totals) |
 | `split-bills.ts` | Split-bill CRUD, contacts/images/storage, calculations, record/sync "my portion" transaction |
-| `seed-demo.ts` | Demo/utility seeding and user-data clearing helpers (not a normal UI flow; treat carefully) |
+| `seed-demo.ts` | Demo-account reset/seeding helpers used by Settings (guarded to `demo@pocketly.app`; wipes and reseeds demo data) |
 
 ### 6.2 Cross-cutting domain rules
 - **Ledger/balance safety:** non-negative balance guards on outflows, reversals, and trade/payment edits where applicable

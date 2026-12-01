@@ -37,6 +37,7 @@ import {
   Hash,
 } from "lucide-react";
 import { format } from "date-fns";
+import { formatDateTime } from "@/lib/utils/date";
 
 interface TransactionDetailViewProps {
   transaction: EnrichedTransaction;
@@ -85,6 +86,9 @@ export function TransactionDetailView({
     .trim();
 
   const allTags = buildTransactionTags(transaction.description, transaction.tags ?? []);
+  const createdAt = new Date(transaction.created_at).getTime();
+  const updatedAt = new Date(transaction.updated_at).getTime();
+  const wasUpdated = Number.isFinite(createdAt) && Number.isFinite(updatedAt) && updatedAt - createdAt > 60_000;
 
   const handleBack = () => {
     if (window.history.length > 1) {
@@ -212,11 +216,26 @@ export function TransactionDetailView({
       <div className="glass-strong p-5 sm:p-6 rounded-xl flex flex-col gap-4">
         {/* Amount & Type Header */}
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-            {isExpense ? t.quickAdd.expense : t.quickAdd.income}
-          </span>
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {isExpense ? t.quickAdd.expense : t.quickAdd.income}
+            </span>
+            <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-right text-[10px] leading-tight text-foreground-secondary/80">
+              <div>
+                {t.transactions.createdAt} {formatDateTime(transaction.created_at, language)}
+              </div>
+              {wasUpdated && (
+                <>
+                  <div className="h-3 w-px shrink-0 bg-border" aria-hidden="true" />
+                  <div>
+                    {t.transactions.updatedAt} {formatDateTime(transaction.updated_at, language)}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
           <h1
-            className={`text-3xl sm:text-4xl font-mono font-bold tracking-tight mt-0.5 tnum ${
+            className={`mt-0.5 text-3xl font-mono font-bold tracking-tight tnum sm:text-4xl ${
               isExpense ? "text-destructive" : "text-success"
             }`}
           >

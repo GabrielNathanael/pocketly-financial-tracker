@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { EnrichedDebtWithPayments, EnrichedDebtPayment, deleteDebtPayment } from '@/actions/debts'
 import { Account } from '@/types/database'
 import { formatCurrency } from '@/lib/utils/currency'
-import { formatDate } from '@/lib/utils/date'
+import { formatDateTime } from '@/lib/utils/date'
 import { Button } from '@/components/ui/button'
 import { DebtPaymentEditModal } from '@/components/debts/debt-payment-edit-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -125,7 +125,7 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
                     </span>
                     <div className="flex items-center gap-1 text-[10px] font-mono text-foreground-secondary truncate">
                       <Clock className="w-3 h-3 shrink-0" />
-                      <span>{formatDate(p.payment_date, 'd MMM yyyy, HH:mm', language)}</span>
+                      <span>{formatDateTime(p.payment_date, language, { style: 'short' })}</span>
                     </div>
                   </div>
                 </Link>
@@ -140,7 +140,7 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
                     </span>
                     <div className="flex items-center gap-1 text-[10px] font-mono text-foreground-secondary truncate">
                       <Clock className="w-3 h-3 shrink-0" />
-                      <span>{formatDate(p.payment_date, 'd MMM yyyy, HH:mm', language)}</span>
+                      <span>{formatDateTime(p.payment_date, language, { style: 'short' })}</span>
                     </div>
                   </div>
                 </div>

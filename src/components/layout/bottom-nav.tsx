@@ -44,6 +44,7 @@ interface BottomNavProps {
   transactions?: EnrichedTransaction[];
   debts?: Debt[];
   mostUsedCategoryByAccount?: Record<string, string>;
+  allTags?: string[];
 }
 
 export function BottomNav({
@@ -52,6 +53,7 @@ export function BottomNav({
   transactions = [],
   debts = [],
   mostUsedCategoryByAccount = {},
+  allTags = [],
 }: BottomNavProps) {
   const pathname = usePathname();
   const { t } = useLanguage();
@@ -555,6 +557,7 @@ export function BottomNav({
         categories={categories}
         transactions={transactions}
         debts={debts}
+        allTags={allTags}
       />
 
       {/* 5. Quick Add Bottom Sheet */}

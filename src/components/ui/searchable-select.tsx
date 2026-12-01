@@ -133,7 +133,7 @@ export function SearchableSelect({
             {shouldRenderSearch && (
               <div className="p-1 pb-1.5 mb-1 border-b border-border">
                 <div className="relative flex items-center">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 text-foreground-secondary pointer-events-none" />
+                  <Search className="z-10 w-3.5 h-3.5 absolute left-2.5 text-foreground-secondary pointer-events-none" />
                   <input
                     type="text"
                     value={search}

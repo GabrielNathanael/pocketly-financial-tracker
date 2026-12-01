@@ -8,13 +8,12 @@ const PRIVACY_EVENT = 'pocketly_privacy_mode_changed'
 let cachedState: boolean | null = null
 
 function getPrivacySnapshot(): boolean {
-  if (typeof window === 'undefined') return true
+  if (typeof window === 'undefined') return false
   if (cachedState !== null) return cachedState
   const val = localStorage.getItem(STORAGE_KEY)
-  // Default ON: only an explicit "false" reveals the figures. This also
-  // protects the OS app-switcher snapshot, which can capture the last painted
-  // frame before any privacy-screen cover is able to render.
-  cachedState = val !== 'false'
+  // Default OFF: masking only when the user explicitly enables it via the
+  // masking button. Recent-app protection is handled by PrivacyScreen cover.
+  cachedState = val === 'true'
   return cachedState
 }
 
@@ -32,7 +31,7 @@ function subscribePrivacy(callback: () => void) {
 }
 
 export function usePrivacyMode(): boolean {
-  return useSyncExternalStore(subscribePrivacy, getPrivacySnapshot, () => true)
+  return useSyncExternalStore(subscribePrivacy, getPrivacySnapshot, () => false)
 }
 
 /** Current stored privacy-mode value (client only). */

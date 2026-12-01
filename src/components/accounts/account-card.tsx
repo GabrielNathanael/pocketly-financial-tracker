@@ -7,7 +7,7 @@ import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { formatCurrency } from "@/lib/utils/currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { ChevronRight, Star } from "lucide-react";
+import { ChevronRight, BadgeCheck } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
 interface AccountCardProps {
@@ -31,13 +31,16 @@ export function AccountCard({ account }: AccountCardProps) {
 
         <div className="flex flex-col min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-xs sm:text-sm font-bold text-foreground truncate">
+            <span className="text-xs sm:text-sm font-bold text-foreground truncate min-w-0">
               {account.name}
             </span>
             {isDefault && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-warning-muted text-warning border border-warning/20 shrink-0">
-                <Star className="w-2.5 h-2.5 fill-current" />
-                {t.common.defaultBadge}
+              <span
+                className="inline-flex items-center justify-center p-1 rounded text-[9px] font-bold glass-soft text-foreground-secondary border border-border shrink-0"
+                title={t.common.defaultBadge}
+                aria-label={t.common.defaultBadge}
+              >
+                <BadgeCheck className="w-3 h-3" />
               </span>
             )}
           </div>

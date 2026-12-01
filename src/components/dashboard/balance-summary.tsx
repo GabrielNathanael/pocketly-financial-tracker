@@ -66,7 +66,7 @@ export function BalanceSummary({
               title={privacyTooltip}
               aria-label={privacyTooltip}
             >
-              {isPrivate ? <EyeOff className="w-3.5 h-3.5 text-warning" /> : <Eye className="w-3.5 h-3.5" />}
+              {isPrivate ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
           </div>
           <Link
