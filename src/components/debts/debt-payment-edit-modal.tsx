@@ -15,7 +15,9 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Debt, Account } from "@/types/database";
 import { EnrichedDebtPayment, updateDebtPayment } from "@/actions/debts";
 import { formatCurrency } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 
 import { Wallet, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -79,6 +81,7 @@ function DebtPaymentEditForm({
   onSuccess,
 }: DebtPaymentEditFormProps) {
   const { t } = useLanguage();
+  const isPrivate = usePrivacyMode();
 
   // Strict currency filter
   const matchingAccounts = accounts.filter((a) => a.currency === debt.currency);
@@ -135,7 +138,7 @@ function DebtPaymentEditForm({
           .replace("{account}", selectedAccount.name)
           .replace(
             "{available}",
-            formatCurrency(currentBal, selectedAccount.currency),
+            maskCurrency(formatCurrency(currentBal, selectedAccount.currency), isPrivate),
           );
         setError(err);
         toast.error(t.transactions.insufficientBalance, {
@@ -229,15 +232,24 @@ function DebtPaymentEditForm({
           >
             <SelectTrigger className="w-full min-w-0">
               <SelectValue placeholder={t.debts.selectLinkedAccount}>
-                {(() => {
-                  const acc = matchingAccounts.find(
-                    (a) => a.id === selectedAccountId,
-                  );
-                  return acc
-                    ? `${acc.name} (${formatCurrency(acc.current_balance, acc.currency)})`
-                    : t.debts.selectLinkedAccount;
-                })()}
-              </SelectValue>
+              {(() => {
+                const acc = matchingAccounts.find(
+                  (a) => a.id === selectedAccountId,
+                );
+                return acc ? (
+                  <span className="flex min-w-0 flex-col items-start leading-tight py-0.5">
+                    <span className="truncate max-w-full">{acc.name}</span>
+                    <MoneyValue
+                      amount={acc.current_balance}
+                      currency={acc.currency}
+                      className="text-[10px] text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                    />
+                  </span>
+                ) : (
+                  t.debts.selectLinkedAccount
+                );
+              })()}
+            </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {matchingAccounts.map((a) => {
@@ -254,9 +266,11 @@ function DebtPaymentEditForm({
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] font-mono font-bold text-foreground-secondary tnum">
-                        {formatCurrency(a.current_balance, a.currency)}
-                      </span>
+                      <MoneyValue
+                        amount={a.current_balance}
+                        currency={a.currency}
+                        className="text-[10px] font-bold text-foreground-secondary"
+                      />
                     </div>
                   </SelectItem>
                 );

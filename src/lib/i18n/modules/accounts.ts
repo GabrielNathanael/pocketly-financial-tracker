@@ -27,6 +27,7 @@ export const accounts = {
       historyEmpty: "Belum ada catatan mutasi atau transaksi pada akun ini.",
       backToAccounts: "Kembali ke Akun",
       defaultAccountCheck: "Jadikan Akun Utama (Default)",
+      manageAccountBtn: "Kelola Akun",
       adjustBalanceBtn: "Sesuaikan Saldo",
       adjustBalanceModalTitle: "Sesuaikan Saldo Fisik",
       adjustBalanceDesc:
@@ -82,6 +83,7 @@ export const accounts = {
         "No transaction or transfer entries recorded for this account.",
       backToAccounts: "Back to Accounts",
       defaultAccountCheck: "Set as Primary Account",
+      manageAccountBtn: "Manage Account",
       adjustBalanceBtn: "Adjust Balance",
       adjustBalanceModalTitle: "Adjust Physical Balance",
       adjustBalanceDesc:

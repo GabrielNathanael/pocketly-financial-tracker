@@ -10,14 +10,19 @@ import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Account, Category, TransactionType } from "@/types/database";
-import { formatCurrency } from "@/lib/utils/currency";
-import { SUPPORTED_CURRENCIES } from "@/lib/constants/currencies";
+import { formatCurrency, getCurrencyMinorUnit, type ForexRatesMap } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
+import { MoneyWithConversion } from "@/components/ui/money-display";
+import { normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import {
   getItemMyTotal,
   getItemTotal as getSharedItemTotal,
   formatItemsSummary,
 } from "@/lib/utils/transaction-items";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
+import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import { createTransaction, getAllUserTags } from "@/actions/transactions";
 import { TagInput } from "@/components/tags/tag-input";
 import { CameraLiveView } from "@/components/ui/camera-live-view";
@@ -135,6 +140,8 @@ function QuickAddSheetContent({
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
+  const isPrivate = usePrivacyMode();
+  const [rates, setRates] = useState<ForexRatesMap | null>(null);
   const [type, setType] = useDraftState<TransactionType>(
     "quick-add",
     "type",
@@ -197,8 +204,43 @@ function QuickAddSheetContent({
     const input = itemNameRefs.current[index];
     if (!input) return;
     input.focus({ preventScroll: true });
-    input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    ensureVisibleAboveKeyboard(input);
   }, [items]);
+
+  // Saat keyboard virtual muncul di PWA/mobile, pastikan input aktif tetap terlihat.
+  React.useEffect(() => {
+    const vv = window.visualViewport;
+
+    const scrollActiveIntoView = (delay = 150) => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.tagName === "INPUT" || active.tagName === "TEXTAREA")
+      ) {
+        ensureVisibleAboveKeyboard(active, delay);
+      }
+    };
+
+    const onViewportChange = () => scrollActiveIntoView(150);
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+      ) {
+        ensureVisibleAboveKeyboard(target, 300);
+      }
+    };
+
+    vv?.addEventListener("resize", onViewportChange);
+    vv?.addEventListener("scroll", onViewportChange);
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      vv?.removeEventListener("resize", onViewportChange);
+      vv?.removeEventListener("scroll", onViewportChange);
+      document.removeEventListener("focusin", onFocusIn);
+    };
+  }, []);
 
   // Free text memo
   const [freeTextMemo, setFreeTextMemo] = useDraftState<string>(
@@ -230,6 +272,18 @@ function QuickAddSheetContent({
     getAllUserTags().then((tags) => {
       if (!cancelled) setTagSuggestions(tags);
     });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    getLatestForexRatesMeta()
+      .then((meta) => {
+        if (!cancelled) setRates(meta.rates);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -322,6 +376,41 @@ function QuickAddSheetContent({
       const parsed = await scanReceiptGemini(file, currentCurrency);
       clearInterval(progressTimer);
       setOcrProgress(100);
+
+      const detectedCurrency = normalizeCurrencyCodeStrict(parsed.currency);
+      const scanAccount =
+        accounts.find((a) => a.id === selectedAccountId) || accounts[0];
+      const scanAccountCurrency = normalizeCurrencyCodeStrict(
+        scanAccount?.currency,
+      );
+      if (
+        detectedCurrency &&
+        scanAccountCurrency &&
+        detectedCurrency !== scanAccountCurrency
+      ) {
+        const compatibleAccounts = accounts.filter(
+          (a) => normalizeCurrencyCodeStrict(a.currency) === detectedCurrency,
+        );
+        if (compatibleAccounts.length > 0) {
+          const targetAccount =
+            compatibleAccounts.find((a) => a.is_default) ||
+            compatibleAccounts[0];
+          setSelectedAccountId(targetAccount.id);
+          const defaultCategoryId = resolveDefaultCategory(
+            targetAccount.id,
+            type,
+          );
+          if (defaultCategoryId) {
+            setSelectedCategoryId(defaultCategoryId);
+          }
+        } else {
+          toast.warning(
+            language === "id"
+              ? `Mata uang struk terdeteksi ${detectedCurrency}, tetapi tidak ada akun dengan mata uang tersebut.`
+              : `Receipt currency detected as ${detectedCurrency}, but no account with that currency was found.`,
+          );
+        }
+      }
 
       const filledSomething =
         parsed.amount > 0 ||
@@ -431,10 +520,7 @@ function QuickAddSheetContent({
   const getItemTotal = (item: ItemRow): number =>
     getSharedItemTotal(item, currentCurrency);
 
-  const getCurrencyFactor = () => {
-    const code = currentCurrency.toUpperCase() as keyof typeof SUPPORTED_CURRENCIES;
-    return 10 ** (SUPPORTED_CURRENCIES[code]?.decimals ?? 0);
-  };
+  const getCurrencyFactor = () => 10 ** getCurrencyMinorUnit(currentCurrency);
 
   const roundToCurrency = (value: number) => {
     const factor = getCurrencyFactor();
@@ -592,7 +678,7 @@ function QuickAddSheetContent({
       const input = itemNameRefs.current[lastIndex];
       if (input) {
         input.focus({ preventScroll: true });
-        input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        ensureVisibleAboveKeyboard(input);
       }
       return;
     }
@@ -614,9 +700,7 @@ function QuickAddSheetContent({
         const shares = parseFloat(value);
         const full = getItemTotal(current);
         if (!isNaN(shares) && shares >= 2 && full > 0) {
-          const code = currentCurrency.toUpperCase() as keyof typeof SUPPORTED_CURRENCIES;
-          const decimals = SUPPORTED_CURRENCIES[code]?.decimals ?? 0;
-          const factor = 10 ** decimals;
+          const factor = 10 ** getCurrencyMinorUnit(currentCurrency);
           current.mySubtotal = String(Math.ceil((full / shares) * factor) / factor);
         } else if (value.trim() === "" || shares < 2) {
           current.mySubtotal = undefined;
@@ -770,7 +854,7 @@ function QuickAddSheetContent({
       numericAmount > 0
     ) {
       setError(
-        `${t.quickAdd.itemsExceedWarning} ${formatCurrency(myPortionTotal - numericAmount, currentCurrency)}`,
+        `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(myPortionTotal - numericAmount, currentCurrency), isPrivate)}`,
       );
       return;
     }
@@ -783,11 +867,11 @@ function QuickAddSheetContent({
           .replace("{account}", activeAccount.name)
           .replace(
             "{available}",
-            formatCurrency(currentBal, activeAccount.currency),
+            maskCurrency(formatCurrency(currentBal, activeAccount.currency), isPrivate),
           )
           .replace(
             "{needed}",
-            formatCurrency(numericAmount, activeAccount.currency),
+            maskCurrency(formatCurrency(numericAmount, activeAccount.currency), isPrivate),
           );
         setError(err);
         toast.error(t.transactions.insufficientBalance, {
@@ -927,7 +1011,7 @@ function QuickAddSheetContent({
     } catch (err) {
       const msg = (err as Error).message;
       setError(msg);
-      toast.error("Terjadi Kesalahan", { description: msg });
+      toast.error(t.transactions.createFailed, { description: msg });
     } finally {
       setIsLoading(false);
     }
@@ -963,9 +1047,14 @@ function QuickAddSheetContent({
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold glass hover:glass-strong text-foreground shrink-0 cursor-pointer active:scale-95 transition-all"
             >
               <span className="whitespace-nowrap font-medium">{tpl.name}</span>
-              <span className="font-mono font-bold text-[11px] tnum opacity-90">
-                {formatCurrency(tpl.amount, tpl.currency)}
-              </span>
+              <MoneyWithConversion
+                amount={tpl.amount}
+                currency={tpl.currency}
+                rates={rates}
+                approxMode="inline"
+                amountClassName="font-mono font-bold text-[11px] tnum opacity-90"
+                approxClassName="text-[10px] opacity-80"
+              />
             </button>
           ))}
         </div>
@@ -1015,9 +1104,9 @@ function QuickAddSheetContent({
           className={cn(
             "relative rounded-xl glass overflow-hidden transition-all group hover:glass-strong",
             isAmountShaking
-              ? "!border-destructive ring-2 ring-destructive/20 animate-[shake_0.3s_ease-in-out]"
+              ? "!border-destructive/30 ring-2 ring-destructive/20 animate-[shake_0.3s_ease-in-out]"
               : highlightScan
-                ? "!border-info/70 ring-2 ring-info/30"
+                ? "!border-info/30 ring-2 ring-info/30"
                 : isNumpadOpen
                   ? "!border-border-strong ring-2 ring-ring/10"
                   : "",
@@ -1079,7 +1168,7 @@ function QuickAddSheetContent({
                     : "text-foreground-secondary",
                 )}
               >
-                {formatCurrency(numericAmount, currentCurrency)}
+                <MoneyValue amount={numericAmount} currency={currentCurrency} className="text-inherit" />
               </span>
             </div>
           </div>
@@ -1096,7 +1185,7 @@ function QuickAddSheetContent({
               className={cn(
                 "p-1.5 rounded-lg transition-colors cursor-pointer",
                 isPinned
-                  ? "bg-warning-muted text-warning"
+                  ? "bg-primary/10 text-primary"
                   : "text-foreground-secondary hover:text-foreground",
               )}
             >
@@ -1206,7 +1295,7 @@ function QuickAddSheetContent({
                 triggerHaptic();
                 setAmountStr("0");
               }}
-              className="h-full min-h-16 sm:min-h-19 rounded-xl bg-destructive-muted text-destructive font-mono font-bold text-lg sm:text-xl hover:opacity-90 border border-destructive/30 active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+              className="h-full min-h-16 sm:min-h-19 rounded-xl bg-destructive-muted text-destructive font-mono font-bold text-lg sm:text-xl hover:opacity-90 border border-destructive/20 active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
             >
               C
             </button>
@@ -1314,7 +1403,7 @@ function QuickAddSheetContent({
               className={cn(
                 "w-full px-3 py-2 rounded-xl glass text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:!border-border-strong transition-all",
                 highlightScan
-                  ? "!border-info/70 ring-2 ring-info/30"
+                  ? "!border-info/30 ring-2 ring-info/30"
                   : "",
               )}
             />
@@ -1554,82 +1643,71 @@ function QuickAddSheetContent({
 
                       {/* Panel diskon — hasilnya ditulis ke `subtotal` */}
                       {openDiscountIndex === idx && (
-                        <div className="flex flex-wrap items-center gap-1.5 rounded-lg glass px-2 py-1.5">
-                          <div className="flex rounded-md border border-border p-0.5">
+                        <div className="flex flex-col gap-1.5 rounded-lg glass px-2 py-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <div className="flex shrink-0 rounded-md border border-border p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleDiscountModeChange("%")}
+                                className={cn(
+                                  "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                                  discountMode === "%"
+                                    ? "gloss-strong"
+                                    : "text-foreground-secondary",
+                                )}
+                              >
+                                %
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDiscountModeChange("amount")}
+                                className={cn(
+                                  "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                                  discountMode === "amount"
+                                    ? "gloss-strong"
+                                    : "text-foreground-secondary",
+                                )}
+                              >
+                                {t.quickAdd.discountNominal}
+                              </button>
+                            </div>
+
+                            <span className="ml-auto flex shrink-0 items-baseline justify-end gap-1 text-[10px] text-foreground-secondary text-right whitespace-nowrap">
+                              <span>{t.quickAdd.discountPreview}</span>
+                              <MoneyValue
+                                amount={getDiscountedTotal(item, discountMode, discountValue)}
+                                currency={currentCurrency}
+                                className="text-[11px] font-bold text-foreground"
+                              />
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min={0}
+                              step="any"
+                              value={discountValue}
+                              onChange={(e) => {
+                                const next = e.target.value;
+                                setDiscountValue(next);
+                                applyDiscountValue(idx, discountMode, next);
+                              }}
+                              placeholder="0"
+                              aria-label={t.quickAdd.discount}
+                              className="w-full min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-border-strong [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+
                             <button
                               type="button"
-                              onClick={() => handleDiscountModeChange("%")}
-                              className={cn(
-                                "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-                                discountMode === "%"
-                                  ? "gloss-strong"
-                                  : "text-foreground-secondary",
-                              )}
+                              onClick={() => handleClearDiscount(idx)}
+                              className="shrink-0 px-2 py-0.5 rounded-md text-[10px] glass text-foreground-secondary hover:text-foreground hover:glass-strong cursor-pointer whitespace-nowrap"
                             >
-                              %
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDiscountModeChange("amount")}
-                              className={cn(
-                                "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-                                discountMode === "amount"
-                                  ? "gloss-strong"
-                                  : "text-foreground-secondary",
-                              )}
-                            >
-                              {t.quickAdd.discountNominal}
+                              {t.quickAdd.discountClear}
                             </button>
                           </div>
 
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step="any"
-                            value={discountValue}
-                            onChange={(e) => {
-                              const next = e.target.value;
-                              setDiscountValue(next);
-                              applyDiscountValue(idx, discountMode, next);
-                            }}
-                            placeholder="0"
-                            aria-label={t.quickAdd.discount}
-                            className="w-14 bg-transparent text-xs text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                          />
-
-                          <span className="text-[10px] text-foreground-secondary">
-                            {t.quickAdd.discountPreview}
-                          </span>
-                          <span className="font-mono text-[11px] font-bold text-foreground">
-                            {formatCurrency(
-                              getDiscountedTotal(
-                                item,
-                                discountMode,
-                                discountValue,
-                              ),
-                              currentCurrency,
-                            )}
-                          </span>
-
-                          {discountValue.trim() !== "" &&
-                            getDiscountedTotal(
-                              item,
-                              discountMode,
-                              discountValue,
-                            ) <= 0 && (
-                              <span className="text-[10px] text-foreground-secondary">
-                                {t.quickAdd.discountZeroHint}
-                              </span>
-                            )}
-
-                          <button
-                            type="button"
-                            onClick={() => handleClearDiscount(idx)}
-                            className="ml-auto px-2 py-0.5 rounded-md text-[10px] glass text-foreground-secondary hover:text-foreground hover:glass-strong cursor-pointer"
-                          >
-                            {t.quickAdd.discountClear}
-                          </button>
                         </div>
                       )}
 
@@ -1709,41 +1787,36 @@ function QuickAddSheetContent({
               {items.length > 0 && (
                 <div className="pt-2 border-t border-border flex flex-col gap-2">
                   <div className="flex flex-col gap-1 text-[11px] font-mono">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-foreground-secondary">
-                        {t.quickAdd.receiptTotalLabel}:{" "}
-                        <strong className="text-foreground">
-                          {formatCurrency(itemsTotal, currentCurrency)}
-                        </strong>
+                        {t.quickAdd.receiptTotalLabel}
                       </span>
+                      <MoneyValue amount={itemsTotal} currency={currentCurrency} className="font-bold text-foreground" />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-foreground-secondary">
-                        {t.quickAdd.myPortionTotalLabel}:{" "}
-                        <strong className="text-success">
-                          {formatCurrency(myPortionTotal, currentCurrency)}
-                        </strong>
+                        {t.quickAdd.myPortionTotalLabel}
                       </span>
+                      <MoneyValue amount={myPortionTotal} currency={currentCurrency} className="font-bold text-success" />
                     </div>
 
                     {isItemsMatching ? (
                       <span className="text-[10px] font-bold text-success flex items-center gap-1">
                         <Check className="w-3 h-3" />
-                        <span>{t.quickAdd.itemsMatched}</span>
+                        <span>{t.transactions.matchedFull}</span>
                       </span>
                     ) : hasRemainingUnitemized ? (
                       <span className="text-[10px] font-bold text-info">
                         {t.quickAdd.unitemizedRemaining}: +
-                        {formatCurrency(remainingAmount, currentCurrency)}
+                        <MoneyValue amount={remainingAmount} currency={currentCurrency} className="text-inherit" />
                       </span>
                     ) : isItemsExceeding ? (
                       <span className="text-[10px] font-bold text-destructive flex items-center gap-1">
                         <AlertCircle className="w-3 h-3" />
                         <span>
                           +
-                          {formatCurrency(
-                            myPortionTotal - numericAmount,
-                            currentCurrency,
-                          )}{" "}
-                          ({t.quickAdd.exceeds})
+                          <MoneyValue amount={myPortionTotal - numericAmount} currency={currentCurrency} className="text-inherit" />{" "}
+                          ({t.transactions.exceedsLabel})
                         </span>
                       </span>
                     ) : null}
@@ -1754,7 +1827,7 @@ function QuickAddSheetContent({
                     <button
                       type="button"
                       onClick={() => {
-                        setAmountStr(String(Math.round(myPortionTotal)));
+                        setAmountStr(String(Number(myPortionTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
                         setError(null);
                       }}
                       className="w-full py-1.5 px-2 rounded-lg glass border-dashed border-border-strong hover:glass-strong text-[11px] font-medium text-foreground-secondary flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -1762,9 +1835,7 @@ function QuickAddSheetContent({
                       <Check className="w-3 h-3 text-success" />
                       <span>
                         {t.quickAdd.syncTotalWithItems}:{" "}
-                        <strong>
-                          {formatCurrency(myPortionTotal, currentCurrency)}
-                        </strong>
+                        <MoneyValue amount={myPortionTotal} currency={currentCurrency} className="font-bold text-inherit" />
                       </span>
                     </button>
                   )}
@@ -1804,7 +1875,7 @@ function QuickAddSheetContent({
                     : t.common.moreTagsPlaceholder
                 }
                 suggestionsLabel={t.tags.manageSearch}
-                removeLabel={(tag) => `Hapus ${tag}`}
+                removeLabel={(tag) => t.tags.removeTagAria.replace("{tag}", tag)}
               />
             </div>
           )}

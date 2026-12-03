@@ -2,52 +2,56 @@
 
 import React from 'react'
 import Link from 'next/link'
-import { formatCurrency, convertAmount } from '@/lib/utils/currency'
+import { formatCurrency, convertAmountSafe, type ForexRatesMap } from '@/lib/utils/currency'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { usePrivacyMode, maskCurrency, togglePrivacyMode } from '@/lib/storage/privacy-mode'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { FxAsOfNote, MoneyValue } from '@/components/ui/money-display'
+import { MultiCurrencyKpi } from '@/components/ui/multi-currency-kpi'
 import { ArrowDownRight, ArrowUpRight, ArrowRight, Eye, EyeOff } from 'lucide-react'
 
 interface BalanceSummaryProps {
   totalBalanceIdr: number
-  totalIncomeMonth: number
-  totalExpenseMonth: number
+  totalIncomeMonthByCurrency: Record<string, number>
+  totalExpenseMonthByCurrency: Record<string, number>
   exchangeRate: number
+  rates?: ForexRatesMap
+  ratesAsOf?: string | null
+  rateMissing?: boolean
+  hasNonIdrDashboardValues?: boolean
 }
 
 export function BalanceSummary({
   totalBalanceIdr,
-  totalIncomeMonth,
-  totalExpenseMonth,
+  totalIncomeMonthByCurrency,
+  totalExpenseMonthByCurrency,
   exchangeRate,
+  rates,
+  ratesAsOf,
+  rateMissing,
+  hasNonIdrDashboardValues = false,
 }: BalanceSummaryProps) {
   const { t } = useLanguage()
   const displayCurrency = usePreferredCurrency()
   const isPrivate = usePrivacyMode()
+  const fx = rates ?? exchangeRate
 
-  const displayTotal = convertAmount(totalBalanceIdr, 'IDR', displayCurrency, exchangeRate)
-  const displayIncome = convertAmount(totalIncomeMonth, 'IDR', displayCurrency, exchangeRate)
-  const displayExpense = convertAmount(totalExpenseMonth, 'IDR', displayCurrency, exchangeRate)
+  const displayTotalRaw = convertAmountSafe(totalBalanceIdr, 'IDR', displayCurrency, fx)
+  const canShowDisplayCurrency = displayTotalRaw !== null
+  const effectiveDisplayCurrency = canShowDisplayCurrency ? displayCurrency : 'IDR'
+  const displayTotal = canShowDisplayCurrency ? displayTotalRaw : totalBalanceIdr
 
   const privacyTooltip = isPrivate
     ? t.dashboard.showBalance
     : t.dashboard.hideBalancePrivacy
 
-  const formattedTotal = maskCurrency(formatCurrency(displayTotal, displayCurrency), isPrivate)
-  const formattedIncome = maskCurrency(formatCurrency(displayIncome, displayCurrency), isPrivate)
-  const formattedExpense = maskCurrency(formatCurrency(displayExpense, displayCurrency), isPrivate)
+  const formattedTotal = maskCurrency(formatCurrency(displayTotal, effectiveDisplayCurrency), isPrivate)
 
   const getBigBalanceFontSize = (len: number) => {
     if (len > 22) return 'text-xl sm:text-2xl md:text-3xl'
     if (len > 16) return 'text-2xl sm:text-3xl md:text-4xl'
     if (len > 12) return 'text-[1.7rem] sm:text-3xl md:text-4xl'
     return 'text-3xl sm:text-4xl'
-  }
-
-  const getSubCardFontSize = (len: number) => {
-    if (len > 18) return 'text-xs sm:text-sm'
-    if (len > 14) return 'text-[13px] sm:text-sm md:text-base'
-    return 'text-sm sm:text-base'
   }
 
   return (
@@ -57,7 +61,7 @@ export function BalanceSummary({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary truncate">
-              {t.dashboard.netBalance} ({displayCurrency})
+              {t.dashboard.netBalance} ({effectiveDisplayCurrency})
             </span>
             <button
               type="button"
@@ -81,12 +85,20 @@ export function BalanceSummary({
         {/* Big Balance with Auto-Scale */}
         <div className="flex flex-col gap-1 min-w-0">
           <h2 className={`font-extrabold text-foreground font-mono tracking-tight tnum wrap-break-word leading-none ${getBigBalanceFontSize(formattedTotal.length)}`}>
-            {formattedTotal}
+            <MoneyValue amount={displayTotal} currency={effectiveDisplayCurrency} />
           </h2>
-          {displayCurrency !== 'IDR' && (
+          {canShowDisplayCurrency && displayCurrency !== 'IDR' && (
             <span className="text-xs font-mono text-foreground-secondary tnum">
-              ≈ {maskCurrency(formatCurrency(totalBalanceIdr, 'IDR'), isPrivate)}
+              ≈ <MoneyValue amount={totalBalanceIdr} currency="IDR" className="text-xs text-foreground-secondary" />
             </span>
+          )}
+          {canShowDisplayCurrency &&
+            ratesAsOf &&
+            (displayCurrency !== 'IDR' || hasNonIdrDashboardValues) && (
+            <FxAsOfNote asOf={ratesAsOf} />
+          )}
+          {rateMissing && (
+            <span className="text-[10px] text-warning">Some amounts skipped (missing FX rate)</span>
           )}
         </div>
 
@@ -100,9 +112,13 @@ export function BalanceSummary({
               </div>
               <span className="truncate">{t.dashboard.incomeMonth}</span>
             </div>
-            <span className={`font-bold font-mono text-success tracking-tight tnum truncate ${getSubCardFontSize(formattedIncome.length)}`}>
-              +{formattedIncome}
-            </span>
+            <MultiCurrencyKpi
+              byCurrency={totalIncomeMonthByCurrency}
+              isPrivate={isPrivate}
+              showSign
+              valueClassName="text-sm sm:text-base font-bold font-mono text-success"
+              className="min-w-0"
+            />
           </div>
 
           {/* Expense this month */}
@@ -113,9 +129,13 @@ export function BalanceSummary({
               </div>
               <span className="truncate">{t.dashboard.expenseMonth}</span>
             </div>
-            <span className={`font-bold font-mono text-destructive tracking-tight tnum truncate ${getSubCardFontSize(formattedExpense.length)}`}>
-              -{formattedExpense}
-            </span>
+            <MultiCurrencyKpi
+              byCurrency={totalExpenseMonthByCurrency}
+              isPrivate={isPrivate}
+              prefix="-"
+              valueClassName="text-sm sm:text-base font-bold font-mono text-destructive"
+              className="min-w-0"
+            />
           </div>
         </div>
       </div>

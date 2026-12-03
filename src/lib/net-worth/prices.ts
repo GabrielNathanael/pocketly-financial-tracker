@@ -1,7 +1,9 @@
 type QueryResult<T> = PromiseLike<{ data: T[] | null; error?: unknown }>;
 type QueryChain<T> = {
   select: (columns: string) => QueryChain<T>;
+  eq: (column: string, value: unknown) => QueryChain<T>;
   gt: (column: string, value: unknown) => QueryChain<T>;
+  in: (column: string, values: readonly unknown[]) => QueryChain<T>;
   limit: (count: number) => QueryChain<T>;
   upsert: (
     values: unknown,
@@ -228,8 +230,9 @@ async function fetchYahooPrices(
  */
 export async function refreshAssetPrices(
   supabase: AnyClient,
-): Promise<{ updated: number; skipped: string[] }> {
+): Promise<{ updated: number; skipped: string[]; currencies: string[] }> {
   const skipped: string[] = [];
+  const currencies = new Set<string>();
 
   // Distinct owned symbols per kind
   const [stocksRes, cryptoRes, etfRes] = await Promise.all([
@@ -293,6 +296,8 @@ export async function refreshAssetPrices(
   let updated = 0;
   for (const batch of batches) {
     for (const row of batch.rows) {
+      const currency = String(row.currency || "").toUpperCase();
+      if (/^[A-Z]{3}$/.test(currency)) currencies.add(currency);
       const { error } = await supabase.from("asset_prices").upsert(
         {
           kind: batch.kind,
@@ -308,7 +313,31 @@ export async function refreshAssetPrices(
     }
   }
 
-  return { updated, skipped };
+  const addCachedCurrencies = async (
+    kind: "stock" | "crypto" | "etf",
+    symbols: string[],
+  ) => {
+    if (symbols.length === 0) return;
+    const { data, error } = await supabase
+      .from("asset_prices")
+      .select("currency")
+      .eq("kind", kind)
+      .in("symbol", symbols);
+    if (error) {
+      throw new Error(`Failed to read active ${kind} quote currencies: ${String(error)}`);
+    }
+    for (const row of data ?? []) {
+      const currency = String(row.currency || "").toUpperCase();
+      if (/^[A-Z]{3}$/.test(currency)) currencies.add(currency);
+    }
+  };
+  await Promise.all([
+    addCachedCurrencies("stock", stockSymbols),
+    addCachedCurrencies("crypto", cryptoSymbols),
+    addCachedCurrencies("etf", etfSymbols),
+  ]);
+
+  return { updated, skipped, currencies: Array.from(currencies) };
 }
 
 export async function getAssetPrices(
@@ -322,11 +351,16 @@ export async function getAssetPrices(
   for (const r of (data || []) as AssetPriceRow[]) {
     const kind = r.kind === "stock" || r.kind === "crypto" || r.kind === "etf" ? r.kind : null;
     const symbol = String(r.symbol || "").toUpperCase();
+    const price = Number(r.price);
     if (!kind || !symbol) continue;
+    // Skip invalid prices so cached rows can't poison market-value fallback.
+    // refreshAssetPrices never deletes cached rows on fetch failure (failed
+    // symbols are skipped, no upsert), so a valid cached row stays last-known-good.
+    if (!Number.isFinite(price) || price <= 0) continue;
     map.set(`${kind}:${symbol}`, {
       kind,
       symbol,
-      price: Number(r.price) || 0,
+      price,
       currency: r.currency || "IDR",
       fetchedAt: String(r.fetched_at || ""),
     });

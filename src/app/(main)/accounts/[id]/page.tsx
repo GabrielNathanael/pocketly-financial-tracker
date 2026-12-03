@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { getAccountById, getAccountMutations, getAccounts } from '@/actions/accounts'
+import { getLatestForexRatesMeta } from '@/actions/exchange-rate'
 import { AccountDetailView } from '@/components/accounts/account-detail-view'
 import { AccountDetailSkeleton } from '@/components/accounts/account-detail-skeleton'
 
@@ -24,7 +25,7 @@ async function AccountDetailContent({
   start?: string
   end?: string
 }) {
-  const [account, accounts, result] = await Promise.all([
+  const [account, accounts, result, forexMeta] = await Promise.all([
     getAccountById(id),
     getAccounts(),
     getAccountMutations(id, {
@@ -33,6 +34,7 @@ async function AccountDetailContent({
       start,
       end,
     }),
+    getLatestForexRatesMeta(),
   ])
 
   if (!account) {
@@ -66,6 +68,8 @@ async function AccountDetailContent({
       startDate={start || ''}
       endDate={end || ''}
       accounts={accounts}
+      rates={forexMeta.rates}
+      ratesAsOf={forexMeta.asOf}
     />
   )
 }

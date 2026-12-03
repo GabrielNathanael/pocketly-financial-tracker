@@ -244,10 +244,10 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                 type="button"
                 aria-label={t.tags.rulesActive}
                 onClick={() => handleToggle(rule)}
-                className={`rounded-lg px-2 py-1 text-[11px] font-bold ${
+                className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
                   rule.is_active
-                    ? "bg-success/15 text-success"
-                    : "glass-soft text-foreground-secondary"
+                    ? "border-success/20 bg-success-muted text-success"
+                    : "border-transparent glass-soft text-foreground-secondary"
                 }`}
               >
                 {rule.is_active ? t.tags.rulesActive : t.tags.rulesCancel}
@@ -267,7 +267,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
                 type="button"
                 aria-label={t.tags.rulesDelete}
                 onClick={() => handleDelete(rule)}
-                className="rounded-lg p-2 text-foreground-secondary hover:bg-destructive/10 hover:text-destructive"
+                className="rounded-lg p-2 text-foreground-secondary hover:bg-destructive-muted hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4" />
               </button>

@@ -20,9 +20,11 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { NumberInput } from "@/components/ui/number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { formatCurrency } from "@/lib/utils/currency";
+import { formatCurrency, getCurrencyMinorUnit } from "@/lib/utils/currency";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { MoneyValue } from "@/components/ui/money-display";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
-import { SUPPORTED_CURRENCIES } from "@/lib/constants/currencies";
+import { normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import {
   formatItemsSummary,
   getItemMyTotal,
@@ -31,6 +33,7 @@ import {
   normalizeStoredItems,
 } from "@/lib/utils/transaction-items";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
+import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -52,7 +55,8 @@ import { toast } from "sonner";
 import { savePinnedTemplate } from "@/lib/storage/pinned-templates";
 import { CameraCaptureModal } from "@/components/ui/camera-capture-modal";
 import { isMobileDevice } from "@/lib/utils/device";
-import { scanReceipt } from "@/lib/ocr/receipt-scanner";
+import { scanReceiptGemini } from "@/lib/ocr/receipt-gemini-client";
+import { friendlyScanError } from "@/lib/ocr/scan-error";
 import {
   useDraftState,
   clearFormDraft,
@@ -144,6 +148,7 @@ export function TransactionForm({
 }: TransactionFormProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
+  const isPrivate = usePrivacyMode();
   const isEditing = !!initialData;
 
   // Drafts are scoped per transaction so edits of one record never leak into
@@ -178,7 +183,7 @@ export function TransactionForm({
   const [amountStr, setAmountStr] = useDraftState<string>(
     formKey,
     "amount",
-    initialData?.amount ? String(Math.round(Number(initialData.amount))) : "0",
+    initialData?.amount ? String(Number(initialData.amount)) : "0",
   );
   // Transient only — never persisted as a draft.
   const [isNumpadOpen, setIsNumpadOpen] = useState(false);
@@ -257,8 +262,43 @@ export function TransactionForm({
     const input = itemNameRefs.current[index];
     if (!input) return;
     input.focus({ preventScroll: true });
-    input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    ensureVisibleAboveKeyboard(input);
   }, [items]);
+
+  // Saat keyboard virtual muncul di PWA/mobile, pastikan input aktif tetap terlihat.
+  React.useEffect(() => {
+    const vv = window.visualViewport;
+
+    const scrollActiveIntoView = (delay = 150) => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.tagName === "INPUT" || active.tagName === "TEXTAREA")
+      ) {
+        ensureVisibleAboveKeyboard(active, delay);
+      }
+    };
+
+    const onViewportChange = () => scrollActiveIntoView(150);
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+      ) {
+        ensureVisibleAboveKeyboard(target, 300);
+      }
+    };
+
+    vv?.addEventListener("resize", onViewportChange);
+    vv?.addEventListener("scroll", onViewportChange);
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      vv?.removeEventListener("resize", onViewportChange);
+      vv?.removeEventListener("scroll", onViewportChange);
+      document.removeEventListener("focusin", onFocusIn);
+    };
+  }, []);
 
   // Free text memo
   const [freeTextMemo, setFreeTextMemo] = useDraftState<string>(
@@ -294,8 +334,6 @@ export function TransactionForm({
 
   // OCR Scan State
   const [isScanning, setIsScanning] = useState(false);
-  const [ocrProgress, setOcrProgress] = useState<number>(0);
-  const [ocrStatus, setOcrStatus] = useState<string>("");
   const [showScanMenu, setShowScanMenu] = useState(false);
   const [showCameraModal, setShowCameraModal] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -309,17 +347,49 @@ export function TransactionForm({
     if (!file) return;
 
     setIsScanning(true);
-    setOcrProgress(10);
-    setOcrStatus(t.quickAdd.scanningReceipt);
 
     try {
-      const parsed = await scanReceipt(file, (pct, status) => {
-        setOcrProgress(pct);
-        setOcrStatus(status);
-      });
+      const parsed = await scanReceiptGemini(file, currentCurrency);
+
+      const detectedCurrency = normalizeCurrencyCodeStrict(parsed.currency);
+      const normalizedCurrentCurrency =
+        normalizeCurrencyCodeStrict(currentCurrency);
+      if (detectedCurrency && detectedCurrency !== normalizedCurrentCurrency) {
+        const compatibleAccounts = accounts.filter(
+          (a) => normalizeCurrencyCodeStrict(a.currency) === detectedCurrency,
+        );
+        if (compatibleAccounts.length > 0) {
+          const defaultCompatible = compatibleAccounts.find(
+            (a) => a.is_default,
+          );
+          const targetAccount = defaultCompatible || compatibleAccounts[0];
+          if (targetAccount && targetAccount.id !== selectedAccountId) {
+            setSelectedAccountId(targetAccount.id);
+            if (!isEditing && categoryRestored) {
+              const matchingCats = categories.filter((c) => c.type === type);
+              const suggestedId =
+                mostUsedCategoryByAccount[`${targetAccount.id}_${type}`];
+              const suggestedStillValid =
+                suggestedId && matchingCats.some((c) => c.id === suggestedId);
+              const defaultCategoryId = suggestedStillValid
+                ? suggestedId
+                : matchingCats[0]?.id;
+              if (defaultCategoryId) {
+                setSelectedCategoryId(defaultCategoryId);
+              }
+            }
+          }
+        } else {
+          toast.warning(
+            language === "id"
+              ? `Mata uang ${detectedCurrency} terdeteksi, tetapi tidak ada akun dengan mata uang tersebut. Akun tidak diubah.`
+              : `Detected currency ${detectedCurrency}, but no account matches that currency. Account was not changed.`,
+          );
+        }
+      }
 
       if (parsed.amount > 0) {
-        setAmountStr(String(Math.round(parsed.amount)));
+        setAmountStr(String(Number(parsed.amount)));
       }
       if (parsed.description) {
         setDescription(parsed.description);
@@ -335,11 +405,9 @@ export function TransactionForm({
       toast.success(t.quickAdd.scanSuccess);
     } catch (err: unknown) {
       console.error("OCR Error:", err);
-      toast.error(t.quickAdd.scanFailed);
+      toast.error(friendlyScanError(err, language));
     } finally {
       setIsScanning(false);
-      setOcrProgress(0);
-      setOcrStatus("");
     }
   };
 
@@ -364,10 +432,7 @@ export function TransactionForm({
   const [discountMode, setDiscountMode] = useState<"%" | "amount">("%");
   const [discountValue, setDiscountValue] = useState("");
 
-  const getCurrencyFactor = () => {
-    const code = currentCurrency.toUpperCase() as keyof typeof SUPPORTED_CURRENCIES;
-    return 10 ** (SUPPORTED_CURRENCIES[code]?.decimals ?? 0);
-  };
+  const getCurrencyFactor = () => 10 ** getCurrencyMinorUnit(currentCurrency);
 
   const roundToCurrency = (value: number) => {
     const factor = getCurrencyFactor();
@@ -465,7 +530,7 @@ export function TransactionForm({
       const input = itemNameRefs.current[lastIndex];
       if (input) {
         input.focus({ preventScroll: true });
-        input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        ensureVisibleAboveKeyboard(input);
       }
       return;
     }
@@ -489,9 +554,7 @@ export function TransactionForm({
         const shares = parseFloat(value);
         const full = getItemTotal(current, currentCurrency);
         if (!isNaN(shares) && shares >= 2 && full > 0) {
-          const code = currentCurrency.toUpperCase() as keyof typeof SUPPORTED_CURRENCIES;
-          const decimals = SUPPORTED_CURRENCIES[code]?.decimals ?? 0;
-          const factor = 10 ** decimals;
+          const factor = 10 ** getCurrencyMinorUnit(currentCurrency);
           current.mySubtotal = String(Math.ceil((full / shares) * factor) / factor);
         } else if (value.trim() === "" || isNaN(shares) || shares < 2) {
           current.mySubtotal = undefined;
@@ -623,7 +686,7 @@ export function TransactionForm({
       numericAmount > 0
     ) {
       setError(
-        `${t.quickAdd.itemsExceedWarning} ${formatCurrency(myPortionTotal - numericAmount, currentCurrency)}`,
+        `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(myPortionTotal - numericAmount, currentCurrency), isPrivate)}`,
       );
       return;
     }
@@ -636,11 +699,11 @@ export function TransactionForm({
           .replace("{account}", activeAccount.name)
           .replace(
             "{available}",
-            formatCurrency(currentBal, activeAccount.currency),
+            maskCurrency(formatCurrency(currentBal, activeAccount.currency), isPrivate),
           )
           .replace(
             "{needed}",
-            formatCurrency(numericAmount, activeAccount.currency),
+            maskCurrency(formatCurrency(numericAmount, activeAccount.currency), isPrivate),
           );
         setError(err);
         toast.error(t.transactions.insufficientBalance, {
@@ -856,7 +919,7 @@ export function TransactionForm({
             setAmountStr(value);
           }}
           currency={currentCurrency}
-          allowDecimal={false}
+          allowDecimal={getCurrencyMinorUnit(currentCurrency) > 0}
           maxDigits={12}
           open={isNumpadOpen}
           onOpenChange={setIsNumpadOpen}
@@ -868,7 +931,7 @@ export function TransactionForm({
           className={cn(
             "absolute right-2 top-2 z-10 rounded-lg p-1.5 transition-colors",
             isPinned
-              ? "bg-warning-muted text-warning"
+              ? "bg-primary/10 text-primary"
               : "text-foreground-secondary hover:text-foreground",
           )}
         >
@@ -1028,15 +1091,10 @@ export function TransactionForm({
 
         {/* OCR Scanning Status Banner */}
         {isScanning && (
-          <div className="p-2.5 rounded-xl bg-info-muted border border-info/20 flex items-center justify-between gap-2 animate-pulse">
-            <div className="flex items-center gap-2 min-w-0">
-              <Loader2 className="w-4 h-4 text-info animate-spin shrink-0" />
-              <span className="text-xs font-medium text-foreground truncate">
-                {ocrStatus || t.quickAdd.scanningReceipt}
-              </span>
-            </div>
-            <span className="text-xs font-mono font-bold text-info shrink-0">
-              {ocrProgress}%
+          <div className="p-2.5 rounded-xl bg-info-muted text-info border border-info/20 flex items-center gap-2 animate-pulse">
+            <Loader2 className="w-4 h-4 text-info animate-spin shrink-0" />
+            <span className="text-xs font-medium text-foreground truncate">
+              {t.quickAdd.scanningReceipt}
             </span>
           </div>
         )}
@@ -1171,7 +1229,7 @@ export function TransactionForm({
                   </div>
 
                   {/* Row 2: Qty controls + price + trash */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     {/* Minus */}
                     <button
                       type="button"
@@ -1268,123 +1326,121 @@ export function TransactionForm({
                     </button>
                   </div>
 
-                  {/* Panel diskon — auto-apply ke `subtotal` */}
+                  {/* Panel diskon — compact layout untuk ruang edit yang sempit */}
                   {openDiscountIndex === idx && (
-                    <div className="flex flex-wrap items-center gap-1.5 rounded-lg glass px-2 py-1.5 mt-1">
-                      <div className="flex rounded-md border border-border p-0.5">
+                    <div className="flex flex-col gap-1.5 rounded-lg glass px-2 py-1.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <div className="flex shrink-0 rounded-md border border-border p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDiscountModeChange("%")}
+                            className={cn(
+                              "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                              discountMode === "%"
+                                ? "gloss-strong"
+                                : "text-foreground-secondary",
+                            )}
+                          >
+                            %
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDiscountModeChange("amount")}
+                            className={cn(
+                              "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                              discountMode === "amount"
+                                ? "gloss-strong"
+                                : "text-foreground-secondary",
+                            )}
+                          >
+                            {t.quickAdd.discountNominal}
+                          </button>
+                        </div>
+
+                        <span className="ml-auto flex shrink-0 items-baseline justify-end gap-1 text-[10px] text-foreground-secondary text-right whitespace-nowrap">
+                          <span>{t.quickAdd.discountPreview}</span>
+                          <span className="font-mono text-[11px] font-bold text-foreground">
+                            <MoneyValue
+                              amount={getDiscountedTotal(item, discountMode, discountValue)}
+                              currency={currentCurrency}
+                            />
+                          </span>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          step="any"
+                          value={discountValue}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            setDiscountValue(next);
+                            applyDiscountValue(idx, discountMode, next);
+                          }}
+                          placeholder="0"
+                          aria-label={t.quickAdd.discount}
+                          className="w-full min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-border-strong [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+
                         <button
                           type="button"
-                          onClick={() => handleDiscountModeChange("%")}
-                          className={cn(
-                            "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-                            discountMode === "%"
-                              ? "gloss-strong"
-                              : "text-foreground-secondary",
-                          )}
+                          onClick={() => handleClearDiscount(idx)}
+                          className="shrink-0 px-2 py-0.5 rounded-md text-[10px] glass text-foreground-secondary hover:text-foreground hover:glass-strong cursor-pointer whitespace-nowrap"
                         >
-                          %
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDiscountModeChange("amount")}
-                          className={cn(
-                            "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-                            discountMode === "amount"
-                              ? "gloss-strong"
-                              : "text-foreground-secondary",
-                          )}
-                        >
-                          {t.quickAdd.discountNominal}
+                          {t.quickAdd.discountClear}
                         </button>
                       </div>
 
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        step="any"
-                        value={discountValue}
-                        onChange={(e) => {
-                          const next = e.target.value;
-                          setDiscountValue(next);
-                          applyDiscountValue(idx, discountMode, next);
-                        }}
-                        placeholder="0"
-                        aria-label={t.quickAdd.discount}
-                        className="w-14 bg-transparent text-xs text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                      />
-
-                      <span className="text-[10px] text-foreground-secondary">
-                        {t.quickAdd.discountPreview}
-                      </span>
-                      <span className="font-mono text-[11px] font-bold text-foreground">
-                        {formatCurrency(
-                          getDiscountedTotal(item, discountMode, discountValue),
-                          currentCurrency,
-                        )}
-                      </span>
-
-                      {discountValue.trim() !== "" &&
-                        getDiscountedTotal(item, discountMode, discountValue) <= 0 && (
-                          <span className="text-[10px] text-foreground-secondary">
-                            {t.quickAdd.discountZeroHint}
-                          </span>
-                        )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleClearDiscount(idx)}
-                        className="ml-auto px-2 py-0.5 rounded-md text-[10px] glass text-foreground-secondary hover:text-foreground hover:glass-strong cursor-pointer"
-                      >
-                        {t.quickAdd.discountClear}
-                      </button>
                     </div>
                   )}
 
                   {/* Row 3: Split/patungan controls (optional) */}
-                  <div className="grid grid-cols-[auto_1fr_auto] items-center gap-1.5 pt-1">
+                  <div className="flex flex-col gap-1.5 pt-1 sm:grid sm:grid-cols-[auto_1fr_auto] sm:items-center">
                     <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="text-[10px] text-foreground-secondary shrink-0">
-                      {language === "id" ? "Dibagi ke" : "Split with"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cur = parseInt(item.shareCount ?? "1", 10) || 1;
-                        handleUpdateItem(idx, "shareCount", String(Math.max(1, cur - 1)));
-                      }}
-                      className="flex h-5 w-5 items-center justify-center rounded border border-border text-foreground-secondary text-xs"
-                    >
-                      −
-                    </button>
-                    <span className="w-5 text-center text-xs font-medium text-foreground">
-                      {Math.max(1, parseInt(item.shareCount ?? "1", 10) || 1)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cur = parseInt(item.shareCount ?? "1", 10) || 1;
-                        handleUpdateItem(idx, "shareCount", String(cur + 1));
-                      }}
-                      className="flex h-5 w-5 items-center justify-center rounded border border-border text-foreground-secondary text-xs"
-                    >
-                      +
-                    </button>
-                    <span className="text-[10px] text-foreground-secondary shrink-0">
-                      {language === "id" ? "orang" : "people"}
-                    </span>
+                      <span className="shrink-0 text-[10px] text-foreground-secondary">
+                        {language === "id" ? "Dibagi ke" : "Split with"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cur = parseInt(item.shareCount ?? "1", 10) || 1;
+                          handleUpdateItem(idx, "shareCount", String(Math.max(1, cur - 1)));
+                        }}
+                        className="flex h-5 w-5 items-center justify-center rounded border border-border text-foreground-secondary text-xs"
+                      >
+                        −
+                      </button>
+                      <span className="w-5 text-center text-xs font-medium text-foreground">
+                        {Math.max(1, parseInt(item.shareCount ?? "1", 10) || 1)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cur = parseInt(item.shareCount ?? "1", 10) || 1;
+                          handleUpdateItem(idx, "shareCount", String(cur + 1));
+                        }}
+                        className="flex h-5 w-5 items-center justify-center rounded border border-border text-foreground-secondary text-xs"
+                      >
+                        +
+                      </button>
+                      <span className="shrink-0 text-[10px] text-foreground-secondary">
+                        {language === "id" ? "orang" : "people"}
+                      </span>
                     </div>
 
                     {/* Pemisah di tengah: kolom 1fr mengisi sisa ruang */}
-                    <div className="flex min-w-0 items-center justify-center">
+                    <div className="hidden min-w-0 items-center justify-center sm:flex">
                       <span
                         className="h-4 w-px shrink-0 bg-border-strong"
                         aria-hidden="true"
                       />
                     </div>
 
-                    <div className="flex min-w-0 items-center justify-end gap-1.5">
-                      <span className="text-[10px] text-foreground-secondary shrink-0">
+                    <div className="flex min-w-0 items-center justify-between gap-1.5 sm:justify-end">
+                      <span className="shrink-0 text-[10px] text-foreground-secondary">
                         {t.quickAdd.myPortionTotalLabel}:
                       </span>
                       <div className="w-24">
@@ -1417,19 +1473,21 @@ export function TransactionForm({
           {items.length > 0 && (
             <div className="pt-2 border-t border-border flex flex-col gap-2">
               <div className="flex flex-col gap-1 text-[11px] font-mono">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-foreground-secondary">
-                    {t.quickAdd.receiptTotalLabel}:{" "}
-                    <strong className="text-foreground">
-                      {formatCurrency(itemsTotal, currentCurrency)}
-                    </strong>
+                    {t.quickAdd.receiptTotalLabel}
                   </span>
+                  <strong className="text-foreground tnum">
+                    <MoneyValue amount={itemsTotal} currency={currentCurrency} />
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-foreground-secondary">
-                    {t.quickAdd.myPortionTotalLabel}:{" "}
-                    <strong className="text-success">
-                      {formatCurrency(myPortionTotal, currentCurrency)}
-                    </strong>
+                    {t.quickAdd.myPortionTotalLabel}
                   </span>
+                  <strong className="text-success tnum">
+                    <MoneyValue amount={myPortionTotal} currency={currentCurrency} />
+                  </strong>
                 </div>
 
                 {isItemsMatching ? (
@@ -1439,18 +1497,18 @@ export function TransactionForm({
                   </span>
                 ) : hasRemainingUnitemized ? (
                   <span className="text-[10px] font-bold text-info">
-                    {t.quickAdd.unitemizedRemaining}: +
-                    {formatCurrency(remainingAmount, currentCurrency)}
+                    {t.quickAdd.unitemizedRemaining}:{" "}
+                    <MoneyValue amount={remainingAmount} currency={currentCurrency} showSign />
                   </span>
                 ) : isItemsExceeding ? (
                   <span className="text-[10px] font-bold text-destructive flex items-center gap-1">
                     <AlertCircle className="w-3 h-3" />
                     <span>
-                      +
-                      {formatCurrency(
-                        myPortionTotal - numericAmount,
-                        currentCurrency,
-                      )}{" "}
+                      <MoneyValue
+                        amount={myPortionTotal - numericAmount}
+                        currency={currentCurrency}
+                        showSign
+                      />{" "}
                       ({t.transactions.exceedsLabel})
                     </span>
                   </span>
@@ -1462,7 +1520,7 @@ export function TransactionForm({
                 <button
                   type="button"
                   onClick={() => {
-                    setAmountStr(String(Math.round(myPortionTotal)));
+                    setAmountStr(String(Number(myPortionTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
                     setError(null);
                   }}
                   className="w-full py-1.5 px-2 rounded-lg glass-soft border border-dashed border-border-strong hover:border-foreground text-[11px] font-medium text-foreground-secondary flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -1471,7 +1529,7 @@ export function TransactionForm({
                   <span>
                     {t.quickAdd.syncTotalWithItems}:{" "}
                     <strong>
-                      {formatCurrency(myPortionTotal, currentCurrency)}
+                      <MoneyValue amount={myPortionTotal} currency={currentCurrency} />
                     </strong>
                   </span>
                 </button>
@@ -1512,7 +1570,7 @@ export function TransactionForm({
                 : t.common.moreTagsPlaceholder
             }
             suggestionsLabel={t.tags.manageSearch}
-            removeLabel={(tag) => `Hapus ${tag}`}
+            removeLabel={(tag) => t.tags.removeTagAria.replace("{tag}", tag)}
           />
         </div>
       )}

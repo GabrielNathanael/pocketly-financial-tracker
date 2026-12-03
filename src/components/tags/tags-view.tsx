@@ -9,6 +9,7 @@ import type { ForexRatesMap } from "@/lib/utils/currency";
 import { TagAnalyticsPanel } from "@/components/tags/tag-analytics-panel";
 import { TagRulesManager } from "@/components/tags/tag-rules-manager";
 import { TagManagePanel } from "@/components/tags/tag-manage-panel";
+import { FxAsOfNote } from "@/components/ui/money-display";
 
 type Tab = "analytics" | "rules" | "manage";
 
@@ -19,7 +20,8 @@ interface Props {
   categories: Category[];
   accounts: Account[];
   initialAnalytics: TagAnalytics | null;
-  rates: ForexRatesMap;
+  rates?: ForexRatesMap | null;
+  ratesAsOf?: string | null;
 }
 
 export function TagsView({
@@ -30,6 +32,7 @@ export function TagsView({
   accounts,
   initialAnalytics,
   rates,
+  ratesAsOf,
 }: Props) {
   const { t } = useLanguage();
   const [tab, setTab] = useState<Tab>("analytics");
@@ -45,6 +48,9 @@ export function TagsView({
       <div>
         <h1 className="text-xl font-bold text-foreground">{t.tags.title}</h1>
         <p className="mt-1 text-sm text-foreground-secondary">{t.tags.subtitle}</p>
+        {tab === "analytics" && ratesAsOf && (
+          <FxAsOfNote asOf={ratesAsOf} className="mt-2 block" />
+        )}
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -66,7 +72,11 @@ export function TagsView({
       </div>
 
       {tab === "analytics" && (
-        <TagAnalyticsPanel stats={stats} initialAnalytics={initialAnalytics} rates={rates} />
+        <TagAnalyticsPanel
+          stats={stats}
+          initialAnalytics={initialAnalytics}
+          rates={rates}
+        />
       )}
       {tab === "rules" && (
         <TagRulesManager

@@ -46,25 +46,25 @@ export default function LandingPage() {
     {
       name: "BCA Utama",
       type: language === "id" ? "Rekening Bank" : "Bank Account",
-      balance: "Rp 22.500.000",
+      balance: formatCurrency(22500000, "IDR"),
       icon: Landmark,
     },
     {
       name: "Wise USD Vault",
       type: language === "id" ? "Valas USD" : "USD Vault",
-      balance: "$1,250.00",
+      balance: formatCurrency(1250, "USD"),
       icon: DollarSign,
     },
     {
       name: "DBS Singapore",
       type: language === "id" ? "Valas SGD" : "SGD Account",
-      balance: "S$ 1,450.00",
+      balance: formatCurrency(1450, "SGD"),
       icon: Coins,
     },
     {
       name: "RDN Mandiri",
       type: language === "id" ? "Investasi Saham" : "Stock Brokerage",
-      balance: "Rp 15.600.000",
+      balance: formatCurrency(15600000, "IDR"),
       icon: TrendingUp,
     },
   ];
@@ -76,13 +76,13 @@ export default function LandingPage() {
       total: 3351.85,
       income: 925.92,
       expense: 382.71,
-      approx: "≈ Rp 54.300.000",
+      approx: `≈ ${formatCurrency(54300000, "IDR")}`,
     },
     SGD: {
       total: 4583.42,
       income: 1266.12,
       expense: 523.33,
-      approx: "≈ Rp 54.300.000",
+      approx: `≈ ${formatCurrency(54300000, "IDR")}`,
     },
   };
 
@@ -308,9 +308,9 @@ export default function LandingPage() {
           {/* Top Window Bar (No fake URL, clean controls) */}
           <div className="px-4 py-3 glass border-b flex items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
-              <div className="w-3 h-3 rounded-full bg-destructive/80" />
-              <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
-              <div className="w-3 h-3 rounded-full bg-success/80" />
+              <div className="w-3 h-3 rounded-full bg-destructive" />
+              <div className="w-3 h-3 rounded-full bg-warning" />
+              <div className="w-3 h-3 rounded-full bg-success" />
             </div>
 
             {/* Currency Pill Switcher */}
@@ -484,21 +484,21 @@ export default function LandingPage() {
                     title: "Gaji Bulanan & Bonus",
                     category: "Gaji Pokok",
                     account: "BCA Utama",
-                    amount: "+Rp 15.000.000",
+                    amount: `+${formatCurrency(15000000, "IDR")}`,
                     isIncome: true,
                   },
                   {
                     title: "Developer SaaS Tools",
                     category: "Langganan & Digital",
                     account: "Wise USD Vault",
-                    amount: "-$40.00",
+                    amount: `-${formatCurrency(40, "USD")}`,
                     isIncome: false,
                   },
                   {
                     title: "Belanja Supermarket",
                     category: "Belanja & Kebutuhan",
                     account: "BCA Utama",
-                    amount: "-Rp 322.000",
+                    amount: `-${formatCurrency(322000, "IDR")}`,
                     isIncome: false,
                   },
                 ].map((tx, idx) => (
@@ -508,10 +508,10 @@ export default function LandingPage() {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                           tx.isIncome
-                            ? "bg-success-muted text-success"
-                            : "bg-destructive-muted text-destructive"
+                            ? "bg-success-muted text-success border-success/20"
+                            : "bg-destructive-muted text-destructive border-destructive/20"
                         }`}
                       >
                         {tx.isIncome ? (

@@ -6,9 +6,7 @@ import { EnrichedBudget, Category } from '@/types/database'
 import { BudgetCard } from '@/components/budget/budget-card'
 import { BudgetFormModal } from '@/components/budget/budget-form'
 import { EmptyState } from '@/components/ui/empty-state'
-import { formatCurrency, convertAmount } from '@/lib/utils/currency'
-import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
-import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
+import { getCurrencyOptions } from '@/lib/constants/currencies'
 import { getNextMonth, getPrevMonth, formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ChevronLeft, ChevronRight, Plus, Search, X, Loader2 } from 'lucide-react'
@@ -25,23 +23,19 @@ import {
 interface BudgetManagerProps {
   budgets: EnrichedBudget[]
   categories?: Category[]
-  exchangeRate?: number
   currentPeriod: string
 }
 
 type BudgetStatusFilter = 'all' | 'over' | 'warning' | 'healthy' | 'unset'
-type BudgetCurrencyFilter = 'all' | 'IDR' | 'USD' | 'SGD'
+type BudgetCurrencyFilter = 'all' | (string & {})
 
 export function BudgetManager({
   budgets,
   categories = [],
-  exchangeRate = 16200,
   currentPeriod,
 }: BudgetManagerProps) {
   const router = useRouter()
   const { t } = useLanguage()
-  const isPrivate = usePrivacyMode()
-  const displayCurrency = usePreferredCurrency()
 
   const [isPending, startTransition] = useTransition()
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -73,18 +67,6 @@ export function BudgetManager({
     setSelectedBudget(null)
     setIsModalOpen(true)
   }
-
-  // Aggregate in displayCurrency using live exchange rates
-  const totalBudget = budgets.reduce(
-    (acc, b) => acc + convertAmount(b.amount || 0, b.currency || 'IDR', displayCurrency, exchangeRate),
-    0
-  )
-  const totalSpent = budgets.reduce(
-    (acc, b) => acc + convertAmount(b.actual_spent || 0, b.currency || 'IDR', displayCurrency, exchangeRate),
-    0
-  )
-  const totalRemaining = totalBudget - totalSpent
-  const overallPercentage = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0
 
   // Filtered Budgets
   const filteredBudgets = useMemo(() => {
@@ -132,12 +114,13 @@ export function BudgetManager({
     { label: t.budgets.filterUnset, value: 'unset' },
   ]
 
-  const currencyOptions: Array<{ label: string; value: BudgetCurrencyFilter }> = [
-    { label: t.budgets.filterAllCurrencies, value: 'all' },
-    { label: 'IDR', value: 'IDR' },
-    { label: 'USD', value: 'USD' },
-    { label: 'SGD', value: 'SGD' },
-  ]
+  const currencyOptions: Array<{ label: string; value: BudgetCurrencyFilter }> = useMemo(() => {
+    const derived = getCurrencyOptions(budgets.map((b) => b.currency))
+    return [
+      { label: t.budgets.filterAllCurrencies, value: 'all' },
+      ...derived.map((c) => ({ label: c.label, value: c.code })),
+    ]
+  }, [budgets, t.budgets.filterAllCurrencies])
 
   return (
     <div className="flex flex-col gap-4">
@@ -197,56 +180,6 @@ export function BudgetManager({
         )}
       </div>
 
-      {/* Aggregate Overview Tile (Normalized in displayCurrency) */}
-      {totalBudget > 0 && (
-        <div className="p-4 sm:p-5 rounded-xl glass-strong flex flex-col gap-3 font-mono">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-sans font-bold uppercase tracking-wider text-foreground-secondary text-[10px]">
-              {t.budgets.aggregateTitle} ({displayCurrency})
-            </span>
-            <span className="font-bold text-foreground tnum">
-              {isPrivate ? '••%' : `${overallPercentage.toFixed(0)}%`} {t.budgets.consumed}
-            </span>
-          </div>
-
-          <div className="w-full bg-border h-2 rounded-full overflow-hidden">
-            <div
-              className={`h-full transition-all duration-300 ${
-                totalSpent > totalBudget ? 'bg-destructive' : 'bg-success'
-              }`}
-              style={{
-                width: `${Math.min(100, (totalSpent / totalBudget) * 100)}%`,
-              }}
-            />
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border text-xs tnum">
-            <div>
-              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">{t.budgets.totalLimit}</span>
-              <span className="font-bold text-foreground">
-                {maskCurrency(formatCurrency(totalBudget, displayCurrency), isPrivate)}
-              </span>
-            </div>
-            <div className="text-center">
-              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">{t.common.spent}</span>
-              <span className="font-bold text-destructive">
-                {maskCurrency(formatCurrency(totalSpent, displayCurrency), isPrivate)}
-              </span>
-            </div>
-            <div className="text-right">
-              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">{t.common.remaining}</span>
-              <span
-                className={`font-bold ${
-                  totalRemaining < 0 ? 'text-destructive' : 'text-success'
-                }`}
-              >
-                {maskCurrency(formatCurrency(totalRemaining, displayCurrency), isPrivate)}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Filter & Search Bar */}
       <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-2.5">
         <div className="flex items-center gap-2">
@@ -298,7 +231,7 @@ export function BudgetManager({
             value={currencyFilter}
             onValueChange={(val) => setCurrencyFilter(val as BudgetCurrencyFilter)}
           >
-            <SelectTrigger className="h-8 w-27.5 shrink-0 text-[11px]">
+            <SelectTrigger className="h-8 w-auto min-w-28 max-w-44 shrink-0 text-[11px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
@@ -318,22 +251,35 @@ export function BudgetManager({
           {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}
-              className="p-3.5 sm:p-4 rounded-xl glass flex flex-col gap-3"
+              className="p-4 rounded-xl glass flex flex-col gap-3"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Skeleton className="w-8 h-8 rounded-lg glass-strong" />
-                  <div className="flex flex-col gap-1.5">
-                    <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
-                    <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
+              <div className="flex items-center justify-between gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <Skeleton className="w-8 h-8 rounded-lg glass-strong shrink-0" />
+                  <div className="flex flex-col gap-1.5 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
+                      <Skeleton className="h-4 w-10 rounded glass-strong shrink-0" />
+                    </div>
+                    <Skeleton className="h-2.5 w-20 rounded-md glass-strong" />
                   </div>
                 </div>
-                <Skeleton className="h-5 w-16 rounded-md glass-strong" />
+                <Skeleton className="h-6 w-14 rounded-md glass-strong shrink-0" />
               </div>
-              <Skeleton className="h-2 w-full rounded-full glass-strong" />
-              <div className="flex items-center justify-between pt-0.5">
-                <Skeleton className="h-3 w-20 rounded-md glass-strong" />
-                <Skeleton className="h-3 w-24 rounded-md glass-strong" />
+              <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 text-xs pt-0.5">
+                <div className="flex flex-col gap-1 min-w-0">
+                  <Skeleton className="h-2.5 w-10 rounded glass-strong" />
+                  <Skeleton className="h-3 w-16 rounded-md glass-strong" />
+                </div>
+                <div className="flex flex-col items-end sm:items-center gap-1 min-w-0">
+                  <Skeleton className="h-2.5 w-8 rounded glass-strong" />
+                  <Skeleton className="h-3 w-14 rounded-md glass-strong" />
+                </div>
+                <div className="col-span-2 sm:col-span-1 flex flex-col items-start sm:items-end gap-1 min-w-0">
+                  <Skeleton className="h-2.5 w-12 rounded glass-strong" />
+                  <Skeleton className="h-3 w-16 rounded-md glass-strong" />
+                </div>
               </div>
             </div>
           ))}

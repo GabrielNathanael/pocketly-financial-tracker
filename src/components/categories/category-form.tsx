@@ -900,7 +900,7 @@ export function CategoryForm({
             <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.categories.nameLabel}
             </label>
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-warning bg-warning-muted px-2 py-0.5 rounded-md">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-warning bg-warning-muted border border-warning/20 px-2 py-0.5 rounded-md">
               <ShieldCheck className="w-3 h-3" />
               {t.categories.systemProtected}
             </span>

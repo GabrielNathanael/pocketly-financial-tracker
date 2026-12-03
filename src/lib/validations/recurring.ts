@@ -1,10 +1,11 @@
 import { z } from 'zod'
+import { defaultedCurrencyCodeSchema } from '@/lib/validations/currency'
 
 export const recurringTransactionSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255, 'Name too long'),
   type: z.enum(['income', 'expense']),
   amount: z.number().positive('Amount must be greater than 0'),
-  currency: z.enum(['IDR', 'USD', 'SGD']).default('IDR'),
+  currency: defaultedCurrencyCodeSchema,
   accountId: z.string().uuid('Please select a valid account'),
   categoryId: z.string().uuid().optional().nullable(),
   frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']).default('monthly'),

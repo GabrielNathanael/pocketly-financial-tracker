@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { getRecurringTransactions } from '@/actions/recurring'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
+import { getLatestForexRatesWithMeta } from '@/actions/exchange-rate'
 import { RecurringDetailView } from '@/components/recurring/recurring-detail-view'
 
 export const dynamic = 'force-dynamic'
@@ -16,10 +17,11 @@ export default async function RecurringDetailPage({
 }: RecurringDetailPageProps) {
   const { id } = await params
 
-  const [recurrings, accounts, categories] = await Promise.all([
+  const [recurrings, accounts, categories, ratesMeta] = await Promise.all([
     getRecurringTransactions(),
     getAccounts(),
     getCategories(),
+    getLatestForexRatesWithMeta(),
   ])
 
   // getRecurringTransactions is already scoped to the signed-in user.
@@ -31,6 +33,8 @@ export default async function RecurringDetailPage({
       recurring={recurring}
       accounts={accounts}
       categories={categories}
+      rates={ratesMeta.rates}
+      ratesAsOf={ratesMeta.asOf}
     />
   )
 }

@@ -1,7 +1,8 @@
 "use server";
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import type { ParsedReceipt } from "@/lib/ocr/receipt-scanner";
+import { isSupportedAppCurrencyCode, normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
+import type { ParsedReceipt } from "@/lib/ocr/receipt-types";
 import { callGeminiJson } from "@/lib/ocr/gemini";
 
 export async function scanReceiptWithGemini(
@@ -26,14 +27,17 @@ export async function scanReceiptWithGemini(
 {
   "merchant": "nama toko string",
   "date": "yyyy-mm-dd atau null",
+  "currency": "IDR",
   "total": 140963,
   "items": [{"name": "KOL BEIJING", "quantity": 0.414, "price": 24900, "subtotal": 10309}]
 }
 
 Konteks:
-- Mata uang transaksi: ${currencyCode} (kode ISO). Gunakan ini sebagai konteks, tapi utamakan nilai/format yang benar-benar tercetak di struk.
+- Mata uang akun yang dipilih saat ini: ${currencyCode} (kode ISO). Ini hanya konteks, BUKAN jawaban default.
+- Deteksi mata uang dari struk (simbol/kode/nama mata uang yang tercetak). Kembalikan kode ISO 4217 3 huruf yang paling yakin.
 
 Aturan:
+- currency adalah kode ISO 4217 3 huruf yang terdeteksi dari struk. Jika benar-benar tidak yakin, pakai "${currencyCode}".
 - total adalah TOTAL BELANJA (yang dibayar, bukan kembalian).
 - items adalah semua barang yang terbaca di struk.
 - quantity adalah jumlah bungkus/item/bobot (angka, 1 kalau tidak tercantum, boleh desimal seperti 0.5 untuk kiloan).
@@ -41,7 +45,7 @@ Aturan:
 - subtotal adalah angka kolom paling kanan per baris. SALIN PERSIS angka yang tercetak di struk (sudah dibulatkan POS/merchant), JANGAN hitung ulang quantity x price.
 - Jika baris cuma punya 1 angka harga (tidak ada kolom subtotal terpisah), isi subtotal dengan angka itu, jangan mengarang.
 - Jika item tidak terbaca, kosongkan array items.
-- total, price, subtotal kembalikan sebagai angka (number) dalam unit mata uang ${currencyCode}. Gunakan desimal jika tercetak/berlaku untuk mata uang tersebut (mis. 12.34), dan jangan memaksakan pembulatan ke bilangan bulat kecuali memang begitu di struk. Jangan batasi ke currency tertentu.
+- total, price, subtotal kembalikan sebagai angka (number) dalam unit mata uang yang tercetak di struk. Gunakan desimal jika tercetak/berlaku untuk mata uang tersebut (mis. 12.34), dan jangan memaksakan pembulatan ke bilangan bulat kecuali memang begitu di struk.
 - Baca pemisah ribuan/desimal sesuai yang tercetak di struk (format bisa berbeda-beda).
 - Jangan tambah teks lain di luar JSON.`;
 
@@ -54,6 +58,7 @@ Aturan:
   const parsed = data as {
     merchant?: string;
     date?: string | null;
+    currency?: string;
     total?: number;
     items?: {
       name: string;
@@ -94,10 +99,18 @@ Aturan:
     );
   }
 
+  const modelCurrency = normalizeCurrencyCodeStrict(parsed.currency);
+  const detectedCurrency =
+    (modelCurrency && isSupportedAppCurrencyCode(modelCurrency) ? modelCurrency : undefined) ||
+    (isSupportedAppCurrencyCode(currencyCode) ? normalizeCurrencyCodeStrict(currencyCode) || undefined : undefined) ||
+    normalizeCurrencyCodeStrict(currencyCode) ||
+    undefined;
+
   return {
     amount: total,
     description: (merchantRaw || "Struk belanja").slice(0, 120),
     date,
+    currency: detectedCurrency,
     items,
     rawText,
   };

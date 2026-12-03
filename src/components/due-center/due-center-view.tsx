@@ -8,8 +8,10 @@ import { EnrichedDebtWithPayments } from '@/actions/debts'
 import { processRecurringPayment } from '@/actions/recurring'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
-import { formatCurrency } from '@/lib/utils/currency'
+import type { ForexRatesMap } from '@/lib/utils/currency'
+import { FxAsOfNote, MoneyWithConversion } from '@/components/ui/money-display'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
+import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import {
   Select,
   SelectContent,
@@ -36,6 +38,8 @@ interface DueCenterViewProps {
   goals: EnrichedSavingsGoal[]
   accounts: Account[]
   exchangeRate?: number
+  rates?: ForexRatesMap | null
+  ratesAsOf?: string | null
 }
 
 interface DueItem {
@@ -61,9 +65,18 @@ export function DueCenterView({
   debts,
   goals,
   accounts,
+  exchangeRate,
+  rates: ratesProp,
+  ratesAsOf,
 }: DueCenterViewProps) {
   const { t } = useLanguage()
   const router = useRouter()
+  const displayCurrency = usePreferredCurrency()
+  const rates = React.useMemo<ForexRatesMap | undefined>(() => {
+    if (ratesProp) return ratesProp
+    if (exchangeRate && exchangeRate > 0) return { USD: 1, IDR: exchangeRate }
+    return undefined
+  }, [ratesProp, exchangeRate])
   const [filterSource, setFilterSource] = useState<'all' | 'recurring' | 'debt' | 'goal'>('all')
   const [filterUrgency, setFilterUrgency] = useState<'all' | 'overdue' | 'today' | 'soon' | 'later'>('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -284,10 +297,14 @@ export function DueCenterView({
         </div>
       </div>
 
+      {ratesAsOf && filteredItems.some((item) => item.currency !== displayCurrency) && (
+        <FxAsOfNote asOf={ratesAsOf} />
+      )}
+
       {/* Main Schedule List */}
       {filteredItems.length === 0 ? (
         <div className="p-10 rounded-2xl glass-soft text-center flex flex-col items-center justify-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-success-muted text-success flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-success-muted text-success border border-success/20 flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <div>
@@ -353,7 +370,7 @@ export function DueCenterView({
                         : isToday
                         ? 'bg-warning text-warning-foreground'
                         : isUrgent
-                        ? 'bg-info-muted text-info'
+                        ? 'bg-info-muted text-info border border-info/20'
                         : 'glass-soft text-foreground-secondary'
                     )}
                   >
@@ -375,9 +392,15 @@ export function DueCenterView({
                     <span className="text-[9px] uppercase font-bold text-foreground-secondary block leading-none">
                       {t.dueCenter.amountDue}
                     </span>
-                    <span className="font-mono font-black text-sm sm:text-base text-foreground mt-0.5 block">
-                      {formatCurrency(item.amount, item.currency)}
-                    </span>
+                    <MoneyWithConversion
+                      amount={item.amount}
+                      currency={item.currency}
+                      displayCurrency={displayCurrency}
+                      rates={rates}
+                      className="mt-0.5"
+                      amountClassName="font-black text-sm sm:text-base text-foreground"
+                      approxClassName="text-[10px]"
+                    />
                   </div>
 
                   <div className="flex items-center gap-2 w-full">

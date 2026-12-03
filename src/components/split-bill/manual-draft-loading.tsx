@@ -34,7 +34,7 @@ function clearManualDraftAttemptKey() {
 
 function Step1Skeleton() {
   return (
-    <div className="max-w-3xl mx-auto flex flex-col gap-3 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="max-w-3xl mx-auto w-full flex flex-col bg-canvas animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
       <DetailHeaderSkeleton />
       <DetailStepperSkeleton active={1} />
       <div className="px-1 py-2">

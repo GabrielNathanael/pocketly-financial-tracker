@@ -4,8 +4,9 @@ import React, { useState, useRef } from 'react'
 import Link from 'next/link'
 import { Account } from '@/types/database'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
-import { formatCurrency } from '@/lib/utils/currency'
-import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
+import { type ForexRatesMap } from '@/lib/utils/currency'
+import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
+import { MoneyWithConversion } from '@/components/ui/money-display'
 import { TransferModal } from '@/components/accounts/transfer-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ArrowRightLeft, Plus, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -13,11 +14,13 @@ import { ArrowRightLeft, Plus, ArrowRight, ChevronLeft, ChevronRight } from 'luc
 interface AccountsWidgetProps {
   accounts: Account[]
   exchangeRate?: number
+  rates?: ForexRatesMap
 }
 
-export function AccountsWidget({ accounts, exchangeRate }: AccountsWidgetProps) {
+export function AccountsWidget({ accounts, exchangeRate, rates }: AccountsWidgetProps) {
   const { t } = useLanguage()
-  const isPrivate = usePrivacyMode()
+  const displayCurrency = usePreferredCurrency()
+  const fx = rates ?? exchangeRate
   const [isTransferOpen, setIsTransferOpen] = useState(false)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
@@ -36,14 +39,13 @@ export function AccountsWidget({ accounts, exchangeRate }: AccountsWidgetProps) 
   return (
     <div className="flex flex-col gap-2.5">
       {/* Header */}
-      <div className="flex items-center justify-between px-0.5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
+      <div className="flex items-center justify-between gap-2 px-0.5 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground truncate">
             {t.dashboard.accountsTitle} ({accounts.length})
           </h2>
         </div>
-
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap justify-end ml-auto">
           {/* Scroll Navigation Arrows: Hidden on mobile (touch swipe), visible on desktop */}
           <div className="hidden sm:flex items-center gap-1">
             <button
@@ -108,9 +110,16 @@ export function AccountsWidget({ accounts, exchangeRate }: AccountsWidgetProps) 
               <span className="text-xs font-medium text-foreground-secondary truncate">
                 {acc.name}
               </span>
-              <span className="text-sm sm:text-base font-mono font-bold text-foreground tracking-tight truncate mt-0.5 tnum">
-                {maskCurrency(formatCurrency(acc.current_balance, acc.currency), isPrivate)}
-              </span>
+              <MoneyWithConversion
+                amount={acc.current_balance}
+                currency={acc.currency}
+                displayCurrency={displayCurrency}
+                rates={fx}
+                truncate
+                className="mt-0.5"
+                amountClassName="text-sm sm:text-base font-mono font-bold text-foreground tracking-tight tnum"
+                approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
+              />
             </div>
           </Link>
         ))}

@@ -5,11 +5,13 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { EnrichedDebtWithPayments, EnrichedDebtPayment, deleteDebtPayment } from '@/actions/debts'
 import { Account } from '@/types/database'
-import { formatCurrency } from '@/lib/utils/currency'
+import { MoneyValue } from '@/components/ui/money-display'
 import { formatDateTime } from '@/lib/utils/date'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DebtPaymentEditModal } from '@/components/debts/debt-payment-edit-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
+// privacy handled by MoneyValue
 import { toast } from 'sonner'
 import {
   ArrowLeft,
@@ -32,6 +34,7 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
   const [displayLimit, setDisplayLimit] = useState(30)
   const [editingPayment, setEditingPayment] = useState<EnrichedDebtPayment | null>(null)
   const [deletingPaymentId, setDeletingPaymentId] = useState<string | null>(null)
+  const [confirmDeletePaymentId, setConfirmDeletePaymentId] = useState<string | null>(null)
 
   const isDebt = debt.type === 'debt'
   const isPaid = debt.status === 'paid' || Number(debt.remaining_amount) <= 0
@@ -44,6 +47,7 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
         toast.error(t.debts.deletePaymentFailed, { description: res.error })
       } else {
         toast.success(t.debts.deletePaymentSuccess)
+        setConfirmDeletePaymentId(null)
         router.refresh()
       }
     } catch (err) {
@@ -72,11 +76,13 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
       {/* History header */}
       <div className="flex items-center justify-between gap-3 px-0.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg glass-soft flex items-center justify-center shrink-0">
+          <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 glass-soft ${
+            isDebt ? 'text-destructive' : 'text-success'
+          }`}>
             {isDebt ? (
-              <ArrowDownRight className="w-4 h-4 text-destructive" />
+              <ArrowDownRight className="w-4 h-4" />
             ) : (
-              <ArrowUpRight className="w-4 h-4 text-success" />
+              <ArrowUpRight className="w-4 h-4" />
             )}
           </div>
           <div className="flex flex-col min-w-0">
@@ -116,13 +122,15 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
                   href={`/transactions/${p.linked_transaction_id}`}
                   className="flex items-center gap-3 min-w-0 flex-1 hover:opacity-80 transition-opacity cursor-pointer group"
                 >
-                  <div className="w-7 h-7 rounded-full bg-success-muted text-success flex items-center justify-center text-xs font-bold shrink-0 group-hover:scale-105 transition-transform">
+                  <div className="w-7 h-7 rounded-full bg-success-muted text-success border border-success/20 flex items-center justify-center text-xs font-bold shrink-0 group-hover:scale-105 transition-transform">
                     {sortedPayments.length - idx}
                   </div>
                   <div className="flex flex-col min-w-0">
-                    <span className="text-xs sm:text-sm font-mono font-bold text-foreground tnum truncate group-hover:text-success transition-colors">
-                      {formatCurrency(p.amount, debt.currency)}
-                    </span>
+                    <MoneyValue
+                      amount={p.amount}
+                      currency={debt.currency}
+                      className="text-xs sm:text-sm font-bold text-foreground truncate group-hover:text-success transition-colors"
+                    />
                     <div className="flex items-center gap-1 text-[10px] font-mono text-foreground-secondary truncate">
                       <Clock className="w-3 h-3 shrink-0" />
                       <span>{formatDateTime(p.payment_date, language, { style: 'short' })}</span>
@@ -131,13 +139,15 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
                 </Link>
               ) : (
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="w-7 h-7 rounded-full bg-success-muted text-success flex items-center justify-center text-xs font-bold shrink-0">
+                  <div className="w-7 h-7 rounded-full bg-success-muted text-success border border-success/20 flex items-center justify-center text-xs font-bold shrink-0">
                     {sortedPayments.length - idx}
                   </div>
                   <div className="flex flex-col min-w-0">
-                    <span className="text-xs sm:text-sm font-mono font-bold text-foreground tnum truncate">
-                      {formatCurrency(p.amount, debt.currency)}
-                    </span>
+                    <MoneyValue
+                      amount={p.amount}
+                      currency={debt.currency}
+                      className="text-xs sm:text-sm font-bold text-foreground truncate"
+                    />
                     <div className="flex items-center gap-1 text-[10px] font-mono text-foreground-secondary truncate">
                       <Clock className="w-3 h-3 shrink-0" />
                       <span>{formatDateTime(p.payment_date, language, { style: 'short' })}</span>
@@ -160,9 +170,9 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
                 </Button>
                 <button
                   type="button"
-                  disabled={deletingPaymentId === p.id}
-                  onClick={() => handleDeletePayment(p.id)}
-                  className="p-1.5 text-foreground-secondary hover:text-destructive rounded-md transition-colors cursor-pointer"
+                  disabled={Boolean(deletingPaymentId)}
+                  onClick={() => setConfirmDeletePaymentId(p.id)}
+                  className="p-1.5 text-foreground-secondary hover:text-destructive rounded-md transition-colors cursor-pointer disabled:opacity-50"
                   title={t.common.delete}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -211,6 +221,23 @@ export function DebtHistoryView({ debt, accounts }: DebtHistoryViewProps) {
           setEditingPayment(null)
           router.refresh()
         }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDeletePaymentId)}
+        onClose={() => {
+          if (!deletingPaymentId) setConfirmDeletePaymentId(null)
+        }}
+        onConfirm={() => {
+          if (confirmDeletePaymentId) void handleDeletePayment(confirmDeletePaymentId)
+        }}
+        isLoading={Boolean(deletingPaymentId && deletingPaymentId === confirmDeletePaymentId)}
+        title={t.debts.deleteConfirmTitle}
+        message={
+          language === 'id'
+            ? 'Hapus cicilan ini? Transaksi tercatat terkait juga akan dihapus dan saldo akan disesuaikan.'
+            : 'Delete this installment? The linked recorded transaction will also be deleted and balances will be adjusted.'
+        }
       />
     </div>
   )

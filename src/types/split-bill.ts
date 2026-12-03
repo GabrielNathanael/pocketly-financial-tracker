@@ -2,6 +2,9 @@ export type SplitBillStatus = "draft" | "balanced";
 export type SplitChargeKind = "tax" | "service" | "discount" | "other";
 export type SplitAmountMode = "percent" | "fixed";
 
+/** Dynamic ISO 4217 3-letter currency code used by split bills. */
+export type SplitBillCurrencyCode = string;
+
 export interface SplitBillContact {
   id: string;
   user_id: string;
@@ -17,7 +20,7 @@ export interface SplitBill {
   user_id: string;
   title: string;
   bill_date: string; // date
-  currency: string;
+  currency: SplitBillCurrencyCode;
   subtotal_amount: number;
   grand_total_amount: number;
   status: SplitBillStatus;

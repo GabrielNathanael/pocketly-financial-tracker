@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { formatCurrency } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import {
   getItemMyTotal,
   getItemTotal,
@@ -54,22 +54,26 @@ export function AuditItemsList({
                 {item.name}
               </span>
               <span className="font-mono text-[11px] text-foreground-secondary">
-                {`${qty} × ${formatCurrency(unit, currency)}`}
+                {qty} × <MoneyValue amount={unit} currency={currency} className="text-[11px] text-foreground-secondary" />
               </span>
               {isShared && (
                 <span className="text-[10px] text-success">
-                  {!isNaN(shares) && shares >= 2 ? `÷${shares}` : "split"} · my {formatCurrency(mySubtotal, currency)}
+                  {!isNaN(shares) && shares >= 2 ? `÷${shares}` : "split"} · my <MoneyValue amount={mySubtotal} currency={currency} className="text-[10px] text-success" />
                 </span>
               )}
             </div>
             <div className="shrink-0 flex flex-col items-end">
-              <span className="font-mono text-xs font-semibold text-foreground">
-                {formatCurrency(subtotal, currency)}
-              </span>
+              <MoneyValue
+                amount={subtotal}
+                currency={currency}
+                className="text-xs font-semibold text-foreground"
+              />
               {isShared && (
-                <span className="font-mono text-[10px] text-success">
-                  {formatCurrency(mySubtotal, currency)}
-                </span>
+                <MoneyValue
+                  amount={mySubtotal}
+                  currency={currency}
+                  className="text-[10px] text-success"
+                />
               )}
             </div>
           </div>
@@ -79,16 +83,12 @@ export function AuditItemsList({
         <div className="flex flex-col gap-0.5 border-t border-border pt-1 font-mono text-[11px]">
           <div className="flex items-center justify-between">
             <span className="text-foreground-secondary">Total</span>
-            <span className="font-bold text-foreground">
-              {formatCurrency(total, currency)}
-            </span>
+            <MoneyValue amount={total} currency={currency} className="font-bold text-foreground" />
           </div>
           {hasSplit && (
             <div className="flex items-center justify-between">
               <span className="text-foreground-secondary">My portion</span>
-              <span className="font-bold text-success">
-                {formatCurrency(myTotal, currency)}
-              </span>
+              <MoneyValue amount={myTotal} currency={currency} className="font-bold text-success" />
             </div>
           )}
         </div>

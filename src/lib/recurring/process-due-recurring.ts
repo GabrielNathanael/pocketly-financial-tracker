@@ -1,6 +1,8 @@
 import { parseISO } from "date-fns";
 import { calculateNextDueDate } from "@/lib/utils/recurring";
 import { zonedDateToUtc } from "@/lib/utils/date";
+import { roundMoney } from "@/lib/utils/currency";
+import { normalizeCurrencyCode } from "@/lib/constants/currencies";
 import type { RecurringFrequency, TagRule } from "@/types/database";
 import { applyTagRules } from "@/lib/tags/tag-rules";
 
@@ -54,7 +56,17 @@ export type ProcessDueResult =
       nextDueDate: string;
       shouldDeactivate: boolean;
     }
-  | { ok: false; reason: "no_category" | "no_account" | "insufficient_balance" | "insert_failed" | "update_failed"; error?: string };
+  | {
+      ok: false;
+      reason:
+        | "no_category"
+        | "no_account"
+        | "currency_mismatch"
+        | "insufficient_balance"
+        | "insert_failed"
+        | "update_failed";
+      error?: string;
+    };
 
 /**
  * Process ONE period of a recurring rule.
@@ -69,7 +81,7 @@ export type ProcessDueResult =
 export async function processOneRecurringPeriod(
   supabase: RecurringSupabaseClient,
   rule: DueRecurringRule,
-  timeZone: string = "Asia/Jakarta",
+  timeZone: string = "UTC",
   /** Manual "Pay Now" override (YYYY-MM-DD). Cron leaves this empty and
    *  uses the due date itself so catch-up keeps original schedule dates. */
   overrideDate?: string,
@@ -91,9 +103,24 @@ export async function processOneRecurringPeriod(
     return { ok: false, reason: "no_account", error: accErr?.message };
   }
 
+  const accountCurrency = normalizeCurrencyCode(account.currency as string | null | undefined);
+  const ruleCurrency = normalizeCurrencyCode(rule.currency || accountCurrency);
+  if (ruleCurrency !== accountCurrency) {
+    return {
+      ok: false,
+      reason: "currency_mismatch",
+      error: `Recurring currency (${ruleCurrency}) does not match account currency (${accountCurrency})`,
+    };
+  }
+
+  const amount = roundMoney(Number(rule.amount) || 0, accountCurrency);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, reason: "insert_failed", error: "Invalid recurring amount" };
+  }
+
   if (rule.type === "expense") {
-    const currentBal = Number(account.current_balance) || 0;
-    if (currentBal - Number(rule.amount) < 0) {
+    const currentBal = roundMoney(Number(account.current_balance) || 0, accountCurrency);
+    if (currentBal - amount < 0) {
       return { ok: false, reason: "insufficient_balance" };
     }
   }
@@ -102,7 +129,7 @@ export async function processOneRecurringPeriod(
   const processedDate = overrideDate || dueDateStr;
   const txDate = zonedDateToUtc(processedDate, timeZone, 12, 0, 0);
   const cleanDescription = rule.notes
-    ? `${rule.name} • ${rule.notes}`
+    ? `${rule.name} - ${rule.notes}`
     : rule.name;
   const tags = applyTagRules(
     tagRules,
@@ -122,8 +149,8 @@ export async function processOneRecurringPeriod(
       account_id: rule.account_id,
       category_id: rule.category_id,
       type: rule.type,
-      amount: rule.amount,
-      currency: rule.currency,
+      amount,
+      currency: accountCurrency,
       description: cleanDescription,
       tags,
       transaction_date: txDate,

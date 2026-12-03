@@ -1,14 +1,20 @@
-import { convertAmount, type ForexRatesMap } from "@/lib/utils/currency";
+import { convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import type { AssetPrice } from "@/lib/net-worth/prices";
 
 export interface NetWorthBreakdownItem {
   id: string;
   name: string;
   amountIdr: number;
-  /** Modal value (IDR) — hanya untuk holding investasi. */
+  /** Native amount in original currency (for display transparency). */
+  nativeAmount?: number;
+  /** Original currency code. */
+  nativeCurrency?: string;
+  /** Modal value (IDR) - hanya untuk holding investasi. */
   costIdr?: number;
-  /** (amountIdr - costIdr) / costIdr * 100 — null kalau cost tidak ada. */
+  /** (amountIdr - costIdr) / costIdr * 100 - null kalau cost tidak ada. */
   pnlPercent?: number | null;
+  /** True when required FX rate was missing; amountIdr/costIdr excluded from totals. */
+  rateMissing?: boolean;
 }
 
 export interface NetWorthComputation {
@@ -25,6 +31,9 @@ export interface NetWorthComputation {
   totalDebtsIdr: number;
   totalAssetsIdr: number;
   netWorthIdr: number;
+  /** True when any item could not be converted due to missing FX rate. Totals exclude those items. */
+  hasMissingRates?: boolean;
+  missingRateCurrencies?: string[];
   accounts: NetWorthBreakdownItem[];
   stocks: NetWorthBreakdownItem[];
   crypto: NetWorthBreakdownItem[];
@@ -110,8 +119,18 @@ export async function computeNetWorthForUser(
   rates: ForexRatesMap,
   prices?: Map<string, AssetPrice>,
 ): Promise<NetWorthComputation> {
-  const toIdr = (amount: number, currency: string) =>
-    convertAmount(amount, currency || "IDR", "IDR", rates);
+  const missingRateCurrencies = new Set<string>();
+  const toIdr = (amount: number, currency: string) => {
+    const normalizedCurrency = currency || "IDR";
+    const converted = convertAmountSafe(amount, normalizedCurrency, "IDR", rates);
+    if (converted === null) {
+      missingRateCurrencies.add(normalizedCurrency);
+      return { value: 0, missing: true as const };
+    }
+    return { value: converted, missing: false as const };
+  };
+
+  const zeroConv = { value: 0, missing: false as const };
 
   const [accountsRes, stocksRes, cryptoRes, etfRes, debtsRes, goalsRes] =
     await Promise.all([
@@ -149,92 +168,99 @@ export async function computeNetWorthForUser(
     ]);
 
   const accountRows = (accountsRes.data || []) as unknown as AccountRow[];
-  const accounts: NetWorthBreakdownItem[] = accountRows.map((a) => ({
-    id: a.id,
-    name: a.name || "Akun",
-    amountIdr: toIdr(Number(a.current_balance) || 0, a.currency || "IDR"),
-  }));
-  const totalAccountsIdr = accounts.reduce((s, a) => s + a.amountIdr, 0);
+  const accounts: NetWorthBreakdownItem[] = accountRows.map((a) => {
+    const nativeCurrency = a.currency || "IDR";
+    const nativeAmount = Number(a.current_balance) || 0;
+    const converted = toIdr(nativeAmount, nativeCurrency);
+    return {
+      id: a.id,
+      name: a.name || "Akun",
+      amountIdr: converted.value,
+      nativeAmount,
+      nativeCurrency,
+      rateMissing: converted.missing || undefined,
+    };
+  });
+  const totalAccountsIdr = accounts.reduce((s, a) => s + (a.rateMissing ? 0 : a.amountIdr), 0);
 
-  // Market value if cached price exists, else fall back to cost basis.
-  const marketOrCost = (
-    kind: "stock" | "crypto" | "etf",
-    symbol: string,
-    quantity: number,
-    costIdr: number,
-  ): number => {
-    const cached = prices?.get(`${kind}:${symbol.toUpperCase()}`);
-    if (!cached || cached.price <= 0 || quantity <= 0) return costIdr;
-    return toIdr(quantity * cached.price, cached.currency);
-  };
   const pnlPercentOf = (amountIdr: number, costIdr: number): number | null =>
     costIdr > 0 ? ((amountIdr - costIdr) / costIdr) * 100 : null;
 
   const stockRows = (stocksRes.data || []) as unknown as StockRow[];
   const stocks: NetWorthBreakdownItem[] = stockRows.map((h) => {
-    const costIdr = toIdr(
-      Number(h.total_cost) || 0,
-      h.currency || h.account?.currency || "IDR",
-    );
+    const holdingCurrency = h.currency || h.account?.currency || "IDR";
+    const costNative = Number(h.total_cost) || 0;
+    const costConv = toIdr(costNative, holdingCurrency);
     const shares =
       Number(h.total_shares) || Number(h.lots || 0) * 100 || 0;
-    const amountIdr = marketOrCost("stock", h.ticker || "", shares, costIdr);
+    const cached = prices?.get(`stock:${(h.ticker || "").toUpperCase()}`);
+    const hasMarket = !!(cached && cached.price > 0 && shares > 0);
+    const marketConv = hasMarket ? toIdr(shares * cached!.price, cached!.currency) : null;
+    const amountConv = shares <= 0 ? zeroConv : (marketConv ?? costConv);
+    const rateMissing = amountConv.missing || costConv.missing;
     return {
       id: h.id,
       name: h.ticker || "Saham",
-      amountIdr,
-      costIdr,
-      pnlPercent: pnlPercentOf(amountIdr, costIdr),
+      amountIdr: amountConv.value,
+      nativeAmount: hasMarket ? shares * cached!.price : costNative,
+      nativeCurrency: hasMarket ? cached!.currency : holdingCurrency,
+      costIdr: costConv.value,
+      pnlPercent: rateMissing ? null : pnlPercentOf(amountConv.value, costConv.value),
+      rateMissing: rateMissing || undefined,
     };
   });
-  const totalStockHoldingsIdr = stocks.reduce((s, x) => s + x.amountIdr, 0);
-  const totalStockCostIdr = stocks.reduce((s, x) => s + (x.costIdr ?? 0), 0);
+  const totalStockHoldingsIdr = stocks.reduce((s, x) => s + (x.rateMissing ? 0 : x.amountIdr), 0);
+  const totalStockCostIdr = stocks.reduce((s, x) => s + (x.rateMissing ? 0 : (x.costIdr ?? 0)), 0);
 
   const cryptoRows = (cryptoRes.data || []) as unknown as CryptoRow[];
   const crypto: NetWorthBreakdownItem[] = cryptoRows.map((h) => {
-    const costIdr = toIdr(
-      Number(h.cost_basis) || 0,
-      h.price_currency || "IDR",
-    );
-    const amountIdr = marketOrCost(
-      "crypto",
-      h.symbol || "",
-      Number(h.quantity) || 0,
-      costIdr,
-    );
+    const holdingCurrency = h.price_currency || "IDR";
+    const costNative = Number(h.cost_basis) || 0;
+    const costConv = toIdr(costNative, holdingCurrency);
+    const qty = Number(h.quantity) || 0;
+    const cached = prices?.get(`crypto:${(h.symbol || "").toUpperCase()}`);
+    const hasMarket = !!(cached && cached.price > 0 && qty > 0);
+    const marketConv = hasMarket ? toIdr(qty * cached!.price, cached!.currency) : null;
+    const amountConv = qty <= 0 ? zeroConv : (marketConv ?? costConv);
+    const rateMissing = amountConv.missing || costConv.missing;
     return {
       id: h.id,
       name: h.symbol || "Kripto",
-      amountIdr,
-      costIdr,
-      pnlPercent: pnlPercentOf(amountIdr, costIdr),
+      amountIdr: amountConv.value,
+      nativeAmount: hasMarket ? qty * cached!.price : costNative,
+      nativeCurrency: hasMarket ? cached!.currency : holdingCurrency,
+      costIdr: costConv.value,
+      pnlPercent: rateMissing ? null : pnlPercentOf(amountConv.value, costConv.value),
+      rateMissing: rateMissing || undefined,
     };
   });
-  const totalCryptoHoldingsIdr = crypto.reduce((s, x) => s + x.amountIdr, 0);
-  const totalCryptoCostIdr = crypto.reduce((s, x) => s + (x.costIdr ?? 0), 0);
+  const totalCryptoHoldingsIdr = crypto.reduce((s, x) => s + (x.rateMissing ? 0 : x.amountIdr), 0);
+  const totalCryptoCostIdr = crypto.reduce((s, x) => s + (x.rateMissing ? 0 : (x.costIdr ?? 0)), 0);
 
   const etfRows = (etfRes.data || []) as unknown as EtfRow[];
   const etf: NetWorthBreakdownItem[] = etfRows.map((h) => {
-    const costIdr = toIdr(
-      Number(h.total_cost) || 0,
-      h.currency || h.account?.currency || "IDR",
-    );
-    const amountIdr = marketOrCost(
-      "etf",
-      h.ticker || "",
-      Number(h.quantity) || 0,
-      costIdr,
-    );
+    const holdingCurrency = h.currency || h.account?.currency || "IDR";
+    const costNative = Number(h.total_cost) || 0;
+    const costConv = toIdr(costNative, holdingCurrency);
+    const qty = Number(h.quantity) || 0;
+    const cached = prices?.get(`etf:${(h.ticker || "").toUpperCase()}`);
+    const hasMarket = !!(cached && cached.price > 0 && qty > 0);
+    const marketConv = hasMarket ? toIdr(qty * cached!.price, cached!.currency) : null;
+    const amountConv = qty <= 0 ? zeroConv : (marketConv ?? costConv);
+    const rateMissing = amountConv.missing || costConv.missing;
     return {
       id: h.id,
       name: h.ticker || "ETF",
-      amountIdr,
-      costIdr,
-      pnlPercent: pnlPercentOf(amountIdr, costIdr),
+      amountIdr: amountConv.value,
+      nativeAmount: hasMarket ? qty * cached!.price : costNative,
+      nativeCurrency: hasMarket ? cached!.currency : holdingCurrency,
+      costIdr: costConv.value,
+      pnlPercent: rateMissing ? null : pnlPercentOf(amountConv.value, costConv.value),
+      rateMissing: rateMissing || undefined,
     };
   });
-  const totalEtfHoldingsIdr = etf.reduce((s, x) => s + x.amountIdr, 0);
-  const totalEtfCostIdr = etf.reduce((s, x) => s + (x.costIdr ?? 0), 0);
+  const totalEtfHoldingsIdr = etf.reduce((s, x) => s + (x.rateMissing ? 0 : x.amountIdr), 0);
+  const totalEtfCostIdr = etf.reduce((s, x) => s + (x.rateMissing ? 0 : (x.costIdr ?? 0)), 0);
 
   const receivables: NetWorthBreakdownItem[] = [];
   const debts: NetWorthBreakdownItem[] = [];
@@ -242,28 +268,41 @@ export async function computeNetWorthForUser(
   let totalDebtsIdr = 0;
   const debtRows = (debtsRes.data || []) as unknown as DebtRow[];
   for (const d of debtRows) {
-    const amt = toIdr(Number(d.remaining_amount) || 0, d.currency || "IDR");
-    const item = {
+    const nativeCurrency = d.currency || "IDR";
+    const nativeAmount = Number(d.remaining_amount) || 0;
+    const amt = toIdr(nativeAmount, nativeCurrency);
+    const item: NetWorthBreakdownItem = {
       id: d.id,
       name: d.counterparty_name || "Pihak lain",
-      amountIdr: amt,
+      amountIdr: amt.value,
+      nativeAmount,
+      nativeCurrency,
+      rateMissing: amt.missing || undefined,
     };
     if (d.type === "receivable") {
       receivables.push(item);
-      totalReceivablesIdr += amt;
+      if (!amt.missing) totalReceivablesIdr += amt.value;
     } else {
       debts.push(item);
-      totalDebtsIdr += amt;
+      if (!amt.missing) totalDebtsIdr += amt.value;
     }
   }
 
   const goalRows = (goalsRes.data || []) as unknown as GoalRow[];
-  const goals: NetWorthBreakdownItem[] = goalRows.map((g) => ({
-    id: g.id,
-    name: g.name || "Target",
-    amountIdr: toIdr(Number(g.current_amount) || 0, g.currency || "IDR"),
-  }));
-  const totalSavingsGoalsIdr = goals.reduce((s, x) => s + x.amountIdr, 0);
+  const goals: NetWorthBreakdownItem[] = goalRows.map((g) => {
+    const nativeCurrency = g.currency || "IDR";
+    const nativeAmount = Number(g.current_amount) || 0;
+    const converted = toIdr(nativeAmount, nativeCurrency);
+    return {
+      id: g.id,
+      name: g.name || "Target",
+      amountIdr: converted.value,
+      nativeAmount,
+      nativeCurrency,
+      rateMissing: converted.missing || undefined,
+    };
+  });
+  const totalSavingsGoalsIdr = goals.reduce((s, x) => s + (x.rateMissing ? 0 : x.amountIdr), 0);
 
   const totalAssetsIdr =
     totalAccountsIdr +
@@ -273,6 +312,7 @@ export async function computeNetWorthForUser(
     totalReceivablesIdr +
     totalSavingsGoalsIdr;
   const netWorthIdr = totalAssetsIdr - totalDebtsIdr;
+  const missing = Array.from(missingRateCurrencies).sort();
 
   return {
     totalAccountsIdr,
@@ -287,6 +327,8 @@ export async function computeNetWorthForUser(
     totalDebtsIdr,
     totalAssetsIdr,
     netWorthIdr,
+    hasMissingRates: missing.length > 0 || undefined,
+    missingRateCurrencies: missing.length > 0 ? missing : undefined,
     accounts,
     stocks,
     crypto,

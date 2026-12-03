@@ -10,31 +10,43 @@ import { TransferModal } from '@/components/accounts/transfer-modal'
 import { Modal } from '@/components/ui/modal'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Button } from '@/components/ui/button'
-import { formatCurrency, convertAmount } from '@/lib/utils/currency'
+import { formatCurrency, convertAmountSafe, roundMoney, type ForexRatesMap } from '@/lib/utils/currency'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
+import { FxAsOfNote } from '@/components/ui/money-display'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { Plus, ArrowRightLeft } from 'lucide-react'
 
 interface AccountsManagerProps {
   accounts: Account[]
   exchangeRate: number
+  rates?: ForexRatesMap
+  ratesAsOf?: string | null
 }
 
-export function AccountsManager({ accounts, exchangeRate }: AccountsManagerProps) {
+export function AccountsManager({ accounts, exchangeRate, rates, ratesAsOf }: AccountsManagerProps) {
   const router = useRouter()
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const isPrivate = usePrivacyMode()
   const displayCurrency = usePreferredCurrency()
+  const fx = rates ?? exchangeRate
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [isTransferOpen, setIsTransferOpen] = useState(false)
 
   let totalBalance = 0
+  let convertibleActiveCount = 0
+  let activeCount = 0
   for (const acc of accounts) {
-    if (acc.is_active) {
-      totalBalance += convertAmount(Number(acc.current_balance), acc.currency, displayCurrency, exchangeRate)
+    if (!acc.is_active) continue
+    activeCount++
+    const converted = convertAmountSafe(Number(acc.current_balance), acc.currency, displayCurrency, fx)
+    if (converted !== null) {
+      totalBalance += converted
+      convertibleActiveCount++
     }
   }
+  totalBalance = roundMoney(totalBalance, displayCurrency)
+  const missingRateCount = activeCount - convertibleActiveCount
 
   const formattedLiquidity = maskCurrency(formatCurrency(totalBalance, displayCurrency), isPrivate)
   const getLiquidityFontSize = (len: number) => {
@@ -61,12 +73,22 @@ export function AccountsManager({ accounts, exchangeRate }: AccountsManagerProps
           <span className="text-[10px] font-bold text-foreground-secondary uppercase tracking-wider block">
             {t.accounts.aggregateLiquidity}
           </span>
-          <h2 className={`font-mono font-bold text-foreground tracking-tight mt-0.5 tnum leading-tight ${getLiquidityFontSize(formattedLiquidity.length)}`}>
+          <h2 className={`font-mono font-bold text-foreground tracking-tight mt-0.5 tnum leading-tight break-words ${getLiquidityFontSize(formattedLiquidity.length)}`}>
             {formattedLiquidity}
           </h2>
           <span className="text-xs text-foreground-secondary mt-1 block">
             {t.accounts.acrossAccounts.replace('{n}', String(accounts.length))}
           </span>
+          {accounts.some((a) => a.is_active && a.currency !== displayCurrency) && ratesAsOf && (
+            <FxAsOfNote asOf={ratesAsOf} className="mt-1 block" />
+          )}
+          {missingRateCount > 0 && (
+            <span className="mt-1 block text-[10px] font-medium text-warning">
+              {language === 'en'
+                ? `${convertibleActiveCount}/${activeCount} accounts converted \u2022 total may be incomplete`
+                : `${convertibleActiveCount}/${activeCount} akun terkonversi \u2022 total bisa tidak lengkap`}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -100,7 +122,7 @@ export function AccountsManager({ accounts, exchangeRate }: AccountsManagerProps
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {accounts.map((acc) => (
-            <AccountCard key={acc.id} account={acc} />
+            <AccountCard key={acc.id} account={acc} rates={fx} />
           ))}
         </div>
       )}

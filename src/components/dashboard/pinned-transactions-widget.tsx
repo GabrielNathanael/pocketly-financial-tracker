@@ -7,8 +7,7 @@ import {
   removePinnedTemplate,
   PinnedTemplate,
 } from "@/lib/storage/pinned-templates";
-import { formatCurrency } from "@/lib/utils/currency";
-import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { createTransaction } from "@/actions/transactions";
 import { toast } from "sonner";
@@ -17,7 +16,6 @@ import { Pin, Zap, X, Check, ChevronLeft, ChevronRight } from "lucide-react";
 export function PinnedTransactionsWidget() {
   const router = useRouter();
   const { t } = useLanguage();
-  const isPrivate = usePrivacyMode();
   const templates = usePinnedTemplates();
   const [loggingId, setLoggingId] = useState<string | null>(null);
   const [successId, setSuccessId] = useState<string | null>(null);
@@ -140,18 +138,18 @@ export function PinnedTransactionsWidget() {
                 </span>
 
                 <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-border">
-                  <span
-                    className={`text-xs font-mono font-bold tnum truncate ${
-                      tpl.type === "income"
-                        ? "text-success"
-                        : "text-destructive"
-                    }`}
-                  >
-                    {maskCurrency(
-                      formatCurrency(tpl.amount, tpl.currency),
-                      isPrivate,
-                    )}
-                  </span>
+                  <div className="flex flex-col min-w-0">
+                    <MoneyValue
+                      amount={tpl.amount}
+                      currency={tpl.currency}
+                      truncate
+                      className={`text-xs font-bold ${
+                        tpl.type === "income"
+                          ? "text-success"
+                          : "text-destructive"
+                      }`}
+                    />
+                  </div>
 
                   <div className="w-5 h-5 rounded glass-soft flex items-center justify-center text-foreground shrink-0 ml-1">
                     {isSuccess ? (

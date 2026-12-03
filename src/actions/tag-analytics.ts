@@ -185,11 +185,9 @@ export async function getTagAnalytics(rawTag: string): Promise<TagAnalytics | nu
     tag,
     count: matched.length,
     totalsByCurrency,
-    byCategory: Array.from(categoryMap.values()).sort((a, b) => {
-      const aTotal = Object.values(a.totalsByCurrency).reduce((s, n) => s + n, 0);
-      const bTotal = Object.values(b.totalsByCurrency).reduce((s, n) => s + n, 0);
-      return bTotal - aTotal;
-    }),
+    byCategory: Array.from(categoryMap.values()).sort(
+      (a, b) => b.count - a.count || a.categoryName.localeCompare(b.categoryName),
+    ),
     byMonth: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
     recent: transactions.slice(0, 20),
     transactions,

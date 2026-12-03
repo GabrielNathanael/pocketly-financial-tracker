@@ -6,6 +6,7 @@ import type {
   SplitBillCalculation,
   SplitBillPersonTotal,
 } from "@/types/split-bill";
+import { formatCurrency, getCurrencyMinorUnit } from "@/lib/utils/currency";
 
 function roundMoney(value: number, decimals = 2): number {
   const f = 10 ** decimals;
@@ -13,9 +14,7 @@ function roundMoney(value: number, decimals = 2): number {
 }
 
 function decimalsForCurrency(currency: string): number {
-  const c = (currency || "IDR").toUpperCase();
-  if (["IDR", "JPY", "KRW", "VND"].includes(c)) return 0;
-  return 2;
+  return getCurrencyMinorUnit(currency);
 }
 
 export function getItemDiscountAmount(item: Pick<SplitBillItem, "line_subtotal" | "item_discount" | "item_discount_mode">): number {
@@ -310,13 +309,9 @@ export function formatSplitSummaryText(params: {
   const { title, currency, grandTotal, calc } = params;
   const lang = params.language === "en" ? "en" : "id";
   const safeCurrency = /^[A-Za-z]{3}$/.test(currency || "") ? currency.toUpperCase() : "IDR";
-  const fmt = (n: number) =>
-    new Intl.NumberFormat(lang === "id" ? "id-ID" : "en-US", {
-      style: "currency",
-      currency: safeCurrency,
-      maximumFractionDigits: decimalsForCurrency(safeCurrency),
-      minimumFractionDigits: decimalsForCurrency(safeCurrency),
-    }).format(n);
+  // Reuse shared `formatCurrency` for symbol/locale/minor-unit consistency
+  // instead of inline `Intl.NumberFormat`.
+  const fmt = (n: number) => formatCurrency(n, safeCurrency);
   const fmtQty = (v: number) => {
     const n = Number(v) || 0;
     return Number.isInteger(n) ? String(n) : n.toFixed(4).replace(/\.?0+$/, "");

@@ -18,19 +18,25 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { formatCurrency } from "@/lib/utils/currency";
+import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
+import { convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
+import { FxAsOfNote, MoneyValue } from "@/components/ui/money-display";
 import { Plus, ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
 interface DebtsManagerProps {
   debts: EnrichedDebtWithPayments[];
   accounts: Account[];
+  rates?: ForexRatesMap;
+  ratesAsOf?: string | null;
 }
 
-export function DebtsManager({ debts, accounts }: DebtsManagerProps) {
+export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManagerProps) {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const displayCurrency = usePreferredCurrency();
   const [typeFilter, setTypeFilter] = useState<DebtType | "all">("all");
   const [statusFilter, setStatusFilter] = useState<DebtStatus | "all">("all");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -42,13 +48,35 @@ export function DebtsManager({ debts, accounts }: DebtsManagerProps) {
     return true;
   });
 
-  const totalActiveDebts = debts
-    .filter((d) => d.type === "debt" && d.status === "active")
-    .reduce((acc, d) => acc + Number(d.remaining_amount), 0);
+  const sumActive = (type: DebtType) => {
+    let total = 0;
+    let hasMissingRate = false;
+    for (const d of debts) {
+      if (d.type !== type || d.status !== "active") continue;
+      const rawAmount = Number(d.remaining_amount);
+      if (!Number.isFinite(rawAmount)) {
+        hasMissingRate = true;
+        continue;
+      }
+      const amount = rawAmount;
+      const currency = d.currency || DEFAULT_CURRENCY;
+      if (currency === displayCurrency) {
+        total += amount;
+        continue;
+      }
+      const converted = convertAmountSafe(amount, currency, displayCurrency, rates);
+      if (converted === null) {
+        hasMissingRate = true;
+        continue;
+      }
+      total += converted;
+    }
+    return { total, hasMissingRate };
+  };
 
-  const totalActiveReceivables = debts
-    .filter((d) => d.type === "receivable" && d.status === "active")
-    .reduce((acc, d) => acc + Number(d.remaining_amount), 0);
+  const { total: totalActiveDebts, hasMissingRate: hasMissingDebtRate } = sumActive("debt");
+  const { total: totalActiveReceivables, hasMissingRate: hasMissingReceivableRate } = sumActive("receivable");
+  const rateUnavailableLabel = language === "en" ? "Some rates unavailable" : "Sebagian kurs tidak tersedia";
 
   return (
     <div className="flex flex-col gap-5">
@@ -60,35 +88,48 @@ export function DebtsManager({ debts, accounts }: DebtsManagerProps) {
         <p className="text-xs text-foreground-secondary font-mono">
           {t.debts.subtitle}
         </p>
+        {ratesAsOf && (
+          <FxAsOfNote asOf={ratesAsOf} className="mt-1 block" />
+        )}
       </div>
 
       {/* Overview stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div className="p-4 sm:p-5 rounded-xl glass-strong flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-lg bg-destructive-muted text-destructive border border-destructive/20 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-lg glass-soft text-destructive flex items-center justify-center shrink-0">
             <ArrowDownRight className="w-5 h-5 stroke-[2.5]" />
           </div>
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary block">
-              {t.debts.totalDebts}
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary block truncate">
+              {t.debts.totalDebts} ({displayCurrency})
             </span>
-            <span className="text-lg sm:text-xl font-mono font-bold text-destructive tracking-tight tnum">
-              {formatCurrency(totalActiveDebts, "IDR")}
-            </span>
+            <MoneyValue
+              amount={totalActiveDebts}
+              currency={displayCurrency}
+              className="text-lg sm:text-xl font-bold text-destructive tracking-tight block truncate"
+            />
+            {hasMissingDebtRate && (
+              <span className="text-[10px] text-foreground-secondary block">{rateUnavailableLabel}</span>
+            )}
           </div>
         </div>
 
         <div className="p-4 sm:p-5 rounded-xl glass-strong flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-lg bg-success-muted text-success border border-success/20 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-lg glass-soft text-success flex items-center justify-center shrink-0">
             <ArrowUpRight className="w-5 h-5 stroke-[2.5]" />
           </div>
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary block">
-              {t.debts.totalReceivables}
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary block truncate">
+              {t.debts.totalReceivables} ({displayCurrency})
             </span>
-            <span className="text-lg sm:text-xl font-mono font-bold text-success tracking-tight tnum">
-              {formatCurrency(totalActiveReceivables, "IDR")}
-            </span>
+            <MoneyValue
+              amount={totalActiveReceivables}
+              currency={displayCurrency}
+              className="text-lg sm:text-xl font-bold text-success tracking-tight block truncate"
+            />
+            {hasMissingReceivableRate && (
+              <span className="text-[10px] text-foreground-secondary block">{rateUnavailableLabel}</span>
+            )}
           </div>
         </div>
       </div>
@@ -156,6 +197,8 @@ export function DebtsManager({ debts, accounts }: DebtsManagerProps) {
             <DebtCard
               key={d.id}
               debt={d}
+              rates={rates}
+              displayCurrency={displayCurrency}
               onRecordPaymentClick={() => setPaymentDebt(d)}
             />
           ))}

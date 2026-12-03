@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { Account, AccountType, CurrencyCode } from "@/types/database";
+import { Account, AccountType } from "@/types/database";
 import { accountSchema } from "@/lib/validations/account";
 import {
   getCleanDescription,
@@ -38,10 +38,17 @@ export async function getAccountById(id: string): Promise<Account | null> {
   return data as Account;
 }
 
+function mapAccountCurrencyError(message: string) {
+  if (/currencies|currency/i.test(message) && /foreign key|violat/i.test(message)) {
+    return "Currency is not supported. Please choose a valid currency.";
+  }
+  return message;
+}
+
 export async function createAccount(input: {
   name: string;
   type: AccountType;
-  currency: CurrencyCode;
+  currency: string;
   initialBalance: number;
   icon?: string | null;
   color?: string | null;
@@ -61,24 +68,25 @@ export async function createAccount(input: {
     return { error: "Unauthorized" };
   }
 
+  const parsed = validation.data;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase.from("accounts") as any)
     .insert({
       user_id: user.id,
-      name: input.name.trim(),
-      type: input.type,
-      currency: input.currency,
-      initial_balance: input.initialBalance,
-      current_balance: input.initialBalance,
-      icon: input.icon || "Wallet",
-      color: input.color || "#3B82F6",
+      name: parsed.name,
+      type: parsed.type,
+      currency: parsed.currency,
+      initial_balance: parsed.initialBalance,
+      current_balance: parsed.initialBalance,
+      icon: parsed.icon || "Wallet",
+      color: parsed.color || "#3B82F6",
       is_active: true,
     })
     .select()
     .single();
 
   if (error) {
-    return { error: error.message };
+    return { error: mapAccountCurrencyError(error.message) };
   }
 
   revalidatePath("/accounts");
@@ -91,28 +99,35 @@ export async function updateAccount(
   input: {
     name: string;
     type: AccountType;
-    currency: CurrencyCode;
+    currency: string;
     initialBalance: number;
     icon?: string | null;
     color?: string | null;
     isActive?: boolean;
   },
 ) {
+  const validation = accountSchema.safeParse(input);
+  if (!validation.success) {
+    const firstIssue = validation.error.issues[0];
+    return { error: firstIssue?.message || "Invalid input" };
+  }
+
   const supabase = await createServerSupabaseClient();
+  const parsed = validation.data;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase.from("accounts") as any)
     .update({
-      name: input.name.trim(),
-      type: input.type,
-      currency: input.currency,
-      icon: input.icon,
-      color: input.color,
+      name: parsed.name,
+      type: parsed.type,
+      currency: parsed.currency,
+      icon: parsed.icon,
+      color: parsed.color,
       is_active: input.isActive ?? true,
     })
     .eq("id", id);
 
   if (error) {
-    return { error: error.message };
+    return { error: mapAccountCurrencyError(error.message) };
   }
 
   revalidatePath("/accounts");

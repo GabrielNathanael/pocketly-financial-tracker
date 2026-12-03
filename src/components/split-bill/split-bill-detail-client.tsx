@@ -7,7 +7,9 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils/cn";
 import { formatCurrency } from "@/lib/utils/currency";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { CURRENCY_CODES, DEFAULT_CURRENCY, SUPPORTED_CURRENCIES, type CurrencyCode } from "@/lib/constants/currencies";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { DEFAULT_CURRENCY, getCurrencyOptions, isSupportedAppCurrencyCode, normalizeCurrencyCode, normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
+import { getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/components/ui/number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -70,16 +72,12 @@ type LocalItem = { key: string; name: string; quantity: number; unit_price: numb
 type LocalCharge = { key: string; name: string; kind: "tax" | "service" | "discount" | "other"; amount_mode: "percent" | "fixed"; amount_value: number };
 type LocalAssignment = { item_key: string; participant_key: string; share_quantity: number };
 
-const SUPPORTED = new Set<string>(CURRENCY_CODES);
-
 /** Delay autosave setelah perubahan terakhir (ms). */
 const AUTOSAVE_DEBOUNCE_MS = 2000;
 /** Jeda minimum antar autosave (ms) — biar tidak spam server. */
 const AUTOSAVE_MIN_GAP_MS = 5000;
-function normalizeCurrency(v?: string | null): CurrencyCode {
-  const up = (v || "").toUpperCase();
-  if (SUPPORTED.has(up)) return up as CurrencyCode;
-  return DEFAULT_CURRENCY;
+function normalizeCurrency(v?: string | null): string {
+  return normalizeCurrencyCodeStrict(v) || DEFAULT_CURRENCY;
 }
 
 function uid(prefix: string) {
@@ -115,18 +113,24 @@ export function SplitBillDetailClient({
 }) {
   const { t, language } = useLanguage();
   const router = useRouter();
+  const isPrivate = usePrivacyMode();
   const scanInputRef = useRef<HTMLInputElement>(null);
   const previewScrollRef = useRef<HTMLDivElement | null>(null);
   const previewScrollSyncRef = useRef(false);
 
-  const defaultCurrency: CurrencyCode = bill
+  const defaultCurrency = bill
     ? normalizeCurrency(bill.currency)
-    : normalizeCurrency(accounts.find((a) => SUPPORTED.has((a.currency || "").toUpperCase()))?.currency || DEFAULT_CURRENCY);
+    : normalizeCurrency(accounts.find((a) => /^[A-Z]{3}$/.test(normalizeCurrencyCode(String(a.currency || ""))))?.currency || DEFAULT_CURRENCY);
 
   const [contacts, setContacts] = useState<SplitBillContact[]>(initialContacts);
   const [title, setTitle] = useState(bill?.title || "");
   const [billDate, setBillDate] = useState(bill?.bill_date || getLocalDateString());
-  const [currency, setCurrency] = useState<CurrencyCode>(defaultCurrency);
+  const [currency, setCurrency] = useState<string>(defaultCurrency);
+  const fmtMoney = useCallback(
+    (amount: number, curr: string = currency) =>
+      maskCurrency(formatCurrency(amount, curr), isPrivate),
+    [currency, isPrivate],
+  );
   const [notes] = useState(bill?.notes || "");
   const [status, setStatus] = useState<"draft" | "balanced">(bill?.status || "draft");
   const [grandTotal, setGrandTotal] = useState<number>(Number(bill?.grand_total_amount) || 0);
@@ -220,8 +224,9 @@ export function SplitBillDetailClient({
     try {
       const me = bill.participants.find((p) => p.is_me) || bill.participants[0];
       if (!me) return null;
+      const normalizedBillCurrency = normalizeCurrency(bill.currency);
       const initialCalc = calculateSplitBill({
-        currency: bill.currency || "IDR",
+        currency: normalizedBillCurrency,
         grandTotal: Number(bill.grand_total_amount) || 0,
         items: bill.items as unknown as Parameters<typeof calculateSplitBill>[0]["items"],
         participants: bill.participants as unknown as Parameters<typeof calculateSplitBill>[0]["participants"],
@@ -230,7 +235,7 @@ export function SplitBillDetailClient({
       });
       const my = initialCalc.per_person.find((p) => p.participant_id === me.id)?.total || 0;
       const desc = buildInitialMyPortionDescription(bill, me.id, language);
-      return `${bill.currency || "IDR"}:${my}:${desc}`;
+      return `${normalizedBillCurrency}:${my}:${desc}`;
     } catch {
       return null;
     }
@@ -514,7 +519,7 @@ export function SplitBillDetailClient({
   const meParticipant = participants.find((p) => p.is_me);
   const myTotal = meParticipant ? (calc.per_person.find((p) => p.participant_id === meParticipant.key)?.total || 0) : 0;
   const targetGrand = Number(grandTotal) || calc.computed_grand_total;
-  const tolerance = ["IDR", "JPY", "KRW", "VND"].includes(currency.toUpperCase()) ? 0.5 : 0.01;
+  const tolerance = getCurrencyMinorUnit(currency) === 0 ? 0.5 : 0.01;
   const sumsToTarget = Math.abs(targetGrand - calc.per_person.reduce((s, p) => s + p.total, 0)) < tolerance;
   const computedVsTargetDiff = targetGrand - calc.computed_grand_total;
   const hasTargetMismatch = Math.abs(computedVsTargetDiff) >= tolerance;
@@ -834,8 +839,8 @@ export function SplitBillDetailClient({
       if (!mergedTitle && res.merchant) mergedTitle = res.merchant;
       if (res.date && (!mergedDate || mergedDate === billDate)) mergedDate = res.date;
       if (res.currency) {
-        const up = res.currency.toUpperCase();
-        if (SUPPORTED.has(up)) mergedCurrency = up as CurrencyCode;
+        const up = normalizeCurrencyCodeStrict(res.currency);
+        if (up && isSupportedAppCurrencyCode(up)) mergedCurrency = up;
       }
       for (const it of res.items || []) {
         mergedItems.push({
@@ -1262,7 +1267,7 @@ export function SplitBillDetailClient({
               <button
                 type="button"
                 onClick={() => setImageToDelete(img)}
-                className="absolute top-0 right-0 w-5 h-5 rounded-bl-lg bg-camera-scrim/65 text-camera-ink flex items-center justify-center hover:bg-destructive transition-colors"
+                className="absolute top-0 right-0 w-5 h-5 rounded-bl-lg bg-camera-scrim/65 text-camera-ink flex items-center justify-center hover:bg-destructive-muted hover:text-destructive transition-colors"
                 title={language === "id" ? "Hapus foto" : "Delete photo"}
                 aria-label={language === "id" ? "Hapus foto" : "Delete photo"}
               >
@@ -1295,8 +1300,9 @@ export function SplitBillDetailClient({
   }, [meParticipantKey, calc.per_person, items]);
 
   const openRecord = useCallback(() => {
-    const compatible = accounts.filter((a) => (a.currency || "").toUpperCase() === currency.toUpperCase());
-    const preferred = compatible[0] || accounts[0];
+    const billCurrency = normalizeCurrencyCodeStrict(currency);
+    const compatible = accounts.filter((a) => normalizeCurrencyCodeStrict(a.currency) === billCurrency);
+    const preferred = compatible[0];
     setRecordState({
       accountId: preferred?.id || "",
       categoryId: "",
@@ -1316,16 +1322,27 @@ export function SplitBillDetailClient({
     const parts: string[] = [];
     const globalDiscount = Math.abs(Number(myPersonCalc.charges_breakdown?.discount) || 0);
     if (globalDiscount > 0.0001) {
-      parts.push(`${language === "id" ? "Diskon" : "Discount"}: -${formatCurrency(globalDiscount, currency)}`);
+      parts.push(`${language === "id" ? "Diskon" : "Discount"}: -${fmtMoney(globalDiscount, currency)}`);
     }
     const itemDiscounts = (myPersonCalc.item_lines || [])
       .filter((l) => (Number(l.discount_amount) || 0) > 0.0001)
-      .map((l) => `${language === "id" ? "Diskon" : "Discount"} ${l.name}: -${formatCurrency(Number(l.discount_amount) || 0, currency)}`);
+      .map((l) => `${language === "id" ? "Diskon" : "Discount"} ${l.name}: -${fmtMoney(Number(l.discount_amount) || 0, currency)}`);
     if (itemDiscounts.length > 0) {
       parts.push(...itemDiscounts);
     }
     return parts.join("\n");
-  }, [myPersonCalc, currency, language]);
+  }, [myPersonCalc, currency, language, fmtMoney]);
+
+  const billCurrencyCode = normalizeCurrencyCodeStrict(currency);
+  const recordCompatibleAccounts = accounts.filter(
+    (a) => normalizeCurrencyCodeStrict(a.currency) === billCurrencyCode
+  );
+  const selectedRecordAccount = accounts.find((a) => a.id === recordState.accountId);
+  const selectedRecordAccountCurrency = normalizeCurrencyCodeStrict(selectedRecordAccount?.currency);
+  const isRecordAccountCompatible =
+    !!billCurrencyCode &&
+    !!selectedRecordAccountCurrency &&
+    selectedRecordAccountCurrency === billCurrencyCode;
 
   const doRecord = async () => {
     if (isRecording) return;
@@ -1339,6 +1356,17 @@ export function SplitBillDetailClient({
       id = billIdRef.current || id;
       if (!recordState.accountId || !recordState.categoryId) {
         toast.error(t.splitBill.selectAccountCategory);
+        return;
+      }
+      const billCurrency = normalizeCurrencyCodeStrict(currency);
+      const selectedAccount = accounts.find((a) => a.id === recordState.accountId);
+      const selectedAccountCurrency = normalizeCurrencyCodeStrict(selectedAccount?.currency);
+      if (!billCurrency || !selectedAccountCurrency || selectedAccountCurrency !== billCurrency) {
+        toast.error(
+          language === "id"
+            ? "Pilih akun dengan mata uang yang sama dengan patungan."
+            : "Select an account with the same currency as this split bill."
+        );
         return;
       }
       const finalDesc = myPortionDescription.slice(0, 2000);
@@ -1766,7 +1794,7 @@ export function SplitBillDetailClient({
                     <button
                       type="button"
                       onClick={() => removeScanImageEntry(img.id)}
-                      className="absolute top-0 right-0 bg-camera-scrim/70 text-camera-ink rounded-bl-md p-0.5 hover:bg-destructive transition-colors"
+                      className="absolute top-0 right-0 bg-camera-scrim/70 text-camera-ink rounded-bl-md p-0.5 hover:bg-destructive-muted hover:text-destructive transition-colors"
                       aria-label={language === "id" ? "Hapus foto" : "Remove photo"}
                     >
                       <X className="w-3 h-3" />
@@ -1962,7 +1990,7 @@ export function SplitBillDetailClient({
               onClick={openScanSheet}
               className="glass-soft text-left p-4 rounded-xl hover:outline-1 hover:outline-border-strong transition-all"
             >
-              <div className="w-10 h-10 rounded-lg bg-info-muted text-info flex items-center justify-center mb-3"><Camera className="w-5 h-5" /></div>
+              <div className="w-10 h-10 rounded-lg bg-info-muted text-info border border-info/20 flex items-center justify-center mb-3"><Camera className="w-5 h-5" /></div>
               <p className="font-bold text-sm">{t.splitBill.startScan}</p>
               <p className="text-xs text-foreground-secondary mt-1">{t.splitBill.startScanDesc}</p>
             </button>
@@ -1974,7 +2002,7 @@ export function SplitBillDetailClient({
               }}
               className="glass-soft text-left p-4 rounded-xl hover:outline-1 hover:outline-border-strong transition-all"
             >
-              <div className="w-10 h-10 rounded-lg bg-success-muted text-success flex items-center justify-center mb-3"><PenLine className="w-5 h-5" /></div>
+              <div className="w-10 h-10 rounded-lg bg-success-muted text-success border border-success/20 flex items-center justify-center mb-3"><PenLine className="w-5 h-5" /></div>
               <p className="font-bold text-sm">{t.splitBill.startManual}</p>
               <p className="text-xs text-foreground-secondary mt-1">{t.splitBill.startManualDesc}</p>
             </button>
@@ -2026,7 +2054,12 @@ export function SplitBillDetailClient({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-lg font-bold text-foreground">{title || t.splitBill.title}</p>
-            <p className="text-xs text-foreground-secondary">{formatBillDate(billDate)} · {currency}</p>
+            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+              <p className="text-xs text-foreground-secondary">{formatBillDate(billDate)}</p>
+              <span className="inline-flex items-center rounded-md border border-border/70 bg-surface-subtle/60 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-foreground-secondary">
+                {currency}
+              </span>
+            </div>
           </div>
           {splitMode === "equal" && (
             <span className="glass-soft shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold text-foreground-secondary">
@@ -2036,35 +2069,37 @@ export function SplitBillDetailClient({
         </div>
         {/* Angka struk */}
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <span className="text-foreground-secondary">{t.splitBill.subtotal}</span>
-            <span className="font-mono font-semibold">{formatCurrency(calc.items_subtotal, currency)}</span>
+          <div className="grid grid-cols-[1fr_auto] gap-3 text-sm items-start">
+            <span className="text-foreground-secondary min-w-0">{t.splitBill.subtotal}</span>
+            <span className="font-mono font-semibold text-right min-w-0 break-words [overflow-wrap:anywhere]">{fmtMoney(calc.items_subtotal, currency)}</span>
           </div>
           {chargeTotals.map((c) => (
-            <div key={c.kind} className="flex items-center justify-between gap-3 text-sm">
-              <span className="text-foreground-secondary">{c.label}</span>
-              <span className={cn("font-mono font-semibold", c.kind === "discount" && "text-destructive")}>
-                {formatCurrency(c.amount, currency)}
+            <div key={c.kind} className="grid grid-cols-[1fr_auto] gap-3 text-sm items-start">
+              <span className="text-foreground-secondary min-w-0">{c.label}</span>
+              <span className={cn("font-mono font-semibold text-right min-w-0 break-words [overflow-wrap:anywhere]", c.kind === "discount" && "text-destructive")}>
+                {fmtMoney(c.amount, currency)}
               </span>
             </div>
           ))}
           {hasTargetMismatch && (
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <span className="text-foreground-secondary">{t.splitBill.computedTotal}</span>
-              <span className="font-mono font-semibold text-warning">{formatCurrency(calc.computed_grand_total, currency)}</span>
+            <div className="grid grid-cols-[1fr_auto] gap-3 text-sm items-start">
+              <span className="text-foreground-secondary min-w-0">{t.splitBill.computedTotal}</span>
+              <span className="font-mono font-semibold text-warning text-right min-w-0 break-words [overflow-wrap:anywhere]">{fmtMoney(calc.computed_grand_total, currency)}</span>
             </div>
           )}
         </div>
 
         {/* Total akhir */}
-        <div className="flex items-end justify-between gap-3 border-y border-border py-3">
-          <span className="text-sm text-foreground-secondary">{t.splitBill.billTotalLabel}</span>
-          <span className="text-xl font-bold font-mono">{formatCurrency(targetGrand, currency)}</span>
+        <div className="border-y border-border py-3 flex flex-col gap-1">
+          <div className="grid grid-cols-[1fr_auto] gap-3 items-end">
+            <span className="text-sm text-foreground-secondary min-w-0">{t.splitBill.billTotalLabel}</span>
+            <span className="text-xl font-bold font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">{fmtMoney(targetGrand, currency)}</span>
+          </div>
         </div>
 
         {hasTargetMismatch && (
           <div className="text-[11px] text-warning bg-warning-muted border border-warning/30 rounded-lg px-2 py-1.5 -mt-2">
-            {t.splitBill.targetMismatch.replace("{diff}", formatCurrency(computedVsTargetDiff, currency))}
+            {t.splitBill.targetMismatch.replace("{diff}", fmtMoney(computedVsTargetDiff, currency))}
           </div>
         )}
 
@@ -2074,7 +2109,7 @@ export function SplitBillDetailClient({
               <p>{`${t.splitBill.unassigned}: ${calc.unassigned_item_ids.length} item.`}</p>
             )}
             {Math.abs(targetGrand - calc.per_person.reduce((s, p) => s + p.total, 0)) >= 0.01 && (
-              <p>{`${t.splitBill.notBalanced} (${t.splitBill.difference} ${formatCurrency(targetGrand - calc.per_person.reduce((s, p) => s + p.total, 0), currency)})`}</p>
+              <p>{`${t.splitBill.notBalanced} (${t.splitBill.difference} ${fmtMoney(targetGrand - calc.per_person.reduce((s, p) => s + p.total, 0), currency)})`}</p>
             )}
           </div>
         )}
@@ -2086,7 +2121,7 @@ export function SplitBillDetailClient({
             <p className="text-xs text-foreground-secondary">{language === "id" ? "Belum ada pembagian." : "No split yet."}</p>
           ) : calc.per_person.map((p) => (
             <div key={p.participant_id} className="glass-soft rounded-lg p-2.5 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-3">
+              <div className="grid grid-cols-[1fr_auto] gap-3 items-start">
                 <span className="flex items-center gap-2 min-w-0">
                   <DiceAvatar
                     name={p.name}
@@ -2096,8 +2131,8 @@ export function SplitBillDetailClient({
                   />
                   <span className="text-sm font-bold truncate">{personLabel({ name: p.name, is_me: p.is_me })}</span>
                 </span>
-                <span className="flex items-center gap-2 shrink-0">
-                  <span className="text-sm font-bold font-mono">{formatCurrency(p.total, currency)}</span>
+                <span className="flex items-center justify-end gap-2 min-w-0">
+                  <span className="text-sm font-bold font-mono text-right break-words [overflow-wrap:anywhere]">{fmtMoney(p.total, currency)}</span>
                   {/* Aksi catat porsi: tombol kecil (desktop saja) & gesture swipe up (mobile) */}
                   {p.is_me && !myRecordedTxId && (
                     <button
@@ -2114,44 +2149,44 @@ export function SplitBillDetailClient({
               </div>
               <div className="pl-1 flex flex-col gap-1">
                 {p.item_lines.map((l, idx) => (
-                  <div key={`${l.item_id}-${idx}`} className="flex justify-between text-xs text-foreground-secondary gap-3">
-                    <span className="truncate">
+                  <div key={`${l.item_id}-${idx}`} className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
+                    <span className="truncate min-w-0">
                       {l.name}
                       {splitMode !== "equal" && ` × ${formatQty(l.share_quantity)}`}
                     </span>
-                    <span className="font-mono shrink-0 flex items-center gap-1.5">
+                    <span className="font-mono min-w-0 flex items-center justify-end gap-1.5 flex-wrap text-right break-words [overflow-wrap:anywhere]">
                       {Math.abs(l.discount_amount || 0) > 0.004 && (
                         <>
-                          <span className="line-through opacity-60">{formatCurrency(l.gross_amount, currency)}</span>
-                          <span>{formatCurrency(l.amount, currency)}</span>
+                          <span className="line-through opacity-60">{fmtMoney(l.gross_amount, currency)}</span>
+                          <span>{fmtMoney(l.amount, currency)}</span>
                         </>
                       )}
-                      {Math.abs(l.discount_amount || 0) <= 0.004 && formatCurrency(l.amount, currency)}
+                      {Math.abs(l.discount_amount || 0) <= 0.004 && fmtMoney(l.amount, currency)}
                     </span>
                   </div>
                 ))}
                 {p.charges_breakdown.tax !== 0 && (
-                  <div className="flex justify-between text-xs text-foreground-secondary gap-3">
-                    <span className="truncate">{language === "id" ? "Pajak" : "Tax"}</span>
-                    <span className="font-mono shrink-0">{formatCurrency(p.charges_breakdown.tax, currency)}</span>
+                  <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
+                    <span className="truncate min-w-0">{language === "id" ? "Pajak" : "Tax"}</span>
+                    <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">{fmtMoney(p.charges_breakdown.tax, currency)}</span>
                   </div>
                 )}
                 {p.charges_breakdown.service !== 0 && (
-                  <div className="flex justify-between text-xs text-foreground-secondary gap-3">
-                    <span className="truncate">{language === "id" ? "Service" : "Service"}</span>
-                    <span className="font-mono shrink-0">{formatCurrency(p.charges_breakdown.service, currency)}</span>
+                  <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
+                    <span className="truncate min-w-0">{language === "id" ? "Service" : "Service"}</span>
+                    <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">{fmtMoney(p.charges_breakdown.service, currency)}</span>
                   </div>
                 )}
                 {p.charges_breakdown.other !== 0 && (
-                  <div className="flex justify-between text-xs text-foreground-secondary gap-3">
-                    <span className="truncate">{language === "id" ? "Biaya lain" : "Other charges"}</span>
-                    <span className="font-mono shrink-0">{formatCurrency(p.charges_breakdown.other, currency)}</span>
+                  <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
+                    <span className="truncate min-w-0">{language === "id" ? "Biaya lain" : "Other charges"}</span>
+                    <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">{fmtMoney(p.charges_breakdown.other, currency)}</span>
                   </div>
                 )}
                 {p.charges_breakdown.discount !== 0 && (
-                  <div className="flex justify-between text-xs text-destructive gap-3">
-                    <span className="truncate">{language === "id" ? "Diskon" : "Discount"}</span>
-                    <span className="font-mono shrink-0">{formatCurrency(p.charges_breakdown.discount, currency)}</span>
+                  <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-destructive items-start">
+                    <span className="truncate min-w-0">{language === "id" ? "Diskon" : "Discount"}</span>
+                    <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">{fmtMoney(p.charges_breakdown.discount, currency)}</span>
                   </div>
                 )}
               </div>
@@ -2196,7 +2231,7 @@ export function SplitBillDetailClient({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <Button variant="secondary" onClick={() => { setIsEditing(true); setStep(1); }} className="h-9 text-xs"><PenLine className="w-4 h-4 mr-1" />{t.splitBill.edit}</Button>
-              <button onClick={() => setShowDeleteConfirm(true)} className="p-2 rounded-lg text-foreground-secondary hover:text-destructive" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+              <button onClick={() => setShowDeleteConfirm(true)} className="p-2 rounded-lg text-foreground-secondary hover:bg-destructive-muted hover:text-destructive transition-colors" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
             </div>
           </div>
           <div className="flex flex-col gap-4 overflow-y-auto">
@@ -2345,10 +2380,7 @@ export function SplitBillDetailClient({
                   <SearchableSelect
                     value={currency}
                     onValueChange={(v) => setCurrency(normalizeCurrency(v))}
-                    options={CURRENCY_CODES.map((code) => ({
-                      value: code,
-                      label: `${code} — ${SUPPORTED_CURRENCIES[code].name}`,
-                    }))}
+                    options={getCurrencyOptions([currency]).map((c) => ({ value: c.code, label: c.label }))}
                     placeholder={t.splitBill.currency}
                   />
                 </div>
@@ -2378,15 +2410,15 @@ export function SplitBillDetailClient({
                       <div className="min-w-0">
                         <p className="text-sm font-semibold truncate">{it.name || `${t.splitBill.item} ${idx + 1}`}</p>
                         <div className="flex flex-wrap items-center gap-2 mt-1">
-                          <span className="text-[11px] text-foreground-secondary">{formatQty(toNum(it.quantity))} × {formatCurrency(toNum(it.unit_price), currency)}</span>
+                          <span className="text-[11px] text-foreground-secondary">{formatQty(toNum(it.quantity))} × {fmtMoney(toNum(it.unit_price), currency)}</span>
                           {disc > 0 && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-success-muted text-success">
-                              −{formatCurrency(disc, currency)}
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-success-muted text-success border border-success/20">
+                              −{fmtMoney(disc, currency)}
                             </span>
                           )}
                         </div>
                       </div>
-                      <p className="text-sm font-mono font-semibold shrink-0">{formatCurrency(net, currency)}</p>
+                      <p className="text-sm font-mono font-semibold shrink-0">{fmtMoney(net, currency)}</p>
                     </div>
                   );
                 })}
@@ -2397,7 +2429,7 @@ export function SplitBillDetailClient({
                   <div key={it.key} className="glass-soft rounded-lg p-3 flex flex-col gap-2">
                     <div className="flex items-center gap-2">
                       <input value={it.name} onChange={(e) => setItems((prev) => prev.map((x) => x.key === it.key ? { ...x, name: e.target.value } : x))} placeholder={`${t.splitBill.item} ${idx + 1}`} className="flex-1 min-w-0 px-2.5 py-2 glass-soft rounded-md text-sm font-medium" />
-                      <button onClick={() => { setItems((prev) => prev.filter((x) => x.key !== it.key)); setAssignments((prev) => prev.filter((a) => a.item_key !== it.key)); }} className="p-1.5 text-foreground-secondary hover:text-destructive shrink-0" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+                      <button onClick={() => { setItems((prev) => prev.filter((x) => x.key !== it.key)); setAssignments((prev) => prev.filter((a) => a.item_key !== it.key)); }} className="p-1.5 rounded-md text-foreground-secondary hover:bg-destructive-muted hover:text-destructive shrink-0 transition-colors" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div className="flex flex-col gap-1">
@@ -2458,7 +2490,7 @@ export function SplitBillDetailClient({
                         </div>
                       </div>
                     </div>
-                    <div className="text-[11px] text-foreground-secondary font-mono">= {formatCurrency(getItemNetSubtotal({ line_subtotal: toNum(it.line_subtotal), item_discount: toNum(it.item_discount), item_discount_mode: it.item_discount_mode === "percent" ? "percent" : "fixed" }), currency)}</div>
+                    <div className="text-[11px] text-foreground-secondary font-mono">= {fmtMoney(getItemNetSubtotal({ line_subtotal: toNum(it.line_subtotal), item_discount: toNum(it.item_discount), item_discount_mode: it.item_discount_mode === "percent" ? "percent" : "fixed" }), currency)}</div>
                   </div>
                 ))}
               </div>
@@ -2466,9 +2498,9 @@ export function SplitBillDetailClient({
           </div>
 
           {/* Subtotal */}
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-foreground-secondary">{t.splitBill.subtotal}</span>
-            <span className="font-mono font-semibold">{formatCurrency(calc.items_subtotal, currency)}</span>
+          <div className="grid grid-cols-[1fr_auto] gap-3 text-sm items-start">
+            <span className="text-foreground-secondary min-w-0">{t.splitBill.subtotal}</span>
+            <span className="font-mono font-semibold text-right min-w-0 break-words [overflow-wrap:anywhere]">{fmtMoney(calc.items_subtotal, currency)}</span>
           </div>
 
           {/* Charges */}
@@ -2500,7 +2532,7 @@ export function SplitBillDetailClient({
                       <div key={c.key} className="glass-soft rounded-lg p-3 flex flex-col gap-2">
                         <div className="flex items-center gap-2">
                           <input value={c.name} onChange={(e) => setCharges((prev) => prev.map((x) => x.key === c.key ? { ...x, name: e.target.value } : x))} className="flex-1 min-w-0 px-2.5 py-2 glass-soft rounded-md text-sm" placeholder={t.splitBill.other} />
-                          <button onClick={() => setCharges((prev) => prev.filter((x) => x.key !== c.key))} className="p-1.5 text-foreground-secondary hover:text-destructive shrink-0" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+                          <button onClick={() => setCharges((prev) => prev.filter((x) => x.key !== c.key))} className="p-1.5 rounded-md text-foreground-secondary hover:bg-destructive-muted hover:text-destructive shrink-0 transition-colors" title={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
                         </div>
                         <div className="grid grid-cols-[1fr_auto] sm:grid-cols-[140px_88px_1fr] gap-2 items-center">
                           <div className="min-w-0">
@@ -2526,9 +2558,9 @@ export function SplitBillDetailClient({
                 const kindLabel = c.kind === "tax" ? t.splitBill.tax : c.kind === "service" ? t.splitBill.service : c.kind === "discount" ? t.splitBill.discount : t.splitBill.other;
                 const computed = c.amount_mode === "percent" ? (calc.items_subtotal * toNum(c.amount_value)) / 100 : toNum(c.amount_value);
                 return (
-                  <div key={c.key} className="glass rounded-lg px-3 py-2 flex items-center justify-between gap-3 text-sm">
-                    <span className="text-foreground-secondary truncate">{c.name || kindLabel}{c.amount_mode === "percent" ? ` ${toNum(c.amount_value)}%` : ""}</span>
-                    <span className={cn("font-mono", c.kind === "discount" ? "text-destructive" : "")}>{c.kind === "discount" ? "−" : ""}{formatCurrency(Math.abs(computed), currency)}</span>
+                  <div key={c.key} className="glass rounded-lg px-3 py-2 grid grid-cols-[1fr_auto] gap-3 text-sm items-start">
+                    <span className="text-foreground-secondary truncate min-w-0">{c.name || kindLabel}{c.amount_mode === "percent" ? ` ${toNum(c.amount_value)}%` : ""}</span>
+                    <span className={cn("font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]", c.kind === "discount" ? "text-destructive" : "")}>{c.kind === "discount" ? "−" : ""}{fmtMoney(Math.abs(computed), currency)}</span>
                   </div>
                 );
               })}
@@ -2556,7 +2588,7 @@ export function SplitBillDetailClient({
                   <div className="flex items-center gap-2">
                     {Math.abs((Number(grandTotal) || calc.computed_grand_total) - calc.computed_grand_total) >= tolerance && (
                       <>
-                        <span className="text-warning">{t.splitBill.computedTotal}: <span className="font-mono font-semibold">{formatCurrency(calc.computed_grand_total, currency)}</span></span>
+                        <span className="text-warning">{t.splitBill.computedTotal}: <span className="font-mono font-semibold">{fmtMoney(calc.computed_grand_total, currency)}</span></span>
                         <button type="button" onClick={() => { setIsGrandTotalManual(false); setGrandTotal(Number(calc.computed_grand_total) || 0); }} className="text-[11px] font-semibold text-foreground underline underline-offset-2">Auto</button>
                       </>
                     )}
@@ -2566,15 +2598,15 @@ export function SplitBillDetailClient({
             ) : (
               <div>
                 <p className="text-[10px] uppercase tracking-wide font-semibold text-foreground-secondary">{t.splitBill.billTotalLabel}</p>
-                <p className="text-2xl font-bold tracking-tight">{formatCurrency(targetGrand || calc.computed_grand_total, currency)}</p>
+                <p className="text-2xl font-bold tracking-tight">{fmtMoney(targetGrand || calc.computed_grand_total, currency)}</p>
                 {Math.abs((targetGrand || calc.computed_grand_total) - calc.computed_grand_total) >= tolerance && (
-                  <p className="text-[11px] text-warning mt-1">{t.splitBill.computedTotal}: {formatCurrency(calc.computed_grand_total, currency)}</p>
+                  <p className="text-[11px] text-warning mt-1">{t.splitBill.computedTotal}: {fmtMoney(calc.computed_grand_total, currency)}</p>
                 )}
               </div>
             )}
             {hasTargetMismatch && (
               <div className="text-[11px] text-warning bg-warning-muted border border-warning/30 rounded-lg px-2 py-1.5 mt-2">
-                {t.splitBill.targetMismatch.replace("{diff}", formatCurrency(computedVsTargetDiff, currency))}
+                {t.splitBill.targetMismatch.replace("{diff}", fmtMoney(computedVsTargetDiff, currency))}
               </div>
             )}
           </div>
@@ -2764,10 +2796,10 @@ export function SplitBillDetailClient({
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <p className="text-sm font-semibold truncate">{it.name || `${t.splitBill.item} ${idx + 1}`}</p>
-                                  <p className="text-[10px] text-foreground-secondary font-mono">{formatQty(toNum(it.quantity))} × {formatCurrency(toNum(it.unit_price), currency)}</p>
+                                  <p className="text-[10px] text-foreground-secondary font-mono">{formatQty(toNum(it.quantity))} × {fmtMoney(toNum(it.unit_price), currency)}</p>
                                 </div>
                                 <div className="flex flex-col items-end gap-1 shrink-0">
-                                  <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full", isEqualMode ? "glass-soft text-foreground-secondary" : ok ? "bg-success-muted text-success" : "bg-warning-muted text-warning")}>
+                                  <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full", isEqualMode ? "glass-soft text-foreground-secondary" : ok ? "bg-success-muted text-success border border-success/20" : "bg-warning-muted text-warning border border-warning/20")}>
                                     {isEqualMode
                                       ? (language === "id" ? "Dibagi rata" : "Split evenly")
                                       : ok
@@ -2851,7 +2883,7 @@ export function SplitBillDetailClient({
                         })}
                       </div>
 
-                      <div className={cn("text-xs font-semibold p-2.5 rounded-lg", splitMode === "equal" ? "glass-soft text-foreground-secondary" : calc.unassigned_item_ids.length === 0 ? "text-success bg-success-muted" : "text-warning bg-warning-muted")}>
+                      <div className={cn("text-xs font-semibold p-2.5 rounded-lg border", splitMode === "equal" ? "glass-soft text-foreground-secondary border-transparent" : calc.unassigned_item_ids.length === 0 ? "text-success bg-success-muted border-success/20" : "text-warning bg-warning-muted border-warning/20")}>
                         {splitMode === "equal"
                           ? (language === "id" ? "Semua orang bayar sama — pembagian item tidak dipakai." : "Everyone pays the same — per-item assignment is not used.")
                           : calc.unassigned_item_ids.length === 0
@@ -3026,7 +3058,7 @@ export function SplitBillDetailClient({
                     className={cn(
                       "flex items-center gap-2 p-2 rounded-lg transition-colors",
                       added
-                        ? "glass-soft border-success/30 bg-success-muted/60"
+                        ? "bg-success-muted border border-success/20"
                         : picked
                           ? "gloss-strong"
                           : "glass-soft",
@@ -3053,7 +3085,7 @@ export function SplitBillDetailClient({
                       <button
                         type="button"
                         onClick={toggle}
-                        className="shrink-0 w-6 h-6 rounded-full bg-success text-success-foreground flex items-center justify-center hover:bg-success/90 transition-colors"
+                        className="shrink-0 w-6 h-6 rounded-full bg-success text-success-foreground flex items-center justify-center hover:opacity-90 transition-opacity"
                         title={language === "id" ? "Sudah jadi peserta — ketuk untuk membatalkan" : "Already a participant — tap to unselect"}
                         aria-label={language === "id" ? "Batalkan" : "Unselect"}
                       >
@@ -3075,7 +3107,7 @@ export function SplitBillDetailClient({
                         {picked && <Check className="w-3.5 h-3.5 stroke-3" />}
                       </button>
                     )}
-                    <button onClick={() => removeContact(c.id)} className={cn("shrink-0 p-1.5 hover:text-destructive", picked ? "" : "text-foreground-secondary")} aria-label={t.splitBill.delete}>
+                    <button onClick={() => removeContact(c.id)} className={cn("shrink-0 p-1.5 rounded-md hover:bg-destructive-muted hover:text-destructive transition-colors", picked ? "" : "text-foreground-secondary")} aria-label={t.splitBill.delete}>
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
@@ -3119,7 +3151,7 @@ export function SplitBillDetailClient({
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
             <label className="text-[10px] font-bold uppercase text-foreground-secondary">{t.splitBill.selectAccount}</label>
-            <SearchableSelect value={recordState.accountId} onValueChange={(v) => setRecordState((s) => ({ ...s, accountId: v }))} options={accounts.map((a) => ({ value: a.id, label: a.name, icon: a.icon || "Wallet", badge: `(${a.currency})`, disabled: (a.currency || "").toUpperCase() !== currency.toUpperCase() }))} placeholder={t.splitBill.selectAccount} searchPlaceholder={t.splitBill.searchAccount} emptyText={t.splitBill.noMatchingAccount} />
+            <SearchableSelect value={recordState.accountId} onValueChange={(v) => setRecordState((s) => ({ ...s, accountId: v }))} options={accounts.map((a) => ({ value: a.id, label: a.name, icon: a.icon || "Wallet", badge: `(${normalizeCurrencyCodeStrict(a.currency) || a.currency || "?"})`, disabled: normalizeCurrencyCodeStrict(a.currency) !== normalizeCurrencyCodeStrict(currency) }))} placeholder={t.splitBill.selectAccount} searchPlaceholder={t.splitBill.searchAccount} emptyText={t.splitBill.noMatchingAccount} />
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-[10px] font-bold uppercase text-foreground-secondary">{t.splitBill.selectCategory}</label>
@@ -3150,17 +3182,17 @@ export function SplitBillDetailClient({
                   const itemDiscount = Number(l.discount_amount) || 0;
                   return (
                     <div key={`${l.item_id}-${idx}`} className="glass-soft rounded-lg px-2.5 py-2 flex flex-col gap-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex-1 min-w-0 text-sm font-medium text-foreground truncate">{l.name || it?.name || `Item ${idx + 1}`}</span>
-                        <span className="text-sm font-mono font-semibold text-foreground shrink-0">
-                          {formatCurrency(Number(l.amount) || 0, currency)}
+                      <div className="grid grid-cols-[1fr_auto] gap-2 items-start">
+                        <span className="min-w-0 text-sm font-medium text-foreground truncate">{l.name || it?.name || `Item ${idx + 1}`}</span>
+                        <span className="text-sm font-mono font-semibold text-foreground text-right min-w-0 break-words [overflow-wrap:anywhere]">
+                          {fmtMoney(Number(l.amount) || 0, currency)}
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5 text-xs text-foreground-secondary">
-                        <span>{String(l.share_quantity)} × {formatCurrency(unitPrice, currency)}</span>
+                        <span className="break-words [overflow-wrap:anywhere]">{String(l.share_quantity)} × {fmtMoney(unitPrice, currency)}</span>
                         {itemDiscount > 0.0001 && (
-                          <span className="text-destructive">
-                            {language === "id" ? "Diskon item" : "Item discount"}: -{formatCurrency(itemDiscount, currency)}
+                          <span className="text-destructive break-words [overflow-wrap:anywhere]">
+                            {language === "id" ? "Diskon item" : "Item discount"}: -{fmtMoney(itemDiscount, currency)}
                           </span>
                         )}
                       </div>
@@ -3168,25 +3200,36 @@ export function SplitBillDetailClient({
                   );
                 })}
                 {Math.abs(Number(myPersonCalc.charges_breakdown?.discount) || 0) > 0.0001 && (
-                  <div className="glass-soft rounded-lg px-2.5 py-2 flex items-center justify-between gap-2">
-                    <span className="flex-1 min-w-0 text-sm font-medium text-foreground truncate">
+                  <div className="glass-soft rounded-lg px-2.5 py-2 grid grid-cols-[1fr_auto] gap-2 items-start">
+                    <span className="min-w-0 text-sm font-medium text-foreground truncate">
                       {language === "id" ? "Diskon" : "Discount"}
                     </span>
-                    <span className="text-sm font-mono font-semibold text-destructive shrink-0">
-                      -{formatCurrency(Math.abs(Number(myPersonCalc.charges_breakdown?.discount) || 0), currency)}
+                    <span className="text-sm font-mono font-semibold text-destructive text-right min-w-0 break-words [overflow-wrap:anywhere]">
+                      -{fmtMoney(Math.abs(Number(myPersonCalc.charges_breakdown?.discount) || 0), currency)}
                     </span>
                   </div>
                 )}
               </div>
-              <div className="pt-2 border-t border-border flex items-center justify-between text-[11px] font-mono">
-                <span className="text-foreground-secondary">{t.quickAdd?.itemizedTotal || "Total"}</span>
-                <span className="font-bold text-foreground">
-                  {formatCurrency(myTotal, currency)}
+              <div className="pt-2 border-t border-border grid grid-cols-[1fr_auto] gap-2 items-start text-[11px] font-mono">
+                <span className="text-foreground-secondary min-w-0">{t.quickAdd?.itemizedTotal || "Total"}</span>
+                <span className="font-bold text-foreground text-right min-w-0 break-words [overflow-wrap:anywhere]">
+                  {fmtMoney(myTotal, currency)}
                 </span>
               </div>
             </div>
           )}
-          <Button onClick={doRecord} disabled={isRecording} className="w-full h-11">
+          {recordCompatibleAccounts.length === 0 && (
+            <p className="text-xs text-destructive">
+              {language === "id"
+                ? `Tidak ada akun dengan mata uang ${billCurrencyCode || currency}. Buat atau pilih akun dengan mata uang yang sama untuk mencatat porsi.`
+                : `No account uses ${billCurrencyCode || currency}. Create or choose an account in the same currency to record your portion.`}
+            </p>
+          )}
+          <Button
+            onClick={doRecord}
+            disabled={isRecording || !recordState.accountId || !recordState.categoryId || !isRecordAccountCompatible}
+            className="w-full h-11"
+          >
             {isRecording ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Receipt className="w-4 h-4 mr-2" />}
             {t.splitBill.recordMyPortion}
           </Button>

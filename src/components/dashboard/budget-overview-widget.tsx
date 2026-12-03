@@ -5,8 +5,7 @@ import Link from 'next/link'
 import { EnrichedBudget } from '@/types/database'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { BudgetProgressBar } from '@/components/budget/budget-progress-bar'
-import { formatCurrency } from '@/lib/utils/currency'
-import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
+import { MoneyValue } from '@/components/ui/money-display'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ArrowRight, AlertTriangle } from 'lucide-react'
 
@@ -16,7 +15,6 @@ interface BudgetOverviewWidgetProps {
 
 export function BudgetOverviewWidget({ budgets }: BudgetOverviewWidgetProps) {
   const { t } = useLanguage()
-  const isPrivate = usePrivacyMode()
   const activeBudgets = budgets.filter((b) => (b.amount || 0) > 0)
 
   if (activeBudgets.length === 0) {
@@ -86,7 +84,7 @@ export function BudgetOverviewWidget({ budgets }: BudgetOverviewWidgetProps) {
                     <span className="text-xs font-bold text-foreground truncate">
                       {cat?.name}
                     </span>
-                    <span className="text-[9px] font-mono font-bold px-1 rounded glass-soft text-foreground-secondary">
+                    <span className="text-[9px] font-mono font-bold px-1 rounded glass-soft text-foreground-secondary shrink-0 whitespace-nowrap">
                       {b.currency || 'IDR'}
                     </span>
                   </div>
@@ -103,9 +101,11 @@ export function BudgetOverviewWidget({ budgets }: BudgetOverviewWidgetProps) {
 
               <BudgetProgressBar spent={spent} budget={budget} />
 
-              <div className="flex items-center justify-between text-[10px] font-mono text-foreground-secondary tnum pt-0.5">
-                <span>{maskCurrency(formatCurrency(spent, b.currency || 'IDR'), isPrivate)}</span>
-                <span>/ {maskCurrency(formatCurrency(budget, b.currency || 'IDR'), isPrivate)}</span>
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-foreground-secondary tnum pt-0.5 min-w-0">
+                <MoneyValue amount={spent} currency={b.currency || 'IDR'} truncate className="min-w-0" />
+                <span className="truncate shrink-0 max-w-[50%] text-right">
+                  / <MoneyValue amount={budget} currency={b.currency || 'IDR'} />
+                </span>
               </div>
             </Link>
           )

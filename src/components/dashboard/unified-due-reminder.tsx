@@ -5,7 +5,9 @@ import Link from 'next/link'
 import { EnrichedRecurringTransaction, EnrichedSavingsGoal, Account } from '@/types/database'
 import { EnrichedDebtWithPayments } from '@/actions/debts'
 import { useLanguage } from '@/lib/i18n/language-context'
-import { formatCurrency } from '@/lib/utils/currency'
+import { type ForexRatesMap } from '@/lib/utils/currency'
+import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
+import { MoneyWithConversion } from '@/components/ui/money-display'
 import {
   CalendarClock,
   ChevronDown,
@@ -26,6 +28,8 @@ interface UnifiedDueReminderProps {
   debts: EnrichedDebtWithPayments[]
   goals: EnrichedSavingsGoal[]
   accounts: Account[]
+  exchangeRate?: number
+  rates?: ForexRatesMap
 }
 
 interface DueItem {
@@ -46,8 +50,12 @@ export function UnifiedDueReminder({
   recurringTransactions,
   debts,
   goals,
+  exchangeRate,
+  rates,
 }: UnifiedDueReminderProps) {
   const { t } = useLanguage()
+  const displayCurrency = usePreferredCurrency()
+  const fx = rates ?? exchangeRate
   const [isExpanded, setIsExpanded] = useState(true)
 
   const today = new Date()
@@ -135,7 +143,7 @@ export function UnifiedDueReminder({
     return (
       <div className="p-3.5 rounded-2xl glass flex items-center justify-between gap-3 text-xs text-success">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-xl glass-soft text-success flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-xl bg-success-muted text-success border border-success/20 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-4 h-4" />
           </div>
           <span className="font-medium">{t.dueCenter.allClear}</span>
@@ -153,7 +161,7 @@ export function UnifiedDueReminder({
         className="p-3.5 sm:p-4 flex items-center justify-between gap-3 cursor-pointer hover:glass-strong transition-all"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-warning-muted text-warning flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-warning-muted text-warning border border-warning/20 flex items-center justify-center shrink-0">
             <CalendarClock className="w-4.5 h-4.5" />
           </div>
           <div className="flex flex-col min-w-0">
@@ -200,9 +208,9 @@ export function UnifiedDueReminder({
                   className={cn(
                     'p-3 rounded-xl glass flex flex-col justify-between gap-3 transition-all',
                     isOverdue || isToday
-                      ? 'outline outline-1 outline-destructive'
+                      ? 'outline outline-1 outline-destructive/30'
                       : item.daysDiff <= 7
-                        ? 'outline outline-1 outline-warning'
+                        ? 'outline outline-1 outline-warning/30'
                         : ''
                   )}
                 >
@@ -228,11 +236,11 @@ export function UnifiedDueReminder({
                       className={cn(
                         'px-2 py-0.5 rounded-md text-[10px] font-mono font-bold shrink-0 flex items-center gap-1',
                         isOverdue
-                          ? 'bg-destructive-muted text-destructive'
+                          ? 'bg-destructive-muted text-destructive border border-destructive/20'
                           : isToday
                             ? 'bg-destructive text-destructive-foreground animate-pulse'
                             : item.daysDiff <= 7
-                              ? 'bg-warning-muted text-warning'
+                              ? 'bg-warning-muted text-warning border border-warning/20'
                               : 'glass-soft text-foreground-secondary'
                       )}
                     >
@@ -246,18 +254,25 @@ export function UnifiedDueReminder({
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-border">
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary block">
                         {item.source === 'goal' ? 'Sisa Target' : 'Nominal'}
                       </span>
-                      <span className="text-xs font-mono font-bold text-foreground tnum">
-                        {formatCurrency(item.amount, item.currency)}
-                      </span>
+                      <MoneyWithConversion
+                        amount={item.amount}
+                        currency={item.currency}
+                        displayCurrency={displayCurrency}
+                        rates={fx}
+                        truncate
+                        amountClassName="text-xs font-mono font-bold text-foreground tnum"
+                        approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
+                        className="min-w-0"
+                      />
                     </div>
 
                     <Link
                       href={item.link}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg gloss-strong hover:opacity-90 text-[11px] font-bold transition-all cursor-pointer shadow-2xs"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg gloss-strong hover:opacity-90 text-[11px] font-bold transition-all cursor-pointer shadow-2xs shrink-0"
                     >
                       <span>{item.ctaText}</span>
                       <ArrowRight className="w-3 h-3" />

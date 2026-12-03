@@ -12,10 +12,16 @@ export default function DueCenterLoading() {
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 sm:p-4 rounded-2xl glass-soft">
-        <Skeleton className="h-9 w-full md:flex-1 rounded-xl" />
+        <div className="relative flex-1 min-w-0">
+          <Skeleton className="h-9 w-full rounded-xl" />
+        </div>
         <div className="flex items-center gap-2.5">
-          <Skeleton className="h-9 flex-1 md:w-40 md:flex-none rounded-xl" />
-          <Skeleton className="h-9 flex-1 md:w-40 md:flex-none rounded-xl" />
+          <div className="flex-1 md:flex-none md:w-44 min-w-0">
+            <Skeleton className="h-9 w-full rounded-xl" />
+          </div>
+          <div className="flex-1 md:flex-none md:w-44 min-w-0">
+            <Skeleton className="h-9 w-full rounded-xl" />
+          </div>
         </div>
       </div>
 

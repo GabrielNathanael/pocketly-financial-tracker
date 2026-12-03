@@ -163,7 +163,7 @@ export function TransactionFilters({
             }}
             className={cn(
               "glass-soft w-full pl-8.5 pr-3 py-1.5 sm:py-2 text-xs rounded-lg text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-primary transition-all",
-              isPending && "bg-info-muted/40 border-info/30"
+              isPending && "bg-info-muted border border-info/20"
             )}
           />
         </div>

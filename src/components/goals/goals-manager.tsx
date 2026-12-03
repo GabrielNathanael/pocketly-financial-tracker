@@ -3,10 +3,12 @@
 import React, { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { Account, Category, EnrichedSavingsGoal } from '@/types/database'
-import { formatCurrency, convertAmount, ForexRatesMap } from '@/lib/utils/currency'
+import { formatCurrency, convertAmountSafe, ForexRatesMap } from '@/lib/utils/currency'
+import { DEFAULT_CURRENCY } from '@/lib/constants/currencies'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { updateSavingsGoal, deleteSavingsGoal } from '@/actions/goals'
 import { GoalFormModal } from '@/components/goals/goal-form-modal'
 import { GoalDepositModal } from '@/components/goals/goal-deposit-modal'
@@ -41,6 +43,7 @@ interface GoalsManagerProps {
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
+  ratesAsOf?: string | null
 }
 
 type TabType = 'all' | 'in_progress' | 'completed' | 'paused'
@@ -50,6 +53,7 @@ export function GoalsManager({
   accounts,
   categories,
   rates,
+  ratesAsOf,
 }: GoalsManagerProps) {
   const { t, language } = useLanguage()
   const displayCurrency = usePreferredCurrency()
@@ -67,27 +71,34 @@ export function GoalsManager({
   const today = new Date()
 
   // Calculate Scorecard Aggregates
-  const { totalTargetCapital, totalSavedCapital, overallProgressPct, completedGoalsCount } = useMemo(() => {
+  const { totalTargetCapital, totalSavedCapital, overallProgressPct, completedGoalsCount, hasMissingGoalRate } = useMemo(() => {
     let targetSum = 0
     let savedSum = 0
     let completedCount = 0
 
+    let hasMissingRate = false
+
     savingsGoals.forEach((goal) => {
-      const convertedTarget = convertAmount(
+      const goalCurrency = goal.currency || DEFAULT_CURRENCY
+      const convertedTarget = convertAmountSafe(
         goal.target_amount,
-        goal.currency || 'IDR',
+        goalCurrency,
         displayCurrency,
         rates
       )
-      const convertedSaved = convertAmount(
+      const convertedSaved = convertAmountSafe(
         goal.current_amount,
-        goal.currency || 'IDR',
+        goalCurrency,
         displayCurrency,
         rates
       )
 
-      targetSum += convertedTarget
-      savedSum += convertedSaved
+      if (convertedTarget === null || convertedSaved === null) {
+        hasMissingRate = true
+      } else {
+        targetSum += convertedTarget
+        savedSum += convertedSaved
+      }
 
       if (goal.status === 'completed' || goal.current_amount >= goal.target_amount) {
         completedCount += 1
@@ -101,6 +112,7 @@ export function GoalsManager({
       totalSavedCapital: savedSum,
       overallProgressPct: overallPct,
       completedGoalsCount: completedCount,
+      hasMissingGoalRate: hasMissingRate,
     }
   }, [savingsGoals, displayCurrency, rates])
 
@@ -174,6 +186,9 @@ export function GoalsManager({
           <p className="text-xs text-foreground-secondary font-mono leading-relaxed mt-0.5">
             {t.goals.subtitle}
           </p>
+          {ratesAsOf && (
+            <FxAsOfNote asOf={ratesAsOf} className="mt-1 block" />
+          )}
         </div>
 
         <Button
@@ -199,13 +214,20 @@ export function GoalsManager({
             </span>
             <Target className="w-3.5 h-3.5 text-foreground shrink-0" />
           </div>
-          <div>
-            <h3 className="text-sm sm:text-base font-bold font-mono text-foreground tracking-tight tnum">
-              {maskCurrency(formatCurrency(totalTargetCapital, displayCurrency), isPrivate)}
-            </h3>
-            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
+          <div className="min-w-0">
+            <MoneyValue
+              amount={totalTargetCapital}
+              currency={displayCurrency}
+              className="text-sm sm:text-base font-bold text-foreground tracking-tight break-words [overflow-wrap:anywhere] block"
+            />
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               {savingsGoals.length} {t.goals.milestonesLabel}
             </span>
+            {hasMissingGoalRate && (
+              <span className="text-[10px] text-foreground-secondary block">
+                {language === 'en' ? 'Some rates unavailable' : 'Sebagian kurs tidak tersedia'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -217,13 +239,20 @@ export function GoalsManager({
             </span>
             <PiggyBank className="w-3.5 h-3.5 text-success shrink-0" />
           </div>
-          <div>
-            <h3 className="text-sm sm:text-base font-bold font-mono text-success tracking-tight tnum">
-              {maskCurrency(formatCurrency(totalSavedCapital, displayCurrency), isPrivate)}
-            </h3>
-            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
+          <div className="min-w-0">
+            <MoneyValue
+              amount={totalSavedCapital}
+              currency={displayCurrency}
+              className="text-sm sm:text-base font-bold text-success tracking-tight break-words [overflow-wrap:anywhere] block"
+            />
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               {t.goals.allocatedFundsLabel}
             </span>
+            {hasMissingGoalRate && (
+              <span className="text-[10px] text-foreground-secondary block">
+                {language === 'en' ? 'Some rates unavailable' : 'Sebagian kurs tidak tersedia'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -245,6 +274,11 @@ export function GoalsManager({
                 style={{ width: `${overallProgressPct}%` }}
               />
             </div>
+            {hasMissingGoalRate && (
+              <span className="text-[10px] text-foreground-secondary block mt-1">
+                {language === 'en' ? 'Partial (missing rates)' : 'Parsial (kurs tidak tersedia)'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -380,12 +414,12 @@ export function GoalsManager({
               <div
                 key={goal.id}
                 className={cn(
-                  'p-4 sm:p-5 rounded-2xl glass flex flex-col justify-between gap-4 transition-all',
+                  'p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition-all',
                   goal.status === 'paused'
-                    ? 'opacity-60'
+                    ? 'glass-soft'
                     : isCompleted
-                      ? 'ring-1 ring-warning/30'
-                      : 'hover:ring-1 hover:ring-border-strong'
+                      ? 'glass ring-1 ring-success/30'
+                      : 'glass hover:ring-1 hover:ring-border-strong'
                 )}
               >
                 {/* Card Click Area (Top & Middle) */}
@@ -406,7 +440,7 @@ export function GoalsManager({
                             {goal.name}
                           </span>
                           {isCompleted && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-success-muted text-success flex items-center gap-0.5 shrink-0">
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-success-muted text-success border border-success/20 flex items-center gap-0.5 shrink-0">
                               <Trophy className="w-2.5 h-2.5" />
                               {t.goals.statusCompleted}
                             </span>
@@ -446,23 +480,35 @@ export function GoalsManager({
                   {/* Card Middle: Progress Bar & Amounts */}
                   <div className="flex flex-col gap-2.5">
                     {/* Amount Balance Numbers */}
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary truncate">
                           {t.goals.totalSaved}
                         </span>
-                        <span className="text-base sm:text-lg font-bold font-mono text-success tnum">
-                          {maskCurrency(formatCurrency(currentAmt, goal.currency), isPrivate)}
-                        </span>
+                        <MoneyWithConversion
+                          amount={currentAmt}
+                          currency={goal.currency}
+                          displayCurrency={displayCurrency}
+                          rates={rates}
+                          amountClassName="text-base sm:text-lg font-bold font-mono text-success tnum break-words [overflow-wrap:anywhere]"
+                          approxClassName="text-[10px] font-mono text-foreground-secondary tnum break-words [overflow-wrap:anywhere]"
+                          className="min-w-0"
+                        />
                       </div>
 
-                      <div className="flex flex-col items-end">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary">
+                      <div className="flex flex-col min-w-0 sm:items-end">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary truncate">
                           {t.goals.targetAmountLabel}
                         </span>
-                        <span className="text-xs sm:text-sm font-bold font-mono text-foreground-secondary tnum">
-                          {maskCurrency(formatCurrency(targetAmt, goal.currency), isPrivate)}
-                        </span>
+                        <MoneyWithConversion
+                          amount={targetAmt}
+                          currency={goal.currency}
+                          displayCurrency={displayCurrency}
+                          rates={rates}
+                          amountClassName="text-xs sm:text-sm font-bold font-mono text-foreground-secondary tnum break-words [overflow-wrap:anywhere]"
+                          approxClassName="text-[10px] font-mono text-foreground-secondary tnum break-words [overflow-wrap:anywhere]"
+                          className="min-w-0 sm:items-end"
+                        />
                       </div>
                     </div>
 
@@ -496,11 +542,30 @@ export function GoalsManager({
                       ) : (
                         <>
                           <TrendingUp className="w-3.5 h-3.5 text-success shrink-0" />
-                          <span>
-                            {t.goals.monthlyNeeded
-                              .replace('{amount}', formatCurrency(monthlyPace, goal.currency))
-                              .replace('{months}', String(monthsUntil))}
-                          </span>
+                          {(() => {
+                            const formattedAmount = formatCurrency(monthlyPace, goal.currency)
+                            const msg = t.goals.monthlyNeeded
+                              .replace('{amount}', '\0')
+                              .replace('{months}', String(monthsUntil))
+                            const [before, after = ''] = msg.split('\0')
+                            return (
+                              <span className="min-w-0">
+                                {before}
+                                <MoneyValue amount={monthlyPace} currency={goal.currency} className="font-semibold break-words [overflow-wrap:anywhere]" />
+                                {after}
+                                {(() => {
+                                  if (goal.currency === displayCurrency || !rates) return null
+                                  const convertedMonthlyPace = convertAmountSafe(monthlyPace, goal.currency, displayCurrency, rates)
+                                  if (convertedMonthlyPace === null) return null
+                                  return (
+                                    <span className="block break-words [overflow-wrap:anywhere]">
+                                      ≈ <MoneyValue amount={convertedMonthlyPace} currency={displayCurrency} className="text-inherit" />
+                                    </span>
+                                  )
+                                })()}
+                              </span>
+                            )
+                          })()}
                         </>
                       )}
                     </div>

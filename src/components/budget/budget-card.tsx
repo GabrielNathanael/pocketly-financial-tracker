@@ -5,8 +5,7 @@ import Link from 'next/link'
 import { EnrichedBudget } from '@/types/database'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { BudgetProgressBar } from '@/components/budget/budget-progress-bar'
-import { formatCurrency } from '@/lib/utils/currency'
-import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
+import { MoneyValue } from '@/components/ui/money-display'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { AlertTriangle, ChevronRight, Check } from 'lucide-react'
 
@@ -17,7 +16,6 @@ interface BudgetCardProps {
 
 export function BudgetCard({ budget, onEditClick }: BudgetCardProps) {
   const { t } = useLanguage()
-  const isPrivate = usePrivacyMode()
   const cat = budget.category
   const currency = budget.currency || 'IDR'
   const spent = budget.actual_spent || 0
@@ -70,37 +68,49 @@ export function BudgetCard({ budget, onEditClick }: BudgetCardProps) {
       {budgetAmount > 0 && <BudgetProgressBar spent={spent} budget={budgetAmount} />}
 
       {/* Financial breakdown */}
-      <div className="flex items-center justify-between text-xs pt-0.5 font-mono tnum">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 text-xs pt-0.5 font-mono tnum">
         {/* Spent column */}
-        <div className="flex flex-col">
-          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider">{t.common.spent}</span>
-          <span className="font-bold text-foreground">
-            {maskCurrency(formatCurrency(spent, currency), isPrivate)}
-          </span>
+        <div className="flex flex-col min-w-0">
+          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider truncate">{t.common.spent}</span>
+          <MoneyValue
+            amount={spent}
+            currency={currency}
+            className="font-bold text-foreground break-words [overflow-wrap:anywhere]"
+          />
         </div>
 
         {/* Limit column */}
-        <div className="flex flex-col items-center">
-          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider">{t.common.limit}</span>
-          <span className="font-medium text-foreground-secondary">
-            {budgetAmount > 0 ? maskCurrency(formatCurrency(budgetAmount, currency), isPrivate) : '—'}
-          </span>
+        <div className="flex flex-col items-end sm:items-center min-w-0">
+          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider truncate">{t.common.limit}</span>
+          {budgetAmount > 0 ? (
+            <MoneyValue
+              amount={budgetAmount}
+              currency={currency}
+              className="font-medium text-foreground-secondary break-words [overflow-wrap:anywhere] text-right sm:text-center"
+            />
+          ) : (
+            <span className="font-medium text-foreground-secondary break-words [overflow-wrap:anywhere] text-right sm:text-center">—</span>
+          )}
         </div>
 
         {/* Remaining / Deficit column */}
-        <div className="flex flex-col items-end">
-          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider">
+        <div className="col-span-2 sm:col-span-1 flex flex-col items-start sm:items-end min-w-0">
+          <span className="text-foreground-secondary text-[10px] uppercase tracking-wider truncate">
             {budgetAmount > 0 ? (isOver ? t.common.deficit : t.common.remaining) : t.common.remaining}
           </span>
           {budgetAmount > 0 ? (
             <span
-              className={`font-bold flex items-center gap-1 ${
+              className={`font-bold flex items-start gap-1 min-w-0 max-w-full ${
                 isOver ? 'text-destructive' : 'text-success'
               }`}
             >
-              {isOver && <AlertTriangle className="w-3 h-3" />}
-              {!isOver && <Check className="w-3 h-3" />}
-              {maskCurrency(formatCurrency(Math.abs(remaining), currency), isPrivate)}
+              {isOver && <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />}
+              {!isOver && <Check className="w-3 h-3 shrink-0 mt-0.5" />}
+              <MoneyValue
+                amount={Math.abs(remaining)}
+                currency={currency}
+                className="break-words [overflow-wrap:anywhere]"
+              />
             </span>
           ) : (
             <span className="font-medium text-foreground-secondary">

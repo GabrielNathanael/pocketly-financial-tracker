@@ -3,6 +3,8 @@
 import React, { InputHTMLAttributes, forwardRef } from 'react'
 import { cn } from '@/lib/utils/cn'
 import { NumberInput } from '@/components/ui/number-input'
+import { getCurrencyMinorUnit } from '@/lib/utils/currency'
+import { normalizeCurrencyCode } from '@/lib/constants/currencies'
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string
@@ -38,9 +40,18 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       } = props
       const stringValue = value === undefined || value === null ? '' : String(value)
       const stepText = step === undefined ? undefined : String(step)
-      const decimalScale = stepText?.includes('.')
+      const stepDecimalScale = stepText?.includes('.')
         ? stepText.split('.')[1]?.length
         : undefined
+      const resolvedCurrencyCode = currency ? normalizeCurrencyCode(currency) : undefined
+      const minorUnit = resolvedCurrencyCode ? getCurrencyMinorUnit(resolvedCurrencyCode) : undefined
+      const resolvedAllowDecimal =
+        numberMode === 'decimal' ||
+        (minorUnit !== undefined ? minorUnit > 0 : false)
+      const resolvedDecimalScale =
+        numberDecimalScale ??
+        stepDecimalScale ??
+        (minorUnit !== undefined && minorUnit > 0 ? minorUnit : undefined)
 
       return (
         <NumberInput
@@ -58,14 +69,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           placeholder={placeholder}
           required={required}
           disabled={disabled}
-          allowDecimal={
-            numberMode === 'decimal' || currency === 'USD' || currency === 'SGD'
-          }
-          decimalScale={
-            numberDecimalScale ??
-            decimalScale ??
-            (currency === 'USD' || currency === 'SGD' ? 2 : undefined)
-          }
+          allowDecimal={resolvedAllowDecimal}
+          decimalScale={resolvedDecimalScale}
           mode={numberMode}
           currency={currency}
           maxDigits={numberMaxDigits}

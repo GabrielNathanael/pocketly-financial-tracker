@@ -3,12 +3,34 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Calculator } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { formatCurrency } from "@/lib/utils/currency";
+import { formatCurrency, getCurrencyMinorUnit } from "@/lib/utils/currency";
+import { getCurrencyConfig, normalizeCurrencyCode } from "@/lib/constants/currencies";
 import { NumberKeypad } from "@/components/ui/number-keypad";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { useLanguage } from "@/lib/i18n/language-context";
 
 const NUMBER_INPUT_OPEN_EVENT = "pocketly:number-input-open";
+
+function stripCurrencyPrefix(formatted: string, currencyCode: string): string {
+  const isNegative = formatted.startsWith("-");
+  const abs = isNegative ? formatted.slice(1) : formatted;
+  const config = getCurrencyConfig(currencyCode);
+  const candidates = [config.symbol, config.code, currencyCode]
+    .filter((candidate, index, arr): candidate is string => Boolean(candidate) && arr.indexOf(candidate) === index)
+    .sort((a, b) => b.length - a.length);
+
+  for (const candidate of candidates) {
+    const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = abs.match(new RegExp(`^${escaped}[\\s\\u00A0]*`));
+    if (match) {
+      const stripped = abs.slice(match[0].length);
+      return isNegative ? `-${stripped}` : stripped;
+    }
+  }
+
+  const fallback = abs.replace(/^[^\d]+/, "");
+  return fallback ? (isNegative ? `-${fallback}` : fallback) : formatted;
+}
 
 interface NumberInputProps {
   label?: string;
@@ -50,7 +72,7 @@ export function NumberInput({
   placeholder = "0",
   required,
   disabled,
-  allowDecimal = true,
+  allowDecimal,
   decimalScale,
   maxDigits,
   mode = "currency",
@@ -93,14 +115,28 @@ export function NumberInput({
     return () =>
       window.removeEventListener(NUMBER_INPUT_OPEN_EVENT, closeOtherInputs);
   }, [controlledOpen]);
+
+  // UI fallback only; normalizeCurrencyCode defaults unknown/missing to app default.
+  const resolvedCurrencyCode = normalizeCurrencyCode(currency);
+  const resolvedCurrencyConfig = getCurrencyConfig(resolvedCurrencyCode);
+  const minorUnit = getCurrencyMinorUnit(resolvedCurrencyCode);
+  // Preserve legacy IDR behavior (minorUnit 0 but decimals were previously allowed).
+  // Other 0-minor-unit ISO currencies (JPY, KRW, VND, etc.) stay integer-only by default.
+  const resolvedAllowDecimal =
+    allowDecimal ?? (minorUnit > 0 || resolvedCurrencyCode === "IDR");
+  const resolvedDecimalScale =
+    decimalScale ?? (minorUnit > 0 ? minorUnit : resolvedCurrencyCode === "IDR" ? undefined : 0);
+  // NumberKeypad's minor-unit mode assumes 2 fractional digits; only enable for 2-decimal currencies.
+  const resolvedMinorUnitMode = minorUnit === 2;
+
   const formattedValue = value
     ? value.endsWith(".")
       ? value
       : mode === "decimal" && !currency
         ? value
-        : formatCurrency(Number(value) || 0, currency || "IDR").replace(
-            /^-?(?:Rp |\$|S\$)/,
-            (prefix) => (prefix.startsWith("-") ? "-" : ""),
+        : stripCurrencyPrefix(
+            formatCurrency(Number(value) || 0, resolvedCurrencyConfig.code),
+            resolvedCurrencyCode,
           )
     : placeholder;
   const mainDisplayValue =
@@ -121,9 +157,9 @@ export function NumberInput({
       value={value || "0"}
       onChange={handleValueChange}
       onDone={() => setOpen(false)}
-      allowDecimal={allowDecimal}
-      decimalScale={decimalScale}
-      minorUnitMode={currency === "USD" || currency === "SGD"}
+      allowDecimal={resolvedAllowDecimal}
+      decimalScale={resolvedDecimalScale}
+      minorUnitMode={resolvedMinorUnitMode}
       maxDigits={maxDigits}
       showThousandsShortcuts={showThousandsShortcuts}
       doneLabel={doneLabel ?? t.transactions.doneLabel}

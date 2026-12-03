@@ -1,4 +1,3 @@
-// @ts-nocheck
 "use server";
 
 import { revalidatePath } from "next/cache";
@@ -395,16 +394,23 @@ export async function deleteCryptoTrade(id: string) {
     id: string;
     current_balance: number;
   } | null;
-  const cashEffect = Number(trade.gross_amount);
+  const cashEffect = Number(trade.gross_amount) || 0;
+  const feeAmount = Number(trade.fee_amount) || 0;
 
   if (account) {
     const balance = Number(account.current_balance) || 0;
+    // Manual reversal handles gross only. Linked fee expense tx deletion below
+    // triggers fee balance reversal; including fee here would double-count it.
+    const projected =
+      trade.type === "buy"
+        ? balance + cashEffect + feeAmount
+        : balance - cashEffect + feeAmount;
+    if (projected < 0)
+      return {
+        error: "Saldo akun tidak cukup untuk membatalkan transaksi ini",
+      };
     const nextBalance =
       trade.type === "buy" ? balance + cashEffect : balance - cashEffect;
-    if (nextBalance < 0)
-      return {
-        error: "Saldo akun tidak cukup untuk membatalkan transaksi jual ini",
-      };
     const { error: balanceError } = await supabase
       .from("accounts")
       .update({ current_balance: nextBalance })
@@ -412,6 +418,13 @@ export async function deleteCryptoTrade(id: string) {
       .eq("user_id", user.id);
     if (balanceError) return { error: balanceError.message };
   }
+
+  // Delete linked fee expense tx (trigger reverses fee balance).
+  await supabase
+    .from("transactions")
+    .delete()
+    .eq("crypto_trade_id", id)
+    .eq("user_id", user.id);
 
   const { error: deleteError } = await supabase
     .from("crypto_trades")
@@ -438,7 +451,7 @@ export async function updateCryptoTrade(input: {
   id: string;
   quantity: number;
   grossAmount: number;
-  requestedAmount?: number;
+  requestedAmount: number;
   feeAmount?: number;
   pricePerUnit: number;
   notes?: string | null;
@@ -452,9 +465,21 @@ export async function updateCryptoTrade(input: {
 
   const quantity = Number(input.quantity);
   const grossAmount = Number(input.grossAmount);
+  const requestedAmount = Number(input.requestedAmount);
   const feeAmount = Number(input.feeAmount || 0);
   const pricePerUnit = Number(input.pricePerUnit);
-  if (quantity <= 0 || grossAmount <= 0 || feeAmount < 0 || pricePerUnit <= 0) {
+  if (
+    !Number.isFinite(quantity) ||
+    !Number.isFinite(grossAmount) ||
+    !Number.isFinite(requestedAmount) ||
+    !Number.isFinite(feeAmount) ||
+    !Number.isFinite(pricePerUnit) ||
+    quantity <= 0 ||
+    grossAmount <= 0 ||
+    requestedAmount <= 0 ||
+    feeAmount < 0 ||
+    pricePerUnit <= 0
+  ) {
     return { error: "Jumlah, nominal, harga, dan biaya harus valid" };
   }
 
@@ -504,10 +529,7 @@ export async function updateCryptoTrade(input: {
     .from("crypto_trades")
     .update({
       quantity,
-      requested_amount:
-        input.requestedAmount !== undefined
-          ? Number(input.requestedAmount)
-          : Number(trade.requested_amount || trade.gross_amount),
+      requested_amount: requestedAmount,
       gross_amount: grossAmount,
       fee_amount: feeAmount,
       price_per_unit: pricePerUnit,

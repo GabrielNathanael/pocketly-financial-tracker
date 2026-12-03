@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createTransaction } from "@/actions/transactions";
-import { CURRENCY_CODES, DEFAULT_CURRENCY, type CurrencyCode } from "@/lib/constants/currencies";
+import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import {
   calculateSplitBill,
   buildMyPortionDescriptionFromRows,
@@ -12,10 +12,8 @@ import {
 import type { TransactionItem } from "@/lib/utils/transaction-items";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
 
-const SUPPORTED_CURRENCIES = new Set<string>(CURRENCY_CODES);
-function normalizeCurrency(v: unknown): CurrencyCode {
-  const up = String(v || "").toUpperCase();
-  return (SUPPORTED_CURRENCIES.has(up) ? up : DEFAULT_CURRENCY) as CurrencyCode;
+function normalizeSplitBillCurrency(v: unknown): string | null {
+  return normalizeCurrencyCodeStrict(typeof v === "string" ? v : v == null ? null : String(v));
 }
 import type {
   SplitBillFull,
@@ -42,9 +40,23 @@ async function getAuthed() {
  * User nggak perlu lihat itu — Logs aja di server, di UI muncul pesan singkat & ramah.
  */
 function friendlySaveError(err: unknown, fallback = "Gagal menyimpan patungan. Coba lagi ya."): string {
-  const raw = err instanceof Error ? err.message : String(err ?? "");
+  const e = err as { message?: unknown; details?: unknown; hint?: unknown; code?: unknown } | null;
+  const raw =
+    err instanceof Error
+      ? err.message
+      : [e?.message, e?.details, e?.hint, e?.code]
+          .filter((v) => typeof v === "string" && v.trim())
+          .join(" | ") || String(err ?? "");
   console.error("[split-bill] simpan gagal:", raw);
   const m = raw.toLowerCase();
+  if (
+    m.includes("split_bills_currency_fk") ||
+    m.includes("split_bills_currency_format_check") ||
+    ((m.includes("currency") || m.includes("currencies")) &&
+      (m.includes("foreign key") || m.includes("violates") || m.includes("is not present")))
+  ) {
+    return "Mata uang ini belum didukung. Pilih mata uang yang tersedia di aplikasi.";
+  }
   if (m.includes("foreign key") || m.includes("violates")) {
     return "Ada data peserta yang sudah tidak valid. Muat ulang halaman lalu coba lagi.";
   }
@@ -257,7 +269,10 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
 
     billId = input.id;
     isNew = !billId;
-    const currency = normalizeCurrency(input.currency);
+    const currency = normalizeSplitBillCurrency(input.currency);
+    if (!currency) {
+      return { error: "Mata uang tidak valid. Gunakan kode ISO 3 huruf, misalnya USD." };
+    }
     const billDate = /^\d{4}-\d{2}-\d{2}$/.test(String(input.bill_date || "")) ? input.bill_date : new Date().toISOString().slice(0, 10);
     const billPayload = {
       user_id: user.id,
@@ -848,7 +863,7 @@ export async function recordMyPortion(input: {
     const description = (input.description || "Split Bill - porsi saya").slice(0, 2000);
     const { data: bill } = await sb
       .from("split_bills")
-      .select("id, my_recorded_transaction_id, my_participant_id")
+      .select("id, currency, my_recorded_transaction_id, my_participant_id")
       .eq("id", input.splitBillId)
       .eq("user_id", user.id)
       .single();
@@ -864,8 +879,17 @@ export async function recordMyPortion(input: {
       .eq("user_id", user.id)
       .maybeSingle();
     if (!acc) return { error: "Akun tidak ditemukan" };
-    if (String(acc.currency || "IDR").toUpperCase() !== (input.currency || "IDR").toUpperCase()) {
-      return { error: "Currency transaksi harus sama dengan currency akun." };
+    const accountCurrency = normalizeSplitBillCurrency(acc.currency);
+    const inputCurrency = normalizeSplitBillCurrency(input.currency);
+    const billCurrency = normalizeSplitBillCurrency((bill as any).currency);
+    if (!inputCurrency) {
+      return { error: "Mata uang tidak valid. Gunakan kode ISO 3 huruf, misalnya USD." };
+    }
+    if (!billCurrency || inputCurrency !== billCurrency) {
+      return { error: "Mata uang transaksi harus sama dengan mata uang patungan." };
+    }
+    if (!accountCurrency || accountCurrency !== inputCurrency) {
+      return { error: "Mata uang transaksi harus sama dengan mata uang akun." };
     }
 
     // Validate category belongs to user (expense recording).
@@ -898,7 +922,7 @@ export async function recordMyPortion(input: {
       categoryId: input.categoryId,
       type: "expense",
       amount,
-      currency: input.currency as any,
+      currency: inputCurrency,
       description,
       // Rincian item disimpan juga di kolom JSONB `transactions.items`
       items: input.items && input.items.length > 0 ? input.items : undefined,
@@ -950,7 +974,7 @@ export async function syncMyPortionTransaction(input: {
     const sb = supabase as any;
     const { data: bill } = await sb
       .from("split_bills")
-      .select("my_recorded_transaction_id")
+      .select("currency, my_recorded_transaction_id")
       .eq("id", input.splitBillId)
       .eq("user_id", user.id)
       .single();
@@ -974,10 +998,17 @@ export async function syncMyPortionTransaction(input: {
       return { error: "Transaksi tercatat tidak ditemukan" };
     }
 
-    const accountCurrency = String(tx.account?.currency || "IDR").toUpperCase();
-    const nextCurrency = (input.currency || accountCurrency).toUpperCase();
-    if (nextCurrency !== accountCurrency) {
-      return { error: "Currency transaksi harus sama dengan currency akun." };
+    const accountCurrency = normalizeSplitBillCurrency((tx.account as any)?.currency);
+    const nextCurrency = normalizeSplitBillCurrency(input.currency);
+    const billCurrency = normalizeSplitBillCurrency((bill as any).currency);
+    if (!nextCurrency) {
+      return { error: "Mata uang tidak valid. Gunakan kode ISO 3 huruf, misalnya USD." };
+    }
+    if (!billCurrency || nextCurrency !== billCurrency) {
+      return { error: "Mata uang transaksi harus sama dengan mata uang patungan." };
+    }
+    if (!accountCurrency || nextCurrency !== accountCurrency) {
+      return { error: "Mata uang transaksi harus sama dengan mata uang akun." };
     }
 
     // Guard account balance when the expense amount changes (mirrors transaction update guard).

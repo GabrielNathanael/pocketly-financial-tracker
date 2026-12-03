@@ -3,6 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 const CARD = "p-4 sm:p-5 rounded-xl glass";
 const ICON = "w-10 h-10 rounded-xl glass-strong border border-border shrink-0";
+const SMALL_ICON = "w-9 h-9 rounded-lg glass-strong border border-border shrink-0";
 
 function SectionLabel({ width }: { width: string }) {
   return (
@@ -31,17 +32,19 @@ function RowCard({
   title,
   description,
   control,
+  iconClassName = ICON,
 }: {
   title: string;
   description: string;
   control?: React.ReactNode;
+  iconClassName?: string;
 }) {
   return (
     <div
       className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
     >
       <div className="flex items-center gap-3 min-w-0">
-        <Skeleton className={ICON} />
+        <Skeleton className={iconClassName} />
         <TextBars title={title} description={description} />
       </div>
       {control}
@@ -61,7 +64,7 @@ export default function SettingsLoading() {
         <Skeleton className="h-3.5 w-64 max-w-full rounded-md" />
       </div>
 
-      <div className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+      <div className="rounded-2xl glass p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex flex-col gap-1.5 min-w-0">
           <Skeleton className="h-2.5 w-14 rounded-md" />
           <Skeleton className="h-4 w-52 max-w-full rounded-md" />
@@ -80,21 +83,46 @@ export default function SettingsLoading() {
             }
           />
 
+          <RowCard
+            title="w-28"
+            description="w-52"
+            control={
+              <Skeleton className="h-9 w-full sm:w-64 rounded-lg glass-strong border border-border shrink-0" />
+            }
+          />
+
           <div className={`${CARD} flex flex-col gap-4`}>
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <TextBars title="w-32" description="w-56" />
-              <Skeleton className="h-8 w-28 rounded-lg glass-strong border border-border self-start sm:self-auto" />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="p-3 rounded-xl bg-surface-subtle/50 border border-border/60 flex flex-col gap-1.5"
-                >
-                  <Skeleton className="h-2.5 w-14 rounded-md" />
-                  <Skeleton className="h-3.5 w-24 rounded-md" />
+              <div className="min-w-0 flex flex-col gap-1.5">
+                <Skeleton className="h-3.5 w-32 rounded-md" />
+                <Skeleton className="h-2.5 w-56 max-w-full rounded-md" />
+                <div className="mt-1 flex flex-col gap-1">
+                  <Skeleton className="h-2.5 w-44 max-w-full rounded-md" />
+                  <Skeleton className="h-2.5 w-36 max-w-full rounded-md" />
                 </div>
-              ))}
+              </div>
+              <Skeleton className="h-8 w-28 rounded-lg glass-strong border border-border self-start sm:self-auto shrink-0" />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-2.5 w-20 rounded-md" />
+              </div>
+              <div className="flex flex-col gap-2">
+                {[1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="p-3 rounded-xl border border-border/60 bg-surface-subtle/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3"
+                  >
+                    <div className="min-w-0 flex flex-col gap-1.5">
+                      <Skeleton className="h-2.5 w-10 rounded-md" />
+                      <Skeleton className="h-2.5 w-24 rounded-md" />
+                    </div>
+                    <Skeleton className="h-3.5 w-28 rounded-md shrink-0" />
+                  </div>
+                ))}
+                <Skeleton className="h-10 w-full rounded-xl border border-border/60 glass-soft" />
+              </div>
             </div>
           </div>
 
@@ -132,30 +160,35 @@ export default function SettingsLoading() {
             className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              <Skeleton className={ICON} />
+              <Skeleton className={SMALL_ICON} />
               <div className="flex flex-col gap-1.5 min-w-0">
-                <div className="flex items-center gap-2">
-                  <Skeleton className="h-3.5 w-28 rounded-md" />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Skeleton className="h-3 w-28 rounded-md" />
                   <Skeleton className="h-4 w-16 rounded-full glass-strong border border-border" />
                 </div>
                 <Skeleton className="h-2.5 w-56 max-w-full rounded-md" />
               </div>
             </div>
-            <Skeleton className="h-8 w-24 rounded-lg glass-strong shrink-0 self-start sm:self-auto" />
+            <Skeleton className="h-8 w-full sm:w-24 rounded-lg glass-strong shrink-0 self-start sm:self-auto" />
           </div>
 
-          <RowCard
-            title="w-44"
-            description="w-56"
-            control={
-              <div className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl glass-soft self-start sm:self-auto">
-                <Skeleton className="relative w-8 h-4.5 rounded-full glass">
-                  <span className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-surface shadow-xs" />
-                </Skeleton>
-                <Skeleton className="h-3 w-8 rounded-md glass" />
+          <div
+            className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <Skeleton className={SMALL_ICON} />
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <Skeleton className="h-3 w-32 rounded-md" />
+                <Skeleton className="h-2.5 w-56 max-w-full rounded-md" />
               </div>
-            }
-          />
+            </div>
+            <div className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl glass-soft self-start sm:self-auto shrink-0">
+              <Skeleton className="relative w-8 h-4.5 rounded-full glass">
+                <span className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-surface shadow-xs" />
+              </Skeleton>
+              <Skeleton className="h-3 w-8 rounded-md glass" />
+            </div>
+          </div>
         </div>
       </section>
 

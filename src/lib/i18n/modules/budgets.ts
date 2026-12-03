@@ -5,7 +5,6 @@ export const budgets = {
       subtitle:
         "Batas pengeluaran per kategori multi-valas dan pantauan realisasi bulanan",
       periodLabel: "Periode Anggaran",
-      aggregateTitle: "Total Akumulasi Anggaran",
       consumed: "terpakai",
       totalLimit: "Total Batas",
       emptyTitle: "Belum ada kategori pengeluaran",
@@ -37,7 +36,6 @@ export const budgets = {
       subtitle:
         "Multi-currency category expenditure limits and monthly consumption tracking",
       periodLabel: "Budget Period",
-      aggregateTitle: "Total Aggregate Limits",
       consumed: "consumed",
       totalLimit: "Total Limit",
       emptyTitle: "No expense categories",

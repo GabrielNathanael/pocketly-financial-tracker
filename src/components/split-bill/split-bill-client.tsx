@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Split, Trash2, ArrowLeft, Receipt, Check, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { formatCurrency } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { deleteSplitBill, deleteSplitBills } from "@/actions/split-bills";
 import type { SplitBill } from "@/types/split-bill";
@@ -249,8 +249,8 @@ export function SplitBillClient({
                     <p className="text-sm font-bold text-foreground truncate">
                       {b.title || "Split Bill"}
                     </p>
-                    <span className={cn("text-[10px] px-2 py-0.5 rounded-full font-semibold",
-                      b.status === "balanced" ? "bg-success-muted text-success" : "glass-soft text-foreground-secondary")}>
+                    <span className={cn("text-[10px] px-2 py-0.5 rounded-full font-semibold border",
+                      b.status === "balanced" ? "bg-success-muted text-success border-success/20" : "glass-soft text-foreground-secondary border-transparent")}>
                       {b.status === "balanced" ? t.splitBill.balanced : t.splitBill.draft}
                     </span>
                     {b.split_mode === "equal" && (
@@ -262,14 +262,19 @@ export function SplitBillClient({
                       <span className="glass-soft text-[10px] px-2 py-0.5 rounded-full font-semibold text-foreground">{t.splitBill.recorded}</span>
                     )}
                   </div>
-                  <p className="text-xs text-foreground-secondary mt-1">
-                    {(b.bill_date
+                  <p className="text-[11px] text-foreground-secondary mt-1 truncate">
+                    {b.bill_date
                       ? new Date(b.bill_date + "T00:00:00").toLocaleDateString(language === "id" ? "id-ID" : "en-US", { day: "numeric", month: "short", year: "numeric" })
-                      : "-")} • {formatCurrency(Number(b.grand_total_amount) || 0, b.currency)}
+                      : "-"}
                   </p>
+                  <MoneyValue
+                    amount={Number(b.grand_total_amount) || 0}
+                    currency={b.currency}
+                    className="text-xs sm:text-sm font-semibold text-foreground mt-0.5 whitespace-nowrap overflow-hidden text-ellipsis block"
+                  />
                 </Link>
                 {!selectMode && (
-                  <button onClick={() => setPendingDelete(b)} className="p-2 text-foreground-secondary hover:text-destructive cursor-pointer shrink-0" title={t.splitBill.delete} aria-label={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+                  <button onClick={() => setPendingDelete(b)} className="p-2 rounded-lg text-foreground-secondary hover:bg-destructive-muted hover:text-destructive transition-colors cursor-pointer shrink-0" title={t.splitBill.delete} aria-label={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
                 )}
               </div>
             );

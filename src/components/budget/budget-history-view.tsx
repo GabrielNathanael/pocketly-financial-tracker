@@ -6,21 +6,19 @@ import { Category } from '@/types/database'
 import { CategoryHistoryItem } from '@/actions/budgets'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { BudgetProgressBar } from '@/components/budget/budget-progress-bar'
-import { formatCurrency } from '@/lib/utils/currency'
-import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
-import { CurrencyCode } from '@/lib/constants/currencies'
+import { MoneyValue } from '@/components/ui/money-display'
+import { DEFAULT_CURRENCY } from '@/lib/constants/currencies'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ArrowLeft, AlertTriangle } from 'lucide-react'
 
 interface BudgetHistoryViewProps {
   category: Category
-  currency?: CurrencyCode
+  currency?: string
   history: CategoryHistoryItem[]
 }
 
-export function BudgetHistoryView({ category, currency = 'IDR', history }: BudgetHistoryViewProps) {
+export function BudgetHistoryView({ category, currency = DEFAULT_CURRENCY, history }: BudgetHistoryViewProps) {
   const { t } = useLanguage()
-  const isPrivate = usePrivacyMode()
 
   return (
     <div className="flex flex-col gap-5 max-w-xl mx-auto">
@@ -88,22 +86,30 @@ export function BudgetHistoryView({ category, currency = 'IDR', history }: Budge
                 <BudgetProgressBar spent={item.actualSpent} budget={item.budgetAmount} />
               )}
 
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-border font-mono tnum">
-                <div>
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs pt-1 border-t border-border font-mono tnum">
+                <div className="min-w-0">
                   <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">
                     {t.budgets.actualSpent}
                   </span>
-                  <span className="font-bold text-foreground">
-                    {maskCurrency(formatCurrency(item.actualSpent, currency), isPrivate)}
-                  </span>
+                  <MoneyValue
+                    amount={item.actualSpent}
+                    currency={currency}
+                    className="font-bold text-foreground break-words [overflow-wrap:anywhere]"
+                  />
                 </div>
-                <div className="text-right">
+                <div className="min-w-0 sm:text-right">
                   <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">
                     {t.budgets.totalLimit}
                   </span>
-                  <span className="font-medium text-foreground-secondary">
-                    {item.budgetAmount > 0 ? maskCurrency(formatCurrency(item.budgetAmount, currency), isPrivate) : '—'}
-                  </span>
+                  {item.budgetAmount > 0 ? (
+                    <MoneyValue
+                      amount={item.budgetAmount}
+                      currency={currency}
+                      className="font-medium text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                    />
+                  ) : (
+                    <span className="font-medium text-foreground-secondary break-words [overflow-wrap:anywhere]">—</span>
+                  )}
                 </div>
               </div>
             </div>

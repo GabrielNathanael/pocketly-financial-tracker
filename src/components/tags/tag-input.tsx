@@ -94,7 +94,7 @@ export function TagInput({
                   event.stopPropagation();
                   onChange(value.filter((item) => item !== tag));
                 }}
-                className="rounded-sm text-foreground-secondary hover:text-destructive"
+                className="rounded-sm text-foreground-secondary hover:bg-destructive-muted hover:text-destructive transition-colors"
               >
                 <X className="h-3 w-3" />
               </button>

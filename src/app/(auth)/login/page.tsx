@@ -86,7 +86,7 @@ export default function LoginPage() {
       {/* Login Card */}
       <div className="w-full max-w-md mx-auto my-auto py-6 flex flex-col gap-4">
         {/* Demo Account Credentials Card */}
-        <div className="p-4 sm:p-5 rounded-2xl glass flex flex-col gap-3">
+        <div className="p-4 sm:p-5 rounded-2xl bg-warning-muted text-warning border border-warning/20 flex flex-col gap-3">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-warning shrink-0" />
             <h2 className="text-xs font-bold text-warning">
@@ -218,7 +218,7 @@ export default function LoginPage() {
             </div>
 
             {error && (
-              <div className="p-2.5 rounded-lg glass text-destructive text-xs font-semibold text-center">
+              <div className="p-2.5 rounded-lg bg-destructive-muted text-destructive border border-destructive/20 text-xs font-semibold text-center">
                 {error}
               </div>
             )}

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Account, AccountType, CurrencyCode } from "@/types/database";
+import { Account, AccountType } from "@/types/database";
 import {
   createAccount,
   updateAccount,
@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AVAILABLE_ICONS } from "@/lib/constants/default-categories";
-import { CURRENCY_LIST } from "@/lib/constants/currencies";
+import { getCurrencyOptions } from "@/lib/constants/currencies";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import {
   getDefaultAccountId,
@@ -52,7 +53,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
     "type",
     initialData?.type || "bank",
   );
-  const [currency, setCurrency] = useDraftState<CurrencyCode>(
+  const [currency, setCurrency] = useDraftState<string>(
     "account",
     "currency",
     initialData?.currency || "IDR",
@@ -64,6 +65,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
       ? String(initialData.initial_balance)
       : "0",
   );
+  const currencyOptions = getCurrencyOptions([currency, initialData?.currency]);
   const [icon, setIcon] = useDraftState<string>(
     "account",
     "icon",
@@ -222,21 +224,13 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
           <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.accounts.currencyLabel}
           </label>
-          <Select
+          <SearchableSelect
             value={currency}
-            onValueChange={(val) => setCurrency(val as CurrencyCode)}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue>{currency}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {CURRENCY_LIST.map((c) => (
-                <SelectItem key={c.code} value={c.code}>
-                  {c.code} - {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            onValueChange={setCurrency}
+            options={currencyOptions.map((c) => ({ value: c.code, label: c.label }))}
+            placeholder={t.accounts.currencyLabel}
+            searchPlaceholder={t.accounts.currencyLabel}
+          />
         </div>
       </div>
 

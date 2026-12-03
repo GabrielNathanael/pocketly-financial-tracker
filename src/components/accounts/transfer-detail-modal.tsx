@@ -7,9 +7,10 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { AccountMutation } from '@/actions/accounts'
 import { deleteTransfer } from '@/actions/transfers'
-import { formatCurrency, formatNaturalForexRate } from '@/lib/utils/currency'
+import { formatNaturalForexRate } from '@/lib/utils/currency'
 import { formatDateTime } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { MoneyValue } from '@/components/ui/money-display'
 import { ArrowRightLeft, ArrowUpRight, ArrowDownRight, Calendar, FileText, CheckCircle2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -34,6 +35,8 @@ export function TransferDetailModal({
   const [isDeleting, setIsDeleting] = useState(false)
 
   if (!isOpen || !mutation) return null
+  const exchangeRateAsOf = (mutation as AccountMutation & { exchangeRateAsOf?: string | null }).exchangeRateAsOf
+  const exchangeRateSource = (mutation as AccountMutation & { exchangeRateSource?: string | null }).exchangeRateSource
 
   const handleDelete = async () => {
     setIsDeleting(true)
@@ -70,13 +73,15 @@ export function TransferDetailModal({
       <div className="flex flex-col gap-4">
         {/* Hero Amount & Status */}
         <div className="glass-strong p-4 rounded-xl flex flex-col items-center justify-center text-center gap-1.5">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-success-muted text-success text-[10px] font-bold uppercase tracking-wider">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-success-muted text-success border border-success/20 text-[10px] font-bold uppercase tracking-wider">
             <CheckCircle2 className="w-3 h-3" />
             <span>{t.transfer.completed}</span>
           </div>
-          <span className="text-2xl font-mono font-bold text-foreground tracking-tight tnum mt-1">
-            {formatCurrency(mutation.amount, mutation.currency)}
-          </span>
+          <MoneyValue
+            amount={mutation.amount}
+            currency={mutation.currency}
+            className="text-2xl font-bold text-foreground tracking-tight mt-1 break-words max-w-full"
+          />
           <span className="text-xs text-foreground-secondary">
             {mutation.title}
           </span>
@@ -84,33 +89,33 @@ export function TransferDetailModal({
 
         {/* Transfer Route Card */}
         <div className="glass p-3.5 rounded-xl flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-destructive-muted text-destructive flex items-center justify-center">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="w-7 h-7 rounded-lg bg-destructive-muted text-destructive border border-destructive/20 flex items-center justify-center shrink-0">
                 <ArrowDownRight className="w-4 h-4" />
               </div>
-              <div className="flex flex-col">
+              <div className="flex flex-col min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.transfer.sourceLabel}
                 </span>
-                <span className="text-xs font-bold text-foreground">
+                <span className="text-xs font-bold text-foreground truncate">
                   {fromName}
                 </span>
               </div>
             </div>
 
-            <ArrowRightLeft className="w-4 h-4 text-foreground-secondary" />
+            <ArrowRightLeft className="w-4 h-4 text-foreground-secondary shrink-0" />
 
-            <div className="flex items-center gap-2 text-right">
-              <div className="flex flex-col">
+            <div className="flex items-center gap-2 text-right min-w-0 flex-1 justify-end">
+              <div className="flex flex-col min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.transfer.destLabel}
                 </span>
-                <span className="text-xs font-bold text-foreground">
+                <span className="text-xs font-bold text-foreground truncate">
                   {toName}
                 </span>
               </div>
-              <div className="w-7 h-7 rounded-lg bg-success-muted text-success flex items-center justify-center">
+              <div className="w-7 h-7 rounded-lg bg-success-muted text-success border border-success/20 flex items-center justify-center shrink-0">
                 <ArrowUpRight className="w-4 h-4" />
               </div>
             </div>
@@ -119,9 +124,9 @@ export function TransferDetailModal({
           {/* Cross Currency Exchange Details */}
           {mutation.isCross && mutation.exchangeRateUsed && mutation.counterpartyCurrency && (
             <div className="pt-2.5 border-t border-border flex flex-col gap-1.5 text-xs">
-              <div className="flex items-center justify-between text-foreground-secondary">
-                <span>{t.transfer.exchangeRateDetailLabel}</span>
-                <span className="font-mono font-bold text-foreground">
+              <div className="flex items-center justify-between gap-2 text-foreground-secondary">
+                <span className="shrink-0">{t.transfer.exchangeRateDetailLabel}</span>
+                <span className="font-mono font-bold text-foreground text-right break-words min-w-0">
                   {formatNaturalForexRate(
                     mutation.type === 'transfer_out' ? mutation.currency : mutation.counterpartyCurrency,
                     mutation.type === 'transfer_out' ? mutation.counterpartyCurrency : mutation.currency,
@@ -129,12 +134,22 @@ export function TransferDetailModal({
                   ).formattedText}
                 </span>
               </div>
-              {mutation.receivedAmount && (
-                <div className="flex items-center justify-between text-foreground-secondary">
-                  <span>{t.transfer.receivedAmountLabel}</span>
-                  <span className="font-mono font-bold text-success">
-                    {formatCurrency(mutation.receivedAmount, mutation.counterpartyCurrency)}
-                  </span>
+              {mutation.receivedAmount != null && (
+                <div className="flex items-center justify-between gap-2 text-foreground-secondary">
+                  <span className="shrink-0">{t.transfer.receivedAmountLabel}</span>
+                  <MoneyValue
+                    amount={mutation.receivedAmount}
+                    currency={mutation.counterpartyCurrency}
+                    className="font-bold text-success text-right break-words min-w-0"
+                  />
+                </div>
+              )}
+              {(exchangeRateAsOf || exchangeRateSource) && (
+                <div className="flex flex-col items-start gap-0.5 text-[10px] text-foreground-secondary sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                  <span className="truncate max-w-full">{exchangeRateSource ? `Source: ${exchangeRateSource}` : 'Rate snapshot'}</span>
+                  {exchangeRateAsOf && (
+                    <span className="font-mono sm:shrink-0">{new Date(exchangeRateAsOf).toLocaleString()}</span>
+                  )}
                 </div>
               )}
             </div>
@@ -157,7 +172,7 @@ export function TransferDetailModal({
             <div className="flex items-start justify-between gap-3 pt-2 border-t border-border text-foreground-secondary">
               <div className="flex items-center gap-1.5 shrink-0">
                 <FileText className="w-3.5 h-3.5" />
-                <span>{t.transfer.noteLabel}</span>
+                <span>{t.transfer.noteDetailLabel ?? t.transfer.noteLabel}</span>
               </div>
               <span className="font-medium text-right text-foreground leading-relaxed break-all">
                 {mutation.description}

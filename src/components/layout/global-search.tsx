@@ -5,9 +5,10 @@ import { useRouter } from 'next/navigation'
 import { Modal } from '@/components/ui/modal'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Account, Category, EnrichedTransaction, Debt } from '@/types/database'
-import { formatCurrency } from '@/lib/utils/currency'
+import { formatCurrency, type ForexRatesMap } from '@/lib/utils/currency'
 import { getCleanDescription } from '@/lib/utils/description'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { Search, ArrowRight } from 'lucide-react'
 
 interface GlobalSearchProps {
@@ -18,6 +19,7 @@ interface GlobalSearchProps {
   transactions?: EnrichedTransaction[]
   debts?: Debt[]
   allTags?: string[]
+  rates?: ForexRatesMap | null
 }
 
 export function GlobalSearch({
@@ -73,7 +75,17 @@ function GlobalSearchContent({
 }: GlobalSearchContentProps) {
   const router = useRouter()
   const { t } = useLanguage()
+  const isPrivate = usePrivacyMode()
   const [query, setQuery] = useState('')
+
+  const renderAmount = (amount: number, currency: string, className: string, prefix = "") => {
+    const masked = maskCurrency(formatCurrency(amount, currency), isPrivate)
+    return (
+      <span className={className}>
+        <span className="block">{prefix}{masked}</span>
+      </span>
+    )
+  }
 
   const navRoutes = useMemo(
     () => [
@@ -209,9 +221,7 @@ function GlobalSearchContent({
                     {a.name}
                   </span>
                 </div>
-                <span className="text-xs font-mono font-bold text-foreground tnum">
-                  {formatCurrency(a.current_balance, a.currency)}
-                </span>
+                {renderAmount(a.current_balance, a.currency, "text-xs font-mono font-bold text-foreground tnum text-right shrink-0")}
               </button>
             ))}
           </div>
@@ -272,14 +282,12 @@ function GlobalSearchContent({
                     )}
                   </div>
                 </div>
-                <span
-                  className={`text-xs font-mono font-bold tnum shrink-0 ${
-                    tx.type === 'income' ? 'text-success' : 'text-destructive'
-                  }`}
-                >
-                  {tx.type === 'income' ? '+' : '-'}
-                  {formatCurrency(tx.amount, tx.currency)}
-                </span>
+                {renderAmount(
+                  tx.amount,
+                  tx.currency,
+                  `text-xs font-mono font-bold tnum shrink-0 text-right ${tx.type === 'income' ? 'text-success' : 'text-destructive'}`,
+                  tx.type === 'income' ? '+' : '-'
+                )}
               </button>
             ))}
           </div>
@@ -305,9 +313,7 @@ function GlobalSearchContent({
                     {d.counterparty_name}
                   </span>
                 </div>
-                <span className="text-xs font-mono font-bold text-foreground tnum">
-                  {formatCurrency(d.remaining_amount, d.currency)}
-                </span>
+                {renderAmount(d.remaining_amount, d.currency, "text-xs font-mono font-bold text-foreground tnum text-right shrink-0")}
               </button>
             ))}
           </div>

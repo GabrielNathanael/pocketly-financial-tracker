@@ -28,7 +28,7 @@ Pocketly is a multi-currency personal finance application built with **Next.js (
 | Styling/UI | Tailwind CSS 4, Radix UI primitives, Lucide icons, `cmdk`, `sonner`, `recharts` |
 | Backend/data | Supabase PostgreSQL, Auth, RLS, triggers/functions, Storage (split-bill images), Edge Function (forex) |
 | Validation | Zod 4 schemas in `src/lib/validations/*` and domain validation in actions |
-| OCR/AI | Gemini-based receipt extraction (`src/lib/ocr/gemini.ts`, scan actions/clients), `tesseract.js` available in deps, scan error normalization |
+| OCR/AI | Gemini-based receipt extraction (`src/lib/ocr/gemini.ts`, scan actions/clients), scan error normalization, no local OCR fallback |
 | Export/reporting | `jspdf`, `jspdf-autotable`, `html2canvas`, `jszip`, CSV export action |
 | Other | `date-fns`, DiceBear avatars, Vercel Analytics |
 
@@ -105,7 +105,7 @@ public/           # Static assets
   - `/settings`
 
 ### 5.3 API routes (background/cron)
-- `GET /api/cron/daily`: bearer-secret protected (when configured), `force-dynamic`, admin client, `Asia/Jakarta` processing; refreshes forex rates and asset prices, performs recurring auto-processing catch-up, and snapshots net worth per active user
+- `GET /api/cron/daily`: bearer-secret protected (when configured), `force-dynamic`, admin client; refreshes forex rates and asset prices, performs per-user timezone-aware recurring auto-processing catch-up (user_settings/cookie -> UTC fallback), and snapshots net worth per active user using a canonical UTC snapshot date
 - `GET /api/cron/recurring`: recurring auto-processing catch-up only (overlaps recurring responsibility with daily cron)
 
 ### 5.4 UX/loading patterns
@@ -192,15 +192,40 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 - `recurring/process-due-recurring.ts`: processes a single due period for a rule (category/account/balance checks, inserts transaction, advances/deactivates schedule). Shared by actions and cron routes.
 
 ### 8.5 OCR / receipt scanning
-- `ocr/gemini.ts`: Gemini JSON extraction client
-- `ocr/receipt-scanner.ts`: local Tesseract-based preprocessing/OCR/parsing pipeline
+- `ocr/gemini.ts`: Gemini Vision request/JSON parsing/repair helper (shared)
+- `ocr/receipt-types.ts`: shared `ParsedReceipt`/item types for transaction receipt scan
 - `ocr/receipt-gemini-client.ts`, `ocr/split-bill-scan-client.ts`: client-side scan helpers
-- `ocr/scan-error.ts`: maps provider/runtime failures to user-safe messages
-- Actions `receipt-ai.ts` and `split-bill-scan.ts` produce normalized draft structures for transaction and split-bill flows
+- `ocr/scan-error.ts`: maps provider/runtime failures to user-safe messages (no Tesseract fallback; AI failure => retry later)
+- Actions `receipt-ai.ts` and `split-bill-scan.ts` produce normalized draft structures for transaction and split-bill flows; transaction scan may return detected `currency`, split-bill scan returns/normalizes `currency`
 
 ### 8.6 Client storage and context
 - `storage/*`: preferred currency, privacy mode, privacy-screen toggle (best-effort recent-apps cover), app-lock config, default-account cache (legacy), pinned templates cache/sync
 - `context/undo-context.tsx`: deferred delete with timed execution/undo
+
+### 8.7 Multi-currency display standard (UI)
+
+This standard prevents misleading conversions (e.g. historical transactions revalued with today's FX rate).
+
+**Core rule:**
+- **Live/snapshot values** (current balance, net worth today, current portfolio/debt/goal state): may use **latest FX rate** and show `Kurs per ...` / `as_of` when converted.
+- **Historical values** (transactions, histories, audit logs, reports from past periods, tag analytics, split bills): must **NOT** use latest FX rate. Show **native amount (P1)** or **per-currency compact breakdown (P4)**. Do not show `≈` converted with latest rate.
+- The user's **preferred display currency is a live-display preference**, not a reporting currency and not a filter. It must not rewrite historical amounts, select one currency from a mixed historical total, or make unlike currencies appear comparable.
+- Period-over-period amount comparisons and rankings are valid only when both sides use the same currency. If currencies differ or either period contains multiple currencies, show native per-currency values and omit cross-period growth/insights that require a shared unit.
+- If an FX conversion is unavailable, never label the unconverted native amount as the target currency or include it in a cross-currency sum. Keep the native amount explicitly labeled, or mark the aggregate unavailable/incomplete.
+
+**Patterns:**
+- **P1 Native only:** historical transaction amount, audit diffs, payment/deposit history, split-bill records, pinned transaction templates.
+- **P2 Native primary + `≈` converted:** live/current entity where conversion helps (account balance, current debt remaining, current goal value). `≈` only when currency differs from preferred display; use latest rate + `as_of`.
+- **P3 Aggregate display/preferred:** live aggregates (dashboard total liquid, net worth today, current portfolio totals). Show at most one `FxAsOfNote` per page for the same rate set, preferably beside the primary hero/summary; nested widgets must not repeat it.
+- **P4 Per-currency compact:** historical mixed-currency aggregates (tag analytics, bulk transaction totals, historical multi-currency report totals). No cross-currency mixing with latest rate.
+- **Historical dashboard/report cards:** monthly income/expense, budget limits and actuals, investment P&L/fees, and top-expense rankings stay grouped or ranked within native currency. A single-currency period may show its native unit.
+- **P5 Transfer cross-currency:** show source sent, target received, fee, effective rate, and transfer rate snapshot (`exchange_rate_used`, `as_of/source`).
+- **P6 FX/rate info:** settings FX rates show rate + `as_of/source`.
+- **FX reads and freshness:** keep `exchange_rates` as the persisted rate cache/snapshot store so page rendering does not call an external provider. Read only the required `target_currency` rows; if no conversion is needed, do not query `exchange_rates`. Manual sync skips the provider when active account currencies and the preferred display currency require no FX; scheduled sync stores only currencies used by active financial records and held asset quotes. The current provider returns a USD rate bundle, so one sync request may contain other codes in its response, but only required pairs are persisted. Show the shared as-of note only when a rendered value uses FX, and do not duplicate it in child sections.
+
+**Privacy:** all user money values must respect privacy mode masking (`usePrivacyMode` + `maskCurrency`), including modals/details/history/audit/search; do not mask editable input fields. Print/export views may intentionally skip masking.
+
+**Shared helpers:** `src/components/ui/money-display.tsx` (`MoneyValue`, `MoneyWithConversion`, `FxAsOfNote`), `src/lib/utils/currency.ts`, `src/lib/storage/privacy-mode.ts`, `src/lib/storage/preferred-currency.ts`.
 
 ## 9. Types and schema contracts (`src/types`, Supabase)
 
@@ -210,15 +235,16 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`–`030` and represent the authoritative schema evolution.
+Migrations are ordered `001`-`033` and represent the authoritative schema evolution.
 
 ### 10.1 Evolution highlights
-- **001–005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
-- **006–011:** recurring transactions, savings goals/deposits, transaction tags, audit/user-id fixes, stock investments, pinned templates
-- **012–019:** crypto holdings/trades and fee-aware transfers, trade/fee/audit link columns, ledger precision/balance sources/events, crypto settlement amount, ETF support/fee links, audit fixes
-- **020–023:** net worth snapshots, asset prices cache, transfer same-account guard, asset settlement currency
-- **024–027:** split-bill domain (tables + RLS + storage bucket/policies, avatars/split mode/items enrichments), transaction items JSONB, split-bill item discount mode
-- **028–030:** category color removal, split-bill manual draft key, `tag_rules` table (user-scoped RLS + audit trigger) for automatic tag assignment
+- **001-005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
+- **006-011:** recurring transactions, savings goals/deposits, transaction tags, audit/user-id fixes, stock investments, pinned templates
+- **012-019:** crypto holdings/trades and fee-aware transfers, trade/fee/audit link columns, ledger precision/balance sources/events, crypto settlement amount, ETF support/fee links, audit fixes
+- **020-023:** net worth snapshots, asset prices cache, transfer same-account guard, asset settlement currency
+- **024-027:** split-bill domain (tables + RLS + storage bucket/policies, avatars/split mode/items enrichments), transaction items JSONB, split-bill item discount mode
+- **028-030:** category color removal, split-bill manual draft key, `tag_rules` table (user-scoped RLS + audit trigger) for automatic tag assignment
+- **031-033:** savings goal color removal, multi-currency overhaul (ISO 4217 extensible currencies, money rounding helpers, `user_settings` timezone/preferred display currency, account currency immutability, tx=account trigger, transfer fee/snapshot/rate hardening, exchange rate source/as_of hardening, debt payment currency fields, balance recompute helpers), and currency expansion/recurring hardening
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)

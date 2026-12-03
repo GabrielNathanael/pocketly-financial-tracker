@@ -1,7 +1,7 @@
 "use client";
 
 import { scanReceiptWithGemini } from "@/actions/receipt-ai";
-import type { ParsedReceipt } from "@/lib/ocr/receipt-scanner";
+import type { ParsedReceipt } from "@/lib/ocr/receipt-types";
 
 function fileToImageBlob(file: File): Promise<{ blob: Blob; mimeType: string }> {
   return new Promise((resolve, reject) => {

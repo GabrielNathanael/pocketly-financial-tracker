@@ -6,9 +6,11 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { deleteSavingsGoal, updateSavingsGoal } from '@/actions/goals'
 import { Account, Category, EnrichedSavingsGoal } from '@/types/database'
-import { formatCurrency } from '@/lib/utils/currency'
+import { type ForexRatesMap } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
+import { FxAsOfNote, MoneyWithConversion } from '@/components/ui/money-display'
 import { cn } from '@/lib/utils/cn'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
@@ -36,11 +38,14 @@ interface GoalDetailViewProps {
   goal: EnrichedSavingsGoal
   accounts: Account[]
   categories: Category[]
+  rates?: ForexRatesMap
+  ratesAsOf?: string | null
 }
 
-export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewProps) {
+export function GoalDetailView({ goal, accounts, categories, rates, ratesAsOf }: GoalDetailViewProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
+  const displayCurrency = usePreferredCurrency()
 
   const [depositOpen, setDepositOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
@@ -53,6 +58,7 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
   const progressPct = targetAmt > 0 ? Math.min(100, Math.round((currentAmt / targetAmt) * 1000) / 10) : 0
   const isCompleted = goal.status === 'completed' || currentAmt >= targetAmt
   const isPaused = goal.status === 'paused'
+  const showConverted = goal.currency !== displayCurrency
 
   const today = new Date()
   let daysUntil = 0
@@ -68,7 +74,6 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
       // ignore
     }
   }
-
   const handleTogglePause = async () => {
     setBusy('pause')
     try {
@@ -125,6 +130,9 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
             <p className="text-[11px] text-foreground-secondary">
               {t.goals.detailPageSubtitle}
             </p>
+            {ratesAsOf && showConverted && (
+              <FxAsOfNote asOf={ratesAsOf} className="mt-0.5 block" />
+            )}
           </div>
         </div>
         <Link
@@ -153,10 +161,10 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
                   className={cn(
                     'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1',
                     isCompleted
-                      ? 'bg-success-muted text-success'
+                      ? 'bg-success-muted text-success border border-success/20'
                       : isPaused
                         ? 'glass-soft text-foreground-secondary'
-                        : 'bg-success-muted text-success',
+                        : 'bg-success-muted text-success border border-success/20',
                   )}
                 >
                   {isCompleted ? (
@@ -192,22 +200,48 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
               style={{ width: `${progressPct}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-xs font-mono font-bold">
-            <span className="text-success">{formatCurrency(currentAmt, goal.currency)}</span>
-            <span className="text-foreground-secondary">{formatCurrency(targetAmt, goal.currency)}</span>
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between text-xs font-mono font-bold">
+            <div className="flex flex-col min-w-0">
+              <MoneyWithConversion
+                amount={currentAmt}
+                currency={goal.currency}
+                displayCurrency={displayCurrency}
+                rates={rates}
+                amountClassName="text-success break-words [overflow-wrap:anywhere]"
+                approxClassName="text-[10px] font-normal text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                className="min-w-0"
+              />
+            </div>
+            <div className="flex flex-col min-w-0 sm:items-end">
+              <MoneyWithConversion
+                amount={targetAmt}
+                currency={goal.currency}
+                displayCurrency={displayCurrency}
+                rates={rates}
+                amountClassName="text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                approxClassName="text-[10px] font-normal text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                className="min-w-0 sm:items-end"
+              />
+            </div>
           </div>
         </div>
       </div>
 
       {/* Target / Schedule info */}
       <div className="flex flex-col gap-2.5">
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.goals.remainingNeededLabel}
           </span>
-          <span className="text-xs sm:text-sm font-bold font-mono text-foreground">
-            {formatCurrency(remainingAmt, goal.currency)}
-          </span>
+          <MoneyWithConversion
+            amount={remainingAmt}
+            currency={goal.currency}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            amountClassName="text-xs sm:text-sm font-bold font-mono text-foreground break-words [overflow-wrap:anywhere]"
+            approxClassName="text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+            className="min-w-0 sm:items-end"
+          />
         </div>
 
         <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
@@ -222,17 +256,27 @@ export function GoalDetailView({ goal, accounts, categories }: GoalDetailViewPro
           </div>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.goals.estMonthlySavingLabel}
           </span>
-          <span className="text-xs sm:text-sm font-bold font-mono text-success">
-            {isCompleted
-              ? t.goals.targetReachedLabel
-              : monthlyNeeded > 0
-                ? formatCurrency(monthlyNeeded, goal.currency)
-                : '-'}
-          </span>
+          <div className="flex flex-col min-w-0 sm:items-end">
+            {isCompleted || monthlyNeeded <= 0 ? (
+              <span className="text-xs sm:text-sm font-bold font-mono text-success break-words [overflow-wrap:anywhere]">
+                {isCompleted ? t.goals.targetReachedLabel : '-'}
+              </span>
+            ) : (
+              <MoneyWithConversion
+                amount={monthlyNeeded}
+                currency={goal.currency}
+                displayCurrency={displayCurrency}
+                rates={rates}
+                amountClassName="text-xs sm:text-sm font-bold font-mono text-success break-words [overflow-wrap:anywhere]"
+                approxClassName="text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                className="min-w-0 sm:items-end"
+              />
+            )}
+          </div>
         </div>
 
         {!isCompleted && goal.target_date && (

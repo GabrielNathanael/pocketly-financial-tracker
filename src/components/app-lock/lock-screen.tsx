@@ -52,7 +52,7 @@ export function AppLockScreen({ credentialId, onUnlocked }: AppLockScreenProps) 
         </div>
 
         {error && (
-          <div className="w-full rounded-lg glass px-3 py-2 text-xs font-medium text-destructive">
+          <div className="w-full rounded-lg bg-destructive-muted text-destructive border border-destructive/20 px-3 py-2 text-xs font-medium">
             {error}
           </div>
         )}

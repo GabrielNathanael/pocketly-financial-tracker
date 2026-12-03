@@ -3,10 +3,11 @@
 import React, { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { Account, Category, EnrichedRecurringTransaction } from '@/types/database'
-import { formatCurrency, convertAmount, ForexRatesMap } from '@/lib/utils/currency'
+import { convertAmountSafe, ForexRatesMap } from '@/lib/utils/currency'
+import { DEFAULT_CURRENCY } from '@/lib/constants/currencies'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
-import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { processRecurringPayment, toggleRecurringActive, deleteRecurringTransaction, updateRecurringTransaction } from '@/actions/recurring'
 import { RecurringFormModal } from '@/components/recurring/recurring-form-modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -44,6 +45,7 @@ interface RecurringManagerProps {
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
+  ratesAsOf?: string | null
 }
 
 type TabType = 'all' | 'expense' | 'income' | 'paused'
@@ -53,10 +55,10 @@ export function RecurringManager({
   accounts,
   categories,
   rates,
+  ratesAsOf,
 }: RecurringManagerProps) {
   const { t, language } = useLanguage()
   const displayCurrency = usePreferredCurrency()
-  const isPrivate = usePrivacyMode()
   const dateFnsLocale = language === 'id' ? idLocale : enUS
 
   const [activeTab, setActiveTab] = useState<TabType>('all')
@@ -70,13 +72,19 @@ export function RecurringManager({
   const [togglingAutoId, setTogglingAutoId] = useState<string | null>(null)
 
   const today = new Date()
+  const hasConversion =
+    !!rates &&
+    recurringTransactions.some(
+      (item) => (item.currency || item.account?.currency || DEFAULT_CURRENCY) !== displayCurrency
+    )
 
   // Calculate Monthly Normalized Recurring Commitment
-  const { monthlyOutflow, monthlyInflow, netMonthly, dueSoonCount } = useMemo(() => {
+  const { monthlyOutflow, monthlyInflow, netMonthly, dueSoonCount, hasMissingRate } = useMemo(() => {
     const now = new Date()
     let outSum = 0
     let inSum = 0
     let dueSoon = 0
+    let hasMissingRate = false
 
     recurringTransactions.forEach((item) => {
       if (!item.is_active) return
@@ -86,14 +94,17 @@ export function RecurringManager({
       else if (item.frequency === 'weekly') monthlyMultiplier = 4.33
       else if (item.frequency === 'yearly') monthlyMultiplier = 1 / 12
 
-      const converted = convertAmount(
+      const sourceCurrency = item.currency || item.account?.currency || DEFAULT_CURRENCY
+      const converted = convertAmountSafe(
         item.amount,
-        item.currency || item.account?.currency || 'IDR',
+        sourceCurrency,
         displayCurrency,
         rates
       )
 
-      if (item.type === 'expense') {
+      if (converted === null) {
+        hasMissingRate = true
+      } else if (item.type === 'expense') {
         outSum += converted * monthlyMultiplier
       } else {
         inSum += converted * monthlyMultiplier
@@ -115,6 +126,7 @@ export function RecurringManager({
       monthlyInflow: inSum,
       netMonthly: inSum - outSum,
       dueSoonCount: dueSoon,
+      hasMissingRate,
     }
   }, [recurringTransactions, displayCurrency, rates])
 
@@ -231,6 +243,9 @@ export function RecurringManager({
           <p className="text-xs text-foreground-secondary font-mono leading-relaxed mt-0.5">
             {t.recurring.subtitle}
           </p>
+          {hasConversion && ratesAsOf && (
+            <FxAsOfNote asOf={ratesAsOf} className="mt-1" />
+          )}
         </div>
 
         <Button
@@ -256,13 +271,18 @@ export function RecurringManager({
             </span>
             <TrendingDown className="w-3.5 h-3.5 text-destructive shrink-0" />
           </div>
-          <div>
-            <h3 className="text-sm sm:text-base font-bold font-mono text-destructive tracking-tight tnum">
-              -{maskCurrency(formatCurrency(monthlyOutflow, displayCurrency), isPrivate)}
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold font-mono text-destructive tracking-tight tnum truncate">
+              <MoneyValue amount={monthlyOutflow > 0 ? -monthlyOutflow : 0} currency={displayCurrency} />
             </h3>
-            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               /{t.recurring.perMonth}
             </span>
+            {hasMissingRate && (
+              <span className="text-[10px] text-foreground-secondary block">
+                {language === 'en' ? 'Some rates unavailable' : 'Sebagian kurs tidak tersedia'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -274,13 +294,18 @@ export function RecurringManager({
             </span>
             <TrendingUp className="w-3.5 h-3.5 text-success shrink-0" />
           </div>
-          <div>
-            <h3 className="text-sm sm:text-base font-bold font-mono text-success tracking-tight tnum">
-              +{maskCurrency(formatCurrency(monthlyInflow, displayCurrency), isPrivate)}
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold font-mono text-success tracking-tight tnum truncate">
+              <MoneyValue amount={monthlyInflow} currency={displayCurrency} showSign={monthlyInflow > 0} />
             </h3>
-            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               /{t.recurring.perMonth}
             </span>
+            {hasMissingRate && (
+              <span className="text-[10px] text-foreground-secondary block">
+                {language === 'en' ? 'Some rates unavailable' : 'Sebagian kurs tidak tersedia'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -292,21 +317,25 @@ export function RecurringManager({
             </span>
             <Scale className="w-3.5 h-3.5 text-foreground shrink-0" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3
               className={cn(
-                'text-sm sm:text-base font-bold font-mono tracking-tight tnum',
+                'text-sm sm:text-base font-bold font-mono tracking-tight tnum truncate',
                 netMonthly >= 0 ? 'text-success' : 'text-destructive'
               )}
             >
-              {netMonthly >= 0 ? '+' : ''}
-              {maskCurrency(formatCurrency(netMonthly, displayCurrency), isPrivate)}
+              <MoneyValue amount={netMonthly} currency={displayCurrency} showSign={netMonthly > 0} />
             </h3>
-            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block">
+            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               {netMonthly >= 0
                 ? t.recurring.surplusCash
                 : t.recurring.deficitNote}
             </span>
+            {hasMissingRate && (
+              <span className="text-[10px] text-foreground-secondary block">
+                {language === 'en' ? 'Some rates unavailable' : 'Sebagian kurs tidak tersedia'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -343,7 +372,6 @@ export function RecurringManager({
           </div>
         </div>
       </div>
-
       {/* Filter Tabs & Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Segmented Tabs without truncation */}
@@ -440,14 +468,14 @@ export function RecurringManager({
               <div
                 key={item.id}
                 className={cn(
-                  'p-4 sm:p-5 rounded-2xl glass flex flex-col justify-between gap-4 transition-all',
+                  'p-4 sm:p-5 rounded-2xl flex flex-col justify-between gap-4 transition-all',
                   !item.is_active
-                    ? 'opacity-60'
+                    ? 'glass-soft'
                     : isDueNow
-                      ? 'ring-1 ring-destructive/30'
+                      ? 'glass ring-1 ring-destructive/30'
                       : isDueSoon
-                        ? 'ring-1 ring-warning/30'
-                        : 'hover:ring-1 hover:ring-primary/30'
+                        ? 'glass ring-1 ring-warning/30'
+                        : 'glass hover:ring-1 hover:ring-primary/30'
                 )}
               >
                 {/* Card Clickable Top & Middle Area */}
@@ -462,8 +490,8 @@ export function RecurringManager({
                         className={cn(
                           'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border',
                           isIncome
-                            ? 'bg-success-muted border-success/30 text-success'
-                            : 'bg-destructive-muted border-destructive/30 text-destructive'
+                            ? 'bg-success-muted text-success border border-success/20'
+                            : 'bg-destructive-muted text-destructive border border-destructive/20'
                         )}
                       >
                         <DynamicIcon
@@ -505,13 +533,13 @@ export function RecurringManager({
 
                   {/* Card Middle: Amount & Next Due Date */}
                   <div className="flex items-end justify-between gap-3 pt-2 border-t border-border">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary block">
+                    <div className="min-w-0">
+                      <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary block truncate">
                         {t.recurring.nextDue}
                       </span>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <Calendar className="w-3.5 h-3.5 text-foreground-secondary" />
-                        <span className="text-xs font-mono font-bold text-foreground">
+                      <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                        <Calendar className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
+                        <span className="text-xs font-mono font-bold text-foreground truncate">
                           {format(parseISO(item.next_due_date), 'dd MMM yyyy', { locale: dateFnsLocale })}
                         </span>
                       </div>
@@ -539,15 +567,21 @@ export function RecurringManager({
                       )}
                     </div>
 
-                    <div className="text-right">
-                      <span
-                        className={cn(
+                    <div className="text-right flex flex-col items-end min-w-0 shrink-0 max-w-[50%]">
+                      <MoneyWithConversion
+                        amount={isIncome ? item.amount : -item.amount}
+                        currency={item.currency}
+                        displayCurrency={displayCurrency}
+                        rates={rates}
+                        showSign={isIncome}
+                        truncate
+                        amountClassName={cn(
                           'text-base sm:text-lg font-mono font-bold tracking-tight tnum',
                           isIncome ? 'text-success' : 'text-foreground'
                         )}
-                      >
-                        {isIncome ? '+' : '-'}{maskCurrency(formatCurrency(item.amount, item.currency), isPrivate)}
-                      </span>
+                        approxClassName="text-[10px] font-mono tnum text-foreground-secondary"
+                        className="items-end min-w-0"
+                      />
                     </div>
                   </div>
                 </Link>

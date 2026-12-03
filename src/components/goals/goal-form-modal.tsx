@@ -11,16 +11,11 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { DatePicker } from '@/components/ui/date-picker'
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from '@/components/ui/select'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { AVAILABLE_ICONS } from '@/lib/constants/default-categories'
-import { Category, CurrencyCode, GoalStatus, EnrichedSavingsGoal } from '@/types/database'
+import { Category, GoalStatus, EnrichedSavingsGoal } from '@/types/database'
+import { DEFAULT_CURRENCY, getCurrencyOptions } from '@/lib/constants/currencies'
 import { createSavingsGoal, updateSavingsGoal } from '@/actions/goals'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
@@ -35,27 +30,20 @@ interface GoalFormModalProps {
   onSuccess?: () => void
 }
 
-const CURRENCY_LIST = [
-  { code: 'IDR', name: 'Rupiah Indonesia' },
-  { code: 'USD', name: 'US Dollar' },
-  { code: 'SGD', name: 'Singapore Dollar' },
-]
-
-
-
 export function GoalFormModal({
   isOpen,
   onClose,
   editItem,
   onSuccess,
 }: GoalFormModalProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const handleClose = clearDraftOnClose('goal', onClose)
 
   const [name, setName] = useDraftState('goal', 'name', '')
   const [targetAmount, setTargetAmount] = useDraftState('goal', 'targetAmount', '')
   const [initialSaved, setInitialSaved] = useDraftState('goal', 'initialSaved', '')
-  const [currency, setCurrency] = useDraftState<CurrencyCode>('goal', 'currency', 'IDR')
+  const [currency, setCurrency] = useDraftState<string>('goal', 'currency', DEFAULT_CURRENCY)
+  const currencyOptions = getCurrencyOptions([currency, editItem?.currency])
   const [targetDate, setTargetDate] = useDraftState('goal', 'targetDate', format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
   const [icon, setIcon] = useDraftState('goal', 'icon', 'Target')
   const [status, setStatus] = useDraftState<GoalStatus>('goal', 'status', 'in_progress')
@@ -64,6 +52,7 @@ export function GoalFormModal({
 
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [confirmCurrencyChange, setConfirmCurrencyChange] = useState(false)
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -71,7 +60,7 @@ export function GoalFormModal({
         if (!hasFormDraft('goal', 'name')) setName(editItem.name)
         if (!hasFormDraft('goal', 'targetAmount')) setTargetAmount(String(editItem.target_amount))
         if (!hasFormDraft('goal', 'initialSaved')) setInitialSaved(String(editItem.current_amount))
-        if (!hasFormDraft('goal', 'currency')) setCurrency(editItem.currency)
+        if (!hasFormDraft('goal', 'currency')) setCurrency(editItem.currency || DEFAULT_CURRENCY)
         if (!hasFormDraft('goal', 'targetDate')) setTargetDate(editItem.target_date.split('T')[0])
         if (!hasFormDraft('goal', 'icon')) setIcon(editItem.icon || 'Target')
         if (!hasFormDraft('goal', 'status')) setStatus(editItem.status)
@@ -81,7 +70,7 @@ export function GoalFormModal({
         if (!hasFormDraft('goal', 'name')) setName('')
         if (!hasFormDraft('goal', 'targetAmount')) setTargetAmount('')
         if (!hasFormDraft('goal', 'initialSaved')) setInitialSaved('')
-        if (!hasFormDraft('goal', 'currency')) setCurrency('IDR')
+        if (!hasFormDraft('goal', 'currency')) setCurrency(DEFAULT_CURRENCY)
         if (!hasFormDraft('goal', 'targetDate')) setTargetDate(format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
         if (!hasFormDraft('goal', 'icon')) setIcon('Target')
         if (!hasFormDraft('goal', 'status')) setStatus('in_progress')
@@ -89,8 +78,12 @@ export function GoalFormModal({
         if (!hasFormDraft('goal', 'showMemo')) setShowMemo(false)
       }
       setErrorMsg(null)
+      setConfirmCurrencyChange(false)
     })
   }, [editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setStatus, setNotes, setShowMemo])
+
+  const originalCurrency = editItem?.currency || DEFAULT_CURRENCY
+  const isCurrencyChange = !!editItem && currency !== originalCurrency
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -107,6 +100,14 @@ export function GoalFormModal({
       setErrorMsg(t.goals.errorTargetAmount)
       return
     }
+    if (isCurrencyChange && !confirmCurrencyChange) {
+      setErrorMsg(
+        language === 'en'
+          ? 'Please confirm that you understand changing currency will NOT convert amounts.'
+          : 'Harap konfirmasi bahwa Anda memahami perubahan mata uang TIDAK akan mengonversi nominal.'
+      )
+      return
+    }
 
     setLoading(true)
     try {
@@ -119,6 +120,7 @@ export function GoalFormModal({
           icon,
           status,
           notes: showMemo && notes.trim() ? notes.trim() : null,
+          confirmCurrencyChange: isCurrencyChange ? confirmCurrencyChange : undefined,
         })
         if (res.error) {
           setErrorMsg(res.error)
@@ -232,18 +234,39 @@ export function GoalFormModal({
           <label className="text-xs font-semibold text-foreground">
             {t.common.currency}
           </label>
-          <Select value={currency} onValueChange={(val) => setCurrency(val as CurrencyCode)}>
-            <SelectTrigger className="w-full text-xs font-bold">
-              <SelectValue>{currency}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {CURRENCY_LIST.map((c) => (
-                <SelectItem key={c.code} value={c.code}>
-                  {c.code} - {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            value={currency}
+            onValueChange={(v) => {
+              setCurrency(v)
+              if (v === originalCurrency) setConfirmCurrencyChange(false)
+            }}
+            options={currencyOptions.map((c) => ({ value: c.code, label: c.label }))}
+            placeholder={t.common.currency}
+            searchPlaceholder={t.common.currency}
+            triggerClassName="w-full text-xs font-bold h-9"
+          />
+          {isCurrencyChange && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 flex flex-col gap-2">
+              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                {language === 'en'
+                  ? 'Changing currency will NOT convert amounts. The numeric value stays the same. Confirm you understand.'
+                  : 'Mengubah mata uang TIDAK akan mengonversi nominal. Nilai angka tetap sama. Konfirmasi bahwa Anda memahami.'}
+              </p>
+              <label className="flex items-start gap-2 text-[11px] text-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confirmCurrencyChange}
+                  onChange={(e) => setConfirmCurrencyChange(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  {language === 'en'
+                    ? 'I understand this currency change does not convert amounts.'
+                    : 'Saya paham perubahan mata uang ini tidak mengonversi nominal.'}
+                </span>
+              </label>
+            </div>
+          )}
         </div>
 
         {/* Initial Saved Amount (Only for new goals) */}
@@ -291,7 +314,7 @@ export function GoalFormModal({
                 className={cn(
                   'p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring',
                   icon === ic
-                    ? 'gloss-strong border-primary/40'
+                    ? 'gloss-strong border-primary/30'
                     : 'glass-soft text-foreground'
                 )}
               >

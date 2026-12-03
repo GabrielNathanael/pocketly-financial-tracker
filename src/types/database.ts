@@ -12,7 +12,15 @@ export type AccountType =
   | "ewallet"
   | "credit_card"
   | "investment";
-export type CurrencyCode = "IDR" | "USD" | "SGD";
+export type KnownCurrencyCode = "IDR" | "USD" | "SGD";
+/** Extensible ISO 4217-style currency code for forward-compatible fields. */
+export type IsoCurrencyCode = KnownCurrencyCode | (string & {});
+/**
+ * Backward-compatible currency type name used across DB/domain types.
+ * Widened to IsoCurrencyCode so DB-facing fields can carry any valid ISO code
+ * while preserving KnownCurrencyCode autocomplete for common currencies.
+ */
+export type CurrencyCode = IsoCurrencyCode;
 export type TransactionType = "income" | "expense";
 export type DebtType = "debt" | "receivable";
 export type DebtStatus = "active" | "paid";
@@ -181,6 +189,14 @@ export interface Database {
           description: string | null;
           transfer_date: string;
           created_at: string;
+          /** Planned multi-currency ledger metadata (migration 032+). */
+          fee_currency?: IsoCurrencyCode | null;
+          exchange_rate_as_of?: string | null;
+          exchange_rate_source?: string | null;
+          amount_base?: number | null;
+          net_amount_base?: number | null;
+          fee_amount_base?: number | null;
+          updated_at?: string | null;
         };
         Insert: {
           id?: string;
@@ -197,6 +213,13 @@ export interface Database {
           description?: string | null;
           transfer_date?: string;
           created_at?: string;
+          fee_currency?: IsoCurrencyCode | null;
+          exchange_rate_as_of?: string | null;
+          exchange_rate_source?: string | null;
+          amount_base?: number | null;
+          net_amount_base?: number | null;
+          fee_amount_base?: number | null;
+          updated_at?: string | null;
         };
         Update: {
           id?: string;
@@ -213,6 +236,13 @@ export interface Database {
           description?: string | null;
           transfer_date?: string;
           created_at?: string;
+          fee_currency?: IsoCurrencyCode | null;
+          exchange_rate_as_of?: string | null;
+          exchange_rate_source?: string | null;
+          amount_base?: number | null;
+          net_amount_base?: number | null;
+          fee_amount_base?: number | null;
+          updated_at?: string | null;
         };
       };
       budgets: {
@@ -296,6 +326,8 @@ export interface Database {
           payment_date: string;
           linked_transaction_id: string | null;
           created_at: string;
+          /** Planned multi-currency support for debt payments. */
+          currency?: IsoCurrencyCode | null;
         };
         Insert: {
           id?: string;
@@ -304,6 +336,7 @@ export interface Database {
           payment_date?: string;
           linked_transaction_id?: string | null;
           created_at?: string;
+          currency?: IsoCurrencyCode | null;
         };
         Update: {
           id?: string;
@@ -312,6 +345,7 @@ export interface Database {
           payment_date?: string;
           linked_transaction_id?: string | null;
           created_at?: string;
+          currency?: IsoCurrencyCode | null;
         };
       };
       audit_logs: {
@@ -355,6 +389,9 @@ export interface Database {
           target_currency: string;
           rate: number;
           fetched_at: string;
+          /** Optional metadata for planned multi-source forex snapshots. */
+          source?: string | null;
+          as_of?: string | null;
         };
         Insert: {
           id?: string;
@@ -362,6 +399,8 @@ export interface Database {
           target_currency: string;
           rate: number;
           fetched_at?: string;
+          source?: string | null;
+          as_of?: string | null;
         };
         Update: {
           id?: string;
@@ -369,6 +408,8 @@ export interface Database {
           target_currency?: string;
           rate?: number;
           fetched_at?: string;
+          source?: string | null;
+          as_of?: string | null;
         };
       };
       recurring_transactions: {
@@ -917,6 +958,96 @@ export interface Database {
           updated_at?: string;
         };
       };
+      net_worth_snapshots: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          snapshot_date: string;
+          total_assets_idr: number;
+          total_liabilities_idr: number;
+          net_worth_idr: number;
+          breakdown: Json;
+          rates: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          snapshot_date: string;
+          total_assets_idr?: number;
+          total_liabilities_idr?: number;
+          net_worth_idr?: number;
+          breakdown?: Json;
+          rates?: Json;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          snapshot_date?: string;
+          total_assets_idr?: number;
+          total_liabilities_idr?: number;
+          net_worth_idr?: number;
+          breakdown?: Json;
+          rates?: Json;
+          created_at?: string;
+        };
+      };
+      asset_prices: {
+        Relationships: [];
+        Row: {
+          id: string;
+          kind: "stock" | "crypto" | "etf";
+          symbol: string;
+          price: number;
+          currency: string;
+          source: string;
+          fetched_at: string;
+        };
+        Insert: {
+          id?: string;
+          kind: "stock" | "crypto" | "etf";
+          symbol: string;
+          price: number;
+          currency?: string;
+          source?: string;
+          fetched_at?: string;
+        };
+        Update: {
+          id?: string;
+          kind?: "stock" | "crypto" | "etf";
+          symbol?: string;
+          price?: number;
+          currency?: string;
+          source?: string;
+          fetched_at?: string;
+        };
+      };
+      user_settings: {
+        Relationships: [];
+        Row: {
+          user_id: string;
+          timezone: string;
+          preferred_display_currency: IsoCurrencyCode;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          timezone?: string;
+          preferred_display_currency?: IsoCurrencyCode;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          timezone?: string;
+          preferred_display_currency?: IsoCurrencyCode;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -976,6 +1107,9 @@ export type EtfTrade = {
 };
 export type PinnedTemplateDB = Tables<"pinned_templates">;
 export type TagRule = Tables<"tag_rules">;
+export type NetWorthSnapshot = Tables<"net_worth_snapshots">;
+export type AssetPrice = Tables<"asset_prices">;
+export type UserSettings = Tables<"user_settings">;
 
 // Joined / enriched view types
 export interface EnrichedTransaction extends Transaction {

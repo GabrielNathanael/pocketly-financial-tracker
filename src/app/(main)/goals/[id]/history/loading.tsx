@@ -30,11 +30,11 @@ export default function GoalHistoryLoading() {
           {[1, 2, 3, 4, 5].map((i) => (
             <div
               key={i}
-              className="p-3 rounded-xl glass flex items-center gap-3 shadow-2xs"
+              className="p-3 rounded-xl glass flex items-center gap-3"
             >
               <Skeleton className="w-7 h-7 rounded-lg shrink-0 glass-strong" />
               <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                   <Skeleton className="h-3 w-40 rounded-md glass-strong" />
                   <Skeleton className="h-3 w-20 rounded-md shrink-0 glass-strong" />
                 </div>

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { EnrichedBudget, Category } from "@/types/database";
 import { budgetSchema } from "@/lib/validations/budget";
-import { CurrencyCode } from "@/lib/constants/currencies";
+import { DEFAULT_CURRENCY, normalizeCurrencyCode, normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import { getCanonicalCategoryName } from "@/lib/utils/category-i18n";
 import {
   getLocalDateRangeBoundsUTC,
@@ -74,7 +74,7 @@ export async function getBudgetsWithActuals(
   const latestPriorMap = new Map<string, (typeof priorBudgets extends Array<infer T> | null ? T : never)>();
   if (priorBudgets) {
     for (const pb of priorBudgets) {
-      const cur: CurrencyCode = (pb.currency as CurrencyCode) || "IDR";
+      const cur = normalizeCurrencyCode(pb.currency);
       const key = `${pb.category_id}:${cur}`;
       if (!latestPriorMap.has(key)) {
         latestPriorMap.set(key, pb);
@@ -99,7 +99,7 @@ export async function getBudgetsWithActuals(
   const actualSpentMap = new Map<string, number>();
   if (txs) {
     for (const t of txs) {
-      const cur: CurrencyCode = (t.currency as CurrencyCode) || "IDR";
+      const cur = normalizeCurrencyCode(t.currency);
       const key = `${t.category_id}:${cur}`;
       const current = actualSpentMap.get(key) || 0;
       actualSpentMap.set(key, current + Number(t.amount));
@@ -115,7 +115,7 @@ export async function getBudgetsWithActuals(
       const cat = catMap.get(b.category_id);
       if (!cat) continue;
 
-      const cur: CurrencyCode = (b.currency as CurrencyCode) || "IDR";
+      const cur = normalizeCurrencyCode(b.currency);
       const key = `${b.category_id}:${cur}`;
       processedKeys.add(key);
 
@@ -139,7 +139,7 @@ export async function getBudgetsWithActuals(
       const cat = catMap.get(prior.category_id);
       if (!cat) continue;
 
-      const cur: CurrencyCode = prior.currency || "IDR";
+      const cur = normalizeCurrencyCode(prior.currency);
       processedKeys.add(key);
 
       result.push({
@@ -164,7 +164,7 @@ export async function getBudgetsWithActuals(
     for (const [key, spent] of actualSpentMap.entries()) {
       if (key.startsWith(`${cat.id}:`)) {
         if (!processedKeys.has(key)) {
-          const cur = key.split(":")[1] as CurrencyCode;
+          const cur = normalizeCurrencyCode(key.split(":")[1]);
           processedKeys.add(key);
           result.push({
             id: `virtual-${cat.id}-${cur}`,
@@ -195,13 +195,27 @@ export async function getBudgetsWithActuals(
   });
 }
 
+function mapBudgetCurrencyError(message: string) {
+  if (/currencies|currency/i.test(message) && /foreign key|violat/i.test(message)) {
+    return "Currency is not supported. Please choose a valid currency.";
+  }
+  return message;
+}
+
 export async function setBudget(input: {
   categoryId: string;
   amount: number;
-  currency?: CurrencyCode;
+  currency?: string;
   periodStartDate: string;
+  budgetId?: string;
+  confirmCurrencyChange?: boolean;
 }) {
-  const cur: CurrencyCode = input.currency || "IDR";
+  const cur = input.currency
+    ? normalizeCurrencyCodeStrict(input.currency)
+    : DEFAULT_CURRENCY;
+  if (input.currency && !cur) {
+    return { error: "Invalid currency code." };
+  }
   const validation = budgetSchema.safeParse({ ...input, currency: cur });
   if (!validation.success) {
     const firstIssue = validation.error.issues[0];
@@ -217,15 +231,88 @@ export async function setBudget(input: {
     return { error: "Unauthorized" };
   }
 
+  const parsed = validation.data;
+  const normalizedCurrency = normalizeCurrencyCode(parsed.currency);
+
+  // Existing persisted budget update: allow currency change only with explicit confirmation.
+  // Do NOT rescale amounts; numeric value stays the same and audit trigger captures old/new.
+  if (input.budgetId && !input.budgetId.startsWith("virtual-") && !input.budgetId.startsWith("carried-")) {
+    const { data: existingBudget, error: existingError } = await supabase
+      .from("budgets")
+      .select("id, currency, category_id, period_start_date")
+      .eq("id", input.budgetId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (existingError) {
+      return { error: existingError.message };
+    }
+
+    if (existingBudget) {
+      const existingCurrency = normalizeCurrencyCode(existingBudget.currency);
+      const isCurrencyChange = existingCurrency !== normalizedCurrency;
+
+      if (isCurrencyChange && input.confirmCurrencyChange !== true) {
+        return {
+          error:
+            "Currency change requires explicit confirmation. Changing currency will NOT convert amounts; the numeric value stays the same.",
+        };
+      }
+
+      if (isCurrencyChange) {
+        const { data: conflict, error: conflictError } = await supabase
+          .from("budgets")
+          .select("id")
+          .eq("user_id", user.id)
+          .eq("category_id", parsed.categoryId)
+          .eq("currency", normalizedCurrency)
+          .eq("period_start_date", parsed.periodStartDate)
+          .neq("id", input.budgetId)
+          .maybeSingle();
+
+        if (conflictError) {
+          return { error: conflictError.message };
+        }
+        if (conflict) {
+          return {
+            error:
+              "A budget already exists for this category, period, and currency. Choose a different currency or edit the existing budget.",
+          };
+        }
+      }
+
+      const { data, error } = await supabase
+        .from("budgets")
+        .update({
+          category_id: parsed.categoryId,
+          amount: parsed.amount,
+          currency: normalizedCurrency,
+          period_start_date: parsed.periodStartDate,
+        })
+        .eq("id", input.budgetId)
+        .eq("user_id", user.id)
+        .select()
+        .single();
+
+      if (error) {
+        return { error: mapBudgetCurrencyError(error.message) };
+      }
+
+      revalidatePath("/budget");
+      revalidatePath("/");
+      return { data };
+    }
+  }
+
   const { data, error } = await supabase
     .from("budgets")
     .upsert(
       {
         user_id: user.id,
-        category_id: input.categoryId,
-        amount: input.amount,
-        currency: cur,
-        period_start_date: input.periodStartDate,
+        category_id: parsed.categoryId,
+        amount: parsed.amount,
+        currency: normalizedCurrency,
+        period_start_date: parsed.periodStartDate,
       },
       { onConflict: "user_id, category_id, currency, period_start_date" },
     )
@@ -233,7 +320,7 @@ export async function setBudget(input: {
     .single();
 
   if (error) {
-    return { error: error.message };
+    return { error: mapBudgetCurrencyError(error.message) };
   }
 
   revalidatePath("/budget");
@@ -275,12 +362,12 @@ export interface CategoryHistoryItem {
   periodLabel: string;
   budgetAmount: number;
   actualSpent: number;
-  currency: CurrencyCode;
+  currency: string;
 }
 
 export async function getCategoryBudgetHistory(
   categoryId: string,
-  currency: CurrencyCode = "IDR",
+  currency: string = DEFAULT_CURRENCY,
   monthsCount: number = 6,
 ): Promise<CategoryHistoryItem[]> {
   const supabase = await createServerSupabaseClient();
@@ -290,6 +377,7 @@ export async function getCategoryBudgetHistory(
 
   if (!user) return [];
 
+  const normalizedCurrency = normalizeCurrencyCode(currency);
   const history: CategoryHistoryItem[] = [];
   const { getPreviousMonths } = await import("@/lib/utils/date");
   const timeZone = await getUserTimeZone();
@@ -301,7 +389,7 @@ export async function getCategoryBudgetHistory(
       .from("budgets")
       .select("amount")
       .eq("category_id", categoryId)
-      .eq("currency", currency)
+      .eq("currency", normalizedCurrency)
       .eq("period_start_date", m.periodStart)
       .maybeSingle();
 
@@ -311,7 +399,7 @@ export async function getCategoryBudgetHistory(
         .from("budgets")
         .select("amount")
         .eq("category_id", categoryId)
-        .eq("currency", currency)
+        .eq("currency", normalizedCurrency)
         .lt("period_start_date", m.periodStart)
         .gt("amount", 0)
         .order("period_start_date", { ascending: false })
@@ -330,7 +418,7 @@ export async function getCategoryBudgetHistory(
       .from("transactions")
       .select("amount")
       .eq("category_id", categoryId)
-      .eq("currency", currency)
+      .eq("currency", normalizedCurrency)
       .eq("type", "expense")
       .gte("transaction_date", startDate)
       .lt("transaction_date", endDate);
@@ -345,7 +433,7 @@ export async function getCategoryBudgetHistory(
       periodLabel: m.label,
       budgetAmount: budget ? Number(budget.amount) : 0,
       actualSpent: spent,
-      currency,
+      currency: normalizedCurrency,
     });
   }
 

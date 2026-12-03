@@ -10,9 +10,9 @@ export default function TransactionAuditLogLoading() {
       </div>
 
       {/* Title & Subtitle Skeleton */}
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-0.5">
         <Skeleton className="h-6 w-44 rounded-md" />
-        <Skeleton className="h-3.5 w-72 rounded-md" />
+        <Skeleton className="h-3.5 w-72 max-w-full rounded-md" />
       </div>
 
       {/* Log Entry Cards Skeleton */}
@@ -23,12 +23,12 @@ export default function TransactionAuditLogLoading() {
             className="p-4 rounded-xl glass flex flex-col gap-2.5"
           >
             {/* Badge + Title row */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Skeleton className="h-5 w-16 rounded-md glass-strong" />
                 <Skeleton className="h-4 w-28 rounded-md glass-strong" />
               </div>
-              <Skeleton className="h-3.5 w-32 rounded-md glass-strong" />
+              <Skeleton className="h-3.5 w-32 rounded-md glass-strong shrink-0" />
             </div>
 
             {/* Summary text */}
@@ -37,18 +37,18 @@ export default function TransactionAuditLogLoading() {
 
             {/* Changes diff block */}
             {i === 1 && (
-              <div className="p-2.5 rounded-lg glass-soft flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Skeleton className="h-3 w-16 rounded glass" />
-                  <div className="flex items-center gap-2">
+              <div className="p-2.5 rounded-lg glass-soft flex flex-col gap-1">
+                <div className="flex items-start justify-between gap-2">
+                  <Skeleton className="h-3 w-16 rounded glass shrink-0" />
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                     <Skeleton className="h-3 w-16 rounded glass" />
                     <Skeleton className="h-3 w-3 rounded glass" />
                     <Skeleton className="h-3 w-20 rounded glass" />
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <Skeleton className="h-3 w-12 rounded glass" />
-                  <div className="flex items-center gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <Skeleton className="h-3 w-12 rounded glass shrink-0" />
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                     <Skeleton className="h-3 w-14 rounded glass" />
                     <Skeleton className="h-3 w-3 rounded glass" />
                     <Skeleton className="h-3 w-14 rounded glass" />

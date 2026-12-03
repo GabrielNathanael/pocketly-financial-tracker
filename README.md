@@ -73,7 +73,7 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 | **Language** | TypeScript 5 (strict) |
 | **Backend** | Supabase (PostgreSQL, Auth, RLS, triggers/functions, Storage) |
 | **Validation** | Zod 4 |
-| **OCR / AI** | Gemini Vision-based scan flows (`src/lib/ocr/*`, scan actions), Tesseract.js dependency available |
+| **OCR / AI** | Gemini Vision scan flows (`src/lib/ocr/*`, scan actions), no Tesseract fallback; scan failures show retry-later error |
 | **Exports / docs** | jsPDF, jspdf-autotable, html2canvas, JSZip, CSV export |
 | **Utilities** | date-fns, DiceBear avatars, Vercel Analytics |
 

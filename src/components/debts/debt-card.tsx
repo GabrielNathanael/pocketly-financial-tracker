@@ -3,19 +3,25 @@
 import React from 'react'
 import Link from 'next/link'
 import { EnrichedDebtWithPayments } from '@/actions/debts'
-import { formatCurrency } from '@/lib/utils/currency'
+import { type ForexRatesMap } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 import { Badge } from '@/components/ui/badge'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
+import { MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { ArrowDownRight, ArrowUpRight, ChevronRight, Calendar } from 'lucide-react'
 
 interface DebtCardProps {
   debt: EnrichedDebtWithPayments
+  rates?: ForexRatesMap | null
+  displayCurrency?: string
   onRecordPaymentClick?: () => void
 }
 
-export function DebtCard({ debt, onRecordPaymentClick }: DebtCardProps) {
+export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, onRecordPaymentClick }: DebtCardProps) {
   const { t } = useLanguage()
+  const preferred = usePreferredCurrency()
+  const displayCurrency = displayCurrencyProp || preferred
   const isDebt = debt.type === 'debt'
   const isPaid = debt.status === 'paid' || Number(debt.remaining_amount) <= 0
   const progress =
@@ -27,11 +33,13 @@ export function DebtCard({ debt, onRecordPaymentClick }: DebtCardProps) {
     <div className="p-4 rounded-xl glass flex flex-col gap-3 transition-all hover:ring-1 hover:ring-border-strong">
       <div className="flex items-center justify-between">
         <Link href={`/debts/${debt.id}`} className="flex items-center gap-2.5 min-w-0 group cursor-pointer">
-          <div className="w-8 h-8 rounded-lg glass-soft text-foreground flex items-center justify-center shrink-0">
+          <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 glass-soft ${
+            isDebt ? 'text-destructive' : 'text-success'
+          }`}>
             {isDebt ? (
-              <ArrowDownRight className="w-4 h-4 text-destructive" />
+              <ArrowDownRight className="w-4 h-4" />
             ) : (
-              <ArrowUpRight className="w-4 h-4 text-success" />
+              <ArrowUpRight className="w-4 h-4" />
             )}
           </div>
 
@@ -53,7 +61,7 @@ export function DebtCard({ debt, onRecordPaymentClick }: DebtCardProps) {
           </div>
         </Link>
 
-        <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'info'}>
+        <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'success'}>
           {isPaid ? t.debts.paidStatus : t.debts.activeStatus}
         </Badge>
       </div>
@@ -62,30 +70,36 @@ export function DebtCard({ debt, onRecordPaymentClick }: DebtCardProps) {
       <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden">
         <div
           className={`h-full transition-all duration-300 ${
-            isPaid ? 'bg-success' : isDebt ? 'bg-destructive' : 'bg-info'
+            isPaid ? 'bg-success' : isDebt ? 'bg-destructive' : 'bg-success'
           }`}
           style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
         />
       </div>
 
       {/* Details */}
-      <div className="flex items-center justify-between text-xs pt-0.5 font-mono tnum">
-        <div>
-          <span className="text-foreground-secondary text-[10px] font-sans uppercase tracking-wider block">{t.debts.remainingTagihan}</span>
-          <span
-            className={`font-bold ${
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between text-xs pt-0.5 font-mono tnum">
+        <div className="min-w-0">
+          <span className="text-foreground-secondary text-[10px] font-sans uppercase tracking-wider block truncate">{t.debts.remainingTagihan}</span>
+          <MoneyWithConversion
+            amount={debt.remaining_amount}
+            currency={debt.currency}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            amountClassName={`font-bold break-words [overflow-wrap:anywhere] ${
               isPaid ? 'text-foreground-secondary' : isDebt ? 'text-destructive' : 'text-success'
             }`}
-          >
-            {formatCurrency(debt.remaining_amount, debt.currency)}
-          </span>
+            approxClassName="block text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+            className="min-w-0"
+          />
         </div>
 
-        <div className="text-right">
-          <span className="text-foreground-secondary text-[10px] font-sans uppercase tracking-wider block">{t.debts.principalLabel}</span>
-          <span className="font-semibold text-foreground-secondary">
-            {formatCurrency(debt.initial_amount, debt.currency)}
-          </span>
+        <div className="min-w-0 sm:text-right">
+          <span className="text-foreground-secondary text-[10px] font-sans uppercase tracking-wider block truncate">{t.debts.principalLabel}</span>
+          <MoneyValue
+            amount={debt.initial_amount}
+            currency={debt.currency}
+            className="font-semibold text-foreground-secondary break-words [overflow-wrap:anywhere]"
+          />
         </div>
       </div>
 

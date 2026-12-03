@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { EnrichedDebtWithPayments } from '@/actions/debts'
 import { Account } from '@/types/database'
-import { formatCurrency } from '@/lib/utils/currency'
+import { type ForexRatesMap } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,8 @@ import { clearDraftOnClose } from '@/lib/storage/form-draft'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { deleteDebt } from '@/actions/debts'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
+import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { toast } from 'sonner'
 import {
   ArrowLeft,
@@ -32,11 +34,14 @@ import {
 interface DebtDetailViewProps {
   debt: EnrichedDebtWithPayments
   accounts: Account[]
+  rates?: ForexRatesMap
+  ratesAsOf?: string | null
 }
 
-export function DebtDetailView({ debt, accounts }: DebtDetailViewProps) {
+export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailViewProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
+  const displayCurrency = usePreferredCurrency()
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isPaymentOpen, setIsPaymentOpen] = useState(false)
   const [showDeleteDebtConfirm, setShowDeleteDebtConfirm] = useState(false)
@@ -44,13 +49,18 @@ export function DebtDetailView({ debt, accounts }: DebtDetailViewProps) {
   const [isDeletingDebt, setIsDeletingDebt] = useState(false)
 
   const isDebt = debt.type === 'debt'
-  const isPaid = debt.status === 'paid' || Number(debt.remaining_amount) <= 0
+  const rawInitial = Number(debt.initial_amount)
+  const rawRemaining = Number(debt.remaining_amount)
+  const hasValidAmounts = Number.isFinite(rawInitial) && Number.isFinite(rawRemaining)
+  const initialAmount = hasValidAmounts ? rawInitial : 0
+  const remainingAmount = hasValidAmounts ? rawRemaining : 0
+  const isPaid = debt.status === 'paid' || (hasValidAmounts && rawRemaining <= 0)
+  const totalPaid = hasValidAmounts ? Math.min(initialAmount, Math.max(0, initialAmount - remainingAmount)) : 0
   const progress =
-    Number(debt.initial_amount) > 0
-      ? ((Number(debt.initial_amount) - Number(debt.remaining_amount)) / Number(debt.initial_amount)) * 100
-      : 100
-
-  const totalPaid = Number(debt.initial_amount) - Number(debt.remaining_amount)
+    hasValidAmounts && initialAmount > 0
+      ? (totalPaid / initialAmount) * 100
+      : (isPaid ? 100 : 0)
+  const showConverted = debt.currency !== displayCurrency
 
   const handleDeleteDebt = async () => {
     setIsDeletingDebt(true)
@@ -91,17 +101,22 @@ export function DebtDetailView({ debt, accounts }: DebtDetailViewProps) {
           <History className="w-4 h-4" />
         </Link>
       </div>
+      {ratesAsOf && showConverted && (
+        <FxAsOfNote asOf={ratesAsOf} className="-mt-2 block" />
+      )}
 
       {/* Main Debt Overview Card */}
       <div className="p-4 sm:p-6 rounded-2xl glass-strong flex flex-col gap-4 sm:gap-5">
         {/* Header with Type & Status */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl glass-soft text-foreground flex items-center justify-center shrink-0">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 glass-soft ${
+              isDebt ? 'text-destructive' : 'text-success'
+            }`}>
               {isDebt ? (
-                <ArrowDownRight className="w-5 h-5 text-destructive" />
+                <ArrowDownRight className="w-5 h-5" />
               ) : (
-                <ArrowUpRight className="w-5 h-5 text-success" />
+                <ArrowUpRight className="w-5 h-5" />
               )}
             </div>
             <div className="flex flex-col min-w-0">
@@ -114,7 +129,7 @@ export function DebtDetailView({ debt, accounts }: DebtDetailViewProps) {
             </div>
           </div>
 
-          <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'info'} className="shrink-0">
+          <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'success'} className="shrink-0">
             {isPaid ? t.debts.paidStatus : t.debts.activeStatus}
           </Badge>
         </div>
@@ -124,15 +139,22 @@ export function DebtDetailView({ debt, accounts }: DebtDetailViewProps) {
           <div className="w-full bg-surface-muted h-2 rounded-full overflow-hidden">
             <div
               className={`h-full transition-all duration-300 ${
-                isPaid ? 'bg-success' : isDebt ? 'bg-destructive' : 'bg-info'
+                isPaid ? 'bg-success' : isDebt ? 'bg-destructive' : 'bg-success'
               }`}
               style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
             />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-mono text-foreground-secondary">
-            <span>{progress.toFixed(0)}% {t.debts.settledPct} ({formatCurrency(totalPaid, debt.currency)})</span>
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-[11px] font-mono text-foreground-secondary">
+            <div className="flex flex-col min-w-0">
+              <span>{progress.toFixed(0)}% {t.debts.settledPct}</span>
+              <MoneyValue
+                amount={totalPaid}
+                currency={debt.currency}
+                className="break-words [overflow-wrap:anywhere]"
+              />
+            </div>
             {debt.due_date && (
-              <span className="flex items-center gap-1">
+              <span className="flex items-center gap-1 shrink-0">
                 <Calendar className="w-3 h-3" /> {t.debts.dueOn} {formatDate(debt.due_date, 'd MMM yyyy', language)}
               </span>
             )}
@@ -145,22 +167,28 @@ export function DebtDetailView({ debt, accounts }: DebtDetailViewProps) {
             <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">
               {t.debts.remainingTagihan}
             </span>
-            <span
-              className={`text-sm sm:text-base font-bold tracking-tight ${
+            <MoneyWithConversion
+              amount={debt.remaining_amount}
+              currency={debt.currency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              amountClassName={`text-sm sm:text-base font-bold tracking-tight ${
                 isPaid ? 'text-foreground-secondary' : isDebt ? 'text-destructive' : 'text-success'
               }`}
-            >
-              {formatCurrency(debt.remaining_amount, debt.currency)}
-            </span>
+              approxClassName="block text-[10px] font-mono text-foreground-secondary"
+              className="min-w-0"
+            />
           </div>
 
           <div className="p-3 sm:p-3.5 rounded-xl glass">
             <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block">
               {t.debts.principalLabel}
             </span>
-            <span className="text-sm sm:text-base font-bold text-foreground tracking-tight">
-              {formatCurrency(debt.initial_amount, debt.currency)}
-            </span>
+            <MoneyValue
+              amount={debt.initial_amount}
+              currency={debt.currency}
+              className="text-sm sm:text-base font-bold text-foreground tracking-tight"
+            />
           </div>
         </div>
 

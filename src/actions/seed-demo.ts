@@ -582,7 +582,9 @@ export async function seedDemoData(): Promise<ActionResult> {
       { user_id: user.id, category_id: getCat("Tagihan & Utilitas"), amount: 1000000, period_start_date: currentPeriodStr },
       { user_id: user.id, category_id: getCat("Langganan & Digital"), amount: 500000, period_start_date: currentPeriodStr },
     ];
-    await supabase.from("budgets").upsert(demoBudgets, { onConflict: "user_id,category_id,period_start_date" });
+    await supabase.from("budgets").upsert(demoBudgets, {
+      onConflict: "user_id,category_id,currency,period_start_date",
+    });
 
     const demoDebts: Database["public"]["Tables"]["debts"]["Insert"][] = [
       {
@@ -667,22 +669,22 @@ export async function seedDemoData(): Promise<ActionResult> {
     const demoGoals: Database["public"]["Tables"]["savings_goals"]["Insert"][] = [
       {
         user_id: user.id, name: "Dana Darurat 6 Bulan", target_amount: 30000000, current_amount: 18500000, currency: "IDR",
-        target_date: futureDate(120), category_id: null, icon: "ShieldCheck", color: "#0D9488", status: "in_progress",
+        target_date: futureDate(120), category_id: null, icon: "ShieldCheck", status: "in_progress",
         notes: "Target cadangan biaya hidup 6 bulan ke depan",
       },
       {
         user_id: user.id, name: "MacBook Pro M3 Max Workstation", target_amount: 36000000, current_amount: 24000000, currency: "IDR",
-        target_date: futureDate(45), category_id: null, icon: "Laptop", color: "#3B82F6", status: "in_progress",
+        target_date: futureDate(45), category_id: null, icon: "Laptop", status: "in_progress",
         notes: "Upgrade perangkat kerja untuk editing video & software development",
       },
       {
         user_id: user.id, name: "Liburan Musim Semi Jepang", target_amount: 22000000, current_amount: 22000000, currency: "IDR",
-        target_date: futureDate(15), category_id: null, icon: "Plane", color: "#E11D48", status: "completed",
+        target_date: futureDate(15), category_id: null, icon: "Plane", status: "completed",
         notes: "Tabungan tiket & akomodasi liburan Tokyo-Kyoto",
       },
       {
         user_id: user.id, name: "Upgrade Kamera Sony A7 IV", target_amount: 28000000, current_amount: 7000000, currency: "IDR",
-        target_date: futureDate(210), category_id: null, icon: "Camera", color: "#F59E0B", status: "paused",
+        target_date: futureDate(210), category_id: null, icon: "Camera", status: "paused",
         notes: "Ditunda sementara menunggu proyek baru",
       },
     ];

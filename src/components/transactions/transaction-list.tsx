@@ -1,25 +1,24 @@
 "use client";
 
 import React, { useState } from "react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { EnrichedTransaction } from "@/types/database";
 import { TransactionCard } from "@/components/transactions/transaction-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { formatLedgerDateHeader, getLocalDateString } from "@/lib/utils/date";
-import {
-  formatCurrency,
-  convertAmount,
-  type ForexRatesMap,
-} from "@/lib/utils/currency";
-import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
+import { type ForexRatesMap } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useUndo } from "@/lib/context/undo-context";
-import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 
 interface TransactionListProps {
   transactions: EnrichedTransaction[];
   onAddClick?: () => void;
+  /** @deprecated Historical aggregates show per-currency native totals; kept for backward compat. */
   exchangeRates?: ForexRatesMap;
+  /** @deprecated Historical aggregates show per-currency native totals; kept for backward compat. */
+  ratesAsOf?: string | null;
   bulkMode?: boolean;
   selectedIds?: string[];
   onToggleSelect?: (id: string) => void;
@@ -30,15 +29,14 @@ const BATCH_SIZE = 50;
 export function TransactionList({
   transactions,
   onAddClick,
-  exchangeRates,
+  exchangeRates: _exchangeRates,
+  ratesAsOf: _ratesAsOf,
   bulkMode = false,
   selectedIds = [],
   onToggleSelect,
 }: TransactionListProps) {
   const { t, language } = useLanguage();
   const { isPendingDelete } = useUndo();
-  const displayCurrency = usePreferredCurrency();
-  const isPrivate = usePrivacyMode();
   const [displayLimit, setDisplayLimit] = useState(BATCH_SIZE);
 
   const visibleTransactions = transactions.filter(
@@ -77,27 +75,62 @@ export function TransactionList({
     <div className="flex flex-col gap-4">
       {sortedDates.map((dateKey) => {
         const dayTxs = groups.get(dateKey) || [];
-        const dayNet = dayTxs.reduce((sum, t) => {
-          const amtConverted = convertAmount(
-            Number(t.amount),
-            t.currency,
-            displayCurrency,
-            exchangeRates,
-          );
-          return sum + (t.type === "income" ? amtConverted : -amtConverted);
-        }, 0);
-        const formattedDayNet = `${dayNet >= 0 ? "+" : ""}${formatCurrency(dayNet, displayCurrency)}`;
+        const dayNetsByCurrency = dayTxs.reduce<Record<string, number>>((acc, tx) => {
+          const currency = tx.currency;
+          const amount = Number(tx.amount) || 0;
+          const signed = tx.type === "income" ? amount : -amount;
+          acc[currency] = (acc[currency] ?? 0) + signed;
+          return acc;
+        }, {});
+        const dayNetEntries = Object.entries(dayNetsByCurrency).sort(([a], [b]) =>
+          a.localeCompare(b),
+        );
 
         return (
           <div key={dateKey} className="flex flex-col gap-1.5">
             {/* Day Header Row with clean non-repetitive date */}
-            <div className="flex items-center justify-between px-1 text-xs">
-              <span className="font-bold text-foreground-secondary uppercase tracking-wider text-[10px]">
+            <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5 px-1 text-xs">
+              <span className="min-w-0 truncate text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {formatLedgerDateHeader(dateKey, language)}
               </span>
-              <span className="font-mono font-bold text-foreground-secondary tnum">
-                {maskCurrency(formattedDayNet, isPrivate)}
-              </span>
+              <div className="flex flex-wrap justify-end gap-x-2 gap-y-0.5 text-right font-mono font-bold text-foreground-secondary tnum">
+                {dayNetEntries.slice(0, 2).map(([currency, net]) => (
+                  <MoneyValue
+                    key={currency}
+                    amount={net}
+                    currency={currency}
+                    showSign
+                    className="whitespace-nowrap"
+                  />
+                ))}
+                {dayNetEntries.length > 2 && (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary hover:text-foreground glass-soft border border-border/60"
+                      >
+                        +{dayNetEntries.length - 2}
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-auto min-w-[180px] max-w-[min(320px,calc(100vw-2rem))] p-2">
+                      <div className="flex flex-col gap-1">
+                        {dayNetEntries.map(([currency, net]) => (
+                          <div key={currency} className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 text-xs">
+                            <span className="font-semibold text-foreground-secondary">{currency}</span>
+                            <MoneyValue
+                              amount={net}
+                              currency={currency}
+                              showSign
+                              className="font-bold text-foreground whitespace-nowrap"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </div>
             </div>
 
             {/* Day Transactions */}
@@ -118,7 +151,7 @@ export function TransactionList({
 
       {/* Pagination Load More Controls */}
       {hasMore && (
-        <div className="glass pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl text-xs">
+        <div className="glass flex flex-col items-center justify-between gap-3 rounded-xl p-3.5 text-xs sm:flex-row">
           <span className="text-foreground-secondary font-medium text-center sm:text-left">
             {t.common.showing}{" "}
             <span className="font-bold text-foreground">

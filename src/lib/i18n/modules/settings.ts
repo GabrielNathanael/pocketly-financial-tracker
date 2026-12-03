@@ -1,4 +1,4 @@
-// settings translations — split from translations.ts (refactor per module)
+﻿// settings translations â€” split from translations.ts (refactor per module)
 export const settings = {
   id: {
       title: "Pengaturan Sistem",
@@ -13,15 +13,22 @@ export const settings = {
       primaryCurrencyTitle: "Mata Uang Utama Tampilan",
       primaryCurrencyDesc:
         "Mata uang acuan untuk total saldo dashboard & ringkasan kekayaan bersih",
+      timezoneTitle: "Zona Waktu",
+      timezoneDesc: "Gunakan zona waktu IANA untuk perhitungan tanggal, laporan, dan recurring.",
+      timezonePlaceholder: "Pilih zona waktu",
       themeTitle: "Tema Tampilan Antarmuka",
       themeDesc: "Tema Celestial pastel dengan mode terang dan gelap",
       languageTitle: "Pilihan Bahasa",
       languageDesc: "Pilih antarmuka Bahasa Indonesia atau English",
       exchangeRateTitle: "Kurs Valuta Asing",
-      forexMatrixDesc: "Konversi kurs acuan multi-mata uang (USD, IDR, SGD)",
+      forexMatrixDesc: "Kurs referensi untuk mata uang aktif di akun kamu.",
       currentRate: "Kurs Saat Ini",
       syncLiveRate: "Perbarui Kurs",
       syncedSuccess: "Tersinkron!",
+      lastSynced: "Terakhir sinkron",
+      asOf: "Per tanggal",
+      rateSource: "Sumber kurs",
+      neverSynced: "Belum pernah disinkronkan",
       exportTitle: "Ekspor Data Cadangan",
       exportDesc:
         "Unduh seluruh data transaksi, akun, anggaran, dan utang ke file CSV atau JSON",
@@ -107,15 +114,22 @@ export const settings = {
       primaryCurrencyTitle: "Primary Display Currency",
       primaryCurrencyDesc:
         "Base currency used to calculate dashboard total net worth & cashflow analytics",
+      timezoneTitle: "Time Zone",
+      timezoneDesc: "Use an IANA time zone for date calculations, reports, and recurring.",
+      timezonePlaceholder: "Select time zone",
       themeTitle: "Interface Theme",
       themeDesc: "Celestial pastel theme with light and dark modes",
       languageTitle: "Language Selection",
       languageDesc: "Choose between English or Bahasa Indonesia",
       exchangeRateTitle: "Currency Exchange Rates",
-      forexMatrixDesc: "Multi-currency reference rates for USD, IDR, and SGD",
+      forexMatrixDesc: "Reference exchange rates for your active currencies.",
       currentRate: "Current Rate",
       syncLiveRate: "Update Rates",
       syncedSuccess: "Updated!",
+      lastSynced: "Last synced",
+      asOf: "As of",
+      rateSource: "Rate source",
+      neverSynced: "Never synced",
       exportTitle: "Export Backup Data",
       exportDesc:
         "Download all your transactions, accounts, budgets, and debts in CSV or JSON format",

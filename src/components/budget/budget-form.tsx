@@ -8,10 +8,11 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { EnrichedBudget, Category } from '@/types/database'
 import { setBudget, deleteBudget } from '@/actions/budgets'
-import { CURRENCIES, CurrencyCode } from '@/lib/constants/currencies'
+import { getCurrencyOptions, normalizeCurrencyCode } from '@/lib/constants/currencies'
+import { SearchableSelect } from '@/components/ui/searchable-select'
+// currency is a dynamic ISO code string
 import { useLanguage } from '@/lib/i18n/language-context'
 import { Trash2 } from 'lucide-react'
-import { cn } from '@/lib/utils/cn'
 import { clearFormDraft, clearDraftOnClose, useDraftState } from '@/lib/storage/form-draft'
 
 interface BudgetFormModalProps {
@@ -78,17 +79,21 @@ function BudgetForm({
   onClose,
   onSuccess,
 }: BudgetFormProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const isPersistedBudget = !!budget && !budget.id.startsWith('virtual-') && !budget.id.startsWith('carried-')
+  const originalCurrency = normalizeCurrencyCode(budget?.currency) || budget?.currency || 'IDR'
+
   const [categoryId, setCategoryId] = useDraftState<string>(
     'budget',
     'categoryId',
     budget?.category_id || categories[0]?.id || '',
   )
-  const [currency, setCurrency] = useDraftState<CurrencyCode>(
+  const [currency, setCurrency] = useDraftState<string>(
     'budget',
     'currency',
     budget?.currency || 'IDR',
   )
+  const currencyOptions = getCurrencyOptions([currency, budget?.currency])
   const [amount, setAmount] = useDraftState<string>(
     'budget',
     'amount',
@@ -96,6 +101,8 @@ function BudgetForm({
   )
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmCurrencyChange, setConfirmCurrencyChange] = useState(false)
+  const isCurrencyChange = isPersistedBudget && normalizeCurrencyCode(currency) !== originalCurrency
 
   const expenseCategories = categories.filter((c) => c.type === 'expense')
 
@@ -113,6 +120,15 @@ function BudgetForm({
       return
     }
 
+    if (isCurrencyChange && !confirmCurrencyChange) {
+      setError(
+        language === 'en'
+          ? 'Please confirm that you understand changing currency will NOT convert amounts.'
+          : 'Harap konfirmasi bahwa Anda memahami perubahan mata uang TIDAK akan mengonversi nominal.'
+      )
+      return
+    }
+
     setIsLoading(true)
     setError(null)
 
@@ -122,6 +138,8 @@ function BudgetForm({
         currency,
         amount: numericAmount,
         periodStartDate,
+        budgetId: isPersistedBudget ? budget?.id : undefined,
+        confirmCurrencyChange: isCurrencyChange ? confirmCurrencyChange : undefined,
       })
 
       if (res.error) {
@@ -185,28 +203,43 @@ function BudgetForm({
         </div>
       )}
 
-      {/* Currency Selector Pills */}
+      {/* Currency Selector */}
       <div className="flex flex-col gap-1.5">
         <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
           {t.common.currency}
         </label>
-        <div className="grid grid-cols-3 gap-1.5">
-          {CURRENCIES.map((cur) => (
-            <button
-              key={cur}
-              type="button"
-              onClick={() => setCurrency(cur)}
-              className={cn(
-                'py-2 px-3 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer border text-center',
-                currency === cur
-                  ? 'gloss-strong border border-primary/20 shadow-2xs'
-                  : 'glass-soft text-foreground-secondary'
-              )}
-            >
-              {cur}
-            </button>
-          ))}
-        </div>
+        <SearchableSelect
+          value={currency}
+          onValueChange={(v) => {
+            setCurrency(v)
+            if (normalizeCurrencyCode(v) === originalCurrency) setConfirmCurrencyChange(false)
+          }}
+          options={currencyOptions.map((c) => ({ value: c.code, label: c.label }))}
+          placeholder={t.common.currency}
+          searchPlaceholder={t.common.currency}
+        />
+        {isCurrencyChange && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 flex flex-col gap-2">
+            <p className="text-[11px] text-amber-700 dark:text-amber-300">
+              {language === 'en'
+                ? 'Changing currency will NOT convert amounts. The numeric value stays the same. Confirm you understand.'
+                : 'Mengubah mata uang TIDAK akan mengonversi nominal. Nilai angka tetap sama. Konfirmasi bahwa Anda memahami.'}
+            </p>
+            <label className="flex items-start gap-2 text-[11px] text-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmCurrencyChange}
+                onChange={(e) => setConfirmCurrencyChange(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                {language === 'en'
+                  ? 'I understand this currency change does not convert amounts.'
+                  : 'Saya paham perubahan mata uang ini tidak mengonversi nominal.'}
+              </span>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Amount Input */}

@@ -2,9 +2,22 @@
 
 import { revalidatePath } from 'next/cache'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
-import { Debt, DebtPayment, DebtType, DebtStatus, CurrencyCode } from '@/types/database'
+import { Debt, DebtPayment, DebtType, DebtStatus } from '@/types/database'
 import { debtSchema, debtPaymentSchema } from '@/lib/validations/debt'
-import { formatCurrency } from '@/lib/utils/currency'
+import { formatCurrency, roundMoney } from '@/lib/utils/currency'
+import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
+
+function isCurrencyFkError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false
+  return error.code === '23503' && /currency/i.test(error.message || '')
+}
+
+function friendlyDbError(error: { code?: string; message?: string } | null | undefined, fallback = 'Database error'): string {
+  if (isCurrencyFkError(error)) {
+    return 'Unsupported or unavailable currency code. Please select a valid ISO currency.'
+  }
+  return error?.message || fallback
+}
 
 export interface EnrichedDebtPayment extends DebtPayment {
   transaction?: {
@@ -70,7 +83,7 @@ export async function createDebt(input: {
   type: DebtType
   counterpartyName: string
   initialAmount: number
-  currency?: CurrencyCode
+  currency?: string
   dueDate?: string | null
   notes?: string | null
   accountId?: string | null
@@ -89,6 +102,19 @@ export async function createDebt(input: {
     return { error: 'Unauthorized' }
   }
 
+  let currency: string = DEFAULT_CURRENCY
+  if (validation.data.currency) {
+    const normalizedCurrency = normalizeCurrencyCodeStrict(validation.data.currency)
+    if (!normalizedCurrency) {
+      return { error: 'Unsupported or invalid currency code.' }
+    }
+    currency = normalizedCurrency
+  }
+  const initialAmount = roundMoney(validation.data.initialAmount, currency)
+  if (!Number.isFinite(initialAmount) || initialAmount <= 0) {
+    return { error: 'Amount must be greater than 0' }
+  }
+
   // If linking an account transaction on initial debt/receivable creation
   if (input.accountId && input.recordTransaction !== false) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -101,11 +127,18 @@ export async function createDebt(input: {
       return { error: 'Akun terpilih tidak ditemukan' }
     }
 
+    const accountCurrency = acc.currency ? normalizeCurrencyCodeStrict(acc.currency) : null
+    if (!accountCurrency || accountCurrency !== currency) {
+      return {
+        error: `Mata uang akun (${acc.currency || '?'}) tidak sesuai dengan mata uang utang (${currency}).`,
+      }
+    }
+
     if (input.type === 'receivable') {
       const currentBal = Number(acc.current_balance) || 0
-      if (currentBal - input.initialAmount < 0) {
+      if (currentBal - initialAmount < 0) {
         return {
-          error: `Saldo akun (${acc.name}) tidak mencukupi untuk meminjamkan dana sebesar ${formatCurrency(input.initialAmount, acc.currency)}.`,
+          error: `Saldo akun (${acc.name}) tidak mencukupi untuk meminjamkan dana sebesar ${formatCurrency(initialAmount, acc.currency)}.`,
         }
       }
     }
@@ -115,25 +148,25 @@ export async function createDebt(input: {
   const { data: debt, error } = await (supabase.from('debts') as any)
     .insert({
       user_id: user.id,
-      type: input.type,
-      counterparty_name: input.counterpartyName.trim(),
-      initial_amount: input.initialAmount,
-      remaining_amount: input.initialAmount,
-      currency: input.currency || 'IDR',
+      type: validation.data.type,
+      counterparty_name: validation.data.counterpartyName.trim(),
+      initial_amount: initialAmount,
+      remaining_amount: initialAmount,
+      currency,
       status: 'active',
-      due_date: input.dueDate || null,
-      notes: input.notes?.trim() || null,
+      due_date: validation.data.dueDate || null,
+      notes: validation.data.notes?.trim() || null,
     })
     .select()
     .single()
 
   if (error) {
-    return { error: error.message }
+    return { error: friendlyDbError(error, error.message) }
   }
 
   // Create linked initial disbursement/receipt transaction
   if (input.accountId && input.recordTransaction !== false) {
-    const txType = input.type === 'receivable' ? 'expense' : 'income'
+    const txType = validation.data.type === 'receivable' ? 'expense' : 'income'
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let { data: cat } = await (supabase.from('categories') as any)
@@ -167,22 +200,27 @@ export async function createDebt(input: {
       cat = anyCat
     }
 
+    const counterpartyName = validation.data.counterpartyName.trim()
+    const notes = validation.data.notes?.trim()
     const txDesc =
-      input.type === 'receivable'
-        ? `Pemberian Pinjaman ke ${input.counterpartyName.trim()}${input.notes ? ` (${input.notes.trim()})` : ''} [Ref:debt-${debt.id}]`
-        : `Pencairan Utang dari ${input.counterpartyName.trim()}${input.notes ? ` (${input.notes.trim()})` : ''} [Ref:debt-${debt.id}]`
+      validation.data.type === 'receivable'
+        ? `Pemberian Pinjaman ke ${counterpartyName}${notes ? ` (${notes})` : ''} [Ref:debt-${debt.id}]`
+        : `Pencairan Utang dari ${counterpartyName}${notes ? ` (${notes})` : ''} [Ref:debt-${debt.id}]`
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase.from('transactions') as any).insert({
+    const { error: txError } = await (supabase.from('transactions') as any).insert({
       user_id: user.id,
       account_id: input.accountId,
       category_id: cat?.id || null,
       type: txType,
-      amount: input.initialAmount,
-      currency: input.currency || 'IDR',
+      amount: initialAmount,
+      currency,
       description: txDesc,
       transaction_date: new Date().toISOString(),
     })
+    if (txError) {
+      return { error: friendlyDbError(txError, txError.message) }
+    }
   }
 
   revalidatePath('/debts')
@@ -313,6 +351,19 @@ export async function addDebtPayment(input: {
   const { data: debt } = await (supabase.from('debts') as any).select('*').eq('id', input.debtId).single()
   if (!debt) return { error: 'Data utang/piutang tidak ditemukan' }
 
+  let debtCurrency: string = DEFAULT_CURRENCY
+  if (debt.currency) {
+    const normalizedDebtCurrency = normalizeCurrencyCodeStrict(debt.currency)
+    if (!normalizedDebtCurrency) {
+      return { error: 'Unsupported or invalid currency on this debt record.' }
+    }
+    debtCurrency = normalizedDebtCurrency
+  }
+  const amount = roundMoney(validation.data.amount, debtCurrency)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: 'Amount must be greater than 0' }
+  }
+
   let linkedTxId: string | null = null
 
   // 2. Multi-Currency & Balance Guard if account is selected
@@ -328,24 +379,28 @@ export async function addDebtPayment(input: {
     }
 
     // Strict Multi-Currency Rule: Account Currency must match Debt Currency
-    if (acc.currency !== debt.currency) {
+    const accountCurrency = acc.currency ? normalizeCurrencyCodeStrict(acc.currency) : null
+    if (!accountCurrency) {
+      return { error: 'Akun memiliki currency yang tidak valid/tidak didukung.' }
+    }
+    if (accountCurrency !== debtCurrency) {
       return {
-        error: `Mata uang akun (${acc.currency}) tidak sesuai dengan mata uang utang (${debt.currency}). Silakan pilih akun bermata uang ${debt.currency} atau lakukan konversi di menu Transfer.`,
+        error: `Mata uang akun (${accountCurrency}) tidak sesuai dengan mata uang utang (${debtCurrency}). Silakan pilih akun bermata uang ${debtCurrency} atau lakukan konversi di menu Transfer.`,
       }
     }
 
     // Strict Non-Negative Balance Guard for Debt Payment (Expense)
     if (debt.type === 'debt') {
       const currentBal = Number(acc.current_balance) || 0
-      if (currentBal - input.amount < 0) {
+      if (currentBal - amount < 0) {
         return {
-          error: `Saldo akun ${acc.name} tidak mencukupi untuk membayar cicilan. (Tersedia: ${formatCurrency(currentBal, acc.currency)}, Dibutuhkan: ${formatCurrency(input.amount, acc.currency)})`,
+          error: `Saldo akun ${acc.name} tidak mencukupi untuk membayar cicilan. (Tersedia: ${formatCurrency(currentBal, accountCurrency)}, Dibutuhkan: ${formatCurrency(amount, accountCurrency)})`,
         }
       }
     }
 
     const txType = debt.type === 'debt' ? 'expense' : 'income'
-    
+
     // Find Loan & Debt system category matching transaction type
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let { data: category } = await (supabase.from('categories') as any)
@@ -391,16 +446,16 @@ export async function addDebtPayment(input: {
           account_id: input.accountId,
           category_id: category.id,
           type: txType,
-          amount: input.amount,
-          currency: debt.currency,
+          amount,
+          currency: debtCurrency,
           description: desc,
-          transaction_date: input.paymentDate,
+          transaction_date: validation.data.paymentDate,
         })
         .select('id')
         .single()
 
       if (txError) {
-        return { error: txError.message }
+        return { error: friendlyDbError(txError, txError.message) }
       }
 
       if (tx) {
@@ -413,15 +468,16 @@ export async function addDebtPayment(input: {
   const { data, error } = await (supabase.from('debt_payments') as any)
     .insert({
       debt_id: input.debtId,
-      amount: input.amount,
-      payment_date: input.paymentDate || new Date().toISOString(),
+      amount,
+      currency: debtCurrency,
+      payment_date: validation.data.paymentDate || new Date().toISOString(),
       linked_transaction_id: linkedTxId,
     })
     .select()
     .single()
 
   if (error) {
-    return { error: error.message }
+    return { error: friendlyDbError(error, error.message) }
   }
 
   revalidatePath('/debts')
@@ -457,6 +513,18 @@ export async function updateDebtPayment(input: {
   }
 
   const debt = payment.debt
+  let debtCurrency: string = DEFAULT_CURRENCY
+  if (debt?.currency) {
+    const normalizedDebtCurrency = normalizeCurrencyCodeStrict(debt.currency)
+    if (!normalizedDebtCurrency) {
+      return { error: 'Unsupported or invalid currency on this debt record.' }
+    }
+    debtCurrency = normalizedDebtCurrency
+  }
+  const newAmount = roundMoney(Number(input.amount) || 0, debtCurrency)
+  if (!Number.isFinite(newAmount) || newAmount <= 0) {
+    return { error: 'Amount must be greater than 0' }
+  }
   let linkedTxId: string | null = payment.linked_transaction_id
 
   // 2. Multi-Currency & Balance Guard
@@ -471,14 +539,17 @@ export async function updateDebtPayment(input: {
       return { error: 'Akun mutasi tidak ditemukan' }
     }
 
-    if (targetAcc.currency !== debt.currency) {
+    const targetAccCurrency = targetAcc.currency ? normalizeCurrencyCodeStrict(targetAcc.currency) : null
+    if (!targetAccCurrency) {
+      return { error: 'Akun memiliki currency yang tidak valid/tidak didukung.' }
+    }
+    if (targetAccCurrency !== debtCurrency) {
       return {
-        error: `Mata uang akun (${targetAcc.currency}) tidak sesuai dengan mata uang utang (${debt.currency}).`,
+        error: `Mata uang akun (${targetAccCurrency}) tidak sesuai dengan mata uang utang (${debtCurrency}).`,
       }
     }
 
-    const oldAmount = Number(payment.amount) || 0
-    const newAmount = Number(input.amount) || 0
+    const oldAmount = roundMoney(Number(payment.amount) || 0, debtCurrency)
 
     if (debt.type === 'debt') {
       // Paying debt = expense
@@ -486,7 +557,7 @@ export async function updateDebtPayment(input: {
       const delta = newAmount - oldAmount
       if (currentBal - delta < 0) {
         return {
-          error: `Perubahan gagal: Saldo akun ${targetAcc.name} tidak mencukupi untuk kenaikan pembayaran. (Tersedia: ${formatCurrency(currentBal, targetAcc.currency)})`,
+          error: `Perubahan gagal: Saldo akun ${targetAcc.name} tidak mencukupi untuk kenaikan pembayaran. (Tersedia: ${formatCurrency(currentBal, targetAccCurrency)})`,
         }
       }
     } else {
@@ -496,7 +567,7 @@ export async function updateDebtPayment(input: {
       const delta = oldAmount - newAmount
       if (currentBal - delta < 0) {
         return {
-          error: `Perubahan gagal: Saldo akun ${targetAcc.name} tidak mencukupi untuk menarik kembali kelebihan dana (${formatCurrency(delta, targetAcc.currency)}).`,
+          error: `Perubahan gagal: Saldo akun ${targetAcc.name} tidak mencukupi untuk menarik kembali kelebihan dana (${formatCurrency(delta, targetAccCurrency)}).`,
         }
       }
     }
@@ -504,13 +575,14 @@ export async function updateDebtPayment(input: {
     if (linkedTxId) {
       // Update existing linked transaction
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (supabase.from('transactions') as any)
+      const { error: txUpdErr } = await (supabase.from('transactions') as any)
         .update({
           account_id: input.accountId,
-          amount: input.amount,
+          amount: newAmount,
           transaction_date: input.paymentDate,
         })
         .eq('id', linkedTxId)
+      if (txUpdErr) return { error: friendlyDbError(txUpdErr, txUpdErr.message) }
     } else {
       // Create new linked transaction
       const txType = debt?.type === 'debt' ? 'expense' : 'income'
@@ -543,20 +615,21 @@ export async function updateDebtPayment(input: {
           : `Penerimaan Pelunasan Piutang dari ${debt?.counterparty_name || 'Pihak'}`
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { data: newTx } = await (supabase.from('transactions') as any)
+        const { data: newTx, error: newTxErr } = await (supabase.from('transactions') as any)
           .insert({
             user_id: user.id,
             account_id: input.accountId,
             category_id: category.id,
             type: txType,
-            amount: input.amount,
-            currency: debt?.currency || 'IDR',
+            amount: newAmount,
+            currency: debtCurrency,
             description: desc,
             transaction_date: input.paymentDate,
           })
           .select('id')
           .single()
 
+        if (newTxErr) return { error: friendlyDbError(newTxErr, newTxErr.message) }
         if (newTx) {
           linkedTxId = newTx.id
         }
@@ -573,14 +646,15 @@ export async function updateDebtPayment(input: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase.from('debt_payments') as any)
     .update({
-      amount: input.amount,
+      amount: newAmount,
+      currency: debtCurrency,
       payment_date: input.paymentDate,
       linked_transaction_id: linkedTxId,
     })
     .eq('id', input.paymentId)
 
   if (error) {
-    return { error: error.message }
+    return { error: friendlyDbError(error, error.message) }
   }
 
   // 4. Recalculate remaining amount & status
@@ -598,7 +672,7 @@ export async function updateDebtPayment(input: {
   if (debtRecord && allPayments) {
     const totalPaid = allPayments.reduce(
       (sum: number, p: { id: string; amount: number }) =>
-        sum + (p.id === input.paymentId ? Number(input.amount) : Number(p.amount)),
+        sum + (p.id === input.paymentId ? newAmount : Number(p.amount)),
       0
     )
     const remaining = Math.max(0, Number(debtRecord.initial_amount) - totalPaid)

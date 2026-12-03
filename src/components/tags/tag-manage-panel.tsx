@@ -135,7 +135,7 @@ export function TagManagePanel({ stats, allTags }: Props) {
                 type="button"
                 aria-label={t.tags.manageRemove}
                 onClick={() => open("remove", stat.tag)}
-                className="rounded-lg p-2 text-foreground-secondary hover:bg-destructive/10 hover:text-destructive"
+                className="rounded-lg p-2 text-foreground-secondary hover:bg-destructive-muted hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4" />
               </button>

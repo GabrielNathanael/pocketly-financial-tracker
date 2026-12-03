@@ -3,9 +3,10 @@
 import React, { useState } from 'react'
 import Link from 'next/link'
 import { EnrichedSavingsGoal, EnrichedSavingsGoalDeposit } from '@/types/database'
-import { formatCurrency } from '@/lib/utils/currency'
+import { MoneyValue } from '@/components/ui/money-display'
 import { formatDate, formatDateTime } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { usePrivacyMode } from '@/lib/storage/privacy-mode'
 import { cn } from '@/lib/utils/cn'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -17,6 +18,7 @@ interface GoalHistoryViewProps {
 
 export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
   const { t, language } = useLanguage()
+  const isPrivate = usePrivacyMode()
   const [selectedDeposit, setSelectedDeposit] = useState<EnrichedSavingsGoalDeposit | null>(null)
   const [displayLimit, setDisplayLimit] = useState(25)
 
@@ -63,29 +65,29 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
                 >
                   <div
                     className={cn(
-                      'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform',
+                      'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform border',
                       isDeposit
-                        ? 'bg-success-muted text-success'
-                        : 'bg-destructive-muted text-destructive',
+                        ? 'bg-success-muted text-success border-success/20'
+                        : 'bg-destructive-muted text-destructive border-destructive/20',
                     )}
                   >
                     {isDeposit ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
                   </div>
 
                   <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                       <span className="text-xs font-semibold text-foreground truncate group-hover:text-success transition-colors">
                         {isDeposit ? t.goals.depositTypeLabel : t.goals.withdrawalTypeLabel}
                         {dep.account && ` • ${dep.account.name}`}
                       </span>
                       <span
                         className={cn(
-                          'text-xs font-mono font-bold shrink-0',
+                          'text-xs font-bold break-words [overflow-wrap:anywhere] sm:shrink-0 inline-flex items-baseline',
                           isDeposit ? 'text-success' : 'text-destructive',
                         )}
                       >
-                        {isDeposit ? '+' : '-'}
-                        {formatCurrency(Number(dep.amount), dep.currency)}
+                        <span>{isDeposit ? '+' : '-'}</span>
+                        <MoneyValue amount={Number(dep.amount)} currency={dep.currency} className="font-bold text-inherit" />
                       </span>
                     </div>
 
@@ -157,12 +159,12 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
               </span>
               <span
                 className={cn(
-                  'text-2xl font-black font-mono mt-1',
+                  'text-2xl font-black mt-1 inline-flex items-baseline',
                   selectedDeposit.type === 'deposit' ? 'text-success' : 'text-destructive',
                 )}
               >
-                {selectedDeposit.type === 'deposit' ? '+' : '-'}
-                {formatCurrency(Number(selectedDeposit.amount), selectedDeposit.currency)}
+                <span>{selectedDeposit.type === 'deposit' ? '+' : '-'}</span>
+                <MoneyValue amount={Number(selectedDeposit.amount)} currency={selectedDeposit.currency} className="text-2xl font-black text-inherit" />
               </span>
             </div>
 

@@ -6,8 +6,7 @@ import { ArrowUpRight, Check, ChevronDown, Hash, RotateCcw, Search, SlidersHoriz
 import { useLanguage } from "@/lib/i18n/language-context";
 import type { TagStat } from "@/actions/tag-analytics";
 import { getTagAnalytics, type TagAnalytics } from "@/actions/tag-analytics";
-import { convertAmount, formatCurrency, type ForexRatesMap } from "@/lib/utils/currency";
-import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
+import { formatCurrency } from "@/lib/utils/currency";
 import { getCleanDescription } from "@/lib/utils/description";
 import { formatDate } from "@/lib/utils/date";
 import { cn } from "@/lib/utils/cn";
@@ -15,15 +14,22 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 
 interface Props {
   stats: TagStat[];
   initialAnalytics: TagAnalytics | null;
-  rates: ForexRatesMap;
+  rates?: Record<string, number> | null;
 }
 
 export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
+  const ratesMissing = !rates || Object.keys(rates).length === 0;
+
   const { t, language } = useLanguage();
+  const isPrivate = usePrivacyMode();
+  const preferredCurrency = usePreferredCurrency();
   const monthFormatter = new Intl.DateTimeFormat(language === "id" ? "id-ID" : "en-US", {
     month: "short",
     year: "numeric",
@@ -42,6 +48,8 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
   const [excludeSection, setExcludeSection] = useState<"categories" | "transactions">("categories");
   const [categorySearch, setCategorySearch] = useState("");
   const [txSearch, setTxSearch] = useState("");
+  const [monthCurrencyFilter, setMonthCurrencyFilter] = useState("all");
+  const [expandedMonths, setExpandedMonths] = useState<Set<string>>(new Set());
 
   const resetExclusions = () => {
     setExcludedCategoryNames([]);
@@ -53,6 +61,8 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
   const handleSelect = async (value: string) => {
     setSelected(value);
     resetExclusions();
+    setMonthCurrencyFilter("all");
+    setExpandedMonths(new Set());
     if (value === "all") {
       setAnalytics(null);
       return;
@@ -98,11 +108,9 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
     return {
       count: txs.length,
       totalsByCurrency,
-      byCategory: Array.from(categoryMap.values()).sort((a, b) => {
-        const aTotal = Object.values(a.totalsByCurrency).reduce((s, n) => s + n, 0);
-        const bTotal = Object.values(b.totalsByCurrency).reduce((s, n) => s + n, 0);
-        return bTotal - aTotal;
-      }),
+      byCategory: Array.from(categoryMap.values()).sort(
+        (a, b) => b.count - a.count || a.categoryName.localeCompare(b.categoryName),
+      ),
       byMonth: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
       recent: txs.slice(0, 20),
     };
@@ -125,15 +133,56 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
   }, [analytics, categorySearch]);
 
   const display = filtered ?? analytics;
-  const currencyCount = display ? Object.keys(display.totalsByCurrency).length : 0;
   const hasExclusions = excludedCategoryNames.length > 0 || excludedTransactionIds.length > 0;
   const totalExclusionCount = excludedCategoryNames.length + excludedTransactionIds.length;
-  const currencyGridClass =
-    currencyCount <= 1
-      ? "grid-cols-1"
-      : currencyCount === 2
-        ? "grid-cols-1 sm:grid-cols-2"
-        : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3";
+  const currencyEntries = display
+    ? Object.entries(display.totalsByCurrency)
+        .map(([currency, totals]) => ({
+          currency,
+          ...totals,
+          net: totals.income - totals.expense,
+          volume: totals.income + totals.expense,
+        }))
+        .sort((a, b) => {
+          const ap = a.currency === preferredCurrency ? 1 : 0;
+          const bp = b.currency === preferredCurrency ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          return a.currency.localeCompare(b.currency);
+        })
+    : [];
+  const visibleCurrencyEntries =
+    currencyEntries.length <= 2 ? currencyEntries : currencyEntries.slice(0, 2);
+  const monthCurrencies = display
+    ? Array.from(new Set(display.byMonth.map((p) => p.currency))).sort((a, b) => {
+        if (a === preferredCurrency) return -1;
+        if (b === preferredCurrency) return 1;
+        return a.localeCompare(b);
+      })
+    : [];
+  const filteredByMonth =
+    !display
+      ? []
+      : monthCurrencyFilter === "all"
+        ? display.byMonth
+        : display.byMonth.filter((p) => p.currency === monthCurrencyFilter);
+  const monthGroups = (() => {
+    const map = new Map<string, Array<{ currency: string; income: number; expense: number }>>();
+    for (const point of filteredByMonth) {
+      const arr = map.get(point.month) ?? [];
+      arr.push({ currency: point.currency, income: point.income, expense: point.expense });
+      map.set(point.month, arr);
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([month, rows]) => ({
+        month,
+        rows: rows.sort((a, b) => {
+          if (a.currency === preferredCurrency) return -1;
+          if (b.currency === preferredCurrency) return 1;
+          return a.currency.localeCompare(b.currency);
+        }),
+      }));
+  })();
 
   return (
     <div className="flex flex-col gap-4">
@@ -184,42 +233,81 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
       {isLoading && (
         <div className="flex flex-col gap-4" aria-busy="true" aria-live="polite">
           <Card className="p-4">
-            <div className="flex items-center justify-between gap-2">
-              <Skeleton className="h-5 w-32 rounded-md glass-strong" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Skeleton className="h-6 w-32 rounded-md glass-strong" />
               <Skeleton className="h-3 w-24 rounded glass-strong" />
             </div>
-            <Skeleton className="mt-2 h-3 w-56 rounded-md glass-strong" />
-            <div className="mt-3 grid gap-2 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="glass-soft rounded-xl p-3">
-                  <Skeleton className="h-2.5 w-12 rounded glass" />
-                  <Skeleton className="mt-2 h-4 w-28 rounded glass" />
-                  <Skeleton className="mt-1.5 h-3 w-24 rounded glass" />
-                  <Skeleton className="mt-2 h-4 w-24 rounded glass" />
+            <Skeleton className="mt-1 h-3 w-full max-w-56 rounded-md glass-strong" />
+            <div className="mt-3 flex flex-col gap-2">
+              {[1, 2].map((i) => (
+                <div key={i} className="glass-soft rounded-xl px-3 py-3">
+                  <Skeleton className="h-3 w-12 rounded glass" />
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <Skeleton className="h-3 w-16 rounded glass" />
+                      <Skeleton className="h-3 w-24 rounded glass" />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Skeleton className="h-3 w-16 rounded glass" />
+                      <Skeleton className="h-3 w-24 rounded glass" />
+                    </div>
+                    <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
+                      <Skeleton className="h-3 w-10 rounded glass" />
+                      <Skeleton className="h-3 w-24 rounded glass" />
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Skeleton className="h-8 w-32 rounded-lg glass-strong" />
-              <Skeleton className="h-8 w-28 rounded-lg glass-strong" />
+              <Skeleton className="h-9 w-36 rounded-lg glass-strong" />
             </div>
           </Card>
+
           <Card className="p-4">
-            <Skeleton className="h-4 w-40 rounded glass-strong" />
+            <Skeleton className="h-4 w-36 rounded-md glass-strong" />
             <div className="mt-3 flex flex-col gap-1">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Skeleton className="h-3 w-24 rounded glass-strong" />
-                    <Skeleton className="h-3.5 w-16 rounded-full glass-strong" />
+                <div
+                  key={i}
+                  className="flex w-full items-start justify-between gap-3 rounded-lg px-2 py-1.5"
+                >
+                  <Skeleton className="h-3 w-24 rounded glass-strong" />
+                  <div className="flex shrink-0 flex-col items-end gap-0.5">
+                    <Skeleton className="h-3 w-20 rounded glass-strong" />
+                    <Skeleton className="h-3 w-16 rounded glass-strong" />
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <div className="flex flex-col items-end gap-0.5">
-                      <Skeleton className="h-3 w-20 rounded glass-strong" />
-                      <Skeleton className="h-2.5 w-14 rounded glass-strong" />
-                    </div>
-                    <Skeleton className="h-3.5 w-3.5 rounded glass-strong" />
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="p-4">
+            <Skeleton className="h-4 w-28 rounded-md glass-strong" />
+            <div className="mt-3 flex flex-col gap-2">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="flex items-center justify-between gap-3 border-t border-border py-2 first:border-t-0 first:pt-0"
+                >
+                  <Skeleton className="h-3 w-20 rounded glass-strong" />
+                  <Skeleton className="h-3 w-16 rounded glass-strong" />
+                  <Skeleton className="h-3 w-16 rounded glass-strong" />
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="p-4">
+            <Skeleton className="h-4 w-36 rounded-md glass-strong" />
+            <div className="mt-3 flex flex-col divide-y divide-border">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="flex items-center justify-between gap-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <Skeleton className="h-3 w-32 max-w-full rounded glass-strong" />
+                    <Skeleton className="mt-1 h-3 w-40 max-w-full rounded glass-strong" />
                   </div>
+                  <Skeleton className="h-3 w-20 shrink-0 rounded glass-strong" />
                 </div>
               ))}
             </div>
@@ -271,33 +359,84 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                 {display.count} / {analytics.count} {t.tags.analyticsTransactions}
               </span>
             </div>
-            <p className="mt-1 text-[11px] text-foreground-secondary">{t.tags.analyticsHint}</p>
-            <div className={`mt-3 grid gap-2 ${currencyGridClass}`}>
-              {Object.entries(display.totalsByCurrency).map(([currency, totals]) => {
-                const net = totals.income - totals.expense;
-                return (
-                  <div key={currency} className="glass-soft rounded-xl p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-foreground-secondary">
-                      {currency}
-                    </p>
-                    <p className="mt-1 text-sm font-bold text-destructive">
-                      {t.tags.analyticsExpense}: {formatCurrency(totals.expense, currency)}
-                    </p>
-                    <p className="text-sm font-bold text-success">
-                      {t.tags.analyticsIncome}: {formatCurrency(totals.income, currency)}
-                    </p>
-                    <p
-                      className={`mt-1 border-t border-border/60 pt-1 text-sm font-bold ${
-                        net >= 0 ? "text-success" : "text-destructive"
-                      }`}
-                    >
-                      {t.tags.analyticsNet}: {formatCurrency(net, currency)}
-                    </p>
+            <div className="mt-3 flex flex-col gap-2">
+              {visibleCurrencyEntries.map(({ currency, income, expense, net }) => (
+                <div key={currency} className="glass-soft rounded-xl px-3 py-3">
+                  <span className="text-xs font-bold text-foreground">{currency}</span>
+                  <div className="mt-2 flex flex-col gap-1.5 text-xs font-semibold">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-foreground-secondary">{t.tags.analyticsExpense}</span>
+                      <span className="text-destructive font-mono tnum whitespace-nowrap">
+                        {maskCurrency(formatCurrency(expense, currency), isPrivate)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-foreground-secondary">{t.tags.analyticsIncome}</span>
+                      <span className="text-success font-mono tnum whitespace-nowrap">
+                        {maskCurrency(formatCurrency(income, currency), isPrivate)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
+                      <span className="text-foreground-secondary">{t.tags.analyticsNet}</span>
+                      <span className={`${net >= 0 ? "text-success" : "text-destructive"} font-mono tnum whitespace-nowrap`}>
+                        {maskCurrency(formatCurrency(net, currency), isPrivate)}
+                      </span>
+                    </div>
                   </div>
-                );
-              })}
+                </div>
+              ))}
+              {currencyEntries.length > 2 && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold text-foreground-secondary transition-colors hover:bg-surface-muted hover:text-foreground glass-soft border border-border/60"
+                    >
+                      +{currencyEntries.length - 2} {language === "id" ? "mata uang lainnya" : "more currencies"}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-[min(320px,calc(100vw-2rem))] max-h-[min(60vh,420px)] overflow-y-auto p-2">
+                    <div className="flex flex-col gap-2">
+                      {currencyEntries.map(({ currency, income, expense, net }) => (
+                        <div key={currency} className="glass-soft rounded-xl px-3 py-3">
+                          <span className="text-xs font-bold text-foreground">{currency}</span>
+                          <div className="mt-2 flex flex-col gap-1.5 text-xs font-semibold">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-foreground-secondary">{t.tags.analyticsExpense}</span>
+                              <span className="text-destructive font-mono tnum whitespace-nowrap">
+                                {maskCurrency(formatCurrency(expense, currency), isPrivate)}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-foreground-secondary">{t.tags.analyticsIncome}</span>
+                              <span className="text-success font-mono tnum whitespace-nowrap">
+                                {maskCurrency(formatCurrency(income, currency), isPrivate)}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
+                              <span className="text-foreground-secondary">{t.tags.analyticsNet}</span>
+                              <span className={`${net >= 0 ? "text-success" : "text-destructive"} font-mono tnum whitespace-nowrap`}>
+                                {maskCurrency(formatCurrency(net, currency), isPrivate)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
             </div>
+            {ratesMissing && (
+              <span
+                data-rate-missing
+                className="mt-2 inline-flex w-fit items-center gap-1 rounded-md border border-warning/20 bg-warning-muted px-2 py-0.5 text-[10px] font-bold text-warning"
+              >
+                {language === "en" ? "FX rates unavailable" : "Kurs tidak tersedia"}
+              </span>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
+
               <Link
                 href={`/transactions?tag=${encodeURIComponent(analytics.tag)}`}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-bold text-foreground transition-colors hover:bg-surface-muted"
@@ -319,52 +458,150 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                   key={slice.categoryName}
                   name={slice.categoryName}
                   totalsByCurrency={slice.totalsByCurrency}
-                  rates={rates}
-                  targetCurrency={DEFAULT_CURRENCY}
+                  isPrivate={isPrivate}
                 />
               ))}
             </div>
           </Card>
 
           <Card className="p-4">
-            <h3 className="text-sm font-bold text-foreground">{t.tags.analyticsByMonth}</h3>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-max text-left text-xs">
-                <thead className="text-foreground-secondary">
-                  <tr>
-                    <th className="pb-2 pr-4 whitespace-nowrap">{t.tags.analyticsMonth}</th>
-                    <th className="pb-2 pr-4 whitespace-nowrap">{t.tags.analyticsCurrency}</th>
-                    <th className="pb-2 pr-4 text-right whitespace-nowrap">{t.tags.analyticsExpense}</th>
-                    <th className="pb-2 pr-4 text-right whitespace-nowrap">{t.tags.analyticsIncome}</th>
-                    <th className="pb-2 text-right whitespace-nowrap">{t.tags.analyticsNet}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {display.byMonth.map((point) => {
-                    const net = point.income - point.expense;
-                    return (
-                      <tr key={`${point.month}-${point.currency}`} className="border-t border-border">
-                        <td className="py-2 pr-4 font-semibold whitespace-nowrap">{formatMonth(point.month)}</td>
-                        <td className="py-2 pr-4 text-foreground-secondary whitespace-nowrap">{point.currency}</td>
-                        <td className="py-2 pr-4 text-right text-destructive whitespace-nowrap">
-                          {formatCurrency(point.expense, point.currency, { compact: true })}
-                        </td>
-                        <td className="py-2 pr-4 text-right text-success whitespace-nowrap">
-                          {formatCurrency(point.income, point.currency, { compact: true })}
-                        </td>
-                        <td
-                          className={`py-2 text-right font-semibold whitespace-nowrap ${
-                            net >= 0 ? "text-success" : "text-destructive"
-                          }`}
-                        >
-                          {formatCurrency(net, point.currency, { compact: true })}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-foreground">{t.tags.analyticsByMonth}</h3>
+              {monthCurrencies.length > 3 && (
+                <select
+                  value={monthCurrencyFilter}
+                  onChange={(e) => setMonthCurrencyFilter(e.target.value)}
+                  className="rounded-lg border border-border bg-surface px-2 py-1.5 text-[11px] font-semibold text-foreground outline-none"
+                  aria-label={t.tags.analyticsCurrency}
+                >
+                  <option value="all">{language === "id" ? "Semua mata uang" : "All currencies"}</option>
+                  {monthCurrencies.map((currency) => (
+                    <option key={currency} value={currency}>
+                      {currency}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
+
+            {monthCurrencies.length <= 3 ? (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-max text-left text-xs">
+                  <thead className="text-foreground-secondary">
+                    <tr>
+                      <th className="pb-2 pr-4 whitespace-nowrap">{t.tags.analyticsMonth}</th>
+                      <th className="pb-2 pr-4 whitespace-nowrap">{t.tags.analyticsCurrency}</th>
+                      <th className="pb-2 pr-4 text-right whitespace-nowrap">{t.tags.analyticsExpense}</th>
+                      <th className="pb-2 pr-4 text-right whitespace-nowrap">{t.tags.analyticsIncome}</th>
+                      <th className="pb-2 text-right whitespace-nowrap">{t.tags.analyticsNet}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredByMonth.map((point) => {
+                      const net = point.income - point.expense;
+                      return (
+                        <tr key={`${point.month}-${point.currency}`} className="border-t border-border">
+                          <td className="py-2 pr-4 font-semibold whitespace-nowrap">{formatMonth(point.month)}</td>
+                          <td className="py-2 pr-4 text-foreground-secondary whitespace-nowrap">{point.currency}</td>
+                          <td className="py-2 pr-4 text-right text-destructive whitespace-nowrap font-mono tnum">
+                            {maskCurrency(formatCurrency(point.expense, point.currency, { compact: true }), isPrivate)}
+                          </td>
+                          <td className="py-2 pr-4 text-right text-success whitespace-nowrap font-mono tnum">
+                            {maskCurrency(formatCurrency(point.income, point.currency, { compact: true }), isPrivate)}
+                          </td>
+                          <td
+                            className={`py-2 text-right font-semibold whitespace-nowrap font-mono tnum ${
+                              net >= 0 ? "text-success" : "text-destructive"
+                            }`}
+                          >
+                            {maskCurrency(formatCurrency(net, point.currency, { compact: true }), isPrivate)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="mt-3 flex flex-col gap-2">
+                {monthGroups.length === 0 && (
+                  <p className="text-sm text-foreground-secondary">{t.tags.analyticsEmpty}</p>
+                )}
+                {monthGroups.map((group) => {
+                  const isExpanded = expandedMonths.has(group.month);
+                  return (
+                    <div key={group.month} className="rounded-xl border border-border/60 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedMonths((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(group.month)) next.delete(group.month);
+                            else next.add(group.month);
+                            return next;
+                          })
+                        }
+                        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface-muted/40 transition-colors"
+                        aria-expanded={isExpanded}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="text-xs font-bold text-foreground">{formatMonth(group.month)}</span>
+                          <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                            {t.tags.analyticsCurrencies.replace("{count}", String(group.rows.length))}
+                          </span>
+                        </div>
+                        <ChevronDown
+                          className={cn("h-3.5 w-3.5 shrink-0 text-foreground-secondary transition-transform", isExpanded && "rotate-180")}
+                        />
+                      </button>
+                      {isExpanded && (
+                        <div className="border-t border-border/60 px-3 py-2">
+                          <div className="hidden sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 pb-1.5 text-[10px] font-semibold text-foreground-secondary">
+                            <span>{t.tags.analyticsCurrency}</span>
+                            <span className="text-right">{t.tags.analyticsExpense}</span>
+                            <span className="text-right">{t.tags.analyticsIncome}</span>
+                            <span className="text-right">{t.tags.analyticsNet}</span>
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            {group.rows.map((row) => {
+                              const net = row.income - row.expense;
+                              return (
+                                <div
+                                  key={`${group.month}-${row.currency}`}
+                                  className="rounded-lg glass-soft px-2.5 py-2 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-2 sm:rounded-none sm:bg-transparent sm:px-0 sm:py-1.5 sm:[box-shadow:none] sm:border-t sm:border-border/40"
+                                >
+                                  <span className="text-[11px] font-bold text-foreground">{row.currency}</span>
+                                  <div className="mt-1 flex flex-col gap-1 text-[11px] sm:contents">
+                                    <div className="flex items-center justify-between gap-2 sm:block sm:text-right">
+                                      <span className="text-foreground-secondary sm:hidden">{t.tags.analyticsExpense}</span>
+                                      <span className="text-destructive font-mono tnum whitespace-nowrap">
+                                        {maskCurrency(formatCurrency(row.expense, row.currency, { compact: true }), isPrivate)}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 sm:block sm:text-right">
+                                      <span className="text-foreground-secondary sm:hidden">{t.tags.analyticsIncome}</span>
+                                      <span className="text-success font-mono tnum whitespace-nowrap">
+                                        {maskCurrency(formatCurrency(row.income, row.currency, { compact: true }), isPrivate)}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 sm:block sm:text-right">
+                                      <span className="text-foreground-secondary sm:hidden">{t.tags.analyticsNet}</span>
+                                      <span className={`${net >= 0 ? "text-success" : "text-destructive"} font-semibold font-mono tnum whitespace-nowrap`}>
+                                        {maskCurrency(formatCurrency(net, row.currency, { compact: true }), isPrivate)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </Card>
 
           <Card className="p-4">
@@ -380,14 +617,16 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                       {formatDate(tx.date, "d MMM yyyy", language)} · {tx.categoryName}
                     </p>
                   </Link>
-                  <span
-                    className={`shrink-0 font-bold ${
-                      tx.type === "expense" ? "text-destructive" : "text-success"
-                    }`}
-                  >
-                    {tx.type === "expense" ? "-" : "+"}
-                    {formatCurrency(tx.amount, tx.currency)}
-                  </span>
+                  <div className="shrink-0 text-right">
+                    <span
+                      className={`block font-bold font-mono tnum ${
+                        tx.type === "expense" ? "text-destructive" : "text-success"
+                      }`}
+                    >
+                      {tx.type === "expense" ? "-" : "+"}
+                      {maskCurrency(formatCurrency(tx.amount, tx.currency), isPrivate)}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -441,36 +680,22 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                   <div className="max-h-[55vh] overflow-y-auto space-y-2 pr-1">
                     {filteredSheetCategories.length === 0 ? (
                       <p className="py-6 text-center text-sm text-foreground-secondary">{t.tags.analyticsEmpty}</p>
-                    ) : filteredSheetCategories.map((slice) => {
-                      const isExcluded = excludedCategoryNames.includes(slice.categoryName);
-                      return (
-                        <button
-                          key={slice.categoryName}
-                          type="button"
-                          onClick={() =>
-                            setExcludedCategoryNames((prev) =>
-                              prev.includes(slice.categoryName) ? prev.filter((n) => n !== slice.categoryName) : [...prev, slice.categoryName],
-                            )
-                          }
-                          className={cn(
-                            "flex w-full items-center justify-between gap-3 rounded-xl p-2.5 text-left transition-all",
-                            isExcluded ? "glass-strong border border-border-strong" : "glass-soft hover:text-foreground",
-                          )}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>
-                              {isExcluded && <Check className="w-3 h-3 stroke-3" />}
-                            </div>
-                            <span className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>
-                              {slice.categoryName}
-                            </span>
-                          </div>
-                          <span className="text-[10px] text-foreground-secondary font-mono shrink-0">
-                            {Object.entries(slice.totalsByCurrency).map(([c, a]) => formatCurrency(a, c, { compact: true })).join(" · ")}
-                          </span>
-                        </button>
-                      );
-                    })}
+                    ) : filteredSheetCategories.map((slice) => (
+                      <ExclusionCategoryRow
+                        key={slice.categoryName}
+                        name={slice.categoryName}
+                        totalsByCurrency={slice.totalsByCurrency}
+                        isExcluded={excludedCategoryNames.includes(slice.categoryName)}
+                        isPrivate={isPrivate}
+                        onToggle={() =>
+                          setExcludedCategoryNames((prev) =>
+                            prev.includes(slice.categoryName)
+                              ? prev.filter((n) => n !== slice.categoryName)
+                              : [...prev, slice.categoryName],
+                          )
+                        }
+                      />
+                    ))}
                   </div>
                 </>
               )}
@@ -524,8 +749,10 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                               </p>
                             </div>
                           </div>
-                          <span className={cn("text-xs font-bold font-mono shrink-0", tx.type === "expense" ? "text-destructive" : "text-success")}>
-                            {tx.type === "expense" ? "-" : "+"}{formatCurrency(tx.amount, tx.currency)}
+                          <span className={cn("text-right shrink-0", tx.type === "expense" ? "text-destructive" : "text-success")}>
+                            <span className="block text-xs font-bold font-mono tnum">
+                              {tx.type === "expense" ? "-" : "+"}{maskCurrency(formatCurrency(tx.amount, tx.currency), isPrivate)}
+                            </span>
                           </span>
                         </button>
                       );
@@ -561,74 +788,162 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
   );
 }
 
-function CategoryBreakdownRow({
+function ExclusionCategoryRow({
   name,
   totalsByCurrency,
-  rates,
-  targetCurrency,
+  isExcluded,
+  isPrivate,
+  onToggle,
 }: {
   name: string;
   totalsByCurrency: Record<string, number>;
-  rates: ForexRatesMap;
-  targetCurrency: string;
+  isExcluded: boolean;
+  isPrivate: boolean;
+  onToggle: () => void;
 }) {
-  const { t } = useLanguage();
-  const [expanded, setExpanded] = useState(false);
-
+  const preferredCurrency = usePreferredCurrency();
   const entries = Object.entries(totalsByCurrency)
     .filter(([, amount]) => amount !== 0)
-    .sort((a, b) => a[0].localeCompare(b[0]));
-  const multi = entries.length > 1;
-  const convertedTotal = entries.reduce(
-    (sum, [currency, amount]) => sum + convertAmount(amount, currency, targetCurrency, rates),
-    0,
-  );
+    .sort((a, b) => {
+      if (a[0] === preferredCurrency) return -1;
+      if (b[0] === preferredCurrency) return 1;
+      return a[0].localeCompare(b[0]);
+    });
+  const visible = entries.length <= 2 ? entries : entries.slice(0, 2);
+  const hiddenCount = entries.length - visible.length;
 
   return (
-    <div className="rounded-lg">
+    <div
+      className={cn(
+        "flex w-full items-start justify-between gap-3 rounded-xl p-2.5 transition-all",
+        isExcluded ? "glass-strong border border-border-strong" : "glass-soft",
+      )}
+    >
       <button
         type="button"
-        onClick={() => multi && setExpanded((v) => !v)}
-        disabled={!multi}
-        aria-expanded={multi ? expanded : undefined}
-        className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-transparent disabled:cursor-default"
+        onClick={onToggle}
+        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-xs font-semibold text-foreground">{name}</span>
-          {multi && (
-            <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[9px] font-semibold text-foreground-secondary">
-              {t.tags.analyticsCurrencies.replace("{count}", String(entries.length))}
-            </span>
+        <div
+          className={cn(
+            "flex h-4 w-4 shrink-0 items-center justify-center rounded-md border",
+            isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent",
           )}
+        >
+          {isExcluded && <Check className="w-3 h-3 stroke-3" />}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="flex flex-col items-end gap-0.5">
-            <span className="text-xs font-semibold text-foreground">
-              ≈ {formatCurrency(convertedTotal, targetCurrency, { compact: true })}
-            </span>
-            {multi && (
-              <span className="text-[9px] text-foreground-secondary">
-                {entries.map(([currency]) => currency).join(" · ")}
-              </span>
-            )}
-          </div>
-          {multi && (
-            <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-foreground-secondary transition-transform ${expanded ? "rotate-180" : ""}`}
-            />
+        <span
+          className={cn(
+            "truncate text-xs font-bold",
+            isExcluded ? "line-through text-foreground-secondary" : "text-foreground",
           )}
-        </div>
+        >
+          {name}
+        </span>
       </button>
-      {expanded && multi && (
-        <div className="mx-2 mt-1 space-y-1 rounded-lg border border-border p-2">
-          {entries.map(([currency, amount]) => (
-            <div key={currency} className="flex items-center justify-between text-[11px] text-foreground-secondary">
-              <span className="font-semibold text-foreground-secondary">{currency}</span>
-              <span>{formatCurrency(amount, currency, { compact: true })}</span>
-            </div>
+      {entries.length === 0 ? (
+        <span className="shrink-0 text-[10px] text-foreground-secondary font-mono tnum">-</span>
+      ) : (
+        <div className="shrink-0 flex flex-col items-end gap-0.5 text-[10px] text-foreground-secondary font-mono tnum">
+          {visible.map(([currency, amount]) => (
+            <span key={currency} className="whitespace-nowrap">
+              {maskCurrency(formatCurrency(amount, currency, { compact: true }), isPrivate)}
+            </span>
           ))}
+          {hiddenCount > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary hover:text-foreground glass-soft border border-border/60 cursor-pointer leading-tight tnum"
+                >
+                  +{hiddenCount}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-auto min-w-[180px] max-w-[min(320px,calc(100vw-2rem))] p-2">
+                <div className="flex flex-col gap-1">
+                  {entries.map(([currency, amount]) => (
+                    <div key={currency} className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 text-xs">
+                      <span className="font-semibold text-foreground-secondary">{currency}</span>
+                      <span className="font-bold font-mono text-foreground tnum whitespace-nowrap">
+                        {maskCurrency(formatCurrency(amount, currency, { compact: false }), isPrivate)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+function CategoryBreakdownRow({
+  name,
+  totalsByCurrency,
+  isPrivate,
+}: {
+  name: string;
+  totalsByCurrency: Record<string, number>;
+  isPrivate: boolean;
+}) {
+  const preferredCurrency = usePreferredCurrency();
+  const entries = Object.entries(totalsByCurrency)
+    .filter(([, amount]) => amount !== 0)
+    .sort((a, b) => {
+      if (a[0] === preferredCurrency) return -1;
+      if (b[0] === preferredCurrency) return 1;
+      return a[0].localeCompare(b[0]);
+    });
+
+  if (entries.length === 0) {
+    return (
+      <div className="flex items-start justify-between gap-3 rounded-lg px-2 py-1.5">
+        <span className="min-w-0 truncate text-xs font-semibold text-foreground pt-0.5">{name}</span>
+        <span className="shrink-0 text-xs font-semibold text-foreground font-mono tnum">-</span>
+      </div>
+    );
+  }
+
+  const visible = entries.length <= 2 ? entries : entries.slice(0, 2);
+  const hiddenCount = entries.length - visible.length;
+
+  return (
+    <div className="flex w-full items-start justify-between gap-3 rounded-lg px-2 py-1.5">
+      <span className="min-w-0 truncate text-xs font-semibold text-foreground pt-0.5">{name}</span>
+      <div className="shrink-0 flex flex-col items-end gap-0.5 text-xs font-semibold text-foreground font-mono tnum">
+        {visible.map(([currency, amount]) => (
+          <span key={currency} className="whitespace-nowrap">
+            {maskCurrency(formatCurrency(amount, currency, { compact: true }), isPrivate)}
+          </span>
+        ))}
+        {hiddenCount > 0 && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary hover:text-foreground glass-soft border border-border/60 cursor-pointer leading-tight tnum"
+              >
+                +{hiddenCount}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-auto min-w-[180px] max-w-[min(320px,calc(100vw-2rem))] p-2">
+              <div className="flex flex-col gap-1">
+                {entries.map(([currency, amount]) => (
+                  <div key={currency} className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 text-xs">
+                    <span className="font-semibold text-foreground-secondary">{currency}</span>
+                    <span className="font-bold font-mono text-foreground tnum whitespace-nowrap">
+                      {maskCurrency(formatCurrency(amount, currency, { compact: false }), isPrivate)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
+        )}
+      </div>
     </div>
   );
 }

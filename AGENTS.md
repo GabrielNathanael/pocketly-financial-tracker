@@ -56,8 +56,9 @@ Reuse existing utilities (`lib/utils/*`, `lib/net-worth/*`, `lib/ocr/*`, `lib/re
 
 ## 6. OCR and scan flows
 - Keep OCR logic in `src/lib/ocr/*` and scan actions/clients; distinguish:
-  - **Transaction receipt scan:** `receipt-ai` flow
-  - **Split-bill receipt scan:** `split-bill-scan` flow (different structured output/normalization)
+  - **Transaction receipt scan:** `receipt-ai` flow (Gemini). Used by Quick Add and Edit Transaction. Returns draft fields and may return detected `currency`; if detected currency differs from selected account, UI may auto-switch to a compatible account (default-compatible first, then first compatible). If no compatible account exists, show warning and do not auto-switch.
+  - **Split-bill receipt scan:** `split-bill-scan` flow (Gemini, different structured output/normalization). Can detect/set split-bill currency; recording "porsi saya" requires an account with the same currency.
+- No Tesseract/local OCR fallback. If AI scan fails, show a user-safe retry-later/failure message.
 - Normalize user-visible failures via `src/lib/ocr/scan-error.ts` patterns; avoid leaking raw provider/internal errors.
 
 ## 7. Routing, shell, and special UX flows

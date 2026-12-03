@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 function ScoreCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className="p-3 sm:p-3.5 rounded-xl glass-strong shadow-2xs flex flex-col justify-between gap-1.5">
+    <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
       <div className="flex items-center justify-between gap-1 min-h-[22px]">
         <Skeleton className="h-2.5 w-16 rounded-md" />
         <Skeleton className="w-3.5 h-3.5 rounded" />
@@ -88,7 +88,7 @@ export default function GoalsLoading() {
               {/* Card top: icon, name, category/date, countdown badge */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <Skeleton className="w-10 h-10 rounded-xl border border-border shrink-0 glass-strong" />
+                  <Skeleton className="w-10 h-10 rounded-xl border border-transparent shrink-0 glass-soft" />
                   <div className="flex flex-col gap-1 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <Skeleton className="h-4 w-28 rounded-md glass-strong" />
@@ -96,6 +96,7 @@ export default function GoalsLoading() {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Skeleton className="h-2.5 w-14 rounded-md glass-strong" />
+                      <Skeleton className="h-2.5 w-1.5 rounded-sm glass-strong" />
                       <Skeleton className="w-3 h-3 rounded glass-strong" />
                       <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
                     </div>
@@ -106,12 +107,12 @@ export default function GoalsLoading() {
 
               {/* Card middle: amounts, progress track, pace banner */}
               <div className="flex flex-col gap-2.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
+                  <div className="flex flex-col gap-1 min-w-0">
                     <Skeleton className="h-2.5 w-14 rounded-md glass-strong" />
                     <Skeleton className="h-5 sm:h-6 w-28 rounded-md glass-strong" />
                   </div>
-                  <div className="flex flex-col items-end gap-1">
+                  <div className="flex flex-col gap-1 min-w-0 sm:items-end">
                     <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
                     <Skeleton className="h-3.5 w-20 rounded-md glass-strong" />
                   </div>

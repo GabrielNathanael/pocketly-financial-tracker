@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { EnrichedTransaction } from "@/types/database";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
-import { formatCurrency } from "@/lib/utils/currency";
-import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { MoneyValue } from "@/components/ui/money-display";
+import { type ForexRatesMap } from "@/lib/utils/currency";
 import { formatDate } from "@/lib/utils/date";
 import { getCleanDescription } from "@/lib/utils/description";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
@@ -19,6 +19,10 @@ interface TransactionCardProps {
   bulkMode?: boolean;
   selected?: boolean;
   onToggleSelect?: (id: string) => void;
+  /** @deprecated Historical transactions show native currency only; kept for backward compat. */
+  rates?: ForexRatesMap | null;
+  /** @deprecated Historical transactions show native currency only; kept for backward compat. */
+  displayCurrency?: string;
 }
 
 export function TransactionCard({
@@ -26,18 +30,17 @@ export function TransactionCard({
   bulkMode = false,
   selected = false,
   onToggleSelect,
+  rates: _rates,
+  displayCurrency: _displayCurrency,
 }: TransactionCardProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
-  const isPrivate = usePrivacyMode();
   const isIncome = transaction.type === "income";
   const cat = transaction.category;
   const acc = transaction.account;
   const cleanDesc = getCleanDescription(transaction.description);
 
   const allTags = buildTransactionTags(transaction.description, transaction.tags ?? []);
-
-  const formattedAmount = `${isIncome ? "+" : "-"}${formatCurrency(transaction.amount, transaction.currency)}`;
 
   return (
     <Link
@@ -58,7 +61,7 @@ export function TransactionCard({
           : "hover:outline-1 hover:outline-border-strong",
       )}
     >
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex min-w-0 items-center gap-3">
         {bulkMode && (
           <span
             role="checkbox"
@@ -87,20 +90,20 @@ export function TransactionCard({
           <DynamicIcon name={cat?.icon || "Tag"} className="w-4 h-4" />
         </div>
 
-        <div className="flex flex-col min-w-0">
-          <span className="text-xs sm:text-sm font-bold text-foreground truncate">
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate text-xs font-bold text-foreground sm:text-sm">
             {formatCategoryName(cat?.name || "Uncategorized", language)}
           </span>
-          <div className="flex items-center gap-1.5 text-[11px] text-foreground-secondary truncate">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-foreground-secondary">
             {cleanDesc && (
               <>
-                <span className="truncate max-w-32.5 sm:max-w-55 text-foreground-secondary">
+                <span className="max-w-32.5 truncate text-foreground-secondary sm:max-w-55">
                   {cleanDesc}
                 </span>
-                <span>•</span>
+                <span className="shrink-0">•</span>
               </>
             )}
-            <span>{acc?.name || t.common.account}</span>
+            <span className="min-w-0 truncate">{acc?.name || t.common.account}</span>
           </div>
 
           {allTags.length > 0 && (
@@ -146,15 +149,16 @@ export function TransactionCard({
         </div>
       </div>
 
-      <div className="flex flex-col items-end shrink-0 ml-3">
-        <span
+      <div className="ml-3 flex shrink-0 flex-col items-end">
+        <MoneyValue
+          amount={isIncome ? Number(transaction.amount) : -Number(transaction.amount)}
+          currency={transaction.currency}
+          showSign
           className={cn(
-            "text-xs sm:text-sm font-mono font-bold tracking-tight tnum",
+            "whitespace-nowrap text-right text-xs font-mono font-bold tracking-tight sm:text-sm",
             isIncome ? "text-success" : "text-foreground",
           )}
-        >
-          {maskCurrency(formattedAmount, isPrivate)}
-        </span>
+        />
         <span className="text-right font-mono leading-tight text-foreground-secondary">
           <span className="block text-[10px]">
             {formatDate(transaction.transaction_date, "dd MMM")}

@@ -5,7 +5,6 @@ import { getCategories } from '@/actions/categories'
 import { TransactionsView } from '@/components/transactions/transactions-view'
 import { TransactionsSkeleton } from '@/components/transactions/transactions-skeleton'
 import { TransactionType } from '@/types/database'
-import { getLatestForexRates } from '@/actions/exchange-rate'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,12 +47,11 @@ async function TransactionsContent({ params }: { params: Awaited<TransactionsPag
     sort,
   }
 
-  const [transactions, accounts, categories, availableTags, exchangeRates] = await Promise.all([
+  const [transactions, accounts, categories, availableTags] = await Promise.all([
     getTransactions(filterParams),
     getAccounts(),
     getCategories(),
     getAllUserTags(),
-    getLatestForexRates(),
   ])
 
   return (
@@ -65,7 +63,6 @@ async function TransactionsContent({ params }: { params: Awaited<TransactionsPag
       activeCategories={params.categories ? params.categories.split(',').filter(Boolean) : []}
       activeTag={params.tag}
       activeTags={params.tags ? params.tags.split(',').filter(Boolean) : []}
-      exchangeRates={exchangeRates}
     />
   )
 }

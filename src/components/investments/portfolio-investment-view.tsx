@@ -67,9 +67,12 @@ import {
 } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { formatCurrency, convertAmount, type ForexRatesMap } from "@/lib/utils/currency";
+import { formatCurrency, formatCurrencyCompactAxis, convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
+import { MultiCurrencyKpi } from "@/components/ui/multi-currency-kpi";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { DataAsOfNote, FxAsOfNote, MoneyWithConversion } from "@/components/ui/money-display";
 import { getLocalDateString } from "@/lib/utils/date";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
@@ -99,6 +102,18 @@ const CELESTIAL_NEXT_HUE: Record<string, string> = {
 
 type AssetKind = "stock" | "crypto" | "etf";
 type Activity = EnrichedStockTrade | EnrichedCryptoTrade | EnrichedEtfTrade;
+type TradeCurrencySource = {
+  currency?: string | null;
+  fee_currency?: string | null;
+  price_currency?: string | null;
+  account?: { currency?: string | null } | null;
+};
+
+const getTradeCurrency = (trade: TradeCurrencySource, kind: AssetKind) =>
+  trade.currency ||
+  (kind === "crypto" ? trade.fee_currency || trade.price_currency : null) ||
+  trade.account?.currency ||
+  "IDR";
 
 const getActivityKind = (a: Activity): AssetKind =>
   "lots" in a ? "stock" : "symbol" in a ? "crypto" : "etf";
@@ -127,6 +142,7 @@ interface PortfolioInvestmentViewProps {
   accounts: Account[];
   transfers: EnrichedTransfer[];
   rates?: ForexRatesMap;
+  ratesAsOf?: string | null;
   prices?: Array<{ kind: string; symbol: string; price: number; currency: string; fetchedAt: string }>;
 }
 
@@ -140,6 +156,7 @@ export function PortfolioInvestmentView({
   accounts,
   transfers,
   rates,
+  ratesAsOf,
   prices = [],
 }: PortfolioInvestmentViewProps) {
   const { t, language } = useLanguage();
@@ -149,16 +166,23 @@ export function PortfolioInvestmentView({
   const isEn = language === "en";
   const isPrivate = usePrivacyMode();
   const displayCurrency = usePreferredCurrency();
+  const rateUnavailableLabel = isEn ? "FX unavailable" : "Kurs tidak tersedia";
+  const effectiveDisplayCurrency =
+    convertAmountSafe(1, "IDR", displayCurrency, rates) === null
+      ? "IDR"
+      : displayCurrency;
   // Stable per-instance prefix keeps SVG gradient IDs collision-free.
   const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const fmt = (amount: number, currency: string = "IDR") =>
-    maskCurrency(
-      formatCurrency(
-        convertAmount(amount, currency, displayCurrency, rates),
-        displayCurrency,
-      ),
+  const fmt = (amount: number, currency: string = "IDR") => {
+    const converted = convertAmountSafe(amount, currency, effectiveDisplayCurrency, rates);
+    if (converted === null) {
+      return `${maskCurrency(formatCurrency(amount, currency), isPrivate)} · ${currency} · ${rateUnavailableLabel}`;
+    }
+    return maskCurrency(
+      formatCurrency(converted, effectiveDisplayCurrency),
       isPrivate,
     );
+  };
 
   const investmentAccounts = accounts.filter(
     (account) => account.type === "investment" && account.is_active,
@@ -207,6 +231,7 @@ export function PortfolioInvestmentView({
   const [lots, setLots] = useState("1");
   const [quantity, setQuantity] = useState("");
   const [amount, setAmount] = useState("");
+  const [requestedAmount, setRequestedAmount] = useState("");
   const [price, setPrice] = useState("");
   const [fee, setFee] = useState("");
   const [date, setDate] = useState(getLocalDateString());
@@ -243,8 +268,32 @@ export function PortfolioInvestmentView({
     [prices],
   );
   const toIdr = useCallback(
-    (amount: number, currency: string) => convertAmount(amount, currency, "IDR", rates),
+    (amount: number, currency: string) => convertAmountSafe(amount, currency, "IDR", rates),
     [rates],
+  );
+  const portfolioCurrencies = new Set<string>(
+    investmentAccounts.map((account) => account.currency || "IDR"),
+  );
+  for (const holding of stocks) {
+    const costCurrency = holding.currency || holding.account?.currency || "IDR";
+    const quote = priceMap.get(`stock:${(holding.ticker || "").toUpperCase()}`);
+    portfolioCurrencies.add(costCurrency);
+    if (quote && quote.price > 0) portfolioCurrencies.add(quote.currency);
+  }
+  for (const holding of cryptos) {
+    const costCurrency = holding.price_currency || "IDR";
+    const quote = priceMap.get(`crypto:${(holding.symbol || "").toUpperCase()}`);
+    portfolioCurrencies.add(costCurrency);
+    if (quote && quote.price > 0) portfolioCurrencies.add(quote.currency);
+  }
+  for (const holding of etfs) {
+    const costCurrency = holding.currency || holding.account?.currency || "IDR";
+    const quote = priceMap.get(`etf:${(holding.ticker || "").toUpperCase()}`);
+    portfolioCurrencies.add(costCurrency);
+    if (quote && quote.price > 0) portfolioCurrencies.add(quote.currency);
+  }
+  const hasMissingPortfolioFx = Array.from(portfolioCurrencies).some(
+    (currency) => convertAmountSafe(1, currency, "IDR", rates) === null,
   );
   const marketValue = (
     kind: "stock" | "crypto" | "etf",
@@ -252,29 +301,33 @@ export function PortfolioInvestmentView({
     quantity: number,
     cost: number,
     costCurrency: string,
-  ): number => {
+  ): number | null => {
+    const qty = Number(quantity) || 0;
+    if (qty <= 0) return 0;
     const costIdr = toIdr(cost, costCurrency);
     const cached = priceMap.get(`${kind}:${symbol.toUpperCase()}`);
-    if (!cached || cached.price <= 0 || quantity <= 0) return costIdr;
-    return toIdr(quantity * cached.price, cached.currency);
+    if (!cached || !(cached.price > 0)) return costIdr;
+    const conv = convertAmountSafe(qty * cached.price, cached.currency, "IDR", rates);
+    if (conv === null) return costIdr;
+    return conv;
   };
 
   const stockCost = stocks.reduce(
     (total, holding) =>
       total +
-      toIdr(Number(holding.total_cost) || 0, holding.currency || holding.account?.currency || "IDR"),
+      (toIdr(Number(holding.total_cost) || 0, holding.currency || holding.account?.currency || "IDR") ?? 0),
     0,
   );
   const cryptoCost = cryptos.reduce(
     (total, holding) =>
       total +
-      toIdr(Number(holding.cost_basis) || 0, holding.price_currency || "IDR"),
+      (toIdr(Number(holding.cost_basis) || 0, holding.price_currency || "IDR") ?? 0),
     0,
   );
   const etfCost = etfs.reduce(
     (total, holding) =>
       total +
-      toIdr(Number(holding.total_cost) || 0, holding.currency || holding.account?.currency || "IDR"),
+      (toIdr(Number(holding.total_cost) || 0, holding.currency || holding.account?.currency || "IDR") ?? 0),
     0,
   );
   const stockValue = stocks.reduce((total, holding) => {
@@ -284,47 +337,49 @@ export function PortfolioInvestmentView({
       0;
     return (
       total +
-      marketValue(
+      (marketValue(
         "stock",
         holding.ticker || "",
         shares,
         Number(holding.total_cost) || 0,
         holding.currency || holding.account?.currency || "IDR",
-      )
+      ) ?? 0)
     );
   }, 0);
   const cryptoValue = cryptos.reduce(
     (total, holding) =>
       total +
-      marketValue(
+      (marketValue(
         "crypto",
         holding.symbol || "",
         Number(holding.quantity) || 0,
         Number(holding.cost_basis) || 0,
         holding.price_currency || "IDR",
-      ),
+      ) ?? 0),
     0,
   );
   const etfValue = etfs.reduce(
     (total, holding) =>
       total +
-      marketValue(
+      (marketValue(
         "etf",
         holding.ticker || "",
         Number(holding.quantity) || 0,
         Number(holding.total_cost) || 0,
         holding.currency || holding.account?.currency || "IDR",
-      ),
+      ) ?? 0),
     0,
   );
   const cashValue = investmentAccounts.reduce(
     (total, account) =>
-      total + toIdr(Number(account.current_balance) || 0, account.currency || "IDR"),
+      total + (toIdr(Number(account.current_balance) || 0, account.currency || "IDR") ?? 0),
     0,
   );
   const totalPortfolioValue = stockValue + cryptoValue + etfValue + cashValue;
   const totalCostValue = stockCost + cryptoCost + etfCost + cashValue;
   const unrealizedPnl = totalPortfolioValue - totalCostValue;
+  const formatPortfolioValue = (amount: number) =>
+    hasMissingPortfolioFx ? rateUnavailableLabel : fmt(amount, "IDR");
 
   // Consolidated & sorted activity transactions
   const allActivities = useMemo<Activity[]>(
@@ -414,259 +469,180 @@ export function PortfolioInvestmentView({
     [investmentTransfers, isDateInInterval],
   );
 
-  // Reporting Analytics Calculations (normalized to IDR for cross-currency correctness):
-  const reportingStats = useMemo(() => {
-    const tradeCurrency = (
-      tr: {
-        currency?: string | null;
-        fee_currency?: string | null;
-        price_currency?: string | null;
-        from_currency?: string | null;
-        account?: { currency?: string | null } | null;
-      },
-      kind: AssetKind,
-    ) =>
-      tr.currency ||
-      (kind === "crypto" ? tr.fee_currency || tr.price_currency : null) ||
-      tr.account?.currency ||
-      "IDR";
+  const reportCurrencies = useMemo(() => {
+    const currencies = new Set<string>();
+    for (const trade of reportStockTrades) currencies.add(getTradeCurrency(trade, "stock"));
+    for (const trade of reportCryptoTrades) currencies.add(getTradeCurrency(trade, "crypto"));
+    for (const trade of reportEtfTrades) currencies.add(getTradeCurrency(trade, "etf"));
+    return Array.from(currencies).sort((a, b) => a.localeCompare(b));
+  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades]);
+  const [selectedReportCurrency, setSelectedReportCurrency] = useState(displayCurrency);
+  const reportCurrency = reportCurrencies.includes(selectedReportCurrency)
+    ? selectedReportCurrency
+    : reportCurrencies.includes(displayCurrency)
+      ? displayCurrency
+      : reportCurrencies[0] || displayCurrency;
 
+  // Historical trading results remain in their settlement currencies.
+  const reportingStats = useMemo(() => {
     const stockSales = reportStockTrades.filter((tr) => tr.type === "sell");
     const cryptoSales = reportCryptoTrades.filter((tr) => tr.type === "sell");
     const etfSales = reportEtfTrades.filter((tr) => tr.type === "sell");
     const allSales = [...stockSales, ...cryptoSales, ...etfSales];
-
-    let totalGain = 0;
-    let totalLoss = 0;
+    const netPnlByCurrency: Record<string, number> = {};
+    const gainByCurrency: Record<string, number> = {};
+    const lossByCurrency: Record<string, number> = {};
+    const feesByCurrency: Record<string, number> = {};
     let winningTradesCount = 0;
     let losingTradesCount = 0;
-
-    for (const trade of allSales) {
-      const kind = "ticker" in trade && "lots" in trade ? "stock" : "symbol" in trade ? "crypto" : "etf";
-      const pnl = toIdr(Number(trade.realized_pnl) || 0, tradeCurrency(trade, kind as AssetKind));
-      if (pnl > 0) {
-        totalGain += pnl;
-        winningTradesCount += 1;
-      } else if (pnl < 0) {
-        totalLoss += Math.abs(pnl);
-        losingTradesCount += 1;
-      }
-    }
-
-    // True Net Realized PnL is the exact net sum of gains and losses
-    const netRealizedPnl = totalGain - totalLoss;
-
-    const stockStampDuty = reportStockTrades.reduce(
-      (sum, tr) => sum + toIdr(Number(tr.stamp_duty) || 0, tradeCurrency(tr, "stock")),
-      0,
-    );
-    const cryptoFees = reportCryptoTrades.reduce(
-      (sum, tr) =>
-        sum +
-        toIdr(
-          Number(tr.fee_amount) || 0,
-          tr.fee_currency || tradeCurrency(tr, "crypto"),
-        ),
-      0,
-    );
-    const etfFees = reportEtfTrades.reduce(
-      (sum, tr) => sum + toIdr(Number(tr.fee_amount) || 0, tradeCurrency(tr, "etf")),
-      0,
-    );
-    const transferFees = reportTransfers.reduce(
-      (sum, tr) =>
-        sum +
-        toIdr(
-          Number(tr.fee_amount) || 0,
-          (tr as { from_currency?: string | null; fee_currency?: string | null }).from_currency ||
-            (tr as { from_currency?: string | null; fee_currency?: string | null }).fee_currency ||
-            "IDR",
-        ),
-      0,
-    );
-    const totalFees = stockStampDuty + cryptoFees + etfFees + transferFees;
-    const totalClosedCount = allSales.length;
-    const winRate =
-      totalClosedCount > 0
-        ? Math.round((winningTradesCount / totalClosedCount) * 100)
-        : 0;
-
-    // Asset-by-asset breakdown: "Untung Disini, Rugi Disini"
-    interface AssetPerf {
+    const assetMap = new Map<string, {
       kind: AssetKind;
       symbol: string;
+      currency: string;
       netPnl: number;
       gain: number;
       loss: number;
       tradesCount: number;
       winCount: number;
-    }
-    const assetMap = new Map<string, AssetPerf>();
+    }>();
+    const addSale = (trade: Activity, kind: AssetKind, symbol: string) => {
+      const currency = getTradeCurrency(trade, kind);
+      const pnl = Number(trade.realized_pnl) || 0;
+      netPnlByCurrency[currency] = (netPnlByCurrency[currency] || 0) + pnl;
+      if (pnl > 0) {
+        gainByCurrency[currency] = (gainByCurrency[currency] || 0) + pnl;
+        winningTradesCount += 1;
+      } else if (pnl < 0) {
+        lossByCurrency[currency] = (lossByCurrency[currency] || 0) + Math.abs(pnl);
+        losingTradesCount += 1;
+      }
 
-    for (const trade of stockSales) {
-      const sym = trade.ticker;
-      const pnl = toIdr(Number(trade.realized_pnl) || 0, tradeCurrency(trade, "stock"));
-      const curr = assetMap.get(sym) || {
-        kind: "stock",
-        symbol: sym,
+      const key = `${kind}:${symbol}:${currency}`;
+      const asset = assetMap.get(key) || {
+        kind,
+        symbol,
+        currency,
         netPnl: 0,
         gain: 0,
         loss: 0,
         tradesCount: 0,
         winCount: 0,
       };
+      asset.netPnl += pnl;
+      asset.tradesCount += 1;
       if (pnl > 0) {
-        curr.gain += pnl;
-        curr.winCount += 1;
+        asset.gain += pnl;
+        asset.winCount += 1;
       } else if (pnl < 0) {
-        curr.loss += Math.abs(pnl);
+        asset.loss += Math.abs(pnl);
       }
-      curr.netPnl += pnl;
-      curr.tradesCount += 1;
-      assetMap.set(sym, curr);
+      assetMap.set(key, asset);
+    };
+
+    for (const trade of stockSales) addSale(trade, "stock", trade.ticker);
+    for (const trade of cryptoSales) addSale(trade, "crypto", trade.symbol);
+    for (const trade of etfSales) addSale(trade, "etf", trade.ticker);
+
+    const feeRecords: Array<{
+      id: string;
+      date: string;
+      type: string;
+      reference: string;
+      amount: number;
+      currency: string;
+    }> = [];
+    const addFee = (
+      id: string,
+      date: string,
+      type: string,
+      reference: string,
+      amount: number,
+      currency: string,
+    ) => {
+      if (amount <= 0) return;
+      feesByCurrency[currency] = (feesByCurrency[currency] || 0) + amount;
+      feeRecords.push({ id, date, type, reference, amount, currency });
+    };
+
+    for (const trade of reportStockTrades) {
+      addFee(`stock-${trade.id}`, trade.trade_date, i18n.feesStock, "", Number(trade.stamp_duty) || 0, getTradeCurrency(trade, "stock"));
+    }
+    for (const trade of reportCryptoTrades) {
+      addFee(
+        `crypto-${trade.id}`,
+        trade.trade_date,
+        i18n.feesCrypto,
+        `${trade.symbol} · ${trade.type === "buy" ? i18n.buy : i18n.sell}`,
+        Number(trade.fee_amount) || 0,
+        trade.fee_currency || getTradeCurrency(trade, "crypto"),
+      );
+    }
+    for (const trade of reportEtfTrades) {
+      addFee(
+        `etf-${trade.id}`,
+        trade.trade_date,
+        isEn ? "US ETF broker fee" : "Fee broker ETF AS",
+        `${trade.ticker} · ${trade.type === "buy" ? i18n.buy : i18n.sell}`,
+        Number(trade.fee_amount) || 0,
+        getTradeCurrency(trade, "etf"),
+      );
+    }
+    for (const transfer of reportTransfers) {
+      const fields = transfer as { from_currency?: string | null; fee_currency?: string | null };
+      addFee(
+        `transfer-${transfer.id}`,
+        transfer.transfer_date,
+        i18n.feesTransfer,
+        transfer.description || `${transfer.from_account?.name || "—"} → ${transfer.to_account?.name || "—"}`,
+        Number(transfer.fee_amount) || 0,
+        fields.from_currency || fields.fee_currency || "IDR",
+      );
     }
 
-    for (const trade of cryptoSales) {
-      const sym = trade.symbol;
-      const pnl = toIdr(Number(trade.realized_pnl) || 0, tradeCurrency(trade, "crypto"));
-      const curr = assetMap.get(sym) || {
-        kind: "crypto",
-        symbol: sym,
-        netPnl: 0,
-        gain: 0,
-        loss: 0,
-        tradesCount: 0,
-        winCount: 0,
-      };
-      if (pnl > 0) {
-        curr.gain += pnl;
-        curr.winCount += 1;
-      } else if (pnl < 0) {
-        curr.loss += Math.abs(pnl);
-      }
-      curr.netPnl += pnl;
-      curr.tradesCount += 1;
-      assetMap.set(sym, curr);
-    }
-
-    for (const trade of etfSales) {
-      const sym = trade.ticker;
-      const pnl = toIdr(Number(trade.realized_pnl) || 0, tradeCurrency(trade, "etf"));
-      const curr = assetMap.get(sym) || {
-        kind: "etf",
-        symbol: sym,
-        netPnl: 0,
-        gain: 0,
-        loss: 0,
-        tradesCount: 0,
-        winCount: 0,
-      };
-      if (pnl > 0) {
-        curr.gain += pnl;
-        curr.winCount += 1;
-      } else if (pnl < 0) {
-        curr.loss += Math.abs(pnl);
-      }
-      curr.netPnl += pnl;
-      curr.tradesCount += 1;
-      assetMap.set(sym, curr);
-    }
-
-    // Sort descending: Top gainers first, top losers at the bottom
     const assetPerformance = Array.from(assetMap.values()).sort(
-      (a, b) => b.netPnl - a.netPnl,
+      (a, b) => a.currency.localeCompare(b.currency) || b.netPnl - a.netPnl,
     );
-
-    // Fee breakdown items (normalized to IDR)
-    const feeRecords = [
-      ...reportStockTrades
-        .filter((tr) => Number(tr.stamp_duty) > 0)
-        .map((tr) => ({
-          id: `stock-${tr.id}`,
-          date: tr.trade_date,
-          type: i18n.feesStock,
-          reference: "",
-          amount: toIdr(Number(tr.stamp_duty), tradeCurrency(tr, "stock")),
-        })),
-      ...reportCryptoTrades
-        .filter((tr) => Number(tr.fee_amount) > 0)
-        .map((tr) => ({
-          id: `crypto-${tr.id}`,
-          date: tr.trade_date,
-          type: i18n.feesCrypto,
-          reference: `${tr.symbol} · ${tr.type === "buy" ? i18n.buy : i18n.sell}`,
-          amount: toIdr(
-            Number(tr.fee_amount),
-            tr.fee_currency || tradeCurrency(tr, "crypto"),
-          ),
-        })),
-      ...reportEtfTrades
-        .filter((tr) => Number(tr.fee_amount) > 0)
-        .map((tr) => ({
-          id: `etf-${tr.id}`,
-          date: tr.trade_date,
-          type: isEn ? "US ETF broker fee" : "Fee broker ETF AS",
-          reference: `${tr.ticker} · ${tr.type === "buy" ? i18n.buy : i18n.sell}`,
-          amount: toIdr(Number(tr.fee_amount), tradeCurrency(tr, "etf")),
-        })),
-      ...reportTransfers
-        .filter((tr) => Number(tr.fee_amount) > 0)
-        .map((tr) => ({
-          id: `transfer-${tr.id}`,
-          date: tr.transfer_date,
-          type: i18n.feesTransfer,
-          reference:
-            tr.description ||
-            `${tr.from_account?.name || "—"} → ${tr.to_account?.name || "—"}`,
-          amount: toIdr(
-            Number(tr.fee_amount),
-            (tr as { from_currency?: string | null; fee_currency?: string | null }).from_currency ||
-              (tr as { from_currency?: string | null; fee_currency?: string | null }).fee_currency ||
-              "IDR",
-          ),
-        })),
-    ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    feeRecords.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const totalClosedCount = allSales.length;
 
     return {
-      totalGain,
-      totalLoss,
-      netRealizedPnl,
-      stockStampDuty,
-      cryptoFees,
-      etfFees,
-      transferFees,
-      totalFees,
+      netPnlByCurrency,
+      gainByCurrency,
+      lossByCurrency,
+      feesByCurrency,
       totalClosedCount,
       winningTradesCount,
       losingTradesCount,
-      winRate,
+      winRate: totalClosedCount > 0 ? Math.round((winningTradesCount / totalClosedCount) * 100) : 0,
       assetPerformance,
       feeRecords,
     };
-  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportTransfers, i18n, isEn, toIdr]);
+  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportTransfers, i18n, isEn]);
 
   // Donut chart data — warna paten per jenis aset (biar ETF & Kas beda,
   // dan nggak geser kalau salah satu nilainya 0)
   const allocationData = useMemo(
     () =>
-      [
+      hasMissingPortfolioFx ? [] : [
         { key: "cash", name: isEn ? "Cash" : "Kas", value: cashValue, color: "var(--token-chart-1)" },
         { key: "stock", name: isEn ? "Stocks" : "Saham", value: stockValue, color: "var(--token-chart-2)" },
         { key: "crypto", name: isEn ? "Crypto" : "Kripto", value: cryptoValue, color: "var(--token-chart-3)" },
         { key: "etf", name: isEn ? "US ETFs" : "ETF AS", value: etfValue, color: "var(--token-chart-4)" },
       ].filter((d) => d.value > 0),
-    [cashValue, stockValue, cryptoValue, etfValue, isEn],
+    [cashValue, stockValue, cryptoValue, etfValue, isEn, hasMissingPortfolioFx],
   );
 
   // Bar chart data — P&L per aset (dari reportingStats yang sudah ada)
   const [showAllPnl, setShowAllPnl] = useState(false);
   const pnlBarDataFull = useMemo(
     () =>
-      reportingStats.assetPerformance.map((a) => ({
+      reportingStats.assetPerformance
+        .filter((a) => a.currency === reportCurrency)
+        .map((a) => ({
         symbol: a.symbol,
         pnl: a.netPnl,
       })),
-    [reportingStats.assetPerformance],
+    [reportingStats.assetPerformance, reportCurrency],
   );
   const pnlBarData = useMemo(
     () =>
@@ -681,33 +657,21 @@ export function PortfolioInvestmentView({
   // Line chart — kumulatif P&L over time (ikut filter periode), normalized to IDR
   const cumulativePnlData = useMemo(() => {
     const dailyPnl = new Map<string, number>();
-    const tradeCurrency = (
-      tr: {
-        currency?: string | null;
-        fee_currency?: string | null;
-        price_currency?: string | null;
-        account?: { currency?: string | null } | null;
-      },
-      kind: AssetKind,
-    ) =>
-      tr.currency ||
-      (kind === "crypto" ? tr.fee_currency || tr.price_currency : null) ||
-      tr.account?.currency ||
-      "IDR";
     const addSell = (date: string, pnl: number, currency: string) => {
-      dailyPnl.set(date, (dailyPnl.get(date) || 0) + toIdr(pnl, currency));
+      if (currency !== reportCurrency) return;
+      dailyPnl.set(date, (dailyPnl.get(date) || 0) + pnl);
     };
     for (const t of reportStockTrades) {
       if (t.type === "sell")
-        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, tradeCurrency(t, "stock"));
+        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, getTradeCurrency(t, "stock"));
     }
     for (const t of reportCryptoTrades) {
       if (t.type === "sell")
-        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, tradeCurrency(t, "crypto"));
+        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, getTradeCurrency(t, "crypto"));
     }
     for (const t of reportEtfTrades) {
       if (t.type === "sell")
-        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, tradeCurrency(t, "etf"));
+        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, getTradeCurrency(t, "etf"));
     }
     const sorted = Array.from(dailyPnl.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
@@ -723,7 +687,7 @@ export function PortfolioInvestmentView({
       },
       [],
     );
-  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, toIdr]); // Real-time calculation helpers for modals
+  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportCurrency]); // Real-time calculation helpers for modals
   const estimatedCryptoQuantity =
     Number(amount) > 0 && Number(price) > 0
       ? Math.round((Number(amount) / Number(price)) * 100_000_000) /
@@ -809,6 +773,7 @@ export function PortfolioInvestmentView({
     setLots("1");
     setQuantity("");
     setAmount("");
+    setRequestedAmount("");
     setPrice("");
     setFee("");
     setNotes("");
@@ -826,6 +791,7 @@ export function PortfolioInvestmentView({
     setAssetKind(kind);
     setSelectedId(holding?.id || "");
     setCryptoPercent(0);
+    setRequestedAmount("");
     if (holding) {
       if (kind === "stock") {
         setTicker((holding as EnrichedStockHolding).ticker);
@@ -853,6 +819,7 @@ export function PortfolioInvestmentView({
     setAssetKind(kind);
     setSelectedId(holding?.id || "");
     setCryptoPercent(0);
+    setRequestedAmount("");
     if (holding) {
       setAccountId(holding.account_id);
       if (kind === "stock") {
@@ -924,6 +891,7 @@ export function PortfolioInvestmentView({
               symbol,
               quantity: Number(quantity),
               grossAmount: Number(amount),
+              requestedAmount: Number(requestedAmount) || Number(amount),
               feeAmount: Number(fee || 0),
               pricePerUnit: Number(price),
               notes: notes || null,
@@ -953,6 +921,7 @@ export function PortfolioInvestmentView({
             editTradeType === "buy"
               ? Number(amount)
               : Number(amount) || cryptoSellGrossAmount,
+          requestedAmount: Number(requestedAmount) || Number(amount),
           feeAmount: Number(fee || 0),
           pricePerUnit: Number(price),
           notes: notes || null,
@@ -1090,7 +1059,7 @@ export function PortfolioInvestmentView({
       <header className="glass-strong rounded-2xl p-3.5 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-info-muted text-info">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-info-muted text-info border border-info/20">
               <TrendingUp className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -1151,19 +1120,19 @@ export function PortfolioInvestmentView({
               >
                 <span className="flex min-w-0 flex-col">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-none">
-                    {i18n.totalPortfolio}
+                    {i18n.totalPortfolio} ({effectiveDisplayCurrency})
                   </span>
                   <span className="mt-1 whitespace-nowrap font-mono text-lg font-black leading-none text-foreground sm:text-2xl">
                     {isRefreshingPrices ? (
                       <span className="inline-block h-6 w-32 animate-pulse rounded-md bg-surface-muted sm:h-8 sm:w-40" />
                     ) : (
-                      fmt(totalPortfolioValue, "IDR")
+                      formatPortfolioValue(totalPortfolioValue)
                     )}
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-none">
-                    {isEn ? "Unrealized P&L" : "Unrealized P&L"}
+                    {isEn ? "Unrealized P&L" : "Unrealized P&L"} ({effectiveDisplayCurrency})
                   </span>
                   {isRefreshingPrices ? (
                     <>
@@ -1175,13 +1144,16 @@ export function PortfolioInvestmentView({
                       <span
                         className={cn(
                           "mt-1 truncate font-mono text-xs font-black leading-none",
-                          unrealizedPnl >= 0
+                          hasMissingPortfolioFx
+                            ? "text-warning"
+                            : unrealizedPnl >= 0
                             ? "text-success"
                             : "text-destructive",
                         )}
                       >
-                        {unrealizedPnl >= 0 ? "+" : ""}
-                        {fmt(unrealizedPnl, "IDR")}
+                        {hasMissingPortfolioFx
+                          ? rateUnavailableLabel
+                          : `${unrealizedPnl >= 0 ? "+" : ""}${fmt(unrealizedPnl, "IDR")}`}
                       </span>
                       <span
                         className={cn(
@@ -1191,7 +1163,7 @@ export function PortfolioInvestmentView({
                             : "text-destructive",
                         )}
                       >
-                        {(() => {
+                        {!hasMissingPortfolioFx && (() => {
                           const base = totalCostValue - cashValue;
                           const pct = base > 0 ? (unrealizedPnl / base) * 100 : 0;
                           return `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
@@ -1202,20 +1174,25 @@ export function PortfolioInvestmentView({
                 </span>
               </button>
 
-              {latestPriceFetchedAt && (
-                <p className="mt-1.5 px-1 text-[10px] text-foreground-secondary">
-                  {isEn ? "Prices as of " : "Harga per "}
-                  {new Date(latestPriceFetchedAt).toLocaleString(
-                    isEn ? "en-US" : "id-ID",
-                    {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hour12: isEn,
-                    },
+              {(latestPriceFetchedAt || (ratesAsOf && rates) || hasMissingPortfolioFx) && (
+                <div className="mt-2 flex flex-col gap-1 px-1">
+                  {latestPriceFetchedAt && (
+                    <DataAsOfNote
+                      label={t.common.marketPricesUpdated}
+                      asOf={latestPriceFetchedAt}
+                      className="w-full justify-between"
+                    />
                   )}
-                </p>
+                  {ratesAsOf && rates && (
+                    <FxAsOfNote asOf={ratesAsOf} className="w-full justify-between" />
+                  )}
+                  {hasMissingPortfolioFx && (
+                    <p className="text-[11px] font-semibold text-warning">{rateUnavailableLabel}</p>
+                  )}
+                </div>
+              )}
+              {hasMissingPortfolioFx && !latestPriceFetchedAt && !ratesAsOf && (
+                <p className="mt-1.5 px-1 text-[10px] font-semibold text-warning">{rateUnavailableLabel}</p>
               )}
 
               {showCashBreakdown && (
@@ -1227,7 +1204,7 @@ export function PortfolioInvestmentView({
                   />
 
                   {/* Popover */}
-                  <div className="glass absolute left-0 top-full z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl">
+                  <div className="glass absolute left-0 top-full z-20 mt-2 max-h-[min(70vh,28rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl">
                     {/* Kas per akun */}
                     <div className="border-b border-border px-4 py-3 dark:border-border">
                       <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
@@ -1243,12 +1220,15 @@ export function PortfolioInvestmentView({
                             <span className="truncate text-xs text-foreground-secondary">
                               {account.name}
                             </span>
-                            <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold text-foreground">
-                              {fmt(
-                                Number(account.current_balance),
-                                account.currency,
-                              )}
-                            </span>
+                            <MoneyWithConversion
+                              amount={Number(account.current_balance)}
+                              currency={account.currency}
+                              displayCurrency={displayCurrency}
+                              rates={rates}
+                              className="shrink-0 items-end text-right"
+                              amountClassName="text-xs font-bold text-foreground"
+                              approxClassName="text-[10px]"
+                            />
                           </div>
                         ))}
                         <div className="mt-1 flex items-center justify-between gap-3 border-t border-border pt-1.5 dark:border-border">
@@ -1256,7 +1236,7 @@ export function PortfolioInvestmentView({
                             {isEn ? "Total Cash" : "Total Kas"}
                           </span>
                           <span className="whitespace-nowrap font-mono text-xs font-black text-foreground">
-                            {fmt(cashValue, "IDR")}
+                            {formatPortfolioValue(cashValue)}
                           </span>
                         </div>
                       </div>
@@ -1276,7 +1256,7 @@ export function PortfolioInvestmentView({
                           <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
                         ) : (
                           <span className="font-mono text-xs font-bold text-foreground">
-                            {fmt(stockValue, "IDR")}
+                            {formatPortfolioValue(stockValue)}
                           </span>
                         )}
                       </div>
@@ -1288,7 +1268,7 @@ export function PortfolioInvestmentView({
                           <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
                         ) : (
                           <span className="font-mono text-xs font-bold text-foreground">
-                            {fmt(cryptoValue, "IDR")}
+                            {formatPortfolioValue(cryptoValue)}
                           </span>
                         )}
                       </div>
@@ -1300,7 +1280,7 @@ export function PortfolioInvestmentView({
                           <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
                         ) : (
                           <span className="font-mono text-xs font-bold text-foreground">
-                            {fmt(etfValue, "IDR")}
+                            {formatPortfolioValue(etfValue)}
                           </span>
                         )}
                       </div>
@@ -1312,7 +1292,7 @@ export function PortfolioInvestmentView({
                           <span className="inline-block h-3.5 w-24 animate-pulse rounded bg-surface-muted" />
                         ) : (
                           <span className="whitespace-nowrap font-mono text-xs font-black text-foreground">
-                            {fmt(totalPortfolioValue, "IDR")}
+                            {formatPortfolioValue(totalPortfolioValue)}
                           </span>
                         )}
                       </div>
@@ -1561,8 +1541,8 @@ export function PortfolioInvestmentView({
                             className={cn(
                               "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider",
                               isBuy
-                                ? "border border-success/30 bg-success-muted text-success"
-                                : "border border-destructive/30 bg-destructive-muted text-destructive",
+                                ? "border border-success/20 bg-success-muted text-success"
+                                : "border border-destructive/20 bg-destructive-muted text-destructive",
                             )}
                           >
                             {isBuy ? (
@@ -1589,6 +1569,9 @@ export function PortfolioInvestmentView({
                           <span className="rounded-md border border-border bg-surface-subtle px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary">
                             {isEtf ? i18n.etf.title : isStock ? i18n.stock : i18n.cryptoAsset}
                           </span>
+                          <span className="rounded-md border border-info/20 bg-info-muted px-1.5 py-0.5 text-[9px] font-bold text-info">
+                            {settlementCurrency}
+                          </span>
                         </div>
                         <p className="mt-0.5 text-[10px] text-foreground-secondary">
                           {new Date(activity.trade_date).toLocaleDateString(
@@ -1607,8 +1590,8 @@ export function PortfolioInvestmentView({
                               hour12: isEn,
                             },
                           )}
-                          <span className="block">
-                            {activity.account?.name || "Platform"} · {settlementCurrency}
+                          <span className="block truncate">
+                            {activity.account?.name || "Platform"}
                           </span>
                         </p>
                       </div>
@@ -1648,6 +1631,11 @@ export function PortfolioInvestmentView({
                             setSymbol(trade.symbol);
                             setQuantity(String(trade.quantity));
                             setAmount(String(trade.gross_amount));
+                            setRequestedAmount(
+                              String(
+                                trade.requested_amount ?? trade.gross_amount,
+                              ),
+                            );
                             setPrice(String(trade.price_per_unit));
                             setFee(String(trade.fee_amount || 0));
                             setDate(trade.trade_date.slice(0, 10));
@@ -1704,58 +1692,62 @@ export function PortfolioInvestmentView({
                       </p>
                     </div>
 
-                    <div>
+                    <div className="text-right">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                         {isEn ? "Execution Price" : "Harga Eksekusi"}
                       </span>
-                      <p className="font-mono text-xs font-bold text-foreground">
+                      <p className="break-words font-mono text-xs font-bold text-foreground sm:whitespace-nowrap">
                         {isStock
-                          ? `${fmt(Number((activity as EnrichedStockTrade).price_per_share || 0), settlementCurrency)}/lbr`
+                          ? `${maskCurrency(formatCurrency(Number((activity as EnrichedStockTrade).price_per_share || 0), settlementCurrency), isPrivate)}/lbr`
                           : isEtf
-                            ? fmt(
-                                Number(
-                                  (activity as EnrichedEtfTrade)
-                                    .price_per_unit || 0,
+                            ? maskCurrency(
+                                formatCurrency(
+                                  Number(
+                                    (activity as EnrichedEtfTrade)
+                                      .price_per_unit || 0,
+                                  ),
+                                  settlementCurrency,
                                 ),
-                                settlementCurrency,
+                                isPrivate,
                               )
-                            : fmt(
-                                Number(
-                                  (activity as EnrichedCryptoTrade)
-                                    .price_per_unit || 0,
+                            : maskCurrency(
+                                formatCurrency(
+                                  Number(
+                                    (activity as EnrichedCryptoTrade)
+                                      .price_per_unit || 0,
+                                  ),
+                                  settlementCurrency,
                                 ),
-                                settlementCurrency,
+                                isPrivate,
                               )}
                       </p>
                     </div>
 
-                    <div className={cn(!hasPnl && "col-span-2 sm:col-span-1")}>
+                    <div className={cn("text-right", !hasPnl && "col-span-2 sm:col-span-1")}>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                         {isEn ? "Total Settlement" : "Total Eksekusi"}
                       </span>
-                      <p className="whitespace-nowrap font-mono text-xs font-black text-foreground">
-                        {fmt(totalAmount, settlementCurrency)}
-                        <span className="ml-1 text-[10px] font-semibold text-foreground-secondary">({settlementCurrency})</span>
-                      </p>
+                      <MoneyValue
+                        amount={totalAmount}
+                        currency={settlementCurrency}
+                        className="break-words text-xs font-black text-foreground sm:whitespace-nowrap"
+                      />
                     </div>
 
                     {hasPnl && (
-                      <div>
+                      <div className="text-right">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                           Realized P&L
                         </span>
-                        <p
+                        <MoneyValue
+                          amount={pnl}
+                          currency={settlementCurrency}
+                          showSign
                           className={cn(
-                            "font-mono text-xs font-black",
-                            pnl >= 0
-                              ? "text-success"
-                              : "text-destructive",
+                            "break-words text-xs font-black sm:whitespace-nowrap",
+                            pnl >= 0 ? "text-success" : "text-destructive",
                           )}
-                        >
-                          {pnl >= 0 ? "+" : ""}
-                          {fmt(pnl, settlementCurrency)}
-                          <span className="ml-1 text-[10px] font-semibold text-foreground-secondary">({settlementCurrency})</span>
-                        </p>
+                        />
                       </div>
                     )}
                   </div>
@@ -1852,27 +1844,52 @@ export function PortfolioInvestmentView({
           <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
             <Summary
               label={isEn ? "Net P&L" : "P&L Bersih"}
-              value={`${reportingStats.netRealizedPnl >= 0 ? "+" : ""}${fmt(reportingStats.netRealizedPnl, "IDR")}`}
-              tone={
-                reportingStats.netRealizedPnl >= 0 ? "positive" : "negative"
+              value={
+                <MultiCurrencyKpi
+                  byCurrency={reportingStats.netPnlByCurrency}
+                  isPrivate={isPrivate}
+                  showSign
+                  valueClassName="text-xs sm:text-sm font-bold font-mono"
+                />
               }
+              tone="neutral"
             />
 
             <Summary
               label={isEn ? "Total Realized Profit" : "Total Cuan Bersih"}
-              value={`+${fmt(reportingStats.totalGain, "IDR")}`}
+              value={
+                <MultiCurrencyKpi
+                  byCurrency={reportingStats.gainByCurrency}
+                  isPrivate={isPrivate}
+                  prefix="+"
+                  valueClassName="text-xs sm:text-sm font-bold font-mono text-success"
+                />
+              }
               tone="positive"
             />
 
             <Summary
               label={isEn ? "Total Cut Loss" : "Total Rugi Bersih"}
-              value={`-${fmt(reportingStats.totalLoss, "IDR")}`}
-              tone={reportingStats.totalLoss > 0 ? "negative" : "neutral"}
+              value={
+                <MultiCurrencyKpi
+                  byCurrency={reportingStats.lossByCurrency}
+                  isPrivate={isPrivate}
+                  prefix="-"
+                  valueClassName="text-xs sm:text-sm font-bold font-mono text-destructive"
+                />
+              }
+              tone="negative"
             />
 
             <Summary
               label={isEn ? "Total Paid Fees" : "Total Biaya Terbayar"}
-              value={fmt(reportingStats.totalFees, "IDR")}
+              value={
+                <MultiCurrencyKpi
+                  byCurrency={reportingStats.feesByCurrency}
+                  isPrivate={isPrivate}
+                  valueClassName="text-xs sm:text-sm font-bold font-mono"
+                />
+              }
               tone="neutral"
             />
           </div>
@@ -1967,6 +1984,7 @@ export function PortfolioInvestmentView({
             <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
                 {isEn ? "Portfolio Allocation" : "Alokasi Portofolio"}
+                <span className="ml-1 font-semibold text-foreground-secondary">({effectiveDisplayCurrency})</span>
               </h3>
               {allocationData.length > 0 ? (
                 <>
@@ -2054,9 +2072,21 @@ export function PortfolioInvestmentView({
 
             {/* Bar Chart — P&L per Aset */}
             <div className="glass flex flex-col gap-3 rounded-2xl p-4">
-              <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-                {isEn ? "P&L by Asset" : "P&L per Aset"}
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                  {isEn ? "P&L by Asset" : "P&L per Aset"}
+                </h3>
+                <Select value={reportCurrency} onValueChange={setSelectedReportCurrency}>
+                  <SelectTrigger className="h-7 w-[88px] px-2 text-[10px] font-bold">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(reportCurrencies.length > 0 ? reportCurrencies : [reportCurrency]).map((currency) => (
+                      <SelectItem key={currency} value={currency}>{currency}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="mt-auto mb-2 w-full">
               {pnlBarData.length > 0 ? (
                 <ResponsiveContainer
@@ -2089,9 +2119,7 @@ export function PortfolioInvestmentView({
                       allowDataOverflow={false}
                       tickFormatter={(v) => {
                         if (isPrivate) return "\u2022\u2022\u2022";
-                        if (Math.abs(v) < 1000)
-                          return `${v >= 0 ? "+" : ""}${Math.round(v)}`;
-                        return `${v >= 0 ? "+" : ""}${(v / 1000).toFixed(1)}k`;
+                        return formatCurrencyCompactAxis(v, reportCurrency);
                       }}
                       tick={{ fontSize: 10, fill: "var(--token-foreground-muted)" }}
                       axisLine={false}
@@ -2114,7 +2142,7 @@ export function PortfolioInvestmentView({
                         return (
                           <div style={{ fontSize: 11, borderRadius: 12, border: "1px solid var(--token-border)", backgroundColor: "var(--token-surface)", color: "var(--token-foreground)" }} className="px-2.5 py-1.5 shadow-lg">
                             <span className="font-bold text-foreground">{name}</span>
-                            <span className="ml-2 font-mono font-bold text-foreground">{val >= 0 ? "+" : ""}{fmt(val, "IDR")}</span>
+                            <span className="ml-2 font-mono font-bold text-foreground">{val >= 0 ? "+" : ""}{maskCurrency(formatCurrency(val, reportCurrency), isPrivate)}</span>
                           </div>
                         );
                       }}
@@ -2161,6 +2189,7 @@ export function PortfolioInvestmentView({
             <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
                 {isEn ? "Cumulative P&L Over Time" : "Tren P&L Kumulatif"}
+                <span className="ml-1 font-semibold text-foreground-secondary">({reportCurrency})</span>
               </h3>
               <ResponsiveContainer width="100%" height={200}>
                 <LineChart
@@ -2190,12 +2219,7 @@ export function PortfolioInvestmentView({
                     tick={{ fontSize: 10, fill: "var(--token-foreground-muted)" }}
                     axisLine={false}
                     tickLine={false}
-                    tickFormatter={(v) => {
-                      if (isPrivate) return "\u2022\u2022\u2022";
-                      if (Math.abs(v) < 1000)
-                        return `${v >= 0 ? "+" : ""}${Math.round(v)}`;
-                      return `${v >= 0 ? "+" : ""}${(v / 1000).toFixed(1)}k`;
-                    }}
+                    tickFormatter={(v) => isPrivate ? "\u2022\u2022\u2022" : formatCurrencyCompactAxis(v, reportCurrency)}
                   />
                   <Tooltip
                     content={({ active, payload, label }) => {
@@ -2211,7 +2235,7 @@ export function PortfolioInvestmentView({
                             )}
                           </div>
                           <div className={cn("font-mono font-bold", isProfit ? "text-success" : "text-destructive")}>
-                            {isProfit ? "+" : ""}{fmt(val, "IDR")}
+                            {isProfit ? "+" : ""}{maskCurrency(formatCurrency(val, reportCurrency), isPrivate)}
                           </div>
                         </div>
                       );
@@ -2247,18 +2271,18 @@ export function PortfolioInvestmentView({
               </h2>
               <p className="text-[11px] text-foreground-secondary">
                 {isEn
-                  ? "Ranked from your top performers down to assets that resulted in a cut loss."
-                  : "Diurutkan dari aset yang menyumbang cuan bersih terbesar hingga aset yang mengalami kerugian."}
+                  ? `Ranked by net result in ${reportCurrency}; currencies are not combined.`
+                  : `Diurutkan berdasarkan hasil bersih ${reportCurrency}; mata uang tidak digabung.`}
               </p>
             </div>
 
-            {reportingStats.assetPerformance.length > 0 ? (
+            {reportingStats.assetPerformance.some((asset) => asset.currency === reportCurrency) ? (
               <div className="divide-y divide-border">
-                {reportingStats.assetPerformance.map((asset) => {
+                {reportingStats.assetPerformance.filter((asset) => asset.currency === reportCurrency).map((asset) => {
                   const isProfit = asset.netPnl > 0;
                   return (
                     <div
-                      key={asset.symbol}
+                      key={`${asset.kind}:${asset.symbol}:${asset.currency}`}
                       className="flex items-center justify-between gap-3 px-3.5 py-3 sm:px-5 sm:py-3.5"
                     >
                       <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
@@ -2272,9 +2296,9 @@ export function PortfolioInvestmentView({
                               className={cn(
                                 "rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider",
                                 asset.netPnl > 0
-                                  ? "bg-success-muted text-success"
+                                  ? "bg-success-muted text-success border border-success/20"
                                   : asset.netPnl < 0
-                                    ? "bg-destructive-muted text-destructive"
+                                    ? "bg-destructive-muted text-destructive border border-destructive/20"
                                     : "bg-surface-muted text-foreground-secondary",
                               )}
                             >
@@ -2308,11 +2332,12 @@ export function PortfolioInvestmentView({
                           )}
                         >
                           {isProfit ? "+" : ""}
-                          {fmt(asset.netPnl, "IDR")}
+                          {maskCurrency(formatCurrency(asset.netPnl, asset.currency), isPrivate)}
                         </p>
-                        <p className="font-mono text-[9px] text-foreground-secondary whitespace-nowrap sm:text-[10px]">
-                          +{fmt(asset.gain, "IDR")} | -
-                          {fmt(asset.loss, "IDR")}
+                        <p className="font-mono text-[9px] text-foreground-secondary sm:text-[10px] flex flex-col items-end sm:block">
+                          <span className="whitespace-nowrap">+{maskCurrency(formatCurrency(asset.gain, asset.currency), isPrivate)}</span>
+                          <span className="hidden sm:inline"> | </span>
+                          <span className="whitespace-nowrap">-{maskCurrency(formatCurrency(asset.loss, asset.currency), isPrivate)}</span>
                         </p>
                       </div>
                     </div>
@@ -2337,9 +2362,12 @@ export function PortfolioInvestmentView({
                     ? "Fee & Cost Transparency"
                     : "Transparansi Biaya Terbayar"}
                 </h2>
-                <span className="shrink-0 font-mono text-sm font-black text-destructive whitespace-nowrap">
-                  {fmt(reportingStats.totalFees, "IDR")}
-                </span>
+                <MultiCurrencyKpi
+                  byCurrency={reportingStats.feesByCurrency}
+                  isPrivate={isPrivate}
+                  align="end"
+                  valueClassName="text-xs font-black text-destructive"
+                />
               </div>
               <p className="mt-1 text-[11px] text-foreground-secondary">
                 {isEn
@@ -2372,7 +2400,7 @@ export function PortfolioInvestmentView({
                       ) : null}
                     </div>
                     <span className="font-mono text-xs font-bold text-destructive whitespace-nowrap">
-                      -{fmt(detail.amount, "IDR")}
+                      -{maskCurrency(formatCurrency(detail.amount, detail.currency), isPrivate)}
                     </span>
                   </div>
                 ))}
@@ -2453,7 +2481,7 @@ export function PortfolioInvestmentView({
           )}
 
           {modal === "buy" && selectedId && (
-            <div className="rounded-xl bg-success-muted p-2.5 text-[11px] font-bold text-success">
+            <div className="rounded-xl bg-success-muted border border-success/20 p-2.5 text-[11px] font-bold text-success">
               {assetKind === "stock" ? ticker || i18n.stock : symbol || "BTC"} ·{" "}
               {i18n.addPosition}
             </div>
@@ -2469,8 +2497,16 @@ export function PortfolioInvestmentView({
             <SelectContent>
               {investmentAccounts.map((account) => (
                 <SelectItem key={account.id} value={account.id}>
-                  {account.name} ({account.currency}) ·{" "}
-                  {fmt(account.current_balance, account.currency)}
+                  <span className="flex min-w-0 flex-col items-start gap-0.5">
+                    <span className="max-w-full truncate">
+                      {account.name} <span className="text-foreground-secondary">({account.currency})</span>
+                    </span>
+                    <MoneyValue
+                      amount={Number(account.current_balance)}
+                      currency={account.currency}
+                      className="max-w-full truncate text-[10px] text-foreground-secondary block"
+                    />
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -2576,7 +2612,7 @@ export function PortfolioInvestmentView({
               {modal === "buy" &&
                 formSettlementCurrency === "IDR" &&
                 Number(amount) > 10_000_000 && (
-                  <p className="rounded-xl bg-warning-muted p-3 text-xs text-warning">
+                  <p className="rounded-xl bg-warning-muted border border-warning/20 p-3 text-xs text-warning">
                     {i18n.stampDutyNotice}
                   </p>
                 )}
@@ -2691,6 +2727,19 @@ export function PortfolioInvestmentView({
                       }
                     }}
                     required
+                  />
+                  <Input
+                    label={`${isEn ? "Order requested amount (optional)" : "Nominal order yang diminta (opsional)"} (${formSettlementCurrency})`}
+                    type="number"
+                    step="1"
+                    numberMode="currency"
+                    currency={formSettlementCurrency}
+                    min="1"
+                    value={requestedAmount}
+                    onChange={(event) =>
+                      setRequestedAmount(event.target.value)
+                    }
+                    placeholder={amount || "0"}
                   />
                   <Input
                     label={
@@ -3016,18 +3065,17 @@ function Summary({
   tone = "neutral",
 }: {
   label: string;
-  value: string;
+  value: React.ReactNode;
   tone?: "neutral" | "positive" | "negative";
 }) {
   return (
-    <div className="glass rounded-2xl p-3 sm:p-4">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+    <div className="glass min-w-0 overflow-hidden rounded-2xl p-3 sm:p-4">
+      <p className="truncate text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
         {label}
       </p>
-      <p
-        title={value}
+      <div
         className={cn(
-          "mt-1 font-mono text-xs font-black leading-tight sm:text-base",
+          "mt-1 truncate font-mono text-xs font-black leading-tight tabular-nums sm:text-base",
           tone === "positive"
             ? "text-success"
             : tone === "negative"
@@ -3036,7 +3084,7 @@ function Summary({
         )}
       >
         {value}
-      </p>
+      </div>
     </div>
   );
 }
@@ -3053,8 +3101,8 @@ function EtfCard({
 }: {
   holding: EnrichedEtfHolding;
   quote?: { price: number; currency: string; fetchedAt: string };
-  marketValue?: number;
-  costIdr: number;
+  marketValue?: number | null;
+  costIdr: number | null;
   rates?: ForexRatesMap;
   isRefreshing?: boolean;
   onBuy: () => void;
@@ -3063,14 +3111,16 @@ function EtfCard({
   const { t, language } = useLanguage();
   const i18n = t.investments;
   const isEn = language === "en";
-  const isPrivate = usePrivacyMode();
   const displayCurrency = usePreferredCurrency();
   const settlementCurrency = holding.currency || holding.account?.currency || "IDR";
-  const fmt = (amount: number, currency: string = settlementCurrency) =>
-    maskCurrency(formatCurrency(convertAmount(amount, currency, displayCurrency, rates), displayCurrency), isPrivate);
   const cost = Number(holding.total_cost) || 0;
-  const pnl = marketVal !== undefined ? marketVal - costIdr : 0;
-  const pnlPct = costIdr > 0 ? (pnl / costIdr) * 100 : 0;
+  const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
+  const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
+  // Replace legacy convertAmount->0 with convertAmountSafe.
+  // null = FX rate missing -> render rateUnavailable instead of silent-0.
+  const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
+  const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
+  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
     ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
         day: "numeric",
@@ -3090,33 +3140,82 @@ function EtfCard({
             <p className="truncate text-[10px] text-foreground-secondary">{isEn ? "US ETF" : "ETF AS"}</p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-0.5">
-          <span className="glass-soft rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "Broker"} ({settlementCurrency})</span>
-          {marketVal !== undefined && (
+        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
+          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "Broker"} ({settlementCurrency})</span>
+          {marketNative != null ? (
             <>
-              <span className="font-mono text-sm font-black text-foreground tnum">{fmt(marketVal, "IDR")}</span>
-              <span className={cn("font-mono text-[10px] font-bold", pnl >= 0 ? "text-success" : "text-destructive")}>
-                {pnl >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-              </span>
+              <MoneyWithConversion
+                amount={marketNative}
+                currency={settlementCurrency}
+                displayCurrency={displayCurrency}
+                rates={rates}
+                className="items-end text-right"
+                amountClassName="text-sm font-black text-foreground"
+                approxClassName="text-[10px]"
+              />
+              {pnlPct !== null ? (
+                <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
+                  {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
+                </span>
+              ) : (
+                <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
+              )}
             </>
-          )}
+          ) : marketVal !== undefined ? (
+            <span className="text-[10px] text-foreground-secondary font-normal">{rateUnavailableLabel}</span>
+          ) : null}
         </div>
       </div>
       <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
           <span className="font-mono text-xs font-bold tnum">{holding.quantity} shares</span>
         </div>
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <span className="font-mono text-xs font-bold tnum">{formatCurrency(cost, settlementCurrency)} ({settlementCurrency})</span>
+          <MoneyWithConversion
+            amount={cost}
+            currency={settlementCurrency}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            className="items-end text-right"
+            amountClassName="text-xs font-bold"
+            approxClassName="text-[10px]"
+          />
         </div>
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Unit"}</span>
-          <span className="font-mono text-xs font-bold tnum">{Number(holding.avg_buy_price) > 0 ? `${formatCurrency(Number(holding.avg_buy_price), settlementCurrency)} (${settlementCurrency})` : "—"}</span>
+          {Number(holding.avg_buy_price) > 0 ? (
+            <MoneyWithConversion
+              amount={Number(holding.avg_buy_price)}
+              currency={settlementCurrency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              className="items-end text-right"
+              amountClassName="text-xs font-bold"
+              approxClassName="text-[10px]"
+            />
+          ) : (
+            <span className="font-mono text-xs font-bold tnum">—</span>
+          )}
         </div>
+        {pnlNative != null && (
+          <div className="flex items-center justify-between gap-3 py-2">
+            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
+            <MoneyWithConversion
+              amount={pnlNative}
+              currency={settlementCurrency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              showSign
+              className="items-end text-right"
+              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
+              approxClassName="text-[10px]"
+            />
+          </div>
+        )}
         {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between py-2">
+          <div className="flex items-center justify-between gap-3 py-2">
             <span className="text-xs text-foreground-secondary">
               {isEn ? "Market price" : "Harga pasar"}
               {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
@@ -3124,7 +3223,17 @@ function EtfCard({
             {isRefreshing ? (
               <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
             ) : (
-              quote && <span className="font-mono text-xs font-bold tnum">{fmt(quote.price, quote.currency)}</span>
+              quote && (
+                <MoneyWithConversion
+                  amount={quote.price}
+                  currency={quote.currency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  className="items-end text-right"
+                  amountClassName="text-xs font-bold"
+                  approxClassName="text-[10px]"
+                />
+              )
             )}
           </div>
         )}
@@ -3148,8 +3257,8 @@ function StockCard({
 }: {
   holding: EnrichedStockHolding;
   quote?: { price: number; currency: string; fetchedAt: string };
-  marketValue?: number;
-  costIdr: number;
+  marketValue?: number | null;
+  costIdr: number | null;
   rates?: ForexRatesMap;
   isRefreshing?: boolean;
   onBuy: () => void;
@@ -3158,15 +3267,15 @@ function StockCard({
   const { t, language } = useLanguage();
   const i18n = t.investments;
   const isEn = language === "en";
-  const isPrivate = usePrivacyMode();
   const displayCurrency = usePreferredCurrency();
   const settlementCurrency = holding.currency || holding.account?.currency || "IDR";
-  const fmt = (amount: number, currency: string = settlementCurrency) =>
-    maskCurrency(formatCurrency(convertAmount(amount, currency, displayCurrency, rates), displayCurrency), isPrivate);
   const lots = Number(holding.lots) || Number(holding.total_shares) / 100;
   const cost = Number(holding.total_cost) || 0;
-  const pnl = marketVal !== undefined ? marketVal - costIdr : 0;
-  const pnlPct = costIdr > 0 ? (pnl / costIdr) * 100 : 0;
+  const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
+  const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
+  const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
+  const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
+  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
     ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
         day: "numeric",
@@ -3187,40 +3296,87 @@ function StockCard({
             <p className="truncate text-[10px] text-foreground-secondary">{isEn ? "IDX Stocks" : "Saham IDX"}</p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-0.5">
-          <span className="glass-soft rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "RDN"} ({settlementCurrency})</span>
+        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
+          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "RDN"} ({settlementCurrency})</span>
           {isRefreshing ? (
             <div className="flex flex-col items-end gap-1">
               <span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" />
               <span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" />
             </div>
           ) : (
-            marketVal !== undefined && (
+            marketNative != null && (
               <>
-                <span className="font-mono text-sm font-black text-foreground tnum">{fmt(marketVal, "IDR")}</span>
-                <span className={cn("font-mono text-[10px] font-bold", pnl >= 0 ? "text-success" : "text-destructive")}>
-                  {pnl >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-                </span>
+                <MoneyWithConversion
+                  amount={marketNative}
+                  currency={settlementCurrency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  className="items-end text-right"
+                  amountClassName="text-sm font-black text-foreground"
+                  approxClassName="text-[10px]"
+                />
+                {pnlPct !== null ? (
+                  <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
+                    {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
+                )}
               </>
             )
           )}
         </div>
       </div>
       <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
           <span className="font-mono text-xs font-bold tnum">{lots} lot</span>
         </div>
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <span className="font-mono text-xs font-bold tnum">{formatCurrency(cost, settlementCurrency)} ({settlementCurrency})</span>
+          <MoneyWithConversion
+            amount={cost}
+            currency={settlementCurrency}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            className="items-end text-right"
+            amountClassName="text-xs font-bold"
+            approxClassName="text-[10px]"
+          />
         </div>
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Lembar"}</span>
-          <span className="font-mono text-xs font-bold tnum">{Number(holding.avg_buy_price) > 0 ? `${formatCurrency(Number(holding.avg_buy_price), settlementCurrency)} (${settlementCurrency}) / lbr` : "—"}</span>
+          {Number(holding.avg_buy_price) > 0 ? (
+            <MoneyWithConversion
+              amount={Number(holding.avg_buy_price)}
+              currency={settlementCurrency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              className="items-end text-right"
+              amountClassName="text-xs font-bold"
+              approxClassName="text-[10px]"
+            />
+          ) : (
+            <span className="font-mono text-xs font-bold tnum">—</span>
+          )}
         </div>
+        {pnlNative != null && (
+          <div className="flex items-center justify-between gap-3 py-2">
+            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
+            <MoneyWithConversion
+              amount={pnlNative}
+              currency={settlementCurrency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              showSign
+              className="items-end text-right"
+              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
+              approxClassName="text-[10px]"
+            />
+          </div>
+        )}
         {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between py-2">
+          <div className="flex items-center justify-between gap-3 py-2">
             <span className="text-xs text-foreground-secondary">
               {isEn ? "Market price" : "Harga pasar"}
               {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
@@ -3228,7 +3384,17 @@ function StockCard({
             {isRefreshing ? (
               <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
             ) : (
-              quote && <span className="font-mono text-xs font-bold tnum">{fmt(quote.price, quote.currency)}</span>
+              quote && (
+                <MoneyWithConversion
+                  amount={quote.price}
+                  currency={quote.currency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  className="items-end text-right"
+                  amountClassName="text-xs font-bold"
+                  approxClassName="text-[10px]"
+                />
+              )
             )}
           </div>
         )}
@@ -3251,8 +3417,8 @@ function CryptoCard({
 }: {
   holding: EnrichedCryptoHolding;
   quote?: { price: number; currency: string; fetchedAt: string };
-  marketValue?: number;
-  costIdr: number;
+  marketValue?: number | null;
+  costIdr: number | null;
   rates?: ForexRatesMap;
   isRefreshing?: boolean;
   onBuy: () => void;
@@ -3261,14 +3427,14 @@ function CryptoCard({
   const { t, language } = useLanguage();
   const i18n = t.investments;
   const isEn = language === "en";
-  const isPrivate = usePrivacyMode();
   const displayCurrency = usePreferredCurrency();
   const settlementCurrency = holding.price_currency || "IDR";
-  const fmt = (amount: number, currency: string = settlementCurrency) =>
-    maskCurrency(formatCurrency(convertAmount(amount, currency, displayCurrency, rates), displayCurrency), isPrivate);
   const cost = Number(holding.cost_basis) || 0;
-  const pnl = marketVal !== undefined ? marketVal - costIdr : 0;
-  const pnlPct = costIdr > 0 ? (pnl / costIdr) * 100 : 0;
+  const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
+  const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
+  const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
+  const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
+  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
     ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
         day: "numeric",
@@ -3289,40 +3455,87 @@ function CryptoCard({
             <p className="truncate text-[10px] text-foreground-secondary">{i18n.cryptoAsset}</p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-0.5">
-          <span className="glass-soft rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || i18n.accountFallback} ({settlementCurrency})</span>
+        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
+          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || i18n.accountFallback} ({settlementCurrency})</span>
           {isRefreshing ? (
             <div className="flex flex-col items-end gap-1">
               <span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" />
               <span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" />
             </div>
           ) : (
-            marketVal !== undefined && (
+            marketNative != null && (
               <>
-                <span className="font-mono text-sm font-black text-foreground tnum">{fmt(marketVal, "IDR")}</span>
-                <span className={cn("font-mono text-[10px] font-bold", pnl >= 0 ? "text-success" : "text-destructive")}>
-                  {pnl >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-                </span>
+                <MoneyWithConversion
+                  amount={marketNative}
+                  currency={settlementCurrency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  className="items-end text-right"
+                  amountClassName="text-sm font-black text-foreground"
+                  approxClassName="text-[10px]"
+                />
+                {pnlPct !== null ? (
+                  <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
+                    {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
+                )}
               </>
             )
           )}
         </div>
       </div>
       <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
           <span className="font-mono text-xs font-bold tnum break-all">{formatCryptoQuantity(holding.quantity)} {holding.symbol}</span>
         </div>
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <span className="font-mono text-xs font-bold tnum">{formatCurrency(cost, settlementCurrency)} ({settlementCurrency})</span>
+          <MoneyWithConversion
+            amount={cost}
+            currency={settlementCurrency}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            className="items-end text-right"
+            amountClassName="text-xs font-bold"
+            approxClassName="text-[10px]"
+          />
         </div>
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
           <span className="text-xs text-foreground-secondary">{isEn ? `Avg Buy Price / ${holding.symbol}` : `Harga Rata-rata / ${holding.symbol}`}</span>
-          <span className="font-mono text-xs font-bold tnum">{Number(holding.average_buy_price) > 0 ? `${formatCurrency(Number(holding.average_buy_price), settlementCurrency)} (${settlementCurrency})` : "—"}</span>
+          {Number(holding.average_buy_price) > 0 ? (
+            <MoneyWithConversion
+              amount={Number(holding.average_buy_price)}
+              currency={settlementCurrency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              className="items-end text-right"
+              amountClassName="text-xs font-bold"
+              approxClassName="text-[10px]"
+            />
+          ) : (
+            <span className="font-mono text-xs font-bold tnum">—</span>
+          )}
         </div>
+        {pnlNative != null && (
+          <div className="flex items-center justify-between gap-3 py-2">
+            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
+            <MoneyWithConversion
+              amount={pnlNative}
+              currency={settlementCurrency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              showSign
+              className="items-end text-right"
+              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
+              approxClassName="text-[10px]"
+            />
+          </div>
+        )}
         {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between py-2">
+          <div className="flex items-center justify-between gap-3 py-2">
             <span className="text-xs text-foreground-secondary">
               {isEn ? "Market price" : "Harga pasar"}
               {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
@@ -3330,7 +3543,17 @@ function CryptoCard({
             {isRefreshing ? (
               <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
             ) : (
-              quote && <span className="font-mono text-xs font-bold tnum">{fmt(quote.price, quote.currency)}</span>
+              quote && (
+                <MoneyWithConversion
+                  amount={quote.price}
+                  currency={quote.currency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  className="items-end text-right"
+                  amountClassName="text-xs font-bold"
+                  approxClassName="text-[10px]"
+                />
+              )
             )}
           </div>
         )}
@@ -3360,10 +3583,10 @@ function AssetLogo({
   return (
     <div
       className={cn(
-        "flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full shadow-2xs sm:h-9 sm:w-9",
+        "flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full shadow-2xs border sm:h-9 sm:w-9",
         kind === "stock"
-          ? "bg-info-muted text-info"
-          : "bg-warning-muted text-warning",
+          ? "bg-info-muted text-info border-info/20"
+          : "bg-warning-muted text-warning border-warning/20",
       )}
     >
       {!hasError && logoUrl ? (

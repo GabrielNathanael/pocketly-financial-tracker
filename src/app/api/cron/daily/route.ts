@@ -9,14 +9,37 @@ import { fetchAndSaveForexRatesAdmin } from "@/lib/net-worth/forex";
 import { refreshAssetPrices } from "@/lib/net-worth/prices";
 import { snapshotNetWorthForUser } from "@/lib/net-worth/snapshot";
 import { getTodayDateStringInTimeZone } from "@/lib/utils/date";
+import { getUserTimeZoneFromSettings } from "@/lib/utils/timezone-server";
 import { fetchActiveTagRules } from "@/lib/tags/tag-rules";
 import type { TagRule } from "@/types/database";
 
-const CRON_TIME_ZONE = "Asia/Jakarta";
 const MAX_CATCH_UP_PER_RULE = 36;
+const DEFAULT_CRON_TIME_ZONE = "UTC";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+function addDaysToDateString(dateStr: string, days: number): string {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + days));
+  return next.toISOString().slice(0, 10);
+}
+
+async function resolveUserTimeZoneCached(
+  supabase: ReturnType<typeof createAdminSupabaseClient>,
+  userId: string,
+  cache: Map<string, string>,
+): Promise<string> {
+  const cached = cache.get(userId);
+  if (cached) return cached;
+  const tz =
+    (await getUserTimeZoneFromSettings(
+      supabase as unknown as Parameters<typeof getUserTimeZoneFromSettings>[0],
+      userId,
+    )) || DEFAULT_CRON_TIME_ZONE;
+  cache.set(userId, tz);
+  return tz;
+}
 
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -44,25 +67,29 @@ export async function GET(req: NextRequest) {
   }
   const admin = supabase as unknown as RecurringSupabaseClient;
 
-  const todayStr = getTodayDateStringInTimeZone(CRON_TIME_ZONE);
+  // Use UTC as the canonical cron day for global jobs (rates/prices/snapshots).
+  // Recurring processing is filtered per-user timezone below.
+  const todayUtc = getTodayDateStringInTimeZone("UTC");
+  const queryUpperBound = addDaysToDateString(todayUtc, 2);
 
-  // 1) Forex rates (fresh for snapshot + all conversions today)
-  const rates = await fetchAndSaveForexRatesAdmin(
-    supabase as unknown as Parameters<typeof fetchAndSaveForexRatesAdmin>[0],
-  );
-
-  // 1b) Market prices for owned assets (crypto/stock/ETF cache)
+  // 1) Market prices for owned assets (crypto/stock/ETF cache)
   const prices = await refreshAssetPrices(
     supabase as unknown as Parameters<typeof refreshAssetPrices>[0],
   );
 
-  // 2) Recurring auto-process (catch-up)
+  // 1b) Forex rates only for currencies used by active financial records/prices.
+  const rates = await fetchAndSaveForexRatesAdmin(
+    supabase as unknown as Parameters<typeof fetchAndSaveForexRatesAdmin>[0],
+    prices.currencies,
+  );
+
+  // 2) Recurring auto-process (catch-up), per-user timezone aware.
   const { data: dueRules, error: dueErr } = await supabase
     .from("recurring_transactions")
     .select("*")
     .eq("is_active", true)
     .eq("auto_process", true)
-    .lte("next_due_date", todayStr)
+    .lte("next_due_date", queryUpperBound)
     .order("next_due_date", { ascending: true })
     .limit(500);
 
@@ -72,12 +99,23 @@ export async function GET(req: NextRequest) {
   }
 
   let processed = 0;
+  let checked = 0;
   const skipped: Array<{ id: string; name: string; reason: string }> = [];
   const failed: Array<{ id: string; name: string; error: string }> = [];
   const rulesByUser = new Map<string, TagRule[]>();
+  const tzByUser = new Map<string, string>();
 
   for (const initialRule of dueRules || []) {
     let rule = initialRule as DueRecurringRule;
+    const userTimeZone = await resolveUserTimeZoneCached(
+      supabase,
+      rule.user_id,
+      tzByUser,
+    );
+    const todayForUser = getTodayDateStringInTimeZone(userTimeZone);
+    if (String(rule.next_due_date).substring(0, 10) > todayForUser) continue;
+
+    checked++;
     let userTagRules = rulesByUser.get(rule.user_id);
     if (!userTagRules) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -87,7 +125,7 @@ export async function GET(req: NextRequest) {
     let iterations = 0;
     while (
       rule &&
-      String(rule.next_due_date).substring(0, 10) <= todayStr &&
+      String(rule.next_due_date).substring(0, 10) <= todayForUser &&
       (!rule.end_date ||
         String(rule.next_due_date).substring(0, 10) <=
           String(rule.end_date).substring(0, 10)) &&
@@ -97,7 +135,7 @@ export async function GET(req: NextRequest) {
       const result = await processOneRecurringPeriod(
         admin,
         rule,
-        CRON_TIME_ZONE,
+        userTimeZone,
         undefined,
         userTagRules,
       );
@@ -115,7 +153,8 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // 3) Net worth snapshot per user (distinct owners with an account)
+  // 3) Net worth snapshot per user (distinct owners with an active account).
+  // Snapshot date is UTC for a single consistent daily snapshot key on Vercel cron.
   const { data: accountOwners } = await supabase
     .from("accounts")
     .select("user_id")
@@ -136,7 +175,7 @@ export async function GET(req: NextRequest) {
     const res = await snapshotNetWorthForUser(
       supabase as unknown as Parameters<typeof snapshotNetWorthForUser>[0],
       userId,
-      todayStr,
+      todayUtc,
       rates,
     );
     if (res.ok) snapshotted++;
@@ -145,10 +184,10 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     ok: true,
-    today: todayStr,
+    today: todayUtc,
     rates,
     prices,
-    recurring: { checked: (dueRules || []).length, processed, skipped, failed },
+    recurring: { checked, processed, skipped, failed },
     snapshots: { users: userIds.length, snapshotted, failed: snapshotFailed },
   });
 }

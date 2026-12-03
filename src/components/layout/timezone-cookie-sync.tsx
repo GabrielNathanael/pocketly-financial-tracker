@@ -3,12 +3,14 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { TIMEZONE_COOKIE_NAME } from '@/lib/utils/date';
+import { updateUserSettings } from '@/actions/user-settings';
 
 /**
  * Keeps the `pocketly-tz` cookie in sync with the device's current
  * IANA timezone so server-side date filtering can convert local
  * calendar dates (YYYY-MM-DD) to correct UTC bounds.
- * Falls back to Asia/Jakarta only when detection fails.
+ * If detection fails, it leaves the existing cookie untouched; server
+ * resolution falls back to user settings or UTC.
  */
 export function TimezoneCookieSync() {
   const router = useRouter();
@@ -16,6 +18,8 @@ export function TimezoneCookieSync() {
   useEffect(() => {
     const sync = () => {
       try {
+        // If user manually selected a timezone in settings, respect it.
+        if (localStorage.getItem('pocketly_tz_manual') === '1') return;
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (!tz) return;
         const match = document.cookie
@@ -26,6 +30,8 @@ export function TimezoneCookieSync() {
           : null;
         if (current !== tz) {
           document.cookie = `${TIMEZONE_COOKIE_NAME}=${encodeURIComponent(tz)}; path=/; max-age=31536000; SameSite=Lax`;
+          // Persist auto-detected timezone for server/cron/period calculations.
+          void updateUserSettings({ timezone: tz }).catch(() => {});
           // Refresh server components so they re-query with the new zone.
           router.refresh();
         }

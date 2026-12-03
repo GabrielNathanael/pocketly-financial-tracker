@@ -1,20 +1,25 @@
 import React, { Suspense } from 'react'
 import { getAccounts } from '@/actions/accounts'
-import { getLatestExchangeRate } from '@/actions/exchange-rate'
+import { getLatestForexRatesMeta } from '@/actions/exchange-rate'
 import { AccountsManager } from '@/components/accounts/accounts-manager'
 import { AccountsSkeleton } from '@/components/accounts/accounts-skeleton'
 
 export const dynamic = 'force-dynamic'
 
 async function AccountsContent() {
-  const [accounts, exchangeRate] = await Promise.all([
+  const [accounts, forexMeta] = await Promise.all([
     getAccounts(),
-    getLatestExchangeRate('USD', 'IDR'),
+    getLatestForexRatesMeta(),
   ])
 
   return (
     <div className="flex flex-col gap-4">
-      <AccountsManager accounts={accounts} exchangeRate={exchangeRate} />
+      <AccountsManager
+        accounts={accounts}
+        exchangeRate={forexMeta.rates.IDR ?? 0}
+        rates={forexMeta.rates}
+        ratesAsOf={forexMeta.asOf}
+      />
     </div>
   )
 }

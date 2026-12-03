@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Account, Debt, DebtType, CurrencyCode } from "@/types/database";
+import { Account, Debt, DebtType } from "@/types/database";
 import { createDebt, updateDebt, deleteDebt } from "@/actions/debts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,8 +15,9 @@ import {
 } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { CURRENCY_LIST } from "@/lib/constants/currencies";
-import { formatCurrency } from "@/lib/utils/currency";
+import { DEFAULT_CURRENCY, getCurrencyOptions } from "@/lib/constants/currencies";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { toast } from "sonner";
 import { Trash2, AlertCircle } from "lucide-react";
@@ -41,13 +42,13 @@ export function DebtForm({
   const { t } = useLanguage();
   const isEditing = !!initialData;
 
-  const initCurrency = (initialData?.currency || "IDR") as CurrencyCode;
+  const initCurrency = initialData?.currency || DEFAULT_CURRENCY;
 
-  const getBestAccountId = (accs: Account[], curr: CurrencyCode) => {
+  const getBestAccountId = (accs: Account[], curr: string) => {
     const defaultMatch = accs.find((a) => a.is_default && a.currency === curr);
     if (defaultMatch) return defaultMatch.id;
     const firstMatch = accs.find((a) => a.currency === curr);
-    return firstMatch ? firstMatch.id : accs[0]?.id || "";
+    return firstMatch?.id || "";
   };
 
   const [type, setType] = useDraftState<DebtType>(
@@ -65,7 +66,7 @@ export function DebtForm({
     "initialAmount",
     initialData?.initial_amount ? String(initialData.initial_amount) : "",
   );
-  const [currency, setCurrency] = useDraftState<CurrencyCode>(
+  const [currency, setCurrency] = useDraftState<string>(
     "debt",
     "currency",
     initCurrency,
@@ -110,6 +111,18 @@ export function DebtForm({
       return;
     }
 
+    const shouldRecordTransaction = !isEditing && recordTransaction && accounts.length > 0;
+    if (shouldRecordTransaction) {
+      const selectedAccount = accounts.find((a) => a.id === accountId);
+      if (!selectedAccount || selectedAccount.currency !== currency) {
+        const err = t.debts.selectMatchingCurrencyAccount
+          ? t.debts.selectMatchingCurrencyAccount.replace("{currency}", currency)
+          : `Select transaction account in ${currency}`;
+        setError(err);
+        return;
+      }
+    }
+
     setIsLoading(true);
     setError(null);
 
@@ -132,8 +145,8 @@ export function DebtForm({
           currency,
           dueDate: dueDate || null,
           notes: notes || null,
-          accountId: recordTransaction ? accountId : null,
-          recordTransaction,
+          accountId: shouldRecordTransaction ? accountId : null,
+          recordTransaction: shouldRecordTransaction,
         });
         if (res.error) {
           setError(res.error);
@@ -183,7 +196,13 @@ export function DebtForm({
 
   const matchingAccounts = accounts.filter((a) => a.currency === currency);
 
-  const handleCurrencyChange = (newCurrency: CurrencyCode) => {
+  const currencyOptions = getCurrencyOptions([
+    currency,
+    initialData?.currency,
+    ...accounts.map((a) => a.currency),
+  ]);
+
+  const handleCurrencyChange = (newCurrency: string) => {
     setCurrency(newCurrency);
     setAccountId(getBestAccountId(accounts, newCurrency));
   };
@@ -242,21 +261,13 @@ export function DebtForm({
             <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.common.currency}
             </label>
-            <Select
+            <SearchableSelect
               value={currency}
-              onValueChange={(val) => handleCurrencyChange(val as CurrencyCode)}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {CURRENCY_LIST.map((c) => (
-                  <SelectItem key={c.code} value={c.code}>
-                    {c.code} ({c.name})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onValueChange={handleCurrencyChange}
+              options={currencyOptions.map((c) => ({ value: c.code, label: c.label }))}
+              placeholder={t.common.currency}
+              searchPlaceholder={t.common.currency}
+            />
           </div>
 
           {/* Principal Amount */}
@@ -305,8 +316,24 @@ export function DebtForm({
               </label>
               {matchingAccounts.length > 0 ? (
                 <Select value={accountId} onValueChange={setAccountId}>
-                  <SelectTrigger className="w-full text-xs">
-                    <SelectValue placeholder={t.quickAdd.selectAccount} />
+                  <SelectTrigger className="w-full min-w-0 text-xs">
+                    <SelectValue placeholder={t.quickAdd.selectAccount}>
+                      {(() => {
+                        const acc = matchingAccounts.find((a) => a.id === accountId);
+                        return acc ? (
+                          <span className="flex min-w-0 flex-col items-start leading-tight py-0.5">
+                            <span className="truncate max-w-full">{acc.name}</span>
+                            <MoneyValue
+                              amount={acc.current_balance}
+                              currency={acc.currency}
+                              className="text-[10px] text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                            />
+                          </span>
+                        ) : (
+                          t.quickAdd.selectAccount
+                        );
+                      })()}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {matchingAccounts.map((acc) => (
@@ -315,8 +342,14 @@ export function DebtForm({
                         value={acc.id}
                         className="text-xs"
                       >
-                        {acc.name} (
-                        {formatCurrency(acc.current_balance, acc.currency)})
+                        <div className="flex items-center justify-between gap-3 w-full">
+                          <span className="truncate">{acc.name}</span>
+                          <MoneyValue
+                            amount={acc.current_balance}
+                            currency={acc.currency}
+                            className="text-[10px] font-bold text-foreground-secondary shrink-0"
+                          />
+                        </div>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -357,14 +390,13 @@ export function DebtForm({
         />
       </div>
 
-      {error && <p className="text-xs font-semibold text-destructive">{error}</p>}
-
       <div className="flex items-center gap-2 pt-2">
         {isEditing && (
           <>
             <Button
               type="button"
               variant="outline"
+              disabled={isDeleting || isLoading}
               onClick={() => {
                 setDeleteTransactions(false);
                 setShowDeleteConfirm(true);
@@ -376,6 +408,7 @@ export function DebtForm({
             <Button
               type="button"
               variant="danger"
+              disabled={isDeleting || isLoading}
               onClick={() => {
                 setDeleteTransactions(true);
                 setShowDeleteConfirm(true);

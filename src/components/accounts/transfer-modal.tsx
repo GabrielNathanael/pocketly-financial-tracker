@@ -22,17 +22,19 @@ import { Account } from "@/types/database";
 import { createTransfer } from "@/actions/transfers";
 import {
   getLatestForexRates,
+  getLatestForexRatesMeta,
   fetchAndSaveForexRates,
 } from "@/actions/exchange-rate";
+import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
 import {
   formatCurrency,
   getNaturalPairInfo,
-  ForexRatesMap,
-  DEFAULT_FALLBACK_RATES,
+  type ForexRatesMap,
 } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 
-import { ArrowRightLeft, RefreshCw, Loader2 } from "lucide-react";
+import { ArrowRightLeft, ArrowUpDown, RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
 interface TransferModalProps {
@@ -129,7 +131,11 @@ function TransferForm({
     "transferDate",
     getLocalDateString(),
   );
-  const [rates, setRates] = useState<ForexRatesMap>(DEFAULT_FALLBACK_RATES);
+  const [rates, setRates] = useState<ForexRatesMap>({ USD: 1 });
+  const [rateMeta, setRateMeta] = useState<{ asOf: string | null; source: string | null }>({
+    asOf: null,
+    source: null,
+  });
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isFetchingRates, setIsFetchingRates] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -143,8 +149,8 @@ function TransferForm({
     fromAccount && toAccount && fromAccount.currency !== toAccount.currency;
 
   const pairInfo = getNaturalPairInfo(
-    fromAccount?.currency || "IDR",
-    toAccount?.currency || "IDR",
+    fromAccount?.currency || DEFAULT_CURRENCY,
+    toAccount?.currency || DEFAULT_CURRENCY,
     rates,
   );
 
@@ -191,13 +197,22 @@ function TransferForm({
   // Fetch forex rates once on mount
   useEffect(() => {
     let isMounted = true;
-    getLatestForexRates()
-      .then((live) => {
-        if (isMounted) {
-          setRates(live);
-          if (!hasRestoredRateDraft) {
-            recalculateAmounts(fromAccountId, toAccountId, amount, live);
-          }
+    getLatestForexRatesMeta()
+      .then((meta) => {
+        if (!isMounted) return;
+        setRates(meta.rates);
+        setRateMeta({ asOf: meta.asOf ?? meta.fetchedAt ?? null, source: meta.source ?? null });
+        if (!hasRestoredRateDraft) {
+          recalculateAmounts(fromAccountId, toAccountId, amount, meta.rates);
+        }
+      })
+      .catch(async () => {
+        if (!isMounted) return;
+        const live = await getLatestForexRates().catch(() => ({ USD: 1 } as ForexRatesMap));
+        if (!isMounted) return;
+        setRates(live);
+        if (!hasRestoredRateDraft) {
+          recalculateAmounts(fromAccountId, toAccountId, amount, live);
         }
       })
       .finally(() => {
@@ -226,6 +241,18 @@ function TransferForm({
     if (id === fromAccountId) return;
     setToAccountId(id);
     recalculateAmounts(fromAccountId, id, amount, rates);
+  };
+
+  const handleSwap = () => {
+    if (!fromAccountId || !toAccountId) return;
+    const oldFrom = fromAccountId;
+    const oldTo = toAccountId;
+    const newFrom = oldTo;
+    const allowedTos = accounts.filter((a) => a.id !== newFrom);
+    const newTo = allowedTos.some((a) => a.id === oldFrom) ? oldFrom : (allowedTos[0]?.id || "");
+    setFromAccountId(newFrom);
+    setToAccountId(newTo);
+    recalculateAmounts(newFrom, newTo, amount, rates);
   };
 
   const handleAmountChange = (val: string) => {
@@ -275,6 +302,12 @@ function TransferForm({
       const live = await fetchAndSaveForexRates();
       setRates(live);
       setLastSyncTime(Date.now());
+      try {
+        const meta = await getLatestForexRatesMeta();
+        setRateMeta({ asOf: meta.asOf ?? meta.fetchedAt ?? null, source: meta.source ?? "open.er-api" });
+      } catch {
+        setRateMeta({ asOf: new Date().toISOString(), source: "open.er-api" });
+      }
       recalculateAmounts(fromAccountId, toAccountId, amount, live);
       toast.success(t.transfer.ratesUpdated);
     } catch {
@@ -317,6 +350,7 @@ function TransferForm({
     }
 
     let rawMultiplier = 1;
+    let netReceived: number | undefined;
     if (isCrossCurrency) {
       const recv =
         parseFloat(receivedAmount) ||
@@ -324,6 +358,7 @@ function TransferForm({
           numAmount,
           parseFloat(naturalRate) || pairInfo.defaultRate,
         );
+      netReceived = recv;
       rawMultiplier = numAmount > 0 ? recv / numAmount : 1;
     }
 
@@ -334,8 +369,12 @@ function TransferForm({
         fromAccountId,
         toAccountId,
         amount: numAmount,
+        receivedAmount: netReceived,
         transferFee: numFee,
+        feeCurrency: fromAccount?.currency,
         exchangeRateUsed: rawMultiplier,
+        exchangeRateAsOf: isCrossCurrency ? rateMeta.asOf : null,
+        exchangeRateSource: isCrossCurrency ? rateMeta.source : null,
         description: description.trim() || null,
         transferDate: localDateToISO(transferDate),
         transferDateLocal: getLocalDateString(),
@@ -375,9 +414,21 @@ function TransferForm({
 
       {/* Source Account */}
       <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {t.transfer.sourceLabel}
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.transfer.sourceLabel}
+          </label>
+          <button
+            type="button"
+            onClick={handleSwap}
+            disabled={!fromAccountId || !toAccountId || accounts.length < 2}
+            title="Tukar akun sumber dan tujuan"
+            className="p-0.5 rounded text-foreground-secondary hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer leading-none"
+            aria-label="Tukar akun sumber dan tujuan"
+          >
+            <ArrowUpDown className="w-3 h-3" />
+          </button>
+        </div>
         <Select value={fromAccountId} onValueChange={handleFromChange}>
           <SelectTrigger className="w-full text-xs">
             <SelectValue placeholder={t.transfer.sourceLabel} />
@@ -385,12 +436,12 @@ function TransferForm({
           <SelectContent>
             {accounts.map((a) => (
               <SelectItem key={a.id} value={a.id} className="text-xs">
-                <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="truncate">
+                <div className="flex flex-col items-start gap-0.5 w-full sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                  <span className="truncate max-w-full">
                     {a.name} ({a.currency})
                   </span>
-                  <span className="text-[10px] font-mono text-foreground-secondary shrink-0 font-bold">
-                    ({formatCurrency(a.current_balance, a.currency)})
+                  <span className="text-[10px] font-mono text-foreground-secondary sm:shrink-0 font-bold truncate max-w-full">
+                    (<MoneyValue amount={a.current_balance} currency={a.currency} truncate className="text-[10px] font-bold text-foreground-secondary" />)
                   </span>
                 </div>
               </SelectItem>
@@ -404,19 +455,19 @@ function TransferForm({
         <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
           {t.transfer.destLabel}
         </label>
-        <Select value={toAccountId} onValueChange={handleToChange}>
+        <Select key={`to-${fromAccountId}`} value={toAccountId} onValueChange={handleToChange}>
           <SelectTrigger className="w-full text-xs">
             <SelectValue placeholder={t.transfer.destLabel} />
           </SelectTrigger>
           <SelectContent>
             {destinationAccounts.map((a) => (
               <SelectItem key={a.id} value={a.id} className="text-xs">
-                <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="truncate">
+                <div className="flex flex-col items-start gap-0.5 w-full sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                  <span className="truncate max-w-full">
                     {a.name} ({a.currency})
                   </span>
-                  <span className="text-[10px] font-mono text-foreground-secondary shrink-0 font-bold">
-                    ({formatCurrency(a.current_balance, a.currency)})
+                  <span className="text-[10px] font-mono text-foreground-secondary sm:shrink-0 font-bold truncate max-w-full">
+                    (<MoneyValue amount={a.current_balance} currency={a.currency} truncate className="text-[10px] font-bold text-foreground-secondary" />)
                   </span>
                 </div>
               </SelectItem>
@@ -427,28 +478,33 @@ function TransferForm({
 
       <div className="flex flex-col gap-2.5">
         <Input
-          label={`${t.transfer.amountLabel} (${fromAccount?.currency || "IDR"})`}
+          label={`${t.transfer.amountLabel} (${fromAccount?.currency || DEFAULT_CURRENCY})`}
           type="number"
           step="any"
           placeholder="0"
           value={amount}
           onChange={(e) => handleAmountChange(e.target.value)}
-          currency={fromAccount?.currency || "IDR"}
+          currency={fromAccount?.currency || DEFAULT_CURRENCY}
           required
           autoFocus
           className="font-mono font-bold text-sm tnum"
         />
 
-        <Input
-          label={`${t.transfer.adminFeeLabel} (${fromAccount?.currency || "IDR"})`}
-          type="number"
-          step="any"
-          placeholder="0"
-          value={transferFee}
-          onChange={(e) => setTransferFee(e.target.value)}
-          currency={fromAccount?.currency || "IDR"}
-          className="font-mono text-sm tnum"
-        />
+        <div className="flex flex-col gap-1">
+          <Input
+            label={`${t.transfer.adminFeeLabel} (${fromAccount?.currency || DEFAULT_CURRENCY})`}
+            type="number"
+            step="any"
+            placeholder="0"
+            value={transferFee}
+            onChange={(e) => setTransferFee(e.target.value)}
+            currency={fromAccount?.currency || DEFAULT_CURRENCY}
+            className="font-mono text-sm tnum"
+          />
+          <span className="text-[10px] text-foreground-secondary px-0.5">
+            Fee currency: {fromAccount?.currency || DEFAULT_CURRENCY} (same as source)
+          </span>
+        </div>
       </div>
 
       {parseFloat(transferFee) > 0 && parseFloat(amount) > 0 && (
@@ -456,12 +512,11 @@ function TransferForm({
           <span className="font-medium">
             {t.transfer.totalDeductedLabel || "Total Terpotong"}:
           </span>
-          <span className="font-mono font-black">
-            {formatCurrency(
-              (parseFloat(amount) || 0) + (parseFloat(transferFee) || 0),
-              fromAccount?.currency,
-            )}
-          </span>
+          <MoneyValue
+            amount={(parseFloat(amount) || 0) + (parseFloat(transferFee) || 0)}
+            currency={fromAccount?.currency || DEFAULT_CURRENCY}
+            className="font-black"
+          />
         </div>
       )}
 
@@ -494,7 +549,7 @@ function TransferForm({
               placeholder="0"
               value={receivedAmount}
               onChange={(e) => handleReceivedAmountChange(e.target.value)}
-              currency={toAccount?.currency || "IDR"}
+              currency={toAccount?.currency || DEFAULT_CURRENCY}
               required
               className="text-xs font-mono font-bold text-success"
             />
@@ -527,6 +582,18 @@ function TransferForm({
                 )}
               </span>
             </div>
+            {(rateMeta.asOf || rateMeta.source) && (
+              <div className="text-[10px] text-foreground-secondary flex flex-col items-start gap-0.5 px-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                <span className="truncate max-w-full">
+                  {rateMeta.source ? `Source: ${rateMeta.source}` : "Rate snapshot"}
+                </span>
+                {rateMeta.asOf && (
+                  <span className="font-mono sm:shrink-0">
+                    {new Date(rateMeta.asOf).toLocaleString()}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

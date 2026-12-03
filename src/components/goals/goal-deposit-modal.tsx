@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,11 +20,14 @@ import {
 import { recordGoalDeposit } from "@/actions/goals";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { formatCurrency } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { cn } from "@/lib/utils/cn";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import {
   AlertCircle,
+  AlertTriangle,
   Wallet,
   ArrowDownRight,
   ArrowUpRight,
@@ -46,6 +49,7 @@ export function GoalDepositModal({
   onSuccess,
 }: GoalDepositModalProps) {
   const { t } = useLanguage();
+  const isPrivate = usePrivacyMode();
 
   const [type, setType] = useState<GoalDepositType>("deposit");
   const [amount, setAmount] = useState("");
@@ -58,22 +62,24 @@ export function GoalDepositModal({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const matchingAccounts = useMemo(
+    () => (goal ? accounts.filter((a) => a.currency === goal.currency) : []),
+    [accounts, goal?.currency, goal?.id]
+  );
+
   useEffect(() => {
     if (!isOpen || !goal) return;
     queueMicrotask(() => {
       setType("deposit");
       setAmount("");
-      // Prioritize default/primary account if currency matches, then default account, then first currency match, then accounts[0]
       const defaultMatch =
-        accounts.find((a) => a.is_default && a.currency === goal.currency) ||
-        accounts.find((a) => a.is_default) ||
-        accounts.find((a) => a.currency === goal.currency);
-      setAccountId(defaultMatch?.id || accounts[0]?.id || "");
+        matchingAccounts.find((a) => a.is_default) || matchingAccounts[0];
+      setAccountId(defaultMatch?.id || "");
       setDepositDate(format(new Date(), "yyyy-MM-dd"));
       setNotes("");
       setErrorMsg(null);
     });
-  }, [isOpen, goal, accounts]);
+  }, [isOpen, goal?.id, matchingAccounts]);
 
   if (!goal) return null;
 
@@ -100,7 +106,7 @@ export function GoalDepositModal({
       setErrorMsg(
         t.goals.errorWithdrawExceed.replace(
           "{amount}",
-          formatCurrency(currentAmt, goal.currency),
+          maskCurrency(formatCurrency(currentAmt, goal.currency), isPrivate),
         ),
       );
       return;
@@ -152,22 +158,26 @@ export function GoalDepositModal({
         )}
 
         {/* Current Savings Summary Bar */}
-        <div className="p-3 rounded-xl glass-strong flex items-center justify-between text-xs font-mono">
-          <div>
+        <div className="p-3 rounded-xl glass-strong flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs font-mono">
+          <div className="min-w-0">
             <span className="font-sans text-foreground-secondary block text-[10px] uppercase font-bold tracking-wider">
               {t.goals.totalSaved}
             </span>
-            <span className="font-bold text-success text-sm tnum">
-              {formatCurrency(currentAmt, goal.currency)}
-            </span>
+            <MoneyValue
+              amount={currentAmt}
+              currency={goal.currency}
+              className="font-bold text-success text-sm break-words [overflow-wrap:anywhere]"
+            />
           </div>
-          <div className="text-right">
+          <div className="min-w-0 sm:text-right">
             <span className="font-sans text-foreground-secondary block text-[10px] uppercase font-bold tracking-wider">
               {t.goals.remainingTargetLabel}
             </span>
-            <span className="font-bold text-foreground text-sm tnum">
-              {formatCurrency(remainingAmt, goal.currency)}
-            </span>
+            <MoneyValue
+              amount={remainingAmt}
+              currency={goal.currency}
+              className="font-bold text-foreground text-sm break-words [overflow-wrap:anywhere]"
+            />
           </div>
         </div>
 
@@ -223,41 +233,68 @@ export function GoalDepositModal({
           <DatePicker value={depositDate} onChange={setDepositDate} />
         </div>
 
-        {/* Account Selector (styled to match RecurringFormModal) */}
+        {/* Account Selector (strict currency match with goal) */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-semibold text-foreground">
-            {type === "deposit"
-              ? t.goals.sourceAccountShortLabel
-              : t.goals.depositDestinationAccountLabel}{" "}
-            <span className="text-destructive">*</span>
-          </label>
-          <Select value={accountId} onValueChange={setAccountId}>
-            <SelectTrigger className="w-full min-w-0 text-xs">
-              <SelectValue placeholder={t.common.account}>
-                {(() => {
-                  const acc = accounts.find((a) => a.id === accountId);
-                  return acc
-                    ? `${acc.name} (${formatCurrency(acc.current_balance, acc.currency)})`
-                    : t.common.account;
-                })()}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {accounts.map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  <div className="flex items-center justify-between gap-3 w-full">
-                    <div className="flex items-center gap-2">
-                      <Wallet className="w-3.5 h-3.5 text-foreground-secondary" />
-                      <span>{a.name}</span>
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold text-foreground">
+              {type === "deposit"
+                ? t.goals.sourceAccountShortLabel
+                : t.goals.depositDestinationAccountLabel}{" "}
+              <span className="text-destructive">*</span>
+            </label>
+            <span className="text-[10px] font-mono font-bold text-warning">
+              {goal.currency}
+            </span>
+          </div>
+          {matchingAccounts.length === 0 ? (
+            <div className="p-3 rounded-xl bg-warning-muted border border-warning/20 text-xs text-warning flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                {t.debts.noMatchingAccount
+                  ? t.debts.noMatchingAccount.replace("{currency}", goal.currency)
+                  : `Belum ada akun dengan mata uang ${goal.currency}.`}
+              </span>
+            </div>
+          ) : (
+            <Select value={accountId} onValueChange={setAccountId}>
+              <SelectTrigger className="w-full min-w-0 text-xs">
+                <SelectValue placeholder={t.common.account}>
+                  {(() => {
+                    const acc = matchingAccounts.find((a) => a.id === accountId);
+                    return acc ? (
+                      <span className="flex min-w-0 flex-col items-start leading-tight py-0.5">
+                        <span className="truncate max-w-full">{acc.name}</span>
+                        <MoneyValue
+                          amount={acc.current_balance}
+                          currency={acc.currency}
+                          className="text-[10px] text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                        />
+                      </span>
+                    ) : (
+                      t.common.account
+                    );
+                  })()}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {matchingAccounts.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    <div className="flex items-center justify-between gap-3 w-full">
+                      <div className="flex items-center gap-2">
+                        <Wallet className="w-3.5 h-3.5 text-foreground-secondary" />
+                        <span>{a.name}</span>
+                      </div>
+                      <MoneyValue
+                        amount={a.current_balance}
+                        currency={a.currency}
+                        className="text-[10px] font-bold text-foreground-secondary"
+                      />
                     </div>
-                    <span className="text-[10px] font-mono font-bold text-foreground-secondary tnum">
-                      {formatCurrency(a.current_balance, a.currency)}
-                    </span>
-                  </div>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
         {/* Notes Input */}
@@ -283,7 +320,7 @@ export function GoalDepositModal({
           <Button
             type="submit"
             size="sm"
-            disabled={loading}
+            disabled={loading || matchingAccounts.length === 0}
             className={cn(
               "text-xs font-bold cursor-pointer",
               type === "deposit"

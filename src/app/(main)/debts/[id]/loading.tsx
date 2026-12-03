@@ -14,15 +14,15 @@ export default function DebtDetailLoading() {
           <Skeleton className="w-4 h-4 rounded-sm" />
           <Skeleton className="h-3.5 w-32 rounded-md" />
         </div>
-        <Skeleton className="h-9 w-9 flex items-center justify-center rounded-xl border border-border shrink-0" />
+        <Skeleton className="h-9 w-9 rounded-xl glass-soft shrink-0" />
       </div>
 
       {/* Main Debt Overview Card */}
-      <div className="p-4 sm:p-6 rounded-2xl glass-strong flex flex-col gap-4 sm:gap-5 shadow-2xs">
+      <div className="p-4 sm:p-6 rounded-2xl glass-strong flex flex-col gap-4 sm:gap-5">
         {/* Header with Type & Status */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <Skeleton className="w-10 h-10 rounded-xl border border-border shrink-0" />
+            <Skeleton className="w-10 h-10 rounded-xl glass-soft shrink-0" />
             <div className="flex flex-col min-w-0">
               <Skeleton className="h-5 sm:h-6 w-40 sm:w-48 rounded-md mb-1" />
               <Skeleton className="h-2.5 w-20 rounded-md" />
@@ -34,9 +34,12 @@ export default function DebtDetailLoading() {
         {/* Progress Bar & Summary */}
         <div className="flex flex-col gap-1.5">
           <Skeleton className="w-full h-2 rounded-full" />
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <Skeleton className="h-2.5 w-36 rounded-md" />
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <div className="flex flex-col gap-1 min-w-0">
+              <Skeleton className="h-2.5 w-36 rounded-md" />
+              <Skeleton className="h-2.5 w-28 rounded-md" />
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
               <Skeleton className="w-3 h-3 rounded-sm" />
               <Skeleton className="h-2.5 w-24 rounded-md" />
             </div>

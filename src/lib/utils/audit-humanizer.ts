@@ -1,5 +1,8 @@
 import { AuditLog } from "@/types/database";
-import { formatCurrency } from "@/lib/utils/currency";
+import {
+  formatCurrency,
+  normalizeCurrencyCodeOrNull,
+} from "@/lib/utils/currency";
 import { formatDate } from "@/lib/utils/date";
 import { getCleanDescription } from "@/lib/utils/description";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
@@ -26,6 +29,25 @@ const asNum = (v: unknown, fallback = 0): number => {
   }
   return fallback;
 };
+
+function resolveAuditCurrency(...candidates: unknown[]): string | undefined {
+  for (const c of candidates) {
+    if (typeof c !== "string") continue;
+    const normalized = normalizeCurrencyCodeOrNull(c);
+    if (normalized) return normalized;
+  }
+  return undefined;
+}
+
+function formatAuditMoney(
+  amount: number | null | undefined,
+  ...currencyCandidates: unknown[]
+): string {
+  const currency = resolveAuditCurrency(...currencyCandidates);
+  // No silent wrong-currency display: if currency is unknown, formatCurrency
+  // will render an explicit unknown marker instead of defaulting to IDR.
+  return formatCurrency(amount, currency ?? "???");
+}
 
 export interface HumanizedAuditLog {
   title: string;
@@ -85,8 +107,14 @@ export function humanizeAuditLog(
       Number(newVal.shares || oldVal.shares) / 100 ||
       0;
     const shares = newVal.shares || oldVal.shares || lots * 100;
+    const currency =
+      resolveAuditCurrency(
+        newVal.currency,
+        oldVal.currency,
+        (log as any).metadata?.currency,
+      ) ?? "IDR";
     const netAmount = Number(newVal.net_amount || oldVal.net_amount || 0);
-    const formattedNet = formatCurrency(netAmount, "IDR");
+    const formattedNet = formatCurrency(netAmount, currency);
     const pricePerShare = Number(
       newVal.price_per_share ||
         oldVal.price_per_share ||
@@ -120,7 +148,7 @@ export function humanizeAuditLog(
             ? [
                 {
                   field: isId ? "Harga per Lembar" : "Price / Share",
-                  to: formatCurrency(Math.round(pricePerShare), "IDR"),
+                  to: formatCurrency(Math.round(pricePerShare), currency),
                 },
               ]
             : []),
@@ -129,7 +157,7 @@ export function humanizeAuditLog(
             ? [
                 {
                   field: isId ? "Realized PnL" : "Realized P&L",
-                  to: `${realizedPnl >= 0 ? "+" : ""}${formatCurrency(realizedPnl, "IDR")}`,
+                  to: `${realizedPnl >= 0 ? "+" : ""}${formatCurrency(realizedPnl, currency)}`,
                 },
               ]
             : []),
@@ -137,7 +165,7 @@ export function humanizeAuditLog(
             ? [
                 {
                   field: isId ? "Bea Materai" : "Stamp Duty",
-                  to: formatCurrency(stampDuty, "IDR"),
+                  to: formatCurrency(stampDuty, currency),
                 },
               ]
             : []),
@@ -233,8 +261,8 @@ export function humanizeAuditLog(
       ) {
         tradeChanges.push({
           field: isId ? "Harga per Lembar" : "Price / Share",
-          from: formatCurrency(Number(oldVal.price_per_share || 0), "IDR"),
-          to: formatCurrency(Number(newVal.price_per_share || 0), "IDR"),
+          from: formatCurrency(Number(oldVal.price_per_share || 0), currency),
+          to: formatCurrency(Number(newVal.price_per_share || 0), currency),
         });
       }
       if (
@@ -243,8 +271,8 @@ export function humanizeAuditLog(
       ) {
         tradeChanges.push({
           field: isId ? "Nominal Bersih" : "Net Amount",
-          from: formatCurrency(Number(oldVal.net_amount || 0), "IDR"),
-          to: formatCurrency(Number(newVal.net_amount || 0), "IDR"),
+          from: formatCurrency(Number(oldVal.net_amount || 0), currency),
+          to: formatCurrency(Number(newVal.net_amount || 0), currency),
         });
       }
       if (
@@ -253,8 +281,8 @@ export function humanizeAuditLog(
       ) {
         tradeChanges.push({
           field: isId ? "Bea Materai" : "Stamp Duty",
-          from: formatCurrency(Number(oldVal.stamp_duty || 0), "IDR"),
-          to: formatCurrency(Number(newVal.stamp_duty || 0), "IDR"),
+          from: formatCurrency(Number(oldVal.stamp_duty || 0), currency),
+          to: formatCurrency(Number(newVal.stamp_duty || 0), currency),
         });
       }
       if (
@@ -263,8 +291,8 @@ export function humanizeAuditLog(
       ) {
         tradeChanges.push({
           field: isId ? "Realized PnL" : "Realized P&L",
-          from: `${Number(oldVal.realized_pnl || 0) >= 0 ? "+" : ""}${formatCurrency(Number(oldVal.realized_pnl || 0), "IDR")}`,
-          to: `${Number(newVal.realized_pnl || 0) >= 0 ? "+" : ""}${formatCurrency(Number(newVal.realized_pnl || 0), "IDR")}`,
+          from: `${Number(oldVal.realized_pnl || 0) >= 0 ? "+" : ""}${formatCurrency(Number(oldVal.realized_pnl || 0), currency)}`,
+          to: `${Number(newVal.realized_pnl || 0) >= 0 ? "+" : ""}${formatCurrency(Number(newVal.realized_pnl || 0), currency)}`,
         });
       }
       const normDate = (d?: string) => (d ? d.substring(0, 10) : "");
@@ -309,13 +337,19 @@ export function humanizeAuditLog(
   if (table === "stock_holdings") {
     const ticker = newVal.ticker || oldVal.ticker || "STOCK";
     const lots = newVal.lots || oldVal.lots || 0;
+    const currency =
+      resolveAuditCurrency(
+        newVal.currency,
+        oldVal.currency,
+        (log as any).metadata?.currency,
+      ) ?? "IDR";
     const totalCost = formatCurrency(
       Number(newVal.total_cost || oldVal.total_cost || 0),
-      "IDR",
+      currency,
     );
     const avgPrice = formatCurrency(
       Number(newVal.avg_buy_price || oldVal.avg_buy_price || 0),
-      "IDR",
+      currency,
     );
 
     if (log.action === "INSERT") {
@@ -373,12 +407,12 @@ export function humanizeAuditLog(
           },
           {
             field: isId ? "Total Modal" : "Total Capital",
-            from: formatCurrency(Number(oldVal.total_cost || 0), "IDR"),
+            from: formatCurrency(Number(oldVal.total_cost || 0), currency),
             to: totalCost,
           },
           {
             field: isId ? "Harga Rata-Rata" : "Avg Buy Price",
-            from: `${formatCurrency(Number(oldVal.avg_buy_price || 0), "IDR")} / lbr`,
+            from: `${formatCurrency(Number(oldVal.avg_buy_price || 0), currency)} / lbr`,
             to: `${avgPrice} / lbr`,
           },
         ],
@@ -402,18 +436,32 @@ export function humanizeAuditLog(
       : isId
         ? "Jual Kripto"
         : "Sell Crypto";
-    const currency = newVal.price_currency || oldVal.price_currency || "IDR";
+    const currency = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      newVal.price_currency,
+      oldVal.price_currency,
+      (log as any).metadata?.currency,
+    );
     const quantity = Number(newVal.quantity || oldVal.quantity || 0);
     const pricePerUnit = Number(
       newVal.price_per_unit || oldVal.price_per_unit || 0,
     );
     const totalAmount = Number(
-      newVal.total_amount ||
+      newVal.gross_amount ||
+        oldVal.gross_amount ||
+        newVal.total_amount ||
         oldVal.total_amount ||
         (quantity > 0 && pricePerUnit > 0 ? quantity * pricePerUnit : 0),
     );
-    const formattedTotal = formatCurrency(totalAmount, currency);
-    const formattedPrice = formatCurrency(pricePerUnit, currency);
+    const formattedTotal = formatAuditMoney(
+      totalAmount,
+      currency,
+    );
+    const formattedPrice = formatAuditMoney(
+      pricePerUnit,
+      currency,
+    );
     const realizedPnl = Number(newVal.realized_pnl || oldVal.realized_pnl || 0);
 
     const formatQty = (qty: number) => {
@@ -450,7 +498,7 @@ export function humanizeAuditLog(
             ? [
                 {
                   field: isId ? "Realized PnL" : "Realized P&L",
-                  to: `${realizedPnl >= 0 ? "+" : ""}${formatCurrency(realizedPnl, currency)}`,
+                  to: `${realizedPnl >= 0 ? "+" : ""}${formatAuditMoney(realizedPnl, currency)}`,
                 },
               ]
             : []),
@@ -511,15 +559,17 @@ export function humanizeAuditLog(
       if (oldVal.price_per_unit !== newVal.price_per_unit) {
         cryptoChanges.push({
           field: isId ? "Harga per Unit" : "Price / Unit",
-          from: formatCurrency(Number(oldVal.price_per_unit || 0), currency),
-          to: formatCurrency(Number(newVal.price_per_unit || 0), currency),
+          from: formatAuditMoney(Number(oldVal.price_per_unit || 0), currency),
+          to: formatAuditMoney(Number(newVal.price_per_unit || 0), currency),
         });
       }
-      if (oldVal.total_amount !== newVal.total_amount) {
+      const oldTotal = Number(oldVal.gross_amount ?? oldVal.total_amount ?? 0);
+      const newTotal = Number(newVal.gross_amount ?? newVal.total_amount ?? 0);
+      if (oldTotal !== newTotal) {
         cryptoChanges.push({
           field: isId ? "Total" : "Total Amount",
-          from: formatCurrency(Number(oldVal.total_amount || 0), currency),
-          to: formatCurrency(Number(newVal.total_amount || 0), currency),
+          from: formatAuditMoney(oldTotal, currency),
+          to: formatAuditMoney(newTotal, currency),
         });
       }
       if (oldVal.notes !== newVal.notes) {
@@ -557,6 +607,12 @@ export function humanizeAuditLog(
       : isId
         ? "Jual ETF"
         : "Sell ETF";
+    const currency =
+      resolveAuditCurrency(
+        newVal.currency,
+        oldVal.currency,
+        (log as any).metadata?.currency,
+      ) ?? "IDR";
     const quantity = Number(newVal.quantity || oldVal.quantity || 0);
     const pricePerUnit = Number(
       newVal.price_per_unit || oldVal.price_per_unit || 0,
@@ -568,7 +624,7 @@ export function humanizeAuditLog(
     const realizedPnl = Number(
       newVal.realized_pnl || oldVal.realized_pnl || 0,
     );
-    const formattedGross = formatCurrency(grossAmount, "IDR");
+    const formattedGross = formatCurrency(grossAmount, currency);
     const fmtQty = (q: number) =>
       q.toLocaleString("en-US", { maximumFractionDigits: 4 });
 
@@ -590,7 +646,7 @@ export function humanizeAuditLog(
             ? [
                 {
                   field: isId ? "Harga per Unit" : "Price / Unit",
-                  to: formatCurrency(pricePerUnit, "IDR"),
+                  to: formatCurrency(pricePerUnit, currency),
                 },
               ]
             : []),
@@ -599,7 +655,7 @@ export function humanizeAuditLog(
             ? [
                 {
                   field: isId ? "Biaya" : "Fee",
-                  to: formatCurrency(feeAmount, "IDR"),
+                  to: formatCurrency(feeAmount, currency),
                 },
               ]
             : []),
@@ -607,7 +663,7 @@ export function humanizeAuditLog(
             ? [
                 {
                   field: isId ? "Realized PnL" : "Realized P&L",
-                  to: `${realizedPnl >= 0 ? "+" : ""}${formatCurrency(realizedPnl, "IDR")}`,
+                  to: `${realizedPnl >= 0 ? "+" : ""}${formatCurrency(realizedPnl, currency)}`,
                 },
               ]
             : []),
@@ -676,29 +732,29 @@ export function humanizeAuditLog(
     if (oldVal.price_per_unit !== newVal.price_per_unit) {
       etfChanges.push({
         field: isId ? "Harga per Unit" : "Price / Unit",
-        from: formatCurrency(Number(oldVal.price_per_unit || 0), "IDR"),
-        to: formatCurrency(Number(newVal.price_per_unit || 0), "IDR"),
+        from: formatCurrency(Number(oldVal.price_per_unit || 0), currency),
+        to: formatCurrency(Number(newVal.price_per_unit || 0), currency),
       });
     }
     if (oldVal.gross_amount !== newVal.gross_amount) {
       etfChanges.push({
         field: isId ? "Nominal Kotor" : "Gross Amount",
-        from: formatCurrency(Number(oldVal.gross_amount || 0), "IDR"),
-        to: formatCurrency(Number(newVal.gross_amount || 0), "IDR"),
+        from: formatCurrency(Number(oldVal.gross_amount || 0), currency),
+        to: formatCurrency(Number(newVal.gross_amount || 0), currency),
       });
     }
     if (oldVal.fee_amount !== newVal.fee_amount) {
       etfChanges.push({
         field: isId ? "Biaya" : "Fee",
-        from: formatCurrency(Number(oldVal.fee_amount || 0), "IDR"),
-        to: formatCurrency(Number(newVal.fee_amount || 0), "IDR"),
+        from: formatCurrency(Number(oldVal.fee_amount || 0), currency),
+        to: formatCurrency(Number(newVal.fee_amount || 0), currency),
       });
     }
     if (oldVal.realized_pnl !== newVal.realized_pnl) {
       etfChanges.push({
         field: isId ? "Realized PnL" : "Realized P&L",
-        from: formatCurrency(Number(oldVal.realized_pnl || 0), "IDR"),
-        to: formatCurrency(Number(newVal.realized_pnl || 0), "IDR"),
+        from: formatCurrency(Number(oldVal.realized_pnl || 0), currency),
+        to: formatCurrency(Number(newVal.realized_pnl || 0), currency),
       });
     }
     if (oldVal.notes !== newVal.notes) {
@@ -724,11 +780,25 @@ export function humanizeAuditLog(
   // 1. TRANSFERS
   // ==========================================
   if (table === "transfers") {
-    const fromCur = newVal.from_currency || oldVal.from_currency || "IDR";
-    const toCur = newVal.to_currency || oldVal.to_currency || fromCur;
+    const fromCur =
+      resolveAuditCurrency(
+        newVal.from_currency,
+        oldVal.from_currency,
+        (log as any).metadata?.from_currency,
+        (log as any).metadata?.currency,
+      );
+    const toCur =
+      resolveAuditCurrency(
+        newVal.to_currency,
+        oldVal.to_currency,
+        (log as any).metadata?.to_currency,
+        fromCur,
+      );
     const amt = newVal.amount || oldVal.amount || 0;
-    const formattedAmt = formatCurrency(Number(amt), fromCur);
+    const formattedAmt = formatAuditMoney(Number(amt), fromCur);
     const rate = newVal.exchange_rate_used || oldVal.exchange_rate_used;
+    const fromCurLabel = fromCur ?? "?";
+    const toCurLabel = toCur ?? fromCur ?? "?";
 
     if (log.action === "INSERT") {
       const fromName =
@@ -736,9 +806,9 @@ export function humanizeAuditLog(
       const toName =
         newVal.to_account_name ||
         (isId ? "Akun Tujuan" : "Destination Account");
-      const isCross = fromCur !== toCur;
+      const isCross = Boolean(fromCur && toCur && fromCur !== toCur);
       const routeLabel = isCross
-        ? `${fromName} → ${toName} (${fromCur} → ${toCur})`
+        ? `${fromName} → ${toName} (${fromCurLabel} → ${toCurLabel})`
         : `${fromName} → ${toName}`;
 
       return {
@@ -757,7 +827,7 @@ export function humanizeAuditLog(
             ? [
                 {
                   field: isId ? "Kurs Digunakan" : "Exchange Rate Used",
-                  to: `1 ${fromCur} = ${rate} ${toCur}`,
+                  to: `1 ${fromCurLabel} = ${rate} ${toCurLabel}`,
                 },
               ]
             : []),
@@ -798,7 +868,11 @@ export function humanizeAuditLog(
   // 2. DEBTS (Hutang & Piutang)
   // ==========================================
   if (table === "debts") {
-    const cur = newVal.currency || oldVal.currency || "IDR";
+    const cur = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
     const debtType = newVal.type || oldVal.type;
     const person =
       newVal.counterparty_name ||
@@ -812,7 +886,7 @@ export function humanizeAuditLog(
       : isId
         ? "Piutang"
         : "Receivable";
-    const initAmt = formatCurrency(
+    const initAmt = formatAuditMoney(
       Number(newVal.initial_amount || oldVal.initial_amount || 0),
       cur,
     );
@@ -880,8 +954,8 @@ export function humanizeAuditLog(
     if (oldVal.remaining_amount !== newVal.remaining_amount) {
       debtChanges.push({
         field: isId ? "Sisa Tagihan" : "Remaining Balance",
-        from: formatCurrency(Number(oldVal.remaining_amount || 0), cur),
-        to: formatCurrency(Number(newVal.remaining_amount || 0), cur),
+        from: formatAuditMoney(Number(oldVal.remaining_amount || 0), cur),
+        to: formatAuditMoney(Number(newVal.remaining_amount || 0), cur),
       });
     }
     if (
@@ -926,8 +1000,12 @@ export function humanizeAuditLog(
   // 3. DEBT PAYMENTS (Pembayaran Cicilan)
   // ==========================================
   if (table === "debt_payments") {
-    const cur = newVal.currency || oldVal.currency || "IDR";
-    const amt = formatCurrency(
+    const cur = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
+    const amt = formatAuditMoney(
       Number(newVal.amount || oldVal.amount || 0),
       cur,
     );
@@ -979,21 +1057,26 @@ export function humanizeAuditLog(
   // ==========================================
   if (table === "accounts") {
     const accName = newVal.name || oldVal.name || (isId ? "Akun" : "Account");
-    const cur = newVal.currency || oldVal.currency || "IDR";
+    const cur = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
+    const curLabel = cur ?? "?";
     const accType = newVal.type || oldVal.type || "bank";
 
     if (log.action === "INSERT") {
-      const initBal = formatCurrency(Number(newVal.initial_balance || 0), cur);
+      const initBal = formatAuditMoney(Number(newVal.initial_balance || 0), cur);
       return {
         moduleName: isId ? "Rekening" : "Accounts",
-        title: `${accName} (${cur})`,
+        title: `${accName} (${curLabel})`,
         summary: isId
-          ? `Membuat akun baru "${accName}" (${cur}) dengan saldo awal ${initBal}`
-          : `Created account "${accName}" (${cur}) with starting balance of ${initBal}`,
+          ? `Membuat akun baru "${accName}" (${curLabel}) dengan saldo awal ${initBal}`
+          : `Created account "${accName}" (${curLabel}) with starting balance of ${initBal}`,
         changes: [
           { field: isId ? "Nama Akun" : "Account Name", to: accName },
           { field: isId ? "Tipe" : "Type", to: accType },
-          { field: isId ? "Mata Uang" : "Currency", to: cur },
+          { field: isId ? "Mata Uang" : "Currency", to: curLabel },
           { field: isId ? "Saldo Awal" : "Initial Balance", to: initBal },
         ],
         badgeType: "create",
@@ -1004,10 +1087,10 @@ export function humanizeAuditLog(
     if (log.action === "DELETE") {
       return {
         moduleName: isId ? "Rekening" : "Accounts",
-        title: `${accName} (${cur})`,
+        title: `${accName} (${curLabel})`,
         summary: isId
-          ? `Menghapus akun "${accName}" (${cur})`
-          : `Deleted account "${accName}" (${cur})`,
+          ? `Menghapus akun "${accName}" (${curLabel})`
+          : `Deleted account "${accName}" (${curLabel})`,
         changes: [
           {
             field: isId ? "Nama Akun Dihapus" : "Deleted Account",
@@ -1051,8 +1134,8 @@ export function humanizeAuditLog(
     ) {
       accChanges.push({
         field: isId ? "Saldo Awal" : "Initial Balance",
-        from: formatCurrency(Number(oldVal.initial_balance || 0), cur),
-        to: formatCurrency(Number(newVal.initial_balance || 0), cur),
+        from: formatAuditMoney(Number(oldVal.initial_balance || 0), cur),
+        to: formatAuditMoney(Number(newVal.initial_balance || 0), cur),
       });
     }
     if (oldVal.icon !== newVal.icon && (oldVal.icon || newVal.icon)) {
@@ -1087,8 +1170,8 @@ export function humanizeAuditLog(
     ) {
       accChanges.push({
         field: isId ? "Saldo Saat Ini" : "Current Balance",
-        from: formatCurrency(Number(oldVal.current_balance || 0), cur),
-        to: formatCurrency(Number(newVal.current_balance || 0), cur),
+        from: formatAuditMoney(Number(oldVal.current_balance || 0), cur),
+        to: formatAuditMoney(Number(newVal.current_balance || 0), cur),
       });
     }
 
@@ -1108,8 +1191,13 @@ export function humanizeAuditLog(
   // 5. BUDGETS (Batas Anggaran)
   // ==========================================
   if (table === "budgets") {
-    const cur = newVal.currency || oldVal.currency || "IDR";
-    const amt = formatCurrency(
+    const cur = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
+    const curLabel = cur ?? "?";
+    const amt = formatAuditMoney(
       Number(newVal.amount || oldVal.amount || 0),
       cur,
     );
@@ -1118,13 +1206,13 @@ export function humanizeAuditLog(
     if (log.action === "INSERT") {
       return {
         moduleName: isId ? "Anggaran" : "Budgets",
-        title: `${amt} (${cur})`,
+        title: `${amt} (${curLabel})`,
         summary: isId
-          ? `Menetapkan batas anggaran bulanan sebesar ${amt} (${cur})`
-          : `Set monthly budget ceiling of ${amt} (${cur})`,
+          ? `Menetapkan batas anggaran bulanan sebesar ${amt} (${curLabel})`
+          : `Set monthly budget ceiling of ${amt} (${curLabel})`,
         changes: [
           { field: isId ? "Batas Anggaran" : "Budget Limit", to: amt },
-          { field: isId ? "Mata Uang" : "Currency", to: cur },
+          { field: isId ? "Mata Uang" : "Currency", to: curLabel },
           ...(period
             ? [
                 {
@@ -1159,8 +1247,18 @@ export function humanizeAuditLog(
     if (Number(oldVal.amount || 0) !== Number(newVal.amount || 0)) {
       budgetChanges.push({
         field: isId ? "Batas Anggaran" : "Budget Limit",
-        from: formatCurrency(Number(oldVal.amount || 0), oldVal.currency || "IDR"),
-        to: formatCurrency(Number(newVal.amount || 0), newVal.currency || "IDR"),
+        from: formatAuditMoney(
+          Number(oldVal.amount || 0),
+          oldVal.currency,
+          newVal.currency,
+          cur,
+        ),
+        to: formatAuditMoney(
+          Number(newVal.amount || 0),
+          newVal.currency,
+          oldVal.currency,
+          cur,
+        ),
       });
     }
     if (oldVal.currency !== newVal.currency && (oldVal.currency || newVal.currency)) {
@@ -1190,7 +1288,12 @@ export function humanizeAuditLog(
         to: newVal.category_id ? String(newVal.category_id).slice(0, 8) : "-",
       });
     }
-    const newAmt = formatCurrency(Number(newVal.amount || 0), newVal.currency || "IDR");
+    const newAmt = formatAuditMoney(
+      Number(newVal.amount || 0),
+      newVal.currency,
+      oldVal.currency,
+      cur,
+    );
     return {
       moduleName: isId ? "Anggaran" : "Budgets",
       title: `${newAmt}`,
@@ -1305,8 +1408,12 @@ export function humanizeAuditLog(
       newVal.name ||
       oldVal.name ||
       (isId ? "Transaksi Rutin" : "Recurring Transaction");
-    const cur = newVal.currency || oldVal.currency || "IDR";
-    const amt = formatCurrency(
+    const cur = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
+    const amt = formatAuditMoney(
       Number(newVal.amount || oldVal.amount || 0),
       cur,
     );
@@ -1374,8 +1481,8 @@ export function humanizeAuditLog(
     if (oldVal.amount !== newVal.amount && (oldVal.amount || newVal.amount)) {
       recChanges.push({
         field: isId ? "Nominal" : "Amount",
-        from: oldVal.amount ? formatCurrency(Number(oldVal.amount), cur) : "-",
-        to: newVal.amount ? formatCurrency(Number(newVal.amount), cur) : "-",
+        from: oldVal.amount ? formatAuditMoney(Number(oldVal.amount), cur) : "-",
+        to: newVal.amount ? formatAuditMoney(Number(newVal.amount), cur) : "-",
       });
     }
     if (
@@ -1433,8 +1540,12 @@ export function humanizeAuditLog(
   if (table === "savings_goals") {
     const name =
       newVal.name || oldVal.name || (isId ? "Target Tabungan" : "Savings Goal");
-    const cur = newVal.currency || oldVal.currency || "IDR";
-    const targetAmt = formatCurrency(
+    const cur = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
+    const targetAmt = formatAuditMoney(
       Number(newVal.target_amount || oldVal.target_amount || 0),
       cur,
     );
@@ -1496,10 +1607,10 @@ export function humanizeAuditLog(
       goalChanges.push({
         field: isId ? "Target Sasaran" : "Target Amount",
         from: oldVal.target_amount
-          ? formatCurrency(Number(oldVal.target_amount), cur)
+          ? formatAuditMoney(Number(oldVal.target_amount), cur)
           : "-",
         to: newVal.target_amount
-          ? formatCurrency(Number(newVal.target_amount), cur)
+          ? formatAuditMoney(Number(newVal.target_amount), cur)
           : "-",
       });
     }
@@ -1511,10 +1622,10 @@ export function humanizeAuditLog(
       goalChanges.push({
         field: isId ? "Terkumpul Saat Ini" : "Current Progress",
         from: oldVal.current_amount
-          ? formatCurrency(Number(oldVal.current_amount), cur)
+          ? formatAuditMoney(Number(oldVal.current_amount), cur)
           : "-",
         to: newVal.current_amount
-          ? formatCurrency(Number(newVal.current_amount), cur)
+          ? formatAuditMoney(Number(newVal.current_amount), cur)
           : "-",
       });
     }
@@ -1572,8 +1683,12 @@ export function humanizeAuditLog(
   // 9. SAVINGS GOAL DEPOSITS (Setoran Tabungan)
   // ==========================================
   if (table === "savings_goal_deposits") {
-    const cur = newVal.currency || oldVal.currency || "IDR";
-    const amt = formatCurrency(
+    const cur = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
+    const amt = formatAuditMoney(
       Number(newVal.amount || oldVal.amount || 0),
       cur,
     );
@@ -1628,8 +1743,13 @@ export function humanizeAuditLog(
   // 10. TRANSACTIONS (Default / Existing)
   // ==========================================
   if (log.action === "INSERT") {
+    const txCurrency = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
     const amount = newVal.amount
-      ? formatCurrency(asNum(newVal.amount), asStr(newVal.currency) || "IDR")
+      ? formatAuditMoney(asNum(newVal.amount), txCurrency)
       : "";
     const typeLabel =
       asStr(newVal.type) === "income"
@@ -1665,9 +1785,9 @@ export function humanizeAuditLog(
           ? [
               {
                 field: isId ? "Rincian Item" : "Items Breakdown",
-                to: formatItemsSummary(txItems, asStr(newVal.currency) || "IDR"),
+                to: formatItemsSummary(txItems, txCurrency ?? "???"),
                 items: txItems,
-                currency: asStr(newVal.currency) || "IDR",
+                currency: txCurrency,
               },
             ]
           : []),
@@ -1678,14 +1798,19 @@ export function humanizeAuditLog(
   }
 
   if (log.action === "DELETE") {
+    const txCurrency = resolveAuditCurrency(
+      oldVal.currency,
+      newVal.currency,
+      (log as any).metadata?.currency,
+    );
     const amount = oldVal.amount
-      ? formatCurrency(asNum(oldVal.amount), asStr(oldVal.currency) || "IDR")
+      ? formatAuditMoney(asNum(oldVal.amount), txCurrency)
       : "";
     const cleanDesc = getCleanDescription(asStr(oldVal.description));
     const rawDesc = asStr(oldVal.description);
     const txItems = getTxItems(oldVal);
     const memoTag = findBracketTag(rawDesc, "Memo");
-    const currency = asStr(oldVal.currency) || "IDR";
+    const currency = txCurrency;
     const deletedTags: string[] = buildTransactionTags(
       rawDesc,
       Array.isArray(oldVal.tags)
@@ -1724,7 +1849,7 @@ export function humanizeAuditLog(
           ? [
               {
                 field: isId ? "Rincian Item" : "Items Breakdown",
-                from: formatItemsSummary(txItems, currency),
+                from: formatItemsSummary(txItems, currency ?? "???"),
                 items: txItems,
                 currency,
               },
@@ -1743,15 +1868,25 @@ export function humanizeAuditLog(
     oldVal.amount !== newVal.amount &&
     (oldVal.amount !== undefined || newVal.amount !== undefined)
   ) {
+    const oldTxCurrency = resolveAuditCurrency(
+      oldVal.currency,
+      newVal.currency,
+      (log as any).metadata?.currency,
+    );
+    const newTxCurrency = resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    );
     changes.push({
       field: isId ? "Nominal Transaksi" : "Amount",
       from:
         oldVal.amount != null
-          ? formatCurrency(asNum(oldVal.amount), asStr(oldVal.currency) || "IDR")
+          ? formatAuditMoney(asNum(oldVal.amount), oldTxCurrency)
           : "-",
       to:
         newVal.amount != null
-          ? formatCurrency(asNum(newVal.amount), asStr(newVal.currency) || "IDR")
+          ? formatAuditMoney(asNum(newVal.amount), newTxCurrency)
           : "-",
     });
   }
@@ -1769,12 +1904,12 @@ export function humanizeAuditLog(
   const oldItems = getTxItems(oldVal);
   const newItems = getTxItems(newVal);
   if (!sameItems(oldItems, newItems)) {
-    const oldCur = asStr(oldVal.currency) || "IDR";
-    const newCur = asStr(newVal.currency) || oldCur;
+    const oldCur = resolveAuditCurrency(oldVal.currency, newVal.currency, (log as any).metadata?.currency);
+    const newCur = resolveAuditCurrency(newVal.currency, oldVal.currency, (log as any).metadata?.currency);
     changes.push({
       field: isId ? "Rincian Item" : "Items Breakdown",
-      from: oldItems.length ? formatItemsSummary(oldItems, oldCur) : (isId ? "(Kosong)" : "(Empty)"),
-      to: newItems.length ? formatItemsSummary(newItems, newCur) : (isId ? "(Kosong)" : "(Empty)"),
+      from: oldItems.length ? formatItemsSummary(oldItems, oldCur ?? "???") : (isId ? "(Kosong)" : "(Empty)"),
+      to: newItems.length ? formatItemsSummary(newItems, newCur ?? "???") : (isId ? "(Kosong)" : "(Empty)"),
       itemsFrom: oldItems.length ? oldItems : undefined,
       items: newItems.length ? newItems : undefined,
       currency: newCur,

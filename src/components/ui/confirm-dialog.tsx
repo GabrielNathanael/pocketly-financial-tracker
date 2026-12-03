@@ -40,8 +40,10 @@ export function ConfirmDialog({
       <div className="flex flex-col items-center text-center p-2">
         <div
           className={cn(
-            'w-12 h-12 glass-soft rounded-full flex items-center justify-center mb-4',
-            variant === 'danger' ? 'text-destructive' : 'text-info'
+            'w-12 h-12 rounded-full flex items-center justify-center mb-4 border',
+            variant === 'danger'
+              ? 'bg-destructive-muted text-destructive border-destructive/20'
+              : 'bg-info-muted text-info border-info/20'
           )}
         >
           <AlertTriangle className="w-6 h-6" />

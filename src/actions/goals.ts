@@ -6,6 +6,20 @@ import { EnrichedSavingsGoal, GoalStatus } from '@/types/database'
 import { savingsGoalSchema, goalDepositSchema, SavingsGoalInput, GoalDepositInput } from '@/lib/validations/goal'
 import { zonedDateToUtc } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
+import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
+import { formatCurrency, roundMoney } from '@/lib/utils/currency'
+
+function isCurrencyFkError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false
+  return error.code === '23503' && /currency/i.test(error.message || '')
+}
+
+function friendlyDbError(error: { code?: string; message?: string } | null | undefined, fallback = 'Database error'): string {
+  if (isCurrencyFkError(error)) {
+    return 'Unsupported or unavailable currency code. Please select a valid ISO currency.'
+  }
+  return error?.message || fallback
+}
 
 /**
  * Fetch all savings goals with category and deposit history
@@ -57,17 +71,29 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
     return { error: validated.error.issues[0]?.message || 'Invalid input' }
   }
 
-  const initialCurrent = Math.max(0, validated.data.initialSaved || 0)
-  const isCompleted = initialCurrent >= validated.data.targetAmount
+  let currency: string = DEFAULT_CURRENCY
+  if (validated.data.currency) {
+    const normalizedCurrency = normalizeCurrencyCodeStrict(validated.data.currency)
+    if (!normalizedCurrency) {
+      return { error: 'Unsupported or invalid currency code.' }
+    }
+    currency = normalizedCurrency
+  }
+  const targetAmount = roundMoney(validated.data.targetAmount, currency)
+  const initialCurrent = Math.max(0, roundMoney(validated.data.initialSaved || 0, currency))
+  if (!Number.isFinite(targetAmount) || targetAmount <= 0) {
+    return { error: 'Target amount must be greater than 0' }
+  }
+  const isCompleted = initialCurrent >= targetAmount
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase.from('savings_goals') as any)
     .insert({
       user_id: user.id,
       name: validated.data.name,
-      target_amount: validated.data.targetAmount,
+      target_amount: targetAmount,
       current_amount: initialCurrent,
-      currency: validated.data.currency,
+      currency,
       target_date: validated.data.targetDate,
       category_id: validated.data.categoryId || null,
       icon: validated.data.icon || 'Target',
@@ -79,20 +105,24 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
 
   if (error) {
     console.error('Error creating savings goal:', error)
-    return { error: error.message }
+    return { error: friendlyDbError(error, error.message) }
   }
 
   // If initial saved > 0, log an initial deposit history record
   if (initialCurrent > 0 && data?.id) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase.from('savings_goal_deposits') as any).insert({
+    const { error: depErr } = await (supabase.from('savings_goal_deposits') as any).insert({
       user_id: user.id,
       goal_id: data.id,
       type: 'deposit',
       amount: initialCurrent,
-      currency: validated.data.currency,
+      currency,
       notes: 'Initial balance',
     })
+    if (depErr) {
+      console.error('Error creating initial goal deposit:', depErr)
+      return { error: friendlyDbError(depErr, depErr.message) }
+    }
   }
 
   revalidatePath('/goals')
@@ -103,15 +133,61 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
 /**
  * Update an existing savings goal
  */
-export async function updateSavingsGoal(id: string, input: Partial<SavingsGoalInput>) {
+export async function updateSavingsGoal(
+  id: string,
+  input: Partial<SavingsGoalInput> & { confirmCurrencyChange?: boolean }
+) {
   const supabase = await createServerSupabaseClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
   const updateData: Record<string, unknown> = {}
+  const normalizedCurrency = input.currency !== undefined
+    ? (normalizeCurrencyCodeStrict(input.currency) ?? undefined)
+    : undefined
+  if (input.currency !== undefined && !normalizedCurrency) {
+    return { error: 'Unsupported or invalid currency code.' }
+  }
+
+  // Currency changes are unsafe without explicit confirmation because amounts are not rescaled.
+  if (normalizedCurrency !== undefined || input.targetAmount !== undefined) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: existingGoal } = await (supabase.from('savings_goals') as any)
+      .select('currency, current_amount, target_amount')
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .single()
+
+    if (!existingGoal) {
+      return { error: 'Savings goal not found' }
+    }
+
+    const normalizedExisting = normalizeCurrencyCodeStrict(existingGoal.currency || DEFAULT_CURRENCY)
+    if (!normalizedExisting) {
+      return { error: 'Unsupported or invalid currency on existing goal record.' }
+    }
+
+    const isCurrencyChange =
+      normalizedCurrency !== undefined && normalizedCurrency !== normalizedExisting
+
+    if (isCurrencyChange) {
+      if (input.confirmCurrencyChange !== true) {
+        return {
+          error:
+            'Currency change requires explicit confirmation. Changing currency will NOT convert amounts; the numeric value stays the same.',
+        }
+      }
+      // Explicitly confirmed: update currency code only. Do NOT rescale numeric amounts.
+      updateData.currency = normalizedCurrency
+    }
+
+    if (input.targetAmount !== undefined) {
+      const amountCurrency = isCurrencyChange ? normalizedCurrency! : normalizedExisting
+      updateData.target_amount = roundMoney(input.targetAmount, amountCurrency)
+    }
+  }
+
   if (input.name !== undefined) updateData.name = input.name
-  if (input.targetAmount !== undefined) updateData.target_amount = input.targetAmount
-  if (input.currency !== undefined) updateData.currency = input.currency
   if (input.targetDate !== undefined) updateData.target_date = input.targetDate
   if (input.categoryId !== undefined) updateData.category_id = input.categoryId || null
   if (input.icon !== undefined) updateData.icon = input.icon
@@ -129,7 +205,7 @@ export async function updateSavingsGoal(id: string, input: Partial<SavingsGoalIn
 
   if (error) {
     console.error('Error updating savings goal:', error)
-    return { error: error.message }
+    return { error: friendlyDbError(error, error.message) }
   }
 
   revalidatePath('/goals')
@@ -203,7 +279,7 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     return { error: validated.error.issues[0]?.message || 'Invalid input' }
   }
 
-  const { goalId, accountId, type, amount, currency, depositDate, notes } = validated.data
+  const { goalId, accountId, type, amount: rawAmount, currency: rawCurrency, depositDate, notes } = validated.data
 
   // 1. Fetch Goal
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -229,10 +305,44 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     return { error: 'Akun sumber/tujuan tidak ditemukan' }
   }
 
-  // Currency matching check
-  if (account.currency !== currency) {
+  let goalCurrency: string = DEFAULT_CURRENCY
+  if (goal.currency) {
+    const normalizedGoalCurrency = normalizeCurrencyCodeStrict(goal.currency)
+    if (!normalizedGoalCurrency) {
+      return { error: 'Unsupported or invalid currency on goal record.' }
+    }
+    goalCurrency = normalizedGoalCurrency
+  }
+  let currency: string = goalCurrency
+  if (rawCurrency) {
+    const normalizedInputCurrency = normalizeCurrencyCodeStrict(rawCurrency)
+    if (!normalizedInputCurrency) {
+      return { error: 'Unsupported or invalid currency code.' }
+    }
+    currency = normalizedInputCurrency
+  }
+  let accountCurrency: string = DEFAULT_CURRENCY
+  if (account.currency) {
+    const normalizedAccountCurrency = normalizeCurrencyCodeStrict(account.currency)
+    if (!normalizedAccountCurrency) {
+      return { error: 'Akun memiliki currency yang tidak valid/tidak didukung.' }
+    }
+    accountCurrency = normalizedAccountCurrency
+  }
+  const amount = roundMoney(rawAmount, goalCurrency)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: 'Amount must be greater than 0' }
+  }
+
+  // Currency matching check: goal, input, and source/destination account must align
+  if (currency !== goalCurrency) {
     return {
-      error: `Mata uang akun (${account.currency}) tidak sesuai dengan setoran (${currency})`,
+      error: `Mata uang setoran (${currency}) tidak sesuai dengan mata uang target (${goalCurrency})`,
+    }
+  }
+  if (accountCurrency !== goalCurrency) {
+    return {
+      error: `Mata uang akun (${accountCurrency}) tidak sesuai dengan mata uang target (${goalCurrency})`,
     }
   }
 
@@ -241,7 +351,7 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     const currentBalance = Number(account.current_balance)
     if (currentBalance < amount) {
       return {
-        error: `Saldo akun ${account.name} tidak mencukupi (${account.currency} ${currentBalance.toLocaleString()})`,
+        error: `Saldo akun ${account.name} tidak mencukupi (${formatCurrency(currentBalance, accountCurrency)})`,
       }
     }
   }
@@ -251,7 +361,7 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
   if (type === 'withdraw') {
     if (currentGoalAmount < amount) {
       return {
-        error: `Saldo tabungan saat ini (${goal.currency} ${currentGoalAmount.toLocaleString()}) tidak mencukupi untuk penarikan sebesar ${currency} ${amount.toLocaleString()}`,
+        error: `Saldo tabungan saat ini (${formatCurrency(currentGoalAmount, goalCurrency)}) tidak mencukupi untuk penarikan sebesar ${formatCurrency(amount, currency)}`,
       }
     }
   }
@@ -282,18 +392,22 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
 
   if (depositErr) {
     console.error('Error inserting savings goal deposit:', depositErr)
-    return { error: depositErr.message }
+    return { error: friendlyDbError(depositErr, depositErr.message) }
   }
 
   // 4. Update savings_goals current_amount and status
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await (supabase.from('savings_goals') as any)
+  const { error: goalUpdErr } = await (supabase.from('savings_goals') as any)
     .update({
       current_amount: newGoalAmount,
       status: newStatus,
       updated_at: new Date().toISOString(),
     })
     .eq('id', goalId)
+  if (goalUpdErr) {
+    console.error('Error updating savings goal after deposit:', goalUpdErr)
+    return { error: friendlyDbError(goalUpdErr, goalUpdErr.message) }
+  }
 
   // 5. Always record transaction mutation linked to Savings system category
   const isDeposit = type === 'deposit'
@@ -329,7 +443,7 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
 
   // Insert transaction (database trigger automatically handles balance update)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await (supabase.from('transactions') as any).insert({
+  const { error: txErr } = await (supabase.from('transactions') as any).insert({
     user_id: user.id,
     account_id: accountId,
     category_id: savingsCat?.id || null,
@@ -339,14 +453,12 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     description: fullDesc,
     transaction_date: zonedDateToUtc(depositDate, await getUserTimeZone(), 12, 0, 0),
   })
+  if (txErr) {
+    console.error('Error inserting goal transaction:', txErr)
+    return { error: friendlyDbError(txErr, txErr.message) }
+  }
 
-  // Update account balance
-  const balanceDelta = isDeposit ? -amount : amount
-  const updatedBalance = Number(account.current_balance) + balanceDelta
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await (supabase.from('accounts') as any)
-    .update({ current_balance: updatedBalance })
-    .eq('id', accountId)
+  // Account balance is updated by the transaction balance trigger.
 
   revalidatePath('/goals')
   revalidatePath('/dashboard')

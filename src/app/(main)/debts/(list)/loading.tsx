@@ -32,11 +32,11 @@ export default function DebtsLoading() {
 
       {/* Filter tabs + select on the left, add button on the right */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
-          <Skeleton className="h-6 w-16 rounded-md" />
-          <Skeleton className="h-6 w-12 rounded-md" />
-          <Skeleton className="h-6 w-20 rounded-md" />
-          <Skeleton className="h-8 w-28 rounded-lg" />
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
+          <Skeleton className="h-[30px] w-16 rounded-md" />
+          <Skeleton className="h-[30px] w-12 rounded-md" />
+          <Skeleton className="h-[30px] w-20 rounded-md" />
+          <Skeleton className="h-8 w-[7.5rem] rounded-lg shrink-0" />
         </div>
         <Skeleton className="h-8 w-24 rounded-lg shrink-0 self-start sm:self-auto" />
       </div>
@@ -51,7 +51,7 @@ export default function DebtsLoading() {
             {/* Identity row: icon, name + meta, status badge */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <Skeleton className="w-8 h-8 rounded-lg shrink-0 glass-strong" />
+                <Skeleton className="w-8 h-8 rounded-lg shrink-0 glass-soft" />
                 <div className="flex flex-col gap-1 min-w-0">
                   <Skeleton className="h-4 w-28 rounded-md glass-strong" />
                   <div className="flex items-center gap-2">
@@ -67,12 +67,12 @@ export default function DebtsLoading() {
             <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
 
             {/* Remaining / principal amounts */}
-            <div className="flex items-center justify-between gap-3 pt-0.5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between pt-0.5">
               <div className="flex flex-col gap-1">
                 <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
                 <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
               </div>
-              <div className="flex flex-col items-end gap-1">
+              <div className="flex flex-col gap-1 sm:items-end">
                 <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
                 <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
               </div>

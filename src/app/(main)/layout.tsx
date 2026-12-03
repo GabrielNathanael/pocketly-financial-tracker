@@ -9,6 +9,7 @@ import {
   getAllUserTags,
 } from "@/actions/transactions";
 import { getDebts } from "@/actions/debts";
+import { getLatestForexRates } from "@/actions/exchange-rate";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { DemoNoticeBanner } from "@/components/dashboard/demo-notice-banner";
 
@@ -31,7 +32,7 @@ export default async function MainLayout({
   // Ensure default categories seeded for new users
   await seedUserDefaultCategories(user.id);
 
-  const [accounts, categories, transactions, debts, mostUsedCategoryByAccount, allTags] =
+  const [accounts, categories, transactions, debts, mostUsedCategoryByAccount, allTags, rates] =
     await Promise.all([
       getAccounts(),
       getCategories(),
@@ -39,6 +40,7 @@ export default async function MainLayout({
       getDebts("all", "all"),
       getMostUsedCategoriesByAccount(),
       getAllUserTags(),
+      getLatestForexRates().catch(() => undefined),
     ]);
 
   return (
@@ -55,6 +57,7 @@ export default async function MainLayout({
         debts={debts}
         mostUsedCategoryByAccount={mostUsedCategoryByAccount}
         allTags={allTags}
+        rates={rates}
       />
     </div>
   );

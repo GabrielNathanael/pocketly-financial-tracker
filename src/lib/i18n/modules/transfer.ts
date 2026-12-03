@@ -2,8 +2,8 @@
 export const transfer = {
   id: {
       modalTitle: "Transfer Antar Akun",
-      sourceLabel: "Rekening Sumber (Debet)",
-      destLabel: "Rekening Tujuan (Kredit)",
+      sourceLabel: "Rekening Sumber",
+      destLabel: "Rekening Tujuan",
       amountLabel: "Nominal Transfer",
       adminFeeLabel: "Biaya Transfer / Admin (Opsional)",
       adminFeePlaceholder: "misal: 2500 untuk BI-FAST (kosongkan jika gratis)",
@@ -13,6 +13,7 @@ export const transfer = {
       receivedAmountLabel: "Nominal Diterima",
       dateLabel: "Tanggal Transfer",
       noteLabel: "Catatan Referensi (Opsional)",
+      noteDetailLabel: "Catatan Referensi",
       notePlaceholder: "Contoh: Tarik tunai ATM, Top up e-wallet, Deposit RDN",
       sameAccountError: "Rekening sumber dan tujuan tidak boleh sama",
       transferFailed: "Transfer Gagal",
@@ -45,8 +46,8 @@ export const transfer = {
   },
   en: {
       modalTitle: "Inter-Account Transfer",
-      sourceLabel: "Source Account (Debit)",
-      destLabel: "Destination Account (Credit)",
+      sourceLabel: "Source Account",
+      destLabel: "Destination Account",
       amountLabel: "Transfer Nominal",
       adminFeeLabel: "Transfer / Admin Fee (Optional)",
       adminFeePlaceholder: "e.g. 2500 for BI-FAST (leave blank if free)",
@@ -56,6 +57,7 @@ export const transfer = {
       receivedAmountLabel: "Received Amount",
       dateLabel: "Transfer Date",
       noteLabel: "Reference Note (Optional)",
+      noteDetailLabel: "Reference Note",
       notePlaceholder: "e.g. ATM withdrawal, Card settlement, RDN Deposit",
       sameAccountError: "Source and destination accounts cannot be the same",
       transferFailed: "Transfer Failed",

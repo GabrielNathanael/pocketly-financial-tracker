@@ -9,7 +9,7 @@ import { deleteTransaction } from "@/actions/transactions";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { formatCurrency } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import { findBracketTag, stripSystemTags } from "@/lib/utils/bracket-tags";
 import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import {
@@ -215,12 +215,12 @@ export function TransactionDetailView({
       {/* Hero Detail Card */}
       <div className="glass-strong p-5 sm:p-6 rounded-xl flex flex-col gap-4">
         {/* Amount & Type Header */}
-        <div>
+        <div className="min-w-0">
           <div className="flex items-start justify-between gap-3">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {isExpense ? t.quickAdd.expense : t.quickAdd.income}
             </span>
-            <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-right text-[10px] leading-tight text-foreground-secondary/80">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-right text-[10px] leading-tight text-foreground-secondary/80">
               <div>
                 {t.transactions.createdAt} {formatDateTime(transaction.created_at, language)}
               </div>
@@ -235,12 +235,15 @@ export function TransactionDetailView({
             </div>
           </div>
           <h1
-            className={`mt-0.5 text-3xl font-mono font-bold tracking-tight tnum sm:text-4xl ${
+            className={`mt-0.5 break-words text-3xl font-mono font-bold tracking-tight tnum [overflow-wrap:anywhere] sm:text-4xl ${
               isExpense ? "text-destructive" : "text-success"
             }`}
           >
-            {isExpense ? "-" : "+"}
-            {formatCurrency(Number(transaction.amount), transaction.currency)}
+            <MoneyValue
+              amount={isExpense ? -Number(transaction.amount) : Number(transaction.amount)}
+              currency={transaction.currency}
+              showSign
+            />
           </h1>
         </div>
 
@@ -373,34 +376,34 @@ export function TransactionDetailView({
                         {item.name}
                       </span>
                       <span className="text-[11px] text-foreground-secondary font-mono">
-                        {`${qty} × ${formatCurrency(unit, transaction.currency)}`}
+                        {qty} × <MoneyValue amount={unit} currency={transaction.currency} />
                       </span>
                       {hasDiscount && (
                         <span className="mt-0.5 w-fit rounded-md glass px-1.5 py-0.5 text-[10px] font-medium text-foreground-secondary">
                           {t.quickAdd.discount} −
-                          {formatCurrency(discount, transaction.currency)}
+                          <MoneyValue amount={discount} currency={transaction.currency} />
                         </span>
                       )}
                       {isShared && (
                         <span className="text-[10px] text-success">
                           {(!isNaN(shares) && shares >= 2)
                             ? (language === "id" ? `Dibagi ${shares} orang` : `Shared by ${shares} people`)
-                            : `${t.quickAdd.myPortionTotalLabel}: ${formatCurrency(mySubtotal, transaction.currency)}`}
+                            : <>{t.quickAdd.myPortionTotalLabel}: <MoneyValue amount={mySubtotal} currency={transaction.currency} /></>}
                         </span>
                       )}
                     </div>
                     <div className="shrink-0 flex flex-col items-end">
                       {hasDiscount && (
                         <span className="text-[10px] font-mono text-foreground-secondary line-through">
-                          {formatCurrency(baseTotal, transaction.currency)}
+                          <MoneyValue amount={baseTotal} currency={transaction.currency} />
                         </span>
                       )}
                       <span className="font-mono font-semibold text-foreground">
-                        {formatCurrency(subtotal, transaction.currency)}
+                        <MoneyValue amount={subtotal} currency={transaction.currency} />
                       </span>
                       {isShared && (
                         <span className="text-[10px] font-mono text-success">
-                          {formatCurrency(mySubtotal, transaction.currency)}
+                          <MoneyValue amount={mySubtotal} currency={transaction.currency} />
                         </span>
                       )}
                     </div>
@@ -414,13 +417,13 @@ export function TransactionDetailView({
                   {t.quickAdd.receiptTotalLabel}
                 </span>
                 <span className="font-semibold text-foreground">
-                  {formatCurrency(
-                    itemsList.reduce(
+                  <MoneyValue
+                    amount={itemsList.reduce(
                       (s, i) => s + getItemTotal(i, transaction.currency),
                       0,
-                    ),
-                    transaction.currency,
-                  )}
+                    )}
+                    currency={transaction.currency}
+                  />
                 </span>
               </div>
               {itemsList.some((i) => {
@@ -432,13 +435,13 @@ export function TransactionDetailView({
                     {t.quickAdd.myPortionTotalLabel}
                   </span>
                   <span className="font-bold text-success">
-                    {formatCurrency(
-                      itemsList.reduce(
+                    <MoneyValue
+                      amount={itemsList.reduce(
                         (s, i) => s + getItemMyTotal(i, transaction.currency),
                         0,
-                      ),
-                      transaction.currency,
-                    )}
+                      )}
+                      currency={transaction.currency}
+                    />
                   </span>
                 </div>
               )}

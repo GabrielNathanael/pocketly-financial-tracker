@@ -9,7 +9,7 @@ import {
   History,
 } from 'lucide-react'
 import type { EnrichedRecurringTransaction, EnrichedTransaction } from '@/types/database'
-import { formatCurrency } from '@/lib/utils/currency'
+import { MoneyValue } from '@/components/ui/money-display'
 import { formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
@@ -78,10 +78,10 @@ export function RecurringHistoryView({
                   >
                     <div
                       className={cn(
-                        'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform',
+                        'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform border',
                         isTxExpense
-                          ? 'bg-destructive-muted text-destructive'
-                          : 'bg-success-muted text-success',
+                          ? 'bg-destructive-muted text-destructive border-destructive/20'
+                          : 'bg-success-muted text-success border-success/20',
                       )}
                     >
                       {isTxExpense ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownLeft className="w-4 h-4" />}
@@ -91,15 +91,17 @@ export function RecurringHistoryView({
                         <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                           {tx.description || recurring.name}
                         </span>
-                        <span
-                          className={cn(
-                            'text-xs font-mono font-bold shrink-0',
-                            isTxExpense ? 'text-destructive' : 'text-success',
-                          )}
-                        >
-                          {isTxExpense ? '-' : '+'}
-                          {formatCurrency(Number(tx.amount), tx.currency)}
-                        </span>
+                        <div className="flex flex-col items-end shrink-0">
+                          <span
+                            className={cn(
+                              'text-xs font-mono font-bold',
+                              isTxExpense ? 'text-destructive' : 'text-success',
+                            )}
+                          >
+                            {isTxExpense ? '-' : '+'}
+                            <MoneyValue amount={Number(tx.amount)} currency={tx.currency} className="text-xs font-bold text-inherit" />
+                          </span>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2 text-[10px] text-foreground-secondary">
                         <span className="whitespace-nowrap shrink-0">

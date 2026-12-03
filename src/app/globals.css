@@ -55,16 +55,19 @@
 
   /* Status: success (positive, completed) */
   --color-success: var(--token-success); /* Success states, positive values, confirmations */
+  --color-success-hover: var(--token-success-hover); /* Hover state for success */
   --color-success-foreground: var(--token-success-foreground); /* Text/icons on success backgrounds */
   --color-success-muted: var(--token-success-muted); /* Soft success background/badge tint */
 
   /* Status: warning (caution, attention) */
   --color-warning: var(--token-warning); /* Warning/caution states and highlights */
+  --color-warning-hover: var(--token-warning-hover); /* Hover state for warning */
   --color-warning-foreground: var(--token-warning-foreground); /* Text/icons on warning backgrounds */
   --color-warning-muted: var(--token-warning-muted); /* Soft warning background/badge tint */
 
   /* Status: info (neutral informational) */
   --color-info: var(--token-info); /* Informational states and accents */
+  --color-info-hover: var(--token-info-hover); /* Hover state for info */
   --color-info-foreground: var(--token-info-foreground); /* Text/icons on info backgrounds */
   --color-info-muted: var(--token-info-muted); /* Soft info background/badge tint */
 
@@ -246,22 +249,26 @@
     --token-muted: #EDE9F2;
     --token-muted-foreground: #6B5C80;
 
-    --token-destructive: #8E5261;
-    --token-destructive-hover: #7E4654;
+    /* Celestial status palette - harmonized with aurora (lavender/pink/blue/peach/mint) */
+    --token-destructive: #B07A95;
+    --token-destructive-hover: #9C6882;
     --token-destructive-foreground: #FFFFFF;
-    --token-destructive-muted: #FBEAEE;
+    --token-destructive-muted: #F7EDF3;
 
-    --token-success: #3A6A57;
+    --token-success: #5A9E8F;
+    --token-success-hover: #4A8A7C;
     --token-success-foreground: #FFFFFF;
-    --token-success-muted: #E4F3EC;
+    --token-success-muted: #E8F4F1;
 
-    --token-warning: #785E31;
+    --token-warning: #C4885C;
+    --token-warning-hover: #B0784E;
     --token-warning-foreground: #FFFFFF;
-    --token-warning-muted: #F9F0DF;
+    --token-warning-muted: #FCF1E8;
 
-    --token-info: #496A85;
+    --token-info: #7296BF;
+    --token-info-hover: #6183AC;
     --token-info-foreground: #FFFFFF;
-    --token-info-muted: #E7F0F8;
+    --token-info-muted: #EBF2FA;
 
     --token-ring: #7B52A8;
     --token-overlay: rgba(46, 36, 64, 0.42);
@@ -322,22 +329,26 @@
     --token-muted: #2E2342;
     --token-muted-foreground: #B5A5CB;
 
-    --token-destructive: #D69AA5;
-    --token-destructive-hover: #E3A9B4;
+    /* Celestial status palette (dark) - harmonized with aurora */
+    --token-destructive: #E3ABC0;
+    --token-destructive-hover: #EABCCE;
     --token-destructive-foreground: #2A1018;
-    --token-destructive-muted: rgba(229, 138, 153, 0.16);
+    --token-destructive-muted: rgba(227, 171, 192, 0.20);
 
-    --token-success: #7FC5A5;
+    --token-success: #9DD4C6;
+    --token-success-hover: #AFDDD1;
     --token-success-foreground: #10241A;
-    --token-success-muted: rgba(127, 197, 165, 0.16);
+    --token-success-muted: rgba(157, 212, 198, 0.20);
 
-    --token-warning: #D2B787;
-    --token-warning-foreground: #241A0C;
-    --token-warning-muted: rgba(224, 184, 114, 0.16);
+    --token-warning: #E8BE95;
+    --token-warning-hover: #EECAA8;
+    --token-warning-foreground: #2A1810;
+    --token-warning-muted: rgba(232, 190, 149, 0.20);
 
-    --token-info: #A3C2D9;
+    --token-info: #B2CBE8;
+    --token-info-hover: #C2D7EE;
     --token-info-foreground: #0F1E2C;
-    --token-info-muted: rgba(143, 191, 230, 0.16);
+    --token-info-muted: rgba(178, 203, 232, 0.22);
 
     --token-ring: #C9A6EA;
     --token-overlay: rgba(8, 5, 14, 0.66);

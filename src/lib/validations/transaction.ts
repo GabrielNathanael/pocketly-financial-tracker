@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { defaultedCurrencyCodeSchema } from '@/lib/validations/currency'
 
 /** Rincian item transaksi (disimpan di kolom `transactions.items` JSONB). */
 const positiveNumericString = (max = 40) =>
@@ -24,7 +25,7 @@ export const transactionSchema = z.object({
   categoryId: z.string().uuid('Please select a valid category'),
   type: z.enum(['income', 'expense']),
   amount: z.number().positive('Amount must be greater than 0'),
-  currency: z.enum(['IDR', 'USD', 'SGD']).default('IDR'),
+  currency: defaultedCurrencyCodeSchema,
   description: z.string().max(2000, 'Description too long').optional().nullable(),
   tags: z
     .array(
@@ -35,7 +36,6 @@ export const transactionSchema = z.object({
     )
     .max(10, "Maksimal 10 tag per transaksi")
     .default([]),
-  /** Rincian item opsional (JSONB) */
   items: z.array(transactionItemSchema).max(200).optional(),
   transactionDate: z.string().min(1, 'Transaction date is required'),
 })

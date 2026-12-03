@@ -15,11 +15,10 @@ interface CategorySummary {
   total: number;
   count: number;
   percentage: number;
+  totalByCurrency?: Record<string, number>;
 }
 
-interface TopExpense extends EnrichedTransaction {
-  convertedAmount: number;
-}
+type TopExpense = EnrichedTransaction;
 
 export interface ReportPrintInsight {
   id: string;
@@ -33,6 +32,7 @@ interface ReportsPrintViewProps {
   intervalEnd: Date;
   dateFnsLocale: Locale;
   displayCurrency: string;
+  priorCurrency?: string;
   currentPeriodLabel: string;
   priorPeriodLabel: string;
   currentPeriodTx: EnrichedTransaction[];
@@ -47,8 +47,8 @@ interface ReportsPrintViewProps {
   priorTotalExpense: number;
   priorNetSavings: number;
   priorSavingsRate: number;
-  incomeGrowthPct: number;
-  expenseGrowthPct: number;
+  incomeGrowthPct: number | null;
+  expenseGrowthPct: number | null;
   allExpenseCategories: CategorySummary[];
   allIncomeCategories: CategorySummary[];
   topExpenses: TopExpense[];
@@ -56,6 +56,12 @@ interface ReportsPrintViewProps {
   excludedCategoryNames: string[];
   excludedTagNames?: string[];
   excludedTransactionCount?: number;
+  isMultiCurrencyPeriod?: boolean;
+  needsCurrencyBreakdownForComparison?: boolean;
+  incomeByCurrency?: Record<string, number>;
+  expenseByCurrency?: Record<string, number>;
+  priorIncomeByCurrency?: Record<string, number>;
+  priorExpenseByCurrency?: Record<string, number>;
 }
 
 export function ReportsPrintView({
@@ -63,6 +69,7 @@ export function ReportsPrintView({
   intervalEnd,
   dateFnsLocale,
   displayCurrency,
+  priorCurrency,
   currentPeriodLabel,
   priorPeriodLabel,
   currentPeriodTx,
@@ -86,8 +93,45 @@ export function ReportsPrintView({
   excludedCategoryNames,
   excludedTagNames = [],
   excludedTransactionCount = 0,
+  isMultiCurrencyPeriod = false,
+  needsCurrencyBreakdownForComparison = isMultiCurrencyPeriod,
+  incomeByCurrency = {},
+  expenseByCurrency = {},
+  priorIncomeByCurrency = {},
+  priorExpenseByCurrency = {},
 }: ReportsPrintViewProps) {
   const { t, language } = useLanguage();
+  const priorDisplayCurrency = priorCurrency || displayCurrency;
+  const renderCurrencyLines = (
+    byCurrency: Record<string, number>,
+    opts?: { prefix?: string; showSign?: boolean; className?: string },
+  ) => {
+    const entries = Object.entries(byCurrency)
+      .filter(([, v]) => Math.abs(v) > 0.000001)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]) || a[0].localeCompare(b[0]));
+    if (entries.length === 0) {
+      return <span className={opts?.className}>{opts?.prefix || ""}{formatCurrency(0, displayCurrency)}</span>;
+    }
+    return (
+      <span className={cn("flex flex-col gap-0.5", opts?.className)}>
+        {entries.map(([cur, val]) => {
+          const sign = opts?.showSign && val > 0 ? "+" : "";
+          return (
+            <span key={cur} className="whitespace-nowrap leading-tight">
+              <span className="text-[10px] font-bold mr-1">{cur}</span>
+              {opts?.prefix || ""}{sign}{formatCurrency(val, cur)}
+            </span>
+          );
+        })}
+      </span>
+    );
+  };
+  const netByCurrency: Record<string, number> = {};
+  for (const [c, v] of Object.entries(incomeByCurrency)) netByCurrency[c] = (netByCurrency[c] || 0) + v;
+  for (const [c, v] of Object.entries(expenseByCurrency)) netByCurrency[c] = (netByCurrency[c] || 0) - v;
+  const priorNetByCurrency: Record<string, number> = {};
+  for (const [c, v] of Object.entries(priorIncomeByCurrency)) priorNetByCurrency[c] = (priorNetByCurrency[c] || 0) + v;
+  for (const [c, v] of Object.entries(priorExpenseByCurrency)) priorNetByCurrency[c] = (priorNetByCurrency[c] || 0) - v;
   const exclusionParts: string[] = [];
   if (excludedCategoryIds.length > 0) {
     exclusionParts.push(`${excludedCategoryIds.length} ${t.reports.categoriesExcluded}${excludedCategoryNames.length > 0 ? ` (${excludedCategoryNames.join(", ")})` : ""}`);
@@ -122,7 +166,10 @@ export function ReportsPrintView({
               {formatDateTime(new Date(), language, { style: "medium" })}
             </div>
             <div className="mt-0.5">
-              <strong>{t.common.currency}:</strong> {displayCurrency}
+              <strong>{t.common.currency}:</strong>{" "}
+              {isMultiCurrencyPeriod
+                ? Array.from(new Set([...Object.keys(incomeByCurrency), ...Object.keys(expenseByCurrency)])).sort().join(", ")
+                : displayCurrency}
             </div>
           </div>
         </div>
@@ -137,7 +184,9 @@ export function ReportsPrintView({
             <tr className="bg-muted font-bold text-foreground">
               <th className="text-left">{t.reports.printHeaderMetric}</th>
               <th className="text-right">
-                {t.reports.printHeaderAmount.replace("{currency}", displayCurrency)}
+                {isMultiCurrencyPeriod
+                  ? t.reports.printHeaderAmount.replace("{currency}", "Multi")
+                  : t.reports.printHeaderAmount.replace("{currency}", displayCurrency)}
               </th>
               <th className="text-left">{t.reports.printHeaderStatus}</th>
             </tr>
@@ -146,7 +195,7 @@ export function ReportsPrintView({
             <tr>
               <td className="font-semibold text-success">{t.reports.inflowLabel}</td>
               <td className="text-right font-mono font-bold text-success tnum">
-                +{formatCurrency(totalIncome, displayCurrency)}
+                {needsCurrencyBreakdownForComparison ? renderCurrencyLines(incomeByCurrency, { prefix: "+" }) : `+${formatCurrency(totalIncome, displayCurrency)}`}
               </td>
               <td>
                 {currentPeriodTx.filter((tx) => tx.type === "income").length}{" "}
@@ -156,7 +205,7 @@ export function ReportsPrintView({
             <tr>
               <td className="font-semibold text-destructive">{t.reports.outflowLabel}</td>
               <td className="text-right font-mono font-bold text-destructive tnum">
-                -{formatCurrency(totalExpense, displayCurrency)}
+                {isMultiCurrencyPeriod ? renderCurrencyLines(expenseByCurrency, { prefix: "-" }) : `-${formatCurrency(totalExpense, displayCurrency)}`}
               </td>
               <td>
                 {currentPeriodTx.filter((tx) => tx.type === "expense").length}{" "}
@@ -165,27 +214,30 @@ export function ReportsPrintView({
             </tr>
             <tr className="bg-surface-subtle font-bold">
               <td>{t.reports.netSavingsLabel}</td>
-              <td className={cn("text-right font-mono tnum", netSavings >= 0 ? "text-success" : "text-destructive")}>
-                {netSavings >= 0 ? "+" : ""}
-                {formatCurrency(netSavings, displayCurrency)}
+              <td className={cn("text-right font-mono tnum", !isMultiCurrencyPeriod && (netSavings >= 0 ? "text-success" : "text-destructive"))}>
+                {isMultiCurrencyPeriod ? renderCurrencyLines(netByCurrency, { showSign: true }) : `${netSavings >= 0 ? "+" : ""}${formatCurrency(netSavings, displayCurrency)}`}
               </td>
-              <td>{netSavings >= 0 ? t.reports.surplusStatus : t.reports.deficitStatus}</td>
+              <td>{isMultiCurrencyPeriod ? t.common.perCurrency : netSavings >= 0 ? t.reports.surplusStatus : t.reports.deficitStatus}</td>
             </tr>
             <tr>
               <td className="font-semibold">{t.reports.savingsRate}</td>
-              <td className="text-right font-mono font-bold tnum">{savingsRate.toFixed(1)}%</td>
+              <td className="text-right font-mono font-bold tnum">{isMultiCurrencyPeriod ? Array.from(new Set([...Object.keys(incomeByCurrency), ...Object.keys(expenseByCurrency)])).sort().map((cur) => { const inc = incomeByCurrency[cur] || 0; const exp = expenseByCurrency[cur] || 0; if (inc === 0 && exp === 0) return null; const r = inc > 0 ? ((inc - exp) / inc) * 100 : exp > 0 ? -100 : 0; return `${cur} ${r >= 0 ? "+" : ""}${r.toFixed(1)}%`; }).filter(Boolean).join(" · ") : `${savingsRate.toFixed(1)}%`}</td>
               <td>
-                {savingsRate >= 30
-                  ? t.reports.healthyStatus
-                  : savingsRate >= 10
-                    ? t.reports.warningStatus
-                    : t.reports.deficitRateStatus}
+                {isMultiCurrencyPeriod
+                  ? (language === "en" ? "Per currency" : "Per mata uang")
+                  : savingsRate >= 30
+                    ? t.reports.healthyStatus
+                    : savingsRate >= 10
+                      ? t.reports.warningStatus
+                      : t.reports.deficitRateStatus}
               </td>
             </tr>
             <tr>
               <td className="font-semibold">{t.reports.dailyAverageExpense}</td>
               <td className="text-right font-mono tnum">
-                {formatCurrency(dailyBurnRate, displayCurrency)} {t.reports.perDay}
+                {isMultiCurrencyPeriod
+                  ? renderCurrencyLines(Object.fromEntries(Object.entries(expenseByCurrency).map(([c, v]) => [c, v / Math.max(1, elapsedDays)])))
+                  : `${formatCurrency(dailyBurnRate, displayCurrency)} ${t.reports.perDay}`}
               </td>
               <td>{t.reports.calculatedForDays.replace("{days}", String(elapsedDays))}</td>
             </tr>
@@ -237,27 +289,39 @@ export function ReportsPrintView({
           <tbody>
             <tr>
               <td>{t.reports.totalIncome}</td>
-              <td className="text-right font-mono font-bold text-success tnum">+{formatCurrency(totalIncome, displayCurrency)}</td>
-              <td className="text-right font-mono tnum">+{formatCurrency(priorTotalIncome, displayCurrency)}</td>
-              <td className="text-right font-mono font-bold tnum">{incomeGrowthPct >= 0 ? `+${incomeGrowthPct.toFixed(1)}%` : `${incomeGrowthPct.toFixed(1)}%`}</td>
+              <td className="text-right font-mono font-bold text-success tnum">
+                {isMultiCurrencyPeriod ? renderCurrencyLines(incomeByCurrency, { prefix: "+" }) : `+${formatCurrency(totalIncome, displayCurrency)}`}
+              </td>
+              <td className="text-right font-mono tnum">
+                {needsCurrencyBreakdownForComparison ? renderCurrencyLines(priorIncomeByCurrency, { prefix: "+" }) : `+${formatCurrency(priorTotalIncome, priorDisplayCurrency)}`}
+              </td>
+              <td className="text-right font-mono font-bold tnum">{incomeGrowthPct == null ? "—" : incomeGrowthPct >= 0 ? `+${incomeGrowthPct.toFixed(1)}%` : `${incomeGrowthPct.toFixed(1)}%`}</td>
             </tr>
             <tr>
               <td>{t.reports.totalExpense}</td>
-              <td className="text-right font-mono font-bold text-destructive tnum">-{formatCurrency(totalExpense, displayCurrency)}</td>
-              <td className="text-right font-mono tnum">-{formatCurrency(priorTotalExpense, displayCurrency)}</td>
-              <td className="text-right font-mono font-bold tnum">{expenseGrowthPct >= 0 ? `+${expenseGrowthPct.toFixed(1)}%` : `${expenseGrowthPct.toFixed(1)}%`}</td>
+              <td className="text-right font-mono font-bold text-destructive tnum">
+                {needsCurrencyBreakdownForComparison ? renderCurrencyLines(expenseByCurrency, { prefix: "-" }) : `-${formatCurrency(totalExpense, displayCurrency)}`}
+              </td>
+              <td className="text-right font-mono tnum">
+                {needsCurrencyBreakdownForComparison ? renderCurrencyLines(priorExpenseByCurrency, { prefix: "-" }) : `-${formatCurrency(priorTotalExpense, priorDisplayCurrency)}`}
+              </td>
+              <td className="text-right font-mono font-bold tnum">{expenseGrowthPct == null ? "—" : expenseGrowthPct >= 0 ? `+${expenseGrowthPct.toFixed(1)}%` : `${expenseGrowthPct.toFixed(1)}%`}</td>
             </tr>
             <tr className="bg-surface-subtle font-bold">
               <td>{t.reports.netSavings}</td>
-              <td className="text-right font-mono tnum">{formatCurrency(netSavings, displayCurrency)}</td>
-              <td className="text-right font-mono tnum">{formatCurrency(priorNetSavings, displayCurrency)}</td>
+              <td className={cn("text-right font-mono tnum", !needsCurrencyBreakdownForComparison && (netSavings >= 0 ? "text-success" : "text-destructive"))}>
+                {needsCurrencyBreakdownForComparison ? renderCurrencyLines(netByCurrency, { showSign: true }) : `${netSavings >= 0 ? "+" : ""}${formatCurrency(netSavings, displayCurrency)}`}
+              </td>
+              <td className="text-right font-mono tnum">
+                {needsCurrencyBreakdownForComparison ? renderCurrencyLines(priorNetByCurrency, { showSign: true }) : `${priorNetSavings >= 0 ? "+" : ""}${formatCurrency(priorNetSavings, priorDisplayCurrency)}`}
+              </td>
               <td className="text-right font-mono tnum">-</td>
             </tr>
             <tr>
               <td>{t.reports.savingsRate}</td>
-              <td className="text-right font-mono tnum">{savingsRate.toFixed(1)}%</td>
-              <td className="text-right font-mono tnum">{priorSavingsRate.toFixed(1)}%</td>
-              <td className="text-right font-mono tnum">{(savingsRate - priorSavingsRate).toFixed(1)}% pt</td>
+              <td className="text-right font-mono tnum">{isMultiCurrencyPeriod ? "—" : `${savingsRate.toFixed(1)}%`}</td>
+              <td className="text-right font-mono tnum">{isMultiCurrencyPeriod ? "—" : `${priorSavingsRate.toFixed(1)}%`}</td>
+              <td className="text-right font-mono tnum">{isMultiCurrencyPeriod ? "—" : `${(savingsRate - priorSavingsRate).toFixed(1)}% pt`}</td>
             </tr>
           </tbody>
         </table>
@@ -272,6 +336,7 @@ export function ReportsPrintView({
         amountLabel={t.reports.totalExpenseLabel}
         nameLabel={t.reports.categoryName}
         positive={false}
+        isMultiCurrencyPeriod={isMultiCurrencyPeriod}
       />
       <CategoryPrintTable
         number={5}
@@ -282,6 +347,7 @@ export function ReportsPrintView({
         amountLabel={t.reports.totalIncomeLabel}
         nameLabel={t.reports.incomeSource}
         positive
+        isMultiCurrencyPeriod={isMultiCurrencyPeriod}
       />
 
       <div className="print-section">
@@ -310,7 +376,9 @@ export function ReportsPrintView({
                   <td>{tx.category?.name || "-"}</td>
                   <td className="text-foreground-secondary">{tx.account?.name || "-"}</td>
                   <td className="text-foreground-secondary">#{(tx.tags || []).join(", #")}</td>
-                  <td className="text-right font-mono font-bold text-destructive tnum">-{formatCurrency(tx.convertedAmount, displayCurrency)}</td>
+                  <td className="text-right font-mono font-bold text-destructive tnum">
+                    <span className="whitespace-nowrap"><span className="text-[10px] font-bold mr-1">{tx.currency || tx.account?.currency || displayCurrency}</span>-{formatCurrency(tx.amount, tx.currency || tx.account?.currency || displayCurrency)}</span>
+                  </td>
                 </tr>
               ))
             )}
@@ -334,6 +402,7 @@ function CategoryPrintTable({
   amountLabel,
   nameLabel,
   positive,
+  isMultiCurrencyPeriod = false,
 }: {
   number: number;
   title: string;
@@ -343,6 +412,7 @@ function CategoryPrintTable({
   amountLabel: string;
   nameLabel: string;
   positive: boolean;
+  isMultiCurrencyPeriod?: boolean;
 }) {
   const { t } = useLanguage();
 
@@ -365,17 +435,33 @@ function CategoryPrintTable({
           {categories.length === 0 ? (
             <tr><td colSpan={5} className="text-center text-foreground-muted py-4">{emptyText}</td></tr>
           ) : (
-            categories.map((cat, idx) => (
-              <tr key={idx}>
-                <td>{idx + 1}</td>
-                <td className="font-semibold">{cat.category?.name || "Lainnya"}</td>
-                <td className="text-center font-mono">{cat.count}</td>
-                <td className={cn("text-right font-mono font-bold tnum", positive && "text-success")}>
-                  {positive ? "+" : "-"}{formatCurrency(cat.total, displayCurrency)}
-                </td>
-                <td className="text-right font-mono font-bold tnum">{cat.percentage.toFixed(1)}%</td>
-              </tr>
-            ))
+            categories.map((cat, idx) => {
+              const byCurrencyEntries = Object.entries(cat.totalByCurrency || {})
+                .filter(([, v]) => Math.abs(v) > 0.000001)
+                .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]) || a[0].localeCompare(b[0]));
+              return (
+                <tr key={idx}>
+                  <td>{idx + 1}</td>
+                  <td className="font-semibold">{cat.category?.name || "Lainnya"}</td>
+                  <td className="text-center font-mono">{cat.count}</td>
+                  <td className={cn("text-right font-mono font-bold tnum", positive && "text-success")}>
+                    {isMultiCurrencyPeriod && byCurrencyEntries.length > 0 ? (
+                      <span className="flex flex-col gap-0.5 items-end">
+                        {byCurrencyEntries.map(([cur, val]) => (
+                          <span key={cur} className="whitespace-nowrap leading-tight">
+                            <span className="text-[10px] font-bold mr-1">{cur}</span>
+                            {positive ? "+" : "-"}{formatCurrency(val, cur)}
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      <>{positive ? "+" : "-"}{formatCurrency(cat.total, displayCurrency)}</>
+                    )}
+                  </td>
+                  <td className="text-right font-mono font-bold tnum">{isMultiCurrencyPeriod ? "—" : `${cat.percentage.toFixed(1)}%`}</td>
+                </tr>
+              );
+            })
           )}
         </tbody>
       </table>

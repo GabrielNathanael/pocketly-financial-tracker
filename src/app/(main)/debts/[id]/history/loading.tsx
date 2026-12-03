@@ -17,7 +17,7 @@ export default function DebtHistoryLoading() {
       {/* History header: icon, title + counterparty, count */}
       <div className="flex items-center justify-between gap-3 px-0.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Skeleton className="w-8 h-8 rounded-lg border border-border shrink-0" />
+          <Skeleton className="w-8 h-8 rounded-lg glass-soft shrink-0" />
           <div className="flex flex-col min-w-0">
             <Skeleton className="h-4 sm:h-5 w-36 sm:w-44 rounded-md mb-1" />
             <Skeleton className="h-2.5 w-24 rounded-md" />

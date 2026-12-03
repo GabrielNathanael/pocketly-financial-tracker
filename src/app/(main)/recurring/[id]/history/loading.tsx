@@ -10,7 +10,7 @@ export default function RecurringHistoryLoading() {
     >
       {/* Header: small back button + title (with icon) / subtitle */}
       <div className="flex items-center gap-3">
-        <Skeleton className="w-8 h-8 p-2 rounded-xl border border-border shrink-0" />
+        <Skeleton className="w-8 h-8 rounded-xl shrink-0" />
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <Skeleton className="w-4 h-4 rounded shrink-0" />

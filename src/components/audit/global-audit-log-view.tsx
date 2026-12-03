@@ -10,6 +10,7 @@ import { AuditItemsList } from "@/components/audit/audit-items-list";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import {
   Search,
   PlusCircle,
@@ -67,6 +68,20 @@ export function GlobalAuditLogView({
   const { language, t } = useLanguage();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const isPrivate = usePrivacyMode();
+
+  const maskMoneyInText = (value?: string) => {
+    if (!isPrivate || !value) return value;
+    // Mask currency-like amounts while preserving surrounding text (best effort).
+    // ISO-aware: common symbols and any 3-letter currency code before an amount.
+    return value.replace(
+      /([-+]?\s*(?:Rp\b\s*|S\$|US\$|[€£¥₹₩₫฿₱₦$])\s*[\d.,]+(?:\s?(?:jt|rb|M|B|K|k))?)/g,
+      (m) => maskCurrency(m.trim(), true),
+    ).replace(
+      /([-+]?\s*[A-Z]{3}\s+[\d.,]+(?:\s?(?:jt|rb|M|B|K|k))?)/g,
+      (m) => maskCurrency(m.trim(), true),
+    );
+  };
 
   const [moduleFilter, setModuleFilter] = useState<ModuleFilter>(
     (initialModule as ModuleFilter) || "all",
@@ -322,10 +337,10 @@ export function GlobalAuditLogView({
                       className={cn(
                         "inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md border shrink-0",
                         h.badgeType === "create"
-                          ? "bg-success-muted text-success border-success/30"
+                          ? "bg-success-muted text-success border-success/20"
                           : h.badgeType === "update"
-                            ? "bg-info-muted text-info border-info/30"
-                            : "bg-destructive-muted text-destructive border-destructive/30",
+                            ? "bg-info-muted text-info border-info/20"
+                            : "bg-destructive-muted text-destructive border-destructive/20",
                       )}
                     >
                       {h.badgeType === "create" && (
@@ -352,7 +367,7 @@ export function GlobalAuditLogView({
 
                 {/* Friendly Summary Text */}
                 <p className="text-xs text-foreground-secondary leading-relaxed">
-                  {h.summary}
+                  {maskMoneyInText(h.summary)}
                 </p>
 
                 {/* Humanized Change Diff List */}
@@ -388,7 +403,7 @@ export function GlobalAuditLogView({
                             />
                           ) : (
                             <span className="font-mono text-foreground-secondary">
-                              {c.to}
+                              {maskMoneyInText(c.to)}
                             </span>
                           )}
                         </div>
@@ -402,16 +417,16 @@ export function GlobalAuditLogView({
                           </span>
                           <div className="flex items-center gap-2 font-mono flex-wrap justify-end">
                             {c.from && (
-                              <span className="px-1.5 py-0.5 rounded bg-destructive-muted text-destructive line-through">
-                                {c.from}
+                              <span className="px-1.5 py-0.5 rounded border border-destructive/20 bg-destructive-muted text-destructive line-through">
+                                {maskMoneyInText(c.from)}
                               </span>
                             )}
                             {c.from && c.to && (
                               <ArrowRight className="w-3 h-3 text-foreground-secondary shrink-0" />
                             )}
                             {c.to && (
-                              <span className="px-1.5 py-0.5 rounded bg-success-muted font-bold text-success">
-                                {c.to}
+                              <span className="px-1.5 py-0.5 rounded border border-success/20 bg-success-muted font-bold text-success">
+                                {maskMoneyInText(c.to)}
                               </span>
                             )}
                           </div>

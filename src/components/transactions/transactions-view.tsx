@@ -8,7 +8,8 @@ import { TransactionFilters } from './transaction-filters'
 import { TransactionList } from './transaction-list'
 import { TransactionSkeletonList } from './transaction-skeleton'
 import { Hash, Trash2, FolderInput, Tag, Calculator } from 'lucide-react'
-import { formatCurrency, type ForexRatesMap } from '@/lib/utils/currency'
+import { type ForexRatesMap } from '@/lib/utils/currency'
+import { MoneyValue } from '@/components/ui/money-display'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { toast } from 'sonner'
 import { TagInput } from '@/components/tags/tag-input'
@@ -17,6 +18,7 @@ import { bulkDeleteTransactions, bulkUpdateCategory } from '@/actions/bulk-trans
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { SearchableSelect } from '@/components/ui/searchable-select'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 interface TransactionsViewProps {
   transactions: EnrichedTransaction[]
@@ -26,7 +28,10 @@ interface TransactionsViewProps {
   activeCategories?: string[]
   activeTag?: string
   activeTags?: string[]
+  /** @deprecated Historical aggregates show per-currency native totals; kept for backward compat. */
   exchangeRates?: ForexRatesMap
+  /** @deprecated Historical aggregates show per-currency native totals; kept for backward compat. */
+  ratesAsOf?: string | null
 }
 
 export function TransactionsView({
@@ -37,7 +42,8 @@ export function TransactionsView({
   activeCategories = [],
   activeTag,
   activeTags = [],
-  exchangeRates,
+  exchangeRates: _exchangeRates,
+  ratesAsOf: _ratesAsOf,
 }: TransactionsViewProps) {
   const router = useRouter()
   const pathname = usePathname()
@@ -67,13 +73,10 @@ export function TransactionsView({
     },
     {},
   )
-  const currencyEntries = Object.entries(totalsByCurrency)
-  const totalGridColsClass =
-    currencyEntries.length <= 1
-      ? 'grid-cols-1'
-      : currencyEntries.length === 2
-        ? 'grid-cols-1 sm:grid-cols-2'
-        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+  const currencyEntries = Object.entries(totalsByCurrency).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )
+  const hasMultiCurrency = currencyEntries.length > 1
   const selectedCategory = categories.find((c) => c.id === bulkCategoryId)
   const compatibleCount = selectedCategory
     ? selectedTransactions.filter((tx) => tx.type === selectedCategory.type).length
@@ -154,16 +157,16 @@ export function TransactionsView({
 
       {/* Active filter summary pill */}
       {(activeTag && activeTag !== 'all') || activeTags.length > 0 || activeCategories.length > 0 ? (
-        <div className="p-3.5 rounded-xl gloss-strong flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg glass-soft">
-              <Hash className="w-4 h-4" />
+        <div className="flex items-center justify-between gap-3 rounded-xl p-3.5 gloss-strong shadow-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="shrink-0 rounded-lg glass-soft p-1.5">
+              <Hash className="h-4 w-4" />
             </div>
-            <div>
-              <span className="text-[10px] uppercase font-bold tracking-wider opacity-70 block">
+            <div className="min-w-0">
+              <span className="block text-[10px] font-bold uppercase tracking-wider opacity-70">
                 {t.tags.multiFilter}
               </span>
-              <span className="text-sm font-bold">
+              <span className="block truncate text-sm font-bold">
                 {activeTag && activeTag !== 'all'
                   ? `#${activeTag}`
                   : activeTags.length > 0
@@ -174,8 +177,8 @@ export function TransactionsView({
               </span>
             </div>
           </div>
-          <div className="text-right">
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-70 block">
+          <div className="shrink-0 text-right">
+            <span className="block text-[10px] font-bold uppercase tracking-wider opacity-70">
               {t.tags.analyticsTransactions}
             </span>
             <span className="text-sm font-mono font-bold">
@@ -243,28 +246,55 @@ export function TransactionsView({
                     {t.tags.bulkTotalEmpty}
                   </div>
                 ) : (
-                  <div className={`grid gap-2 ${totalGridColsClass}`}>
-                    {currencyEntries.map(([currency, totals]) => {
+                  <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto overscroll-contain pr-0.5">
+                    {currencyEntries.slice(0, 2).map(([currency, totals]) => {
                       const net = totals.income - totals.expense
                       return (
-                        <div
-                          key={currency}
-                          className="glass-soft flex min-w-0 items-center justify-between gap-2 rounded-md px-2.5 py-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                              {currency}
-                            </p>
-                            <p className="truncate text-[10px] text-foreground-secondary">
-                              +{formatCurrency(totals.income, currency, { compact: true })} · -{formatCurrency(totals.expense, currency, { compact: true })}
-                            </p>
-                          </div>
-                          <p className={`shrink-0 text-sm font-bold tnum ${net >= 0 ? 'text-success' : 'text-destructive'}`}>
-                            {formatCurrency(net, currency)}
+                        <div key={currency} className="glass-soft rounded-md px-2.5 py-2">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                            {currency}
                           </p>
+                          <p className={`break-words text-sm font-bold tnum [overflow-wrap:anywhere] ${net >= 0 ? 'text-success' : 'text-destructive'}`}>
+                            <MoneyValue amount={net} currency={currency} showSign />
+                          </p>
+                          <div className="flex flex-col text-[10px] text-foreground-secondary">
+                            <MoneyValue amount={totals.income} currency={currency} compact showSign truncate />
+                            <MoneyValue amount={-totals.expense} currency={currency} compact truncate />
+                          </div>
                         </div>
                       )
                     })}
+                    {currencyEntries.length > 2 && (
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex items-center justify-center rounded-md px-2 py-1.5 text-[10px] font-bold text-foreground-secondary hover:text-foreground glass-soft border border-border/60"
+                          >
+                            +{currencyEntries.length - 2}
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-[min(320px,calc(100vw-2rem))] max-h-[min(60vh,420px)] overflow-y-auto p-2">
+                          <div className="flex flex-col gap-1.5">
+                            {currencyEntries.map(([currency, totals]) => {
+                              const net = totals.income - totals.expense
+                              return (
+                                <div key={currency} className="glass-soft rounded-md px-2.5 py-2">
+                                  <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">{currency}</p>
+                                  <p className={`break-words text-sm font-bold tnum [overflow-wrap:anywhere] ${net >= 0 ? 'text-success' : 'text-destructive'}`}>
+                                    <MoneyValue amount={net} currency={currency} showSign />
+                                  </p>
+                                  <div className="flex flex-col text-[10px] text-foreground-secondary">
+                                    <MoneyValue amount={totals.income} currency={currency} compact showSign truncate />
+                                    <MoneyValue amount={-totals.expense} currency={currency} compact truncate />
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    )}
                   </div>
                 )}
               </div>
@@ -390,12 +420,35 @@ export function TransactionsView({
               <p className="text-sm text-foreground-secondary">
                 {t.tags.bulkDeletePreview.replace('{count}', String(selectedIds.length))}
               </p>
-              <div className="glass-soft rounded-lg p-3 text-xs">
-                {Object.entries(totalsByCurrency).map(([currency, totals]) => (
+              <div className="glass-soft rounded-lg p-3 text-xs flex flex-col gap-1">
+                {currencyEntries.slice(0, 2).map(([currency, totals]) => (
                   <p key={currency} className="font-bold text-foreground">
-                    {currency}: {formatCurrency(totals.income - totals.expense, currency)}
+                    {currency}: <MoneyValue amount={totals.income - totals.expense} currency={currency} />
                   </p>
                 ))}
+                {currencyEntries.length > 2 && (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button type="button" className="self-start inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary hover:text-foreground glass-soft border border-border/60">
+                        +{currencyEntries.length - 2}
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-auto min-w-[180px] max-w-[min(320px,calc(100vw-2rem))] p-2">
+                      <div className="flex flex-col gap-1">
+                        {currencyEntries.map(([currency, totals]) => (
+                          <div key={currency} className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 text-xs">
+                            <span className="font-semibold text-foreground-secondary">{currency}</span>
+                            <MoneyValue
+                              amount={totals.income - totals.expense}
+                              currency={currency}
+                              className="font-bold text-foreground whitespace-nowrap"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
               </div>
             </>
           )}
@@ -427,7 +480,6 @@ export function TransactionsView({
       ) : (
         <TransactionList
           transactions={transactions}
-          exchangeRates={exchangeRates}
           bulkMode={bulkMode}
           selectedIds={selectedIds}
           onToggleSelect={(id) =>

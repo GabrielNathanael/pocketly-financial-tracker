@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,8 +14,11 @@ import {
 import { DatePicker } from "@/components/ui/date-picker";
 import { Debt, Account } from "@/types/database";
 import { addDebtPayment } from "@/actions/debts";
+import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
 import { formatCurrency } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 
 import { Wallet, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -37,6 +40,7 @@ export function DebtPaymentModal({
   onSuccess,
 }: DebtPaymentModalProps) {
   const { t } = useLanguage();
+  const isPrivate = usePrivacyMode();
 
   const [amount, setAmount] = useState<string>("");
   const [paymentDate, setPaymentDate] = useState<string>(getLocalDateString());
@@ -45,9 +49,10 @@ export function DebtPaymentModal({
   const [error, setError] = useState<string | null>(null);
 
   // Filter accounts strictly by matching debt currency
-  const matchingAccounts = debt
-    ? accounts.filter((a) => a.currency === debt.currency)
-    : accounts;
+  const matchingAccounts = useMemo(
+    () => (debt ? accounts.filter((a) => a.currency === debt.currency) : []),
+    [accounts, debt?.currency, debt?.id]
+  );
 
   // Auto-select default or first matching account whenever modal opens
   useEffect(() => {
@@ -62,9 +67,10 @@ export function DebtPaymentModal({
         setSelectedAccountId("");
       }
       setAmount("");
+      setPaymentDate(getLocalDateString());
       setError(null);
     });
-  }, [isOpen, debt, matchingAccounts]);
+  }, [isOpen, debt?.id, matchingAccounts]);
 
   const selectedAccount = matchingAccounts.find(
     (a) => a.id === selectedAccountId,
@@ -100,11 +106,11 @@ export function DebtPaymentModal({
           .replace("{account}", selectedAccount.name)
           .replace(
             "{available}",
-            formatCurrency(currentBal, selectedAccount.currency),
+            maskCurrency(formatCurrency(currentBal, selectedAccount.currency), isPrivate),
           )
           .replace(
             "{needed}",
-            formatCurrency(numericAmount, selectedAccount.currency),
+            maskCurrency(formatCurrency(numericAmount, selectedAccount.currency), isPrivate),
           );
         setError(err);
         toast.error(t.transactions.insufficientBalance, {
@@ -151,13 +157,15 @@ export function DebtPaymentModal({
       maxWidth="sm"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-        <div className="p-3 rounded-lg glass-strong flex items-center justify-between text-xs font-mono">
+        <div className="p-3 rounded-lg glass-strong flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs font-mono">
           <span className="font-sans text-foreground-secondary">
             {t.debts.remainingTagihan}:
           </span>
-          <span className="font-bold text-foreground tnum">
-            {formatCurrency(debt?.remaining_amount, debt?.currency)}
-          </span>
+          <MoneyValue
+            amount={debt?.remaining_amount}
+            currency={debt?.currency || "IDR"}
+            className="font-bold text-foreground break-words [overflow-wrap:anywhere]"
+          />
         </div>
 
         <Input
@@ -167,7 +175,7 @@ export function DebtPaymentModal({
           placeholder="0"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          currency={debt?.currency || "IDR"}
+          currency={debt?.currency || DEFAULT_CURRENCY}
           required
           autoFocus
           className="font-mono font-bold text-sm tnum"
@@ -220,9 +228,18 @@ export function DebtPaymentModal({
                     const acc = matchingAccounts.find(
                       (a) => a.id === selectedAccountId,
                     );
-                    return acc
-                      ? `${acc.name} (${formatCurrency(acc.current_balance, acc.currency)})`
-                      : t.debts.selectLinkedAccount;
+                    return acc ? (
+                      <span className="flex min-w-0 flex-col items-start leading-tight py-0.5">
+                        <span className="truncate max-w-full">{acc.name}</span>
+                        <MoneyValue
+                          amount={acc.current_balance}
+                          currency={acc.currency}
+                          className="text-[10px] text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                        />
+                      </span>
+                    ) : (
+                      t.debts.selectLinkedAccount
+                    );
                   })()}
                 </SelectValue>
               </SelectTrigger>
@@ -241,9 +258,11 @@ export function DebtPaymentModal({
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] font-mono font-bold text-foreground-secondary tnum">
-                          {formatCurrency(a.current_balance, a.currency)}
-                        </span>
+                        <MoneyValue
+                          amount={a.current_balance}
+                          currency={a.currency}
+                          className="text-[10px] font-bold text-foreground-secondary"
+                        />
                       </div>
                     </SelectItem>
                   );

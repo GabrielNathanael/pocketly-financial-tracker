@@ -7,14 +7,14 @@ import { Account } from '@/types/database'
 import { AccountMutation } from '@/actions/accounts'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
-import { formatCurrency, formatNaturalForexRate } from '@/lib/utils/currency'
+import { formatNaturalForexRate, type ForexRatesMap } from '@/lib/utils/currency'
 import { formatCategoryName } from '@/lib/utils/category-i18n'
-import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
+import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { formatDateTime } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
-import { ArrowLeft, ArrowDownRight, ArrowUpRight, ArrowRightLeft, Scale, BadgeCheck } from 'lucide-react'
-import { AccountEditTrigger } from '@/components/accounts/account-edit-trigger'
-import { AdjustBalanceModal } from '@/components/accounts/adjust-balance-modal'
+import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
+import { ArrowLeft, ArrowDownRight, ArrowUpRight, ArrowRightLeft, BadgeCheck } from 'lucide-react'
+import { AccountActionsMenu } from '@/components/accounts/account-actions-menu'
 import { TransferModal } from '@/components/accounts/transfer-modal'
 import { TransferDetailModal } from '@/components/accounts/transfer-detail-modal'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
@@ -29,15 +29,16 @@ interface AccountDetailViewProps {
   startDate?: string
   endDate?: string
   accounts?: Account[]
+  rates?: ForexRatesMap | number
+  ratesAsOf?: string | null
 }
 
 const PAGE_SIZE = 50
 
-export function AccountDetailView({ account, mutations, totalMutations, page, totalPages, startDate = '', endDate = '', accounts = [] }: AccountDetailViewProps) {
+export function AccountDetailView({ account, mutations, totalMutations, page, totalPages, startDate = '', endDate = '', accounts = [], rates, ratesAsOf }: AccountDetailViewProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
-  const isPrivate = usePrivacyMode()
-  const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false)
+  const displayCurrency = usePreferredCurrency()
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
   const [selectedTransfer, setSelectedTransfer] = useState<AccountMutation | null>(null)
 
@@ -110,16 +111,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                 <span>Transfer</span>
               </Button>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsAdjustModalOpen(true)}
-              className="flex-1 sm:flex-initial gap-1.5 text-xs font-bold cursor-pointer h-8 sm:h-9 px-2.5 sm:px-3"
-            >
-              <Scale className="w-3.5 h-3.5 text-warning" />
-              <span>{t.accounts.adjustBalanceBtn}</span>
-            </Button>
-            <AccountEditTrigger account={account} />
+            <AccountActionsMenu account={account} />
           </div>
         </div>
 
@@ -127,9 +119,20 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary block">
             {t.accounts.settledBalance}
           </span>
-          <span className="text-2xl sm:text-3xl font-mono font-bold text-foreground tracking-tight tnum">
-            {maskCurrency(formatCurrency(account.current_balance, account.currency), isPrivate)}
-          </span>
+          <div className="flex flex-col min-w-0">
+            <MoneyWithConversion
+              amount={account.current_balance}
+              currency={account.currency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              amountClassName="text-2xl sm:text-3xl font-mono font-bold text-foreground tracking-tight tnum break-words"
+              approxClassName="text-[10px] font-mono text-foreground-secondary tnum break-words"
+              className="min-w-0"
+            />
+            {ratesAsOf && rates && account.currency !== displayCurrency && (
+              <FxAsOfNote asOf={ratesAsOf} className="mt-0.5 block" />
+            )}
+          </div>
         </div>
       </div>
 
@@ -164,7 +167,6 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
             {mutations.map((m) => {
               const isPlus = m.type === 'income' || m.type === 'transfer_in'
               const isRegularTx = m.type === 'income' || m.type === 'expense'
-              const formattedMutation = `${isPlus ? '+' : '-'}${formatCurrency(m.amount, m.currency)}`
               const displayTitle = getMutationTitle(m)
               
               const content = (
@@ -186,39 +188,43 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                       <span className="text-xs sm:text-sm font-bold text-foreground truncate group-hover:text-success transition-colors">
                         {displayTitle}
                       </span>
-                      <div className="flex items-center gap-1.5 text-[11px] text-foreground-secondary truncate">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-foreground-secondary min-w-0">
                         {m.isCross && m.exchangeRateUsed && m.counterpartyCurrency ? (
                           <>
-                            <span className="font-mono text-foreground-secondary">
+                            <span className="font-mono text-foreground-secondary break-words">
                               {formatNaturalForexRate(
                                 m.type === 'transfer_out' ? m.currency : m.counterpartyCurrency,
                                 m.type === 'transfer_out' ? m.counterpartyCurrency : m.currency,
                                 m.exchangeRateUsed
                               ).formattedText}
                             </span>
-                            <span>•</span>
+                            <span className="hidden sm:inline">•</span>
                           </>
                         ) : m.description ? (
                           <>
                             <span className="truncate max-w-40 sm:max-w-60 text-foreground-secondary">
                               {m.description}
                             </span>
-                            <span>•</span>
+                            <span className="hidden sm:inline">•</span>
                           </>
                         ) : null}
-                        <span>{formatDateTime(m.date, language, { style: 'medium' })}</span>
+                        <span className="shrink-0">{formatDateTime(m.date, language, { style: 'medium' })}</span>
                       </div>
                     </div>
                   </div>
 
-                  <span
-                    className={cn(
-                      'text-xs sm:text-sm font-mono font-bold tracking-tight shrink-0 ml-3 tnum',
-                      isPlus ? 'text-success' : 'text-foreground'
-                    )}
-                  >
-                    {maskCurrency(formattedMutation, isPrivate)}
-                  </span>
+                  <div className="ml-3 flex min-w-0 max-w-[45%] flex-col items-end">
+                    <MoneyValue
+                      amount={isPlus ? m.amount : -m.amount}
+                      currency={m.currency}
+                      showSign={isPlus}
+                      className={cn(
+                        'max-w-full break-words text-right text-xs font-bold tracking-tight [overflow-wrap:anywhere] sm:text-sm',
+                        isPlus ? 'text-success' : 'text-foreground'
+                      )}
+                    />
+
+                  </div>
                 </div>
               )
 
@@ -284,15 +290,6 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
           </div>
         )}
       </div>
-
-      <AdjustBalanceModal
-        isOpen={isAdjustModalOpen}
-        onClose={() => setIsAdjustModalOpen(false)}
-        account={account}
-        onSuccess={() => {
-          router.refresh()
-        }}
-      />
 
       <TransferModal
         isOpen={isTransferModalOpen}

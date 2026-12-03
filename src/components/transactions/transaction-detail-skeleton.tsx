@@ -13,16 +13,22 @@ export function TransactionDetailSkeleton() {
       {/* Hero Detail Card Skeleton */}
       <div className="glass-strong p-5 sm:p-6 rounded-xl flex flex-col gap-4">
         {/* Amount & Type */}
-        <div className="flex flex-col gap-1.5">
-          <Skeleton className="h-3.5 w-20 rounded-md" />
-          <Skeleton className="h-10 w-48 rounded-lg" />
+        <div className="min-w-0">
+          <div className="flex items-start justify-between gap-3">
+            <Skeleton className="h-3.5 w-20 rounded-md shrink-0" />
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
+              <Skeleton className="h-2.5 w-28 rounded-md" />
+              <Skeleton className="h-2.5 w-24 rounded-md" />
+            </div>
+          </div>
+          <Skeleton className="mt-0.5 h-10 w-48 max-w-full rounded-lg sm:h-11" />
         </div>
 
-        {/* Info Items Stack (Account, Category, Date) */}
+        {/* Info Items Stack (Account, Category) */}
         <div className="flex flex-col gap-2.5 pt-2 border-t border-border">
           {/* Account item */}
           <div className="p-3 rounded-lg glass-soft flex items-center gap-3">
-            <Skeleton className="w-8 h-8 rounded-lg shrink-0 glass" />
+            <Skeleton className="w-8 h-8 rounded shrink-0 glass" />
             <div className="flex flex-col gap-1.5 min-w-0 flex-1">
               <Skeleton className="h-2.5 w-16 rounded-md glass" />
               <Skeleton className="h-3.5 w-32 rounded-md glass" />
@@ -31,24 +37,24 @@ export function TransactionDetailSkeleton() {
 
           {/* Category item */}
           <div className="p-3 rounded-lg glass-soft flex items-center gap-3">
-            <Skeleton className="w-8 h-8 rounded-lg shrink-0 glass" />
+            <Skeleton className="w-8 h-8 rounded shrink-0 glass" />
             <div className="flex flex-col gap-1.5 min-w-0 flex-1">
               <Skeleton className="h-2.5 w-16 rounded-md glass" />
               <Skeleton className="h-3.5 w-28 rounded-md glass" />
             </div>
           </div>
+        </div>
 
-          {/* Date item */}
-          <div className="p-3 rounded-lg glass-soft flex items-center gap-2.5">
-            <Skeleton className="w-4 h-4 rounded shrink-0 glass" />
-            <Skeleton className="h-3.5 w-44 rounded-md glass" />
-          </div>
+        {/* Date item */}
+        <div className="p-3 rounded-lg glass-soft flex items-center gap-2">
+          <Skeleton className="w-4 h-4 rounded shrink-0 glass" />
+          <Skeleton className="h-3.5 w-44 rounded-md glass" />
         </div>
 
         {/* Action Buttons Toolbar Skeleton */}
-        <div className="flex items-center gap-2 pt-2 border-t border-border">
+        <div className="flex items-center gap-2 pt-3 border-t border-border">
           <Skeleton className="h-9 flex-1 rounded-xl" />
-          <Skeleton className="h-9 w-20 rounded-xl" />
+          <Skeleton className="h-9 flex-1 rounded-xl" />
           <Skeleton className="h-9 w-10 rounded-xl" />
         </div>
       </div>

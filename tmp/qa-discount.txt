@@ -1,0 +1,80 @@
+                      {/* Panel diskon — hasilnya ditulis ke `subtotal` */}
+                      {openDiscountIndex === idx && (
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-lg glass px-2 py-1.5">
+                          <div className="flex rounded-md border border-border p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDiscountModeChange("%")}
+                              className={cn(
+                                "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                                discountMode === "%"
+                                  ? "gloss-strong"
+                                  : "text-foreground-secondary",
+                              )}
+                            >
+                              %
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDiscountModeChange("amount")}
+                              className={cn(
+                                "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
+                                discountMode === "amount"
+                                  ? "gloss-strong"
+                                  : "text-foreground-secondary",
+                              )}
+                            >
+                              {t.quickAdd.discountNominal}
+                            </button>
+                          </div>
+
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            step="any"
+                            value={discountValue}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setDiscountValue(next);
+                              applyDiscountValue(idx, discountMode, next);
+                            }}
+                            placeholder="0"
+                            aria-label={t.quickAdd.discount}
+                            className="w-14 bg-transparent text-xs text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+
+                          <span className="text-[10px] text-foreground-secondary">
+                            {t.quickAdd.discountPreview}
+                          </span>
+                          <span className="font-mono text-[11px] font-bold text-foreground">
+                            {formatCurrency(
+                              getDiscountedTotal(
+                                item,
+                                discountMode,
+                                discountValue,
+                              ),
+                              currentCurrency,
+                            )}
+                          </span>
+
+                          {discountValue.trim() !== "" &&
+                            getDiscountedTotal(
+                              item,
+                              discountMode,
+                              discountValue,
+                            ) <= 0 && (
+                              <span className="text-[10px] text-foreground-secondary">
+                                {t.quickAdd.discountZeroHint}
+                              </span>
+                            )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleClearDiscount(idx)}
+                            className="ml-auto px-2 py-0.5 rounded-md text-[10px] glass text-foreground-secondary hover:text-foreground hover:glass-strong cursor-pointer"
+                          >
+                            {t.quickAdd.discountClear}
+                          </button>
+                        </div>
+                      )}

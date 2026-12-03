@@ -1,10 +1,13 @@
 "use server";
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { CURRENCY_CODES, DEFAULT_CURRENCY } from "@/lib/constants/currencies";
+import { DEFAULT_CURRENCY, isSupportedAppCurrencyCode, normalizeCurrencyCode, normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import { callGeminiJson } from "@/lib/ocr/gemini";
 
-const SUPPORTED_CURRENCIES = new Set<string>(CURRENCY_CODES);
+function normalizeScanCurrency(value: unknown): string {
+  const code = normalizeCurrencyCodeStrict(typeof value === "string" ? value : DEFAULT_CURRENCY);
+  return code && isSupportedAppCurrencyCode(code) ? code : DEFAULT_CURRENCY;
+}
 
 export interface SplitBillScanItem {
   name: string;
@@ -53,8 +56,7 @@ export async function scanReceiptForSplitBill(formData: FormData): Promise<Split
   const mimeType = String(formData.get("mimeType") || "image/jpeg");
   if (!(file instanceof Blob)) throw new Error("Gagal memproses gambar struk");
 
-  const currencyInput = String(formData.get("currency") || DEFAULT_CURRENCY).toUpperCase();
-  const currency = SUPPORTED_CURRENCIES.has(currencyInput) ? currencyInput : DEFAULT_CURRENCY;
+  const currency = normalizeScanCurrency(formData.get("currency"));
 
   const buffer = Buffer.from(await file.arrayBuffer());
   const base64 = buffer.toString("base64");
@@ -198,8 +200,12 @@ Format angka:
     );
   }
 
-  const modelCurrency = String(parsed.currency || "").toUpperCase();
-  const finalCurrency = SUPPORTED_CURRENCIES.has(modelCurrency) ? modelCurrency : currency;
+  const modelCurrency = normalizeCurrencyCodeStrict(parsed.currency);
+  const requestedCurrency = normalizeCurrencyCodeStrict(currency);
+  const finalCurrency =
+    (modelCurrency && isSupportedAppCurrencyCode(modelCurrency) ? modelCurrency : undefined) ||
+    (requestedCurrency && isSupportedAppCurrencyCode(requestedCurrency) ? requestedCurrency : undefined) ||
+    normalizeScanCurrency(modelCurrency || currency);
 
   return {
     merchant: String(parsed.merchant || "Struk Belanja").slice(0, 120),

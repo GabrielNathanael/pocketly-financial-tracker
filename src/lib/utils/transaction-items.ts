@@ -1,5 +1,4 @@
-import { formatCurrency } from "@/lib/utils/currency";
-import { SUPPORTED_CURRENCIES } from "@/lib/constants/currencies";
+import { formatCurrency, getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
 
 /**
@@ -71,9 +70,7 @@ export function getItemTotal(
   const qRaw = parseFloat(item.quantity);
   const q = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
   const p = parseFloat(item.price) || 0;
-  const code = (currency || "IDR").toUpperCase() as keyof typeof SUPPORTED_CURRENCIES;
-  const decimals = SUPPORTED_CURRENCIES[code]?.decimals ?? 0;
-  const factor = 10 ** decimals;
+  const factor = 10 ** getCurrencyMinorUnit(currency);
   return Math.round(q * p * factor) / factor;
 }
 
@@ -92,9 +89,7 @@ export function getItemMyTotal(
   const full = getItemTotal(item, currency);
   const shares = parseFloat(item.shareCount ?? "");
   if (!isNaN(shares) && shares >= 2) {
-    const code = (currency || "IDR").toUpperCase() as keyof typeof SUPPORTED_CURRENCIES;
-    const decimals = SUPPORTED_CURRENCIES[code]?.decimals ?? 0;
-    const factor = 10 ** decimals;
+    const factor = 10 ** getCurrencyMinorUnit(currency);
     return Math.ceil((full / shares) * factor) / factor;
   }
   return full;

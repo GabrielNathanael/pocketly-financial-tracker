@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Account } from '@/types/database'
 import { adjustAccountBalance } from '@/actions/accounts'
 import { formatCurrency } from '@/lib/utils/currency'
+import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
+import { MoneyValue } from '@/components/ui/money-display'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { Scale, CheckCircle2, AlertCircle } from 'lucide-react'
 import { toast } from 'sonner'
@@ -26,6 +28,7 @@ export function AdjustBalanceModal({
   onSuccess,
 }: AdjustBalanceModalProps) {
   const { t, language } = useLanguage()
+  const isPrivate = usePrivacyMode()
   const currentBal = Number(account.current_balance) || 0
   const [actualBalanceInput, setActualBalanceInput] = useState<string>('')
   const [notes, setNotes] = useState<string>('')
@@ -66,7 +69,7 @@ export function AdjustBalanceModal({
         toast.error(t.accounts.adjustFailed, { description: res.error })
       } else {
         toast.success(t.accounts.adjustSuccess, {
-          description: `${account.name}: ${formatCurrency(targetAmount, account.currency)}`,
+          description: `${account.name}: ${maskCurrency(formatCurrency(targetAmount, account.currency), isPrivate)}`,
         })
         onSuccess?.()
         onClose()
@@ -100,18 +103,21 @@ export function AdjustBalanceModal({
         )}
 
         {/* Current Recorded Balance */}
-        <div className="glass-soft p-3.5 rounded-xl flex items-center justify-between">
-          <div className="flex flex-col gap-0.5">
+        <div className="glass-soft p-3.5 rounded-xl flex items-center justify-between gap-3">
+          <div className="flex flex-col gap-0.5 min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.accounts.recordedBalanceLabel}
             </span>
-            <span className="text-xs text-foreground font-medium">
+            <span className="text-xs text-foreground font-medium truncate">
               {account.name}
             </span>
           </div>
-          <span className="text-sm sm:text-base font-mono font-bold text-foreground tnum">
-            {formatCurrency(currentBal, account.currency)}
-          </span>
+          <MoneyValue
+            amount={currentBal}
+            currency={account.currency}
+            truncate
+            className="text-sm sm:text-base font-bold text-foreground text-right min-w-0"
+          />
         </div>
 
         {/* Actual Real Physical Balance Input */}
@@ -138,20 +144,23 @@ export function AdjustBalanceModal({
         {hasValidInput && Math.abs(delta) >= 0.0001 && (
           <div
             className={cn(
-              'p-3 rounded-xl border flex items-center justify-between text-xs font-mono tnum',
+              'p-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-mono tnum',
               delta > 0
                 ? 'bg-success-muted border-success/20 text-success'
                 : 'bg-destructive-muted border-destructive/20 text-destructive'
             )}
           >
-            <div className="flex items-center gap-1.5 font-sans font-bold">
+            <div className="flex items-center gap-1.5 font-sans font-bold shrink-0">
               <Scale className="w-3.5 h-3.5" />
               <span>{t.accounts.discrepancyDeltaLabel}</span>
             </div>
-            <span className="font-bold font-mono">
-              {delta > 0 ? '+' : ''}
-              {formatCurrency(delta, account.currency)}
-            </span>
+            <MoneyValue
+              amount={delta}
+              currency={account.currency}
+              showSign
+              truncate
+              className="font-bold text-right min-w-0"
+            />
           </div>
         )}
 

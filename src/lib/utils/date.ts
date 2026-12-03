@@ -120,7 +120,7 @@ export function formatLedgerDateHeader(
  */
 
 export const TIMEZONE_COOKIE_NAME = "pocketly-tz";
-export const DEFAULT_TIME_ZONE = "Asia/Jakarta";
+export const DEFAULT_TIME_ZONE = "UTC";
 
 export function isValidTimeZone(timeZone?: string | null): boolean {
   if (!timeZone || typeof timeZone !== "string") return false;
@@ -169,14 +169,14 @@ export function getTimeZoneOffsetMs(timeZone: string, date: Date): number {
  */
 export function zonedDateToUtc(
   dateStr: string,
-  timeZone: string = "Asia/Jakarta",
+  timeZone: string = DEFAULT_TIME_ZONE,
   hours = 0,
   minutes = 0,
   seconds = 0,
 ): string {
   const fallback = `${dateStr}T00:00:00.000Z`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr ?? "")) return fallback;
-  const tz = isValidTimeZone(timeZone) ? timeZone : "Asia/Jakarta";
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   const [year, month, day] = dateStr.split("-").map(Number);
   const utcGuess = Date.UTC(year, month - 1, day, hours, minutes, seconds);
   const offset = getTimeZoneOffsetMs(tz, new Date(utcGuess));
@@ -197,9 +197,9 @@ function nextDayDateString(dateStr: string): string {
 export function getLocalDateRangeBoundsUTC(
   startDate: string,
   endDate: string,
-  timeZone: string = "Asia/Jakarta",
+  timeZone: string = DEFAULT_TIME_ZONE,
 ): { startUtc: string; endUtcExclusive: string } {
-  const tz = isValidTimeZone(timeZone) ? timeZone : "Asia/Jakarta";
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   const startUtc = startDate
     ? zonedDateToUtc(startDate, tz, 0, 0, 0)
     : new Date(0).toISOString();
@@ -211,10 +211,10 @@ export function getLocalDateRangeBoundsUTC(
 
 /** Start/end YYYY-MM-DD strings for the current month in `timeZone`. */
 export function getCurrentMonthDateStrings(
-  timeZone: string = "Asia/Jakarta",
+  timeZone: string = DEFAULT_TIME_ZONE,
   now: Date = new Date(),
 ): { startDate: string; endDate: string } {
-  const tz = isValidTimeZone(timeZone) ? timeZone : "Asia/Jakarta";
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
     year: "numeric",
@@ -233,12 +233,12 @@ export function getCurrentMonthDateStrings(
 }
 
 export function getCurrentPeriodStartDate(
-  timeZone: string = "Asia/Jakarta",
+  timeZone: string = DEFAULT_TIME_ZONE,
 ): string {
   // Month string is a pure calendar value, e.g. "2026-11-01".
   // Derive it in the user's zone so a server in UTC does not pick the
-  // wrong month during the early-morning WIB window.
-  const tz = isValidTimeZone(timeZone) ? timeZone : "Asia/Jakarta";
+  // wrong month during an early-morning local window.
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   return getCurrentMonthDateStrings(tz).startDate;
 }
 
@@ -260,9 +260,9 @@ export function getMonthPeriod(
 /** YYYY-MM-DD string for `date` as seen in `timeZone`. */
 export function getZonedDateString(
   date: Date = new Date(),
-  timeZone: string = "Asia/Jakarta",
+  timeZone: string = DEFAULT_TIME_ZONE,
 ): string {
-  const tz = isValidTimeZone(timeZone) ? timeZone : "Asia/Jakarta";
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
     year: "numeric",
@@ -276,7 +276,7 @@ export function getZonedDateString(
 
 /** Today's date string (YYYY-MM-DD) in `timeZone`. */
 export function getTodayDateStringInTimeZone(
-  timeZone: string = "Asia/Jakarta",
+  timeZone: string = DEFAULT_TIME_ZONE,
 ): string {
   return getZonedDateString(new Date(), timeZone);
 }
@@ -300,7 +300,7 @@ export function getPreviousMonths(
     }
     return months;
   }
-  const tz = isValidTimeZone(timeZone) ? timeZone : "Asia/Jakarta";
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   const nowParts = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
     year: "numeric",
@@ -374,7 +374,7 @@ export function localDateToISO(
 
 export function normalizeISODate(
   dateInput?: string,
-  timeZone: string = "Asia/Jakarta",
+  timeZone: string = DEFAULT_TIME_ZONE,
 ): string {
   if (!dateInput) return new Date().toISOString();
 

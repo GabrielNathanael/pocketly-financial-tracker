@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,11 +12,11 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
-import {
+import type {
   Account,
   Category,
-  CurrencyCode,
   RecurringFrequency,
   EnrichedRecurringTransaction,
 } from "@/types/database";
@@ -25,8 +25,11 @@ import {
   updateRecurringTransaction,
 } from "@/actions/recurring";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { DEFAULT_CURRENCY, getCurrencyOptions } from "@/lib/constants/currencies";
 import { formatCurrency } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import { cn } from "@/lib/utils/cn";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { format } from "date-fns";
 import { AlertCircle, Wallet, AlignLeft } from "lucide-react";
 import {
@@ -45,12 +48,6 @@ interface RecurringFormModalProps {
   onSuccess?: () => void;
 }
 
-const CURRENCY_LIST = [
-  { code: "IDR", name: "Rupiah Indonesia" },
-  { code: "USD", name: "US Dollar" },
-  { code: "SGD", name: "Singapore Dollar" },
-];
-
 export function RecurringFormModal({
   isOpen,
   onClose,
@@ -61,6 +58,7 @@ export function RecurringFormModal({
 }: RecurringFormModalProps) {
   const { t } = useLanguage();
   const handleClose = clearDraftOnClose("recurring", onClose);
+  const isPrivate = usePrivacyMode();
 
   const [name, setName] = useDraftState<string>("recurring", "name", "");
   const [type, setType] = useDraftState<"income" | "expense">(
@@ -69,10 +67,10 @@ export function RecurringFormModal({
     "expense",
   );
   const [amount, setAmount] = useDraftState<string>("recurring", "amount", "");
-  const [currency, setCurrency] = useDraftState<CurrencyCode>(
+  const [currency, setCurrency] = useDraftState<string>(
     "recurring",
     "currency",
-    "IDR",
+    DEFAULT_CURRENCY,
   );
   const [accountId, setAccountId] = useDraftState<string>(
     "recurring",
@@ -121,10 +119,14 @@ export function RecurringFormModal({
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const initKeyRef = useRef<string>("");
 
   // Initialize or reset form values. Only apply a default when that field has
   // no restored draft, so a remount/reload never clobbers in-progress input.
   useEffect(() => {
+    const initKey = `${isOpen ? "1" : "0"}:${editItem?.id ?? "new"}`;
+    const isNewInit = initKeyRef.current !== initKey;
+    if (isNewInit) initKeyRef.current = initKey;
     const needsDefault = (field: string) => !hasFormDraft("recurring", field);
     queueMicrotask(() => {
       if (editItem) {
@@ -153,7 +155,7 @@ export function RecurringFormModal({
         if (needsDefault("type")) setType("expense");
         if (needsDefault("amount")) setAmount("");
         const defaultAcc = accounts.find((a) => a.is_default) || accounts[0];
-        if (needsDefault("currency")) setCurrency(defaultAcc?.currency || "IDR");
+        if (needsDefault("currency")) setCurrency(defaultAcc?.currency || DEFAULT_CURRENCY);
         if (needsDefault("accountId")) setAccountId(defaultAcc?.id || "");
         const defaultCat = categories.find((c) => c.type === "expense");
         if (needsDefault("categoryId"))
@@ -168,7 +170,7 @@ export function RecurringFormModal({
         if (needsDefault("notes")) setNotes("");
         if (needsDefault("showMemo")) setShowMemo(false);
       }
-      setErrorMsg(null);
+      if (isNewInit) setErrorMsg(null);
     });
   }, [
     editItem,
@@ -193,6 +195,11 @@ export function RecurringFormModal({
 
   // Sync category options when type changes
   const filteredCategories = categories.filter((c) => c.type === type);
+  const currencyOptions = getCurrencyOptions([
+    currency,
+    editItem?.currency,
+    ...accounts.map((a) => a.currency),
+  ]);
 
   // Auto-switch currency when account is selected
   const handleAccountChange = (accId: string) => {
@@ -290,7 +297,7 @@ export function RecurringFormModal({
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         {/* Error Alert Banner */}
         {errorMsg && (
-          <div className="p-3 rounded-lg bg-destructive-muted border border-destructive/30 flex items-center gap-2 text-xs text-destructive">
+          <div className="p-3 rounded-lg bg-destructive-muted border border-destructive/20 flex items-center gap-2 text-xs text-destructive">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -400,21 +407,15 @@ export function RecurringFormModal({
             <label className="text-xs font-semibold text-foreground">
               {t.common.currency}
             </label>
-            <Select
+            <SearchableSelect
               value={currency}
-              onValueChange={(val) => setCurrency(val as CurrencyCode)}
-            >
-              <SelectTrigger className="w-full text-xs font-bold">
-                <SelectValue>{currency}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {CURRENCY_LIST.map((c) => (
-                  <SelectItem key={c.code} value={c.code}>
-                    {c.code} - {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onValueChange={setCurrency}
+              options={currencyOptions.map((c) => ({ value: c.code, label: c.label }))}
+              placeholder={t.common.currency}
+              searchPlaceholder={t.common.currency}
+              triggerClassName="w-full text-xs font-bold h-9"
+              disabled={Boolean(accountId)}
+            />
           </div>
         </div>
 
@@ -461,7 +462,7 @@ export function RecurringFormModal({
                 {(() => {
                   const acc = accounts.find((a) => a.id === accountId);
                   return acc
-                    ? `${acc.name} (${formatCurrency(acc.current_balance, acc.currency)})`
+                    ? `${acc.name} (${maskCurrency(formatCurrency(acc.current_balance, acc.currency), isPrivate)})`
                     : t.common.account;
                 })()}
               </SelectValue>
@@ -474,9 +475,11 @@ export function RecurringFormModal({
                       <Wallet className="w-3.5 h-3.5 text-foreground-secondary" />
                       <span>{a.name}</span>
                     </div>
-                    <span className="text-[10px] font-mono font-bold text-foreground-secondary tnum">
-                      {formatCurrency(a.current_balance, a.currency)}
-                    </span>
+                    <MoneyValue
+                      amount={a.current_balance}
+                      currency={a.currency}
+                      className="text-[10px] font-bold text-foreground-secondary"
+                    />
                   </div>
                 </SelectItem>
               ))}

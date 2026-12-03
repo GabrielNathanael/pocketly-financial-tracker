@@ -9,7 +9,7 @@ import {
   CurrencyCode,
 } from "@/types/database";
 import { transactionSchema } from "@/lib/validations/transaction";
-import { formatCurrency } from "@/lib/utils/currency";
+import { formatCurrency, normalizeCurrencyCodeStrict, roundMoney } from "@/lib/utils/currency";
 import type { TransactionItem } from "@/lib/utils/transaction-items";
 import { getLocalDateRangeBoundsUTC } from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
@@ -233,12 +233,24 @@ export async function createTransaction(input: {
     return { error: "Akun tidak ditemukan" };
   }
 
-  const accountCurrency = (acc.currency as CurrencyCode) || "IDR";
-  const txCurrency = input.currency || accountCurrency;
+  const accountCurrency = normalizeCurrencyCodeStrict(acc.currency as string | null | undefined);
+  if (!accountCurrency) {
+    return { error: "Akun memiliki currency yang tidak valid/tidak didukung." };
+  }
+  const txCurrency = input.currency
+    ? normalizeCurrencyCodeStrict(input.currency)
+    : accountCurrency;
+  if (input.currency && !txCurrency) {
+    return { error: "Unsupported or invalid currency code." };
+  }
   if (txCurrency !== accountCurrency) {
     return {
       error: "Currency transaksi harus sama dengan currency akun.",
     };
+  }
+  const amount = roundMoney(input.amount, accountCurrency);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: "Amount must be greater than 0" };
   }
   // Aturan tag hanya dijalankan saat pembuatan. Saat edit, tag yang sudah
   // diubah/dihapus user tidak akan ditambahkan lagi oleh aturan.
@@ -257,10 +269,10 @@ export async function createTransaction(input: {
 
   // 2. Strict Non-Negative Balance Guard for Expense
   if (input.type === "expense") {
-    const currentBal = Number(acc.current_balance) || 0;
-    if (currentBal - input.amount < 0) {
+    const currentBal = roundMoney(Number(acc.current_balance) || 0, accountCurrency);
+    if (currentBal - amount < 0) {
       return {
-        error: `Saldo ${acc.name} tidak mencukupi. (Tersedia: ${formatCurrency(currentBal, acc.currency)}, Dibutuhkan: ${formatCurrency(input.amount, acc.currency)})`,
+        error: `Saldo ${acc.name} tidak mencukupi. (Tersedia: ${formatCurrency(currentBal, accountCurrency)}, Dibutuhkan: ${formatCurrency(amount, accountCurrency)})`,
       };
     }
   }
@@ -273,12 +285,12 @@ export async function createTransaction(input: {
       account_id: input.accountId,
       category_id: input.categoryId,
       type: input.type,
-      amount: input.amount,
+      amount,
       currency: txCurrency,
       description: input.description?.trim() || null,
       tags: finalTags,
-      // Rincian item (JSONB) — null kalau nggak ada item.
-      items: (input.items && input.items.length > 0 ? input.items : null) as any,
+      // Rincian item (JSONB) - null kalau nggak ada item.
+      items: (input.items && input.items.length > 0 ? input.items : null) as unknown as import("@/types/database").Json | null,
       transaction_date: input.transactionDate || new Date().toISOString(),
     })
     .select(`*, category:categories(*), account:accounts(*)`)
@@ -338,7 +350,13 @@ export async function updateTransaction(
   if (oldTxErr || !oldTxRaw) {
     return { error: "Transaksi tidak ditemukan" };
   }
-  const oldTx = oldTxRaw as any;
+  const oldTx = oldTxRaw as unknown as {
+    account_id: string;
+    account: { current_balance: number | string } | null;
+    amount: number | string;
+    type: TransactionType;
+    currency?: string;
+  };
 
   // 2. Fetch Target Account
   const { data: targetAcc, error: targetAccErr } = await supabase
@@ -352,19 +370,39 @@ export async function updateTransaction(
     return { error: "Akun tujuan tidak ditemukan" };
   }
 
-  const targetCurrency = (targetAcc.currency as CurrencyCode) || "IDR";
-  const txCurrency = input.currency || targetCurrency;
+  const targetCurrency = normalizeCurrencyCodeStrict(targetAcc.currency as string | null | undefined);
+  if (!targetCurrency) {
+    return { error: "Akun tujuan memiliki currency yang tidak valid/tidak didukung." };
+  }
+  const txCurrency = input.currency
+    ? normalizeCurrencyCodeStrict(input.currency)
+    : targetCurrency;
+  if (input.currency && !txCurrency) {
+    return { error: "Unsupported or invalid currency code." };
+  }
   if (txCurrency !== targetCurrency) {
     return {
       error: "Currency transaksi harus sama dengan currency akun.",
     };
   }
+  const amount = roundMoney(input.amount, targetCurrency);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: "Amount must be greater than 0" };
+  }
 
   const computedTags = extractTags(input.description, input.tags);
 
   // 3. Strict Non-Negative Balance Guard
-  const oldAmount = Number(oldTx.amount) || 0;
-  const newAmount = Number(input.amount) || 0;
+  let oldTxCurrency: string = targetCurrency;
+  if (oldTx.currency) {
+    const normalizedOldCurrency = normalizeCurrencyCodeStrict(oldTx.currency);
+    if (!normalizedOldCurrency) {
+      return { error: "Transaksi lama memiliki currency yang tidak valid/tidak didukung." };
+    }
+    oldTxCurrency = normalizedOldCurrency;
+  }
+  const oldAmount = roundMoney(Number(oldTx.amount) || 0, oldTxCurrency);
+  const newAmount = amount;
 
   if (oldTx.account_id === input.accountId) {
     // Same Account: Compute net delta
@@ -376,7 +414,7 @@ export async function updateTransaction(
 
     if (projectedBal < 0) {
       return {
-        error: `Perubahan gagal: Saldo ${targetAcc.name} akan menjadi minus (${formatCurrency(projectedBal, targetAcc.currency)}).`,
+        error: `Perubahan gagal: Saldo ${targetAcc.name} akan menjadi minus (${formatCurrency(projectedBal, targetCurrency)}).`,
       };
     }
   } else {
@@ -403,7 +441,7 @@ export async function updateTransaction(
       const targetBal = Number(targetAcc.current_balance) || 0;
       if (targetBal - newAmount < 0) {
         return {
-          error: `Perubahan gagal: Saldo akun tujuan (${targetAcc.name}) tidak mencukupi untuk pengeluaran ${formatCurrency(newAmount, targetAcc.currency)}.`,
+          error: `Perubahan gagal: Saldo akun tujuan (${targetAcc.name}) tidak mencukupi untuk pengeluaran ${formatCurrency(newAmount, targetCurrency)}.`,
         };
       }
     }
@@ -415,12 +453,12 @@ export async function updateTransaction(
       account_id: input.accountId,
       category_id: input.categoryId,
       type: input.type,
-      amount: input.amount,
+      amount,
       currency: txCurrency,
       description: input.description?.trim() || null,
       tags: computedTags,
-      // Rincian item (JSONB) — null kalau nggak ada item.
-      items: (input.items && input.items.length > 0 ? input.items : null) as any,
+      // Rincian item (JSONB) - null kalau nggak ada item.
+      items: (input.items && input.items.length > 0 ? input.items : null) as unknown as import("@/types/database").Json | null,
       transaction_date: input.transactionDate,
       updated_at: new Date().toISOString(),
     })
@@ -454,7 +492,11 @@ export async function deleteTransaction(id: string) {
   if (txErr || !txRaw) {
     return { error: "Transaksi tidak ditemukan" };
   }
-  const tx = txRaw as any;
+  const tx = txRaw as unknown as {
+    amount: number | string;
+    type: TransactionType;
+    account: { current_balance: number | string; name?: string; currency?: string } | null;
+  };
 
   // 2. Strict Guard: Deleting an Income transaction reduces account balance
   if (tx.type === "income" && tx.account) {

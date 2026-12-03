@@ -2,7 +2,9 @@ import React from 'react'
 import { getAccounts } from '@/actions/accounts'
 import { getTransactions } from '@/actions/transactions'
 import { getBudgetsWithActuals } from '@/actions/budgets'
-import { getLatestExchangeRate } from '@/actions/exchange-rate'
+import { getLatestForexRatesMeta } from '@/actions/exchange-rate'
+import { getUserSettings } from '@/actions/user-settings'
+import { normalizeCurrencyCode } from '@/lib/constants/currencies'
 import { getRecurringTransactions } from '@/actions/recurring'
 import { getDebts } from '@/actions/debts'
 import { getSavingsGoals } from '@/actions/goals'
@@ -15,7 +17,7 @@ import { CashflowChartWidget } from '@/components/dashboard/cashflow-chart-widge
 import { CompactDueBanner } from '@/components/dashboard/compact-due-banner'
 import { getCurrentPeriodStartDate, getCurrentMonthDateStrings } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
-import { convertAmount } from '@/lib/utils/currency'
+import { convertAmountSafe, getRequiredForexCurrencies, roundMoney } from '@/lib/utils/currency'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,7 +27,6 @@ export default async function DashboardPage() {
   const { startDate, endDate } = getCurrentMonthDateStrings(timeZone)
 
   const [
-    exchangeRate,
     accounts,
     recentTransactions,
     monthTransactions,
@@ -35,7 +36,6 @@ export default async function DashboardPage() {
     debts,
     goals,
   ] = await Promise.all([
-    getLatestExchangeRate('USD', 'IDR'),
     getAccounts(),
     getTransactions({ limit: 5 }),
     getTransactions({ startDate, endDate }),
@@ -46,13 +46,49 @@ export default async function DashboardPage() {
     getSavingsGoals(),
   ])
 
-  // Calculate aggregated balances
+  const dashboardCurrencies = new Set<string>()
+  const addDashboardCurrency = (value: string | null | undefined) => {
+    const currency = normalizeCurrencyCode(value || 'IDR')
+    if (/^[A-Z]{3}$/.test(currency)) dashboardCurrencies.add(currency)
+  }
+  for (const account of accounts) {
+    if (account.is_active) addDashboardCurrency(account.currency)
+  }
+  for (const recurring of recurringTransactions) {
+    if (recurring.is_active) addDashboardCurrency(recurring.currency || recurring.account?.currency)
+  }
+  for (const debt of debts) addDashboardCurrency(debt.currency)
+  for (const goal of goals) addDashboardCurrency(goal.currency)
+
+  let requiredFxCurrencies: string[] = []
+  if (dashboardCurrencies.size > 0) {
+    const { preferredDisplayCurrency } = await getUserSettings()
+    requiredFxCurrencies = getRequiredForexCurrencies(
+      dashboardCurrencies,
+      preferredDisplayCurrency,
+    )
+  }
+  const forexMeta = await getLatestForexRatesMeta(requiredFxCurrencies)
+  const rates = forexMeta.rates
+  const ratesAsOf = forexMeta.asOf
+  const exchangeRate = rates.IDR ?? 0
+  const ratesIncomplete = !rates || Object.keys(rates).length === 0
+
+  // Calculate aggregated balances in canonical IDR
   let totalBalanceIdr = 0
+  let rateMissing = ratesIncomplete
   for (const acc of accounts) {
     if (acc.is_active) {
-      totalBalanceIdr += convertAmount(Number(acc.current_balance), acc.currency, 'IDR', exchangeRate)
+      const converted = convertAmountSafe(Number(acc.current_balance), acc.currency, 'IDR', rates)
+      if (converted === null) {
+        rateMissing = true
+        continue
+      }
+      totalBalanceIdr += converted
     }
   }
+  totalBalanceIdr = roundMoney(totalBalanceIdr, 'IDR')
+
 
   // Calculate month income & expenses in IDR
   // Exclude Goals (savings allocation/withdrawal) to match Reports
@@ -69,17 +105,24 @@ export default async function DashboardPage() {
     )
   }
 
-  let totalIncomeMonth = 0
-  let totalExpenseMonth = 0
+  const totalIncomeMonthByCurrency: Record<string, number> = {}
+  const totalExpenseMonthByCurrency: Record<string, number> = {}
 
   for (const tx of monthTransactions) {
     if (isSavingsTransfer(tx)) continue
-    const amtIdr = convertAmount(Number(tx.amount), tx.currency, 'IDR', exchangeRate)
+    const currency = tx.currency || tx.account?.currency || 'IDR'
+    const amount = Number(tx.amount) || 0
     if (tx.type === 'income') {
-      totalIncomeMonth += amtIdr
+      totalIncomeMonthByCurrency[currency] = (totalIncomeMonthByCurrency[currency] || 0) + amount
     } else {
-      totalExpenseMonth += amtIdr
+      totalExpenseMonthByCurrency[currency] = (totalExpenseMonthByCurrency[currency] || 0) + amount
     }
+  }
+  for (const currency of Object.keys(totalIncomeMonthByCurrency)) {
+    totalIncomeMonthByCurrency[currency] = roundMoney(totalIncomeMonthByCurrency[currency], currency)
+  }
+  for (const currency of Object.keys(totalExpenseMonthByCurrency)) {
+    totalExpenseMonthByCurrency[currency] = roundMoney(totalExpenseMonthByCurrency[currency], currency)
   }
 
   return (
@@ -91,33 +134,48 @@ export default async function DashboardPage() {
         goals={goals}
         accounts={accounts}
         exchangeRate={exchangeRate}
+        rates={rates}
       />
 
       {/* 1. Main Aggregate Balance Card */}
       <BalanceSummary
         totalBalanceIdr={totalBalanceIdr}
-        totalIncomeMonth={totalIncomeMonth}
-        totalExpenseMonth={totalExpenseMonth}
+        totalIncomeMonthByCurrency={totalIncomeMonthByCurrency}
+        totalExpenseMonthByCurrency={totalExpenseMonthByCurrency}
         exchangeRate={exchangeRate}
+        rates={rates}
+        ratesAsOf={ratesAsOf}
+        rateMissing={rateMissing}
+        hasNonIdrDashboardValues={Array.from(dashboardCurrencies).some(
+          (currency) => currency !== 'IDR',
+        )}
       />
+      {rateMissing && (
+        <p data-rate-missing className="px-1 text-[11px] font-semibold text-warning">
+          FX rates unavailable / Kurs tidak tersedia
+        </p>
+      )}
+
 
       {/* 2. Cashflow & Category Analytics Chart Widget (Weekly & Monthly Summary) */}
       <CashflowChartWidget
         transactions={allRecentTransactions}
         exchangeRate={exchangeRate}
+        rates={rates}
+        ratesAsOf={ratesAsOf}
       />
 
       {/* 3. Pinned Frequent Transactions (1-Tap Fast Logging) */}
       <PinnedTransactionsWidget />
 
       {/* 4. Accounts List Carousel */}
-      <AccountsWidget accounts={accounts} exchangeRate={exchangeRate} />
+      <AccountsWidget accounts={accounts} exchangeRate={exchangeRate} rates={rates} />
 
       {/* 5. Budget Overview Widget */}
       <BudgetOverviewWidget budgets={budgets} />
 
       {/* 6. Recent Ledger Entries */}
-      <RecentTransactions transactions={recentTransactions} />
+      <RecentTransactions transactions={recentTransactions} rates={rates} />
     </div>
   )
 }

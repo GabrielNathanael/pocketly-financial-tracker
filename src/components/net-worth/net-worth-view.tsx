@@ -4,11 +4,14 @@ import React, { useMemo, useState, useId } from "react";
 import Link from "next/link";
 import {
   formatCurrency,
-  convertAmount,
+  formatCurrencyCompactAxis,
+  convertAmountSafe,
+  type ForexRatesMap,
 } from "@/lib/utils/currency";
 import type { NetWorthSnapshotPoint, NetWorthSummary } from "@/actions/exchange-rate";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { DataAsOfNote, FxAsOfNote, MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   ArrowLeft,
@@ -73,8 +76,24 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
       return next;
     });
 
-  const convert = (amountIdr: number, rates = data.rates) =>
-    convertAmount(amountIdr, "IDR", displayCurrency, rates);
+  // Canonical amounts stay IDR; convert only for display.
+  // Missing FX rate: never silent-0, never mislabel currency. If the selected
+  // display currency cannot be derived from current rates, fall back to IDR.
+  const displayRateMissing =
+    displayCurrency !== "IDR" &&
+    convertAmountSafe(1, "IDR", displayCurrency, data.rates) === null;
+  const effectiveCurrency = displayRateMissing ? "IDR" : displayCurrency;
+  let conversionRateMissing = displayRateMissing;
+
+  const convert = (amountIdr: number, rates = data.rates): number => {
+    const converted = convertAmountSafe(amountIdr, "IDR", effectiveCurrency, rates);
+    if (converted === null) {
+      conversionRateMissing = true;
+      // Rate missing for effective currency (unexpected for IDR, defensive): keep IDR.
+      return amountIdr;
+    }
+    return converted;
+  };
 
   const totalAccounts = convert(data.totalAccountsIdr);
   const totalStocks = convert(data.totalStockHoldingsIdr);
@@ -118,6 +137,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        nativeAmount: a.nativeAmount,
+        nativeCurrency: a.nativeCurrency,
         pnlPercent: null,
       })),
     },
@@ -133,6 +154,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        nativeAmount: a.nativeAmount,
+        nativeCurrency: a.nativeCurrency,
         pnlPercent: a.pnlPercent ?? null,
       })),
     },
@@ -148,6 +171,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        nativeAmount: a.nativeAmount,
+        nativeCurrency: a.nativeCurrency,
         pnlPercent: a.pnlPercent ?? null,
       })),
     },
@@ -163,6 +188,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        nativeAmount: a.nativeAmount,
+        nativeCurrency: a.nativeCurrency,
         pnlPercent: a.pnlPercent ?? null,
       })),
     },
@@ -178,6 +205,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        nativeAmount: a.nativeAmount,
+        nativeCurrency: a.nativeCurrency,
         pnlPercent: null,
       })),
     },
@@ -193,6 +222,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         id: a.id,
         name: a.name,
         amount: convert(a.amountIdr),
+        nativeAmount: a.nativeAmount,
+        nativeCurrency: a.nativeCurrency,
         pnlPercent: null,
       })),
     },
@@ -252,23 +283,52 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
     });
   })();
 
-  const trendData = useMemo(() => {
+  const { trendData, trendRateMissing, trendCurrency } = useMemo(() => {
     const days = RANGE_DAYS[range];
     const now = new Date();
     const cutoff = days ? new Date(now.getTime() - days * 86400000) : new Date(0);
-    return snapshots
-      .filter((s) => new Date(s.date) >= cutoff)
-      .map((s) => {
-        const netWorth = convertAmount(s.netWorthIdr, "IDR", displayCurrency, s.rates);
-        const assets = convertAmount(s.assetsIdr, "IDR", displayCurrency, s.rates);
+    const filtered = snapshots.filter((s) => new Date(s.date) >= cutoff);
+
+    const buildPoints = (targetCurrency: string) => {
+      let missing = false;
+      const points = filtered.map((s) => {
+        const convertSnap = (amountIdr: number, rates: ForexRatesMap): number => {
+          const converted = convertAmountSafe(amountIdr, "IDR", targetCurrency, rates);
+          if (converted === null) {
+            missing = true;
+            return amountIdr;
+          }
+          return converted;
+        };
         return {
           date: s.date,
-          netWorth,
-          assets,
-          liabilities: assets - netWorth,
+          netWorth: convertSnap(s.netWorthIdr, s.rates),
+          assets: convertSnap(s.assetsIdr, s.rates),
+          liabilities: convertSnap(s.liabilitiesIdr, s.rates),
         };
       });
-  }, [snapshots, range, displayCurrency]);
+      return { points, missing };
+    };
+
+    // Convert using each snapshot's historical rates. Never silently 0/mislabel:
+    // if effective currency is unavailable for any point, fall back the whole
+    // trend to IDR so values and labels stay in the same currency.
+    const primary = buildPoints(effectiveCurrency);
+    if (primary.missing && effectiveCurrency !== "IDR") {
+      const fallback = buildPoints("IDR");
+      return {
+        trendData: fallback.points,
+        trendRateMissing: true,
+        trendCurrency: "IDR" as const,
+      };
+    }
+
+    return {
+      trendData: primary.points,
+      trendRateMissing: primary.missing,
+      trendCurrency: effectiveCurrency,
+    };
+  }, [snapshots, range, effectiveCurrency]);
 
   const firstTrend = trendData[0]?.netWorth;
   const lastTrend = trendData[trendData.length - 1]?.netWorth;
@@ -277,8 +337,11 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
       ? ((lastTrend - firstTrend) / Math.abs(firstTrend)) * 100
       : null;
 
-  const fmt = (v: number) =>
-    maskCurrency(formatCurrency(v, displayCurrency), isPrivate);
+  // Surface missing FX rates instead of silently zeroing values.
+  const rateMissing = conversionRateMissing || trendRateMissing;
+
+  const fmt = (v: number, currency: string = effectiveCurrency) =>
+    maskCurrency(formatCurrency(v, currency), isPrivate);
 
   return (
     <div className="flex flex-col gap-4 max-w-4xl mx-auto">
@@ -298,7 +361,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         <div className="pointer-events-none absolute -bottom-16 -left-16 h-48 w-48 rounded-full bg-primary/20 blur-3xl" />
         <div className="relative flex flex-col gap-3">
           <span className="text-[10px] font-bold uppercase tracking-widest text-foreground-secondary">
-            {t.netWorth.netWorthLabel} ({displayCurrency})
+            {t.netWorth.netWorthLabel} ({effectiveCurrency})
           </span>
           <h1 className="font-mono text-4xl sm:text-5xl font-black tracking-tight tnum leading-none wrap-break-word text-foreground">
             {fmt(netWorth)}
@@ -311,9 +374,9 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
             <span className="font-bold text-destructive">
               {fmt(totalDebts)} {t.netWorth.debts}
             </span>
-            {displayCurrency !== "IDR" && (
-              <span className="text-foreground-secondary tnum">
-                (≈ {maskCurrency(formatCurrency(data.netWorthIdr, "IDR"), isPrivate)})
+            {effectiveCurrency !== "IDR" && (
+              <span className="text-foreground-secondary inline-flex items-baseline gap-0.5">
+                (≈ <MoneyValue amount={data.netWorthIdr} currency="IDR" className="text-foreground-secondary text-inherit" />)
               </span>
             )}
           </div>
@@ -339,20 +402,22 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
             (data.stocks.length > 0 ||
               data.crypto.length > 0 ||
               data.etf.length > 0) && (
-              <span className="text-[10px] text-foreground-secondary">
-                {language === "en" ? "Prices as of " : "Harga per "}
-                {new Date(data.latestPriceFetchedAt).toLocaleString(
-                  language === "en" ? "en-US" : "id-ID",
-                  {
-                    day: "numeric",
-                    month: "short",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    hour12: language === "en",
-                  },
-                )}
-              </span>
+              <DataAsOfNote
+                label={t.common.marketPricesUpdated}
+                asOf={data.latestPriceFetchedAt}
+              />
             )}
+          {data.ratesAsOf && <FxAsOfNote asOf={data.ratesAsOf} />}
+          {rateMissing && (
+            <span
+              data-rate-missing
+              className="inline-flex w-fit items-center gap-1 rounded-md border border-warning/20 bg-warning-muted px-2 py-0.5 text-[10px] font-bold text-warning"
+            >
+              {language === "en"
+                ? "FX rate unavailable — shown in native IDR"
+                : "Kurs tidak tersedia — ditampilkan dalam IDR"}
+            </span>
+          )}
         </div>
       </div>
 
@@ -389,13 +454,13 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
             </p>
             {trendData.length === 1 && (
               <span className="font-mono text-sm font-bold text-foreground">
-                {fmt(trendData[0].netWorth)}
+                {fmt(trendData[0].netWorth, trendCurrency)}
               </span>
             )}
           </div>
         ) : (
           <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={trendData} margin={{ top: 4, right: 8, left: 8, bottom: 0 }}>
+            <AreaChart data={trendData} margin={{ top: 16, right: 12, left: 12, bottom: 0 }}>
               <defs>
                 <linearGradient id={`${chartUid}-fill`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--token-chart-1)" stopOpacity={0.45} />
@@ -419,11 +484,9 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 tick={{ fontSize: 9, fill: "var(--token-foreground-muted)" }}
                 axisLine={false}
                 tickLine={false}
-                width={52}
+                width={60}
                 tickFormatter={(v: number) =>
-                  isPrivate
-                    ? "•••"
-                    : formatCurrency(v, displayCurrency, { compact: true }).replace(/^(Rp|\$|S\$)\s?/, "")
+                  isPrivate ? "•••" : formatCurrencyCompactAxis(v, trendCurrency)
                 }
               />
               <Tooltip
@@ -451,7 +514,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                           {t.netWorth.assets}
                         </span>
                         <span className="font-mono font-bold text-info tnum">
-                          {fmt(assets)}
+                          {fmt(assets, trendCurrency)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-4">
@@ -459,7 +522,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                           {t.netWorth.debts}
                         </span>
                         <span className="font-mono font-bold text-destructive tnum">
-                          {fmt(liabilities)}
+                          {fmt(liabilities, trendCurrency)}
                         </span>
                       </div>
                       <div className="mt-1 flex items-center justify-between gap-4 border-t border-border pt-1">
@@ -472,7 +535,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                             netWorth >= 0 ? "text-success" : "text-destructive",
                           )}
                         >
-                          {fmt(netWorth)}
+                          {fmt(netWorth, trendCurrency)}
                         </span>
                       </div>
                     </div>
@@ -541,7 +604,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                   // Compact form fits inside the donut hole for long amounts.
                   return full.length > 14
                     ? maskCurrency(
-                        formatCurrency(v, displayCurrency, { compact: true }),
+                        formatCurrency(v, effectiveCurrency, { compact: true }),
                         isPrivate,
                       )
                     : full;
@@ -566,13 +629,14 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                     : "glass-soft hover:text-primary",
                 )}
               >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                <span className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-foreground min-w-0">
                     <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                    {c.name}
+                    <span className="truncate">{c.name}</span>
                   </span>
-                  <span className="font-mono text-xs font-bold tnum">
-                    {fmt(c.total)} <span className="text-foreground-secondary font-semibold">{c.percentage.toFixed(1)}%</span>
+                  <span className="min-w-0 shrink text-right font-mono text-xs font-bold tnum [overflow-wrap:anywhere]">
+                    <span className="break-words">{fmt(c.total)}</span>{" "}
+                    <span className="whitespace-nowrap text-foreground-secondary font-semibold">{c.percentage.toFixed(1)}%</span>
                   </span>
                 </span>
                 <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
@@ -606,8 +670,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                     <span className="truncate">{c.name}</span>
                   </span>
                 </Link>
-                <span className="flex items-center gap-1 shrink-0">
-                  <span className="font-mono text-xs font-bold tnum">{fmt(c.total)}</span>
+                <span className="flex min-w-0 max-w-[60%] shrink items-center justify-end gap-1">
+                  <span className="min-w-0 break-words text-right font-mono text-xs font-bold tnum [overflow-wrap:anywhere]" title={fmt(c.total)}>{fmt(c.total)}</span>
                   {pnlLabel(c.pnlPercent)}
                   {c.items.length > 0 && (
                     <button
@@ -615,9 +679,9 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                       onClick={() => toggleExpanded(c.id)}
                       aria-expanded={isExpanded}
                       aria-label={isExpanded ? "Collapse" : "Expand"}
-                      className="rounded-md p-1 text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                      className="shrink-0 rounded-md p-1 text-foreground-secondary transition-colors hover:text-foreground cursor-pointer"
                     >
-                      <ChevronDown className={cn("w-4 h-4 transition-transform", isExpanded && "rotate-180")} />
+                      <ChevronDown className={cn("h-4 w-4 transition-transform", isExpanded && "rotate-180")} />
                     </button>
                   )}
                 </span>
@@ -626,10 +690,17 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 <div className="flex flex-col gap-0.5 pl-8 pr-0.5">
                   {c.items.map((it) => (
                     <div key={it.id} className="flex items-center justify-between gap-2 text-[11px] text-foreground-secondary">
-                      <span className="truncate">{it.name}</span>
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-mono tnum">{fmt(it.amount)}</span>
-                        {pnlLabel(it.pnlPercent ?? null)}
+                      <span className="truncate min-w-0">{it.name}</span>
+                      <span className="flex min-w-0 max-w-[60%] shrink-0 flex-col items-end gap-0.5 text-right sm:max-w-[55%]">
+                        <span className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5">
+                          <span className="break-words font-mono text-[11px] font-bold text-foreground tnum [overflow-wrap:anywhere]">{fmt(it.amount)}</span>
+                          {pnlLabel(it.pnlPercent ?? null)}
+                        </span>
+                        {it.nativeCurrency && it.nativeCurrency !== displayCurrency && it.nativeAmount !== undefined && (
+                          <span className="max-w-full break-words text-[10px] text-foreground-secondary [overflow-wrap:anywhere] inline-flex items-baseline gap-0.5">
+                            (<MoneyValue amount={it.nativeAmount} currency={it.nativeCurrency} className="text-[10px] text-foreground-secondary" />)
+                          </span>
+                        )}
                       </span>
                     </div>
                   ))}
@@ -651,14 +722,21 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
           ) : (
             data.debts.map((d) => (
               <Link key={d.id} href="/debts" className="flex items-center justify-between gap-2 group">
-                <span className="flex items-center gap-2 text-xs font-bold text-foreground group-hover:underline">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-destructive-muted text-destructive">
+                <span className="flex items-center gap-2 text-xs font-bold text-foreground group-hover:underline min-w-0">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-destructive-muted text-destructive border border-destructive/20 shrink-0">
                     <ArrowDownRight className="w-3.5 h-3.5" />
                   </span>
-                  {d.name}
+                  <span className="truncate">{d.name}</span>
                 </span>
-                <span className="font-mono text-xs font-bold text-destructive tnum">
-                  -{fmt(convert(d.amountIdr))}
+                <span className="flex min-w-0 max-w-[60%] shrink-0 flex-col items-end gap-0.5 text-right sm:max-w-[55%]">
+                  <span className="max-w-full break-words font-mono text-xs font-bold text-destructive tnum [overflow-wrap:anywhere]">
+                    -{fmt(convert(d.amountIdr))}
+                  </span>
+                  {d.nativeCurrency && d.nativeCurrency !== displayCurrency && d.nativeAmount !== undefined && (
+                    <span className="max-w-full break-words text-[10px] text-foreground-secondary [overflow-wrap:anywhere] inline-flex items-baseline gap-0.5">
+                      (<MoneyValue amount={d.nativeAmount} currency={d.nativeCurrency} className="text-[10px] text-foreground-secondary" />)
+                    </span>
+                  )}
                 </span>
               </Link>
             ))

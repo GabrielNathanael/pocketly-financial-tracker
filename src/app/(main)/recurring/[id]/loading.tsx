@@ -10,17 +10,17 @@ export default function RecurringDetailLoading() {
     >
       {/* Header: back button (left) + title + icon-only history button (right) */}
       <div className="flex items-center gap-3">
-        <Skeleton className="h-9 w-9 p-0 flex items-center justify-center shrink-0 rounded-xl border border-border" />
+        <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
         <div className="min-w-0">
           <Skeleton className="h-6 w-48 rounded-md" />
         </div>
-        <Skeleton className="h-9 w-9 p-0 flex items-center justify-center shrink-0 ml-auto rounded-xl border border-border" />
+        <Skeleton className="h-9 w-9 shrink-0 ml-auto rounded-xl" />
       </div>
 
       {/* Hero card: icon + name/status badge, amount + frequency */}
       <div className="p-4 sm:p-5 rounded-2xl glass-strong flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
-          <Skeleton className="w-12 h-12 rounded-xl border border-border flex items-center justify-center shrink-0 shadow-xs" />
+          <Skeleton className="w-12 h-12 rounded-xl shrink-0" />
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <Skeleton className="h-5 w-40 rounded-md" />
@@ -36,7 +36,9 @@ export default function RecurringDetailLoading() {
           </div>
         </div>
         <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-center shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-border">
-          <Skeleton className="h-6 sm:h-8 w-32 rounded-md" />
+          <div className="flex flex-col sm:items-end">
+            <Skeleton className="h-6 sm:h-8 w-32 rounded-md" />
+          </div>
           <Skeleton className="h-2.5 w-16 rounded-md" />
         </div>
       </div>

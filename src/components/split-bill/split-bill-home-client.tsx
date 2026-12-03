@@ -4,11 +4,11 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Camera, ChevronRight, History, PenLine } from "lucide-react";
- 
+
 import { cn } from "@/lib/utils/cn";
-import { formatCurrency } from "@/lib/utils/currency";
+import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
- 
+
 import type { SplitBill } from "@/types/split-bill";
 
 const MANUAL_DRAFT_ATTEMPT_KEY = "split-bill:manual-draft-attempt-key";
@@ -31,7 +31,11 @@ function formatRecentDate(iso: string, language: "id" | "en"): string {
  * Halaman awal Split Bill: langsung pilih cara mulai (Scan / Manual),
  * riwayat dipindah ke halaman terpisah (/split-bill/history).
  */
-export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
+export function SplitBillHomeClient({
+  bills,
+}: {
+  bills: SplitBill[];
+}) {
   const { t, language } = useLanguage();
   const router = useRouter();
   const [isStartingManual, setIsStartingManual] = useState(false);
@@ -141,34 +145,40 @@ export function SplitBillHomeClient({ bills }: { bills: SplitBill[] }) {
               <Link
                 key={b.id}
                 href={`/split-bill/${b.id}`}
-                className="glass flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 hover:outline-1 hover:outline-foreground-muted transition-colors"
+                className="glass flex items-start justify-between gap-3 rounded-xl px-3.5 py-2.5 hover:outline-1 hover:outline-foreground-muted transition-colors"
               >
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-foreground truncate">
                     {b.title || t.splitBill.title}
                   </span>
                   <span className="block text-[11px] text-foreground-secondary mt-0.5 truncate">
-                    {formatRecentDate(b.updated_at, language)} ·{" "}
-                    {formatCurrency(Number(b.grand_total_amount) || 0, b.currency)}
+                    {formatRecentDate(b.updated_at, language)}
                   </span>
                 </span>
-                <span className="flex items-center gap-1.5 shrink-0">
-                  {b.split_mode === "equal" && (
-                    <span className="glass-soft text-[10px] font-bold rounded-full px-2 py-0.5 text-foreground-secondary">
-                      {t.splitBill.equalSplit}
-                    </span>
-                  )}
-                  <span
-                    className={cn(
-                      "text-[10px] px-2 py-0.5 rounded-full font-semibold",
-                      b.status === "balanced"
-                        ? "bg-success-muted text-success"
-                        : "glass-soft text-foreground-secondary",
+                <span className="flex flex-col items-end gap-1 shrink-0 max-w-[55%] sm:max-w-none">
+                  <MoneyValue
+                    amount={Number(b.grand_total_amount) || 0}
+                    currency={b.currency}
+                    className="text-xs sm:text-sm font-semibold text-foreground text-right whitespace-nowrap max-w-full overflow-hidden text-ellipsis block"
+                  />
+                  <span className="flex items-center gap-1.5 justify-end flex-wrap">
+                    {b.split_mode === "equal" && (
+                      <span className="glass-soft text-[10px] font-bold rounded-full px-2 py-0.5 text-foreground-secondary">
+                        {t.splitBill.equalSplit}
+                      </span>
                     )}
-                  >
-                    {b.status === "balanced" ? t.splitBill.balanced : t.splitBill.draft}
+                    <span
+                      className={cn(
+                        "text-[10px] px-2 py-0.5 rounded-full font-semibold border",
+                        b.status === "balanced"
+                          ? "bg-success-muted text-success border-success/20"
+                          : "glass-soft text-foreground-secondary border-transparent",
+                      )}
+                    >
+                      {b.status === "balanced" ? t.splitBill.balanced : t.splitBill.draft}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-border-strong/30" />
                   </span>
-                  <ChevronRight className="w-4 h-4 text-border-strong/30" />
                 </span>
               </Link>
             ))}

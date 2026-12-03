@@ -8,6 +8,20 @@ import { processOneRecurringPeriod } from '@/lib/recurring/process-due-recurring
 import { getTodayDateStringInTimeZone } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
 import { fetchActiveTagRules } from '@/lib/tags/tag-rules'
+import { roundMoney } from '@/lib/utils/currency'
+import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
+
+function isCurrencyFkError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false
+  return error.code === '23503' && /currency/i.test(error.message || '')
+}
+
+function friendlyDbError(error: { code?: string; message?: string } | null | undefined, fallback = 'Database error'): string {
+  if (isCurrencyFkError(error)) {
+    return 'Unsupported or unavailable currency code. Please select a valid ISO currency.'
+  }
+  return error?.message || fallback
+}
 
 /**
  * Fetch all recurring transactions for the current user with joined account and category data
@@ -48,14 +62,48 @@ export async function createRecurringTransaction(input: RecurringTransactionInpu
     return { error: validated.error.issues[0]?.message || 'Invalid input' }
   }
 
+  const { data: account, error: accountErr } = await supabase
+    .from('accounts')
+    .select('id, currency')
+    .eq('id', validated.data.accountId)
+    .eq('user_id', user.id)
+    .single()
+  if (accountErr || !account) {
+    return { error: 'Akun tidak ditemukan' }
+  }
+
+  let accountCurrency: string = DEFAULT_CURRENCY
+  if (account.currency) {
+    const normalizedAccountCurrency = normalizeCurrencyCodeStrict(account.currency)
+    if (!normalizedAccountCurrency) {
+      return { error: 'Akun memiliki currency yang tidak valid/tidak didukung.' }
+    }
+    accountCurrency = normalizedAccountCurrency
+  }
+  let ruleCurrency: string = accountCurrency
+  if (validated.data.currency) {
+    const normalizedRuleCurrency = normalizeCurrencyCodeStrict(validated.data.currency)
+    if (!normalizedRuleCurrency) {
+      return { error: 'Unsupported or invalid currency code.' }
+    }
+    ruleCurrency = normalizedRuleCurrency
+  }
+  if (ruleCurrency !== accountCurrency) {
+    return { error: `Currency recurring harus sama dengan currency akun (${accountCurrency}).` }
+  }
+  const amount = roundMoney(validated.data.amount, accountCurrency)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: 'Amount must be greater than 0' }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase.from('recurring_transactions') as any)
     .insert({
       user_id: user.id,
       name: validated.data.name,
       type: validated.data.type,
-      amount: validated.data.amount,
-      currency: validated.data.currency,
+      amount,
+      currency: accountCurrency,
       account_id: validated.data.accountId,
       category_id: validated.data.categoryId || null,
       frequency: validated.data.frequency,
@@ -72,7 +120,7 @@ export async function createRecurringTransaction(input: RecurringTransactionInpu
 
   if (error) {
     console.error('Error creating recurring transaction:', error)
-    return { error: error.message }
+    return { error: friendlyDbError(error, error.message) }
   }
 
   revalidatePath('/recurring')
@@ -88,11 +136,57 @@ export async function updateRecurringTransaction(id: string, input: Partial<Recu
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: existing, error: existingErr } = await (supabase.from('recurring_transactions') as any)
+    .select('id, account_id, currency, amount')
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .single()
+  if (existingErr || !existing) {
+    return { error: 'Recurring schedule not found' }
+  }
+
+  const targetAccountId = input.accountId ?? (existing.account_id as string)
+  const { data: account, error: accountErr } = await supabase
+    .from('accounts')
+    .select('id, currency')
+    .eq('id', targetAccountId)
+    .eq('user_id', user.id)
+    .single()
+  if (accountErr || !account) {
+    return { error: 'Akun tidak ditemukan' }
+  }
+
+  let accountCurrency: string = DEFAULT_CURRENCY
+  if (account.currency) {
+    const normalizedAccountCurrency = normalizeCurrencyCodeStrict(account.currency)
+    if (!normalizedAccountCurrency) {
+      return { error: 'Akun memiliki currency yang tidak valid/tidak didukung.' }
+    }
+    accountCurrency = normalizedAccountCurrency
+  }
+  const requestedCurrency = input.currency ?? existing.currency ?? accountCurrency
+  let ruleCurrency: string = accountCurrency
+  if (requestedCurrency) {
+    const normalizedRuleCurrency = normalizeCurrencyCodeStrict(requestedCurrency)
+    if (!normalizedRuleCurrency) {
+      return { error: 'Unsupported or invalid currency code.' }
+    }
+    ruleCurrency = normalizedRuleCurrency
+  }
+  if (ruleCurrency !== accountCurrency) {
+    return { error: `Currency recurring harus sama dengan currency akun (${accountCurrency}).` }
+  }
+
   const updateData: Record<string, unknown> = {}
   if (input.name !== undefined) updateData.name = input.name
   if (input.type !== undefined) updateData.type = input.type
-  if (input.amount !== undefined) updateData.amount = input.amount
-  if (input.currency !== undefined) updateData.currency = input.currency
+  if (input.amount !== undefined) {
+    const amount = roundMoney(input.amount, accountCurrency)
+    if (!Number.isFinite(amount) || amount <= 0) return { error: 'Amount must be greater than 0' }
+    updateData.amount = amount
+  }
+  if (input.currency !== undefined || input.accountId !== undefined) updateData.currency = accountCurrency
   if (input.accountId !== undefined) updateData.account_id = input.accountId
   if (input.categoryId !== undefined) updateData.category_id = input.categoryId || null
   if (input.frequency !== undefined) updateData.frequency = input.frequency
@@ -115,7 +209,7 @@ export async function updateRecurringTransaction(id: string, input: Partial<Recu
 
   if (error) {
     console.error('Error updating recurring transaction:', error)
-    return { error: error.message }
+    return { error: friendlyDbError(error, error.message) }
   }
 
   revalidatePath('/recurring')
@@ -213,6 +307,9 @@ export async function processRecurringPayment(id: string, executionDate?: string
     }
     if (result.reason === 'no_account') {
       return { error: 'Linked source account not found' }
+    }
+    if (result.reason === 'currency_mismatch') {
+      return { error: result.error || 'Currency recurring tidak cocok dengan currency akun.' }
     }
     if (result.reason === 'insufficient_balance') {
       return { error: 'Saldo tidak mencukupi untuk membayar jadwal ini.' }

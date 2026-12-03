@@ -37,6 +37,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { PrivacyToggle } from "@/components/layout/privacy-toggle";
 import { useDraftState, clearDraftOnClose } from "@/lib/storage/form-draft";
+import type { ForexRatesMap } from "@/lib/utils/currency";
 
 interface BottomNavProps {
   accounts?: Account[];
@@ -45,6 +46,7 @@ interface BottomNavProps {
   debts?: Debt[];
   mostUsedCategoryByAccount?: Record<string, string>;
   allTags?: string[];
+  rates?: ForexRatesMap | null;
 }
 
 export function BottomNav({
@@ -54,6 +56,7 @@ export function BottomNav({
   debts = [],
   mostUsedCategoryByAccount = {},
   allTags = [],
+  rates = null,
 }: BottomNavProps) {
   const pathname = usePathname();
   const { t } = useLanguage();
@@ -465,7 +468,7 @@ export function BottomNav({
           <form action={logout}>
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-2 py-1.5 rounded-lg bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 transition-colors border border-destructive/30 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-1.5 rounded-lg bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 transition-colors border border-destructive/20 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>{t.nav.signOut}</span>
@@ -539,7 +542,7 @@ export function BottomNav({
             <form action={logout}>
               <button
                 type="submit"
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 transition-colors border border-destructive/30 cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 transition-colors border border-destructive/20 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 {t.nav.signOut}
@@ -558,6 +561,7 @@ export function BottomNav({
         transactions={transactions}
         debts={debts}
         allTags={allTags}
+        rates={rates}
       />
 
       {/* 5. Quick Add Bottom Sheet */}

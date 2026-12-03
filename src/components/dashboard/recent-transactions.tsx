@@ -7,12 +7,15 @@ import { TransactionCard } from '@/components/transactions/transaction-card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ArrowRight } from 'lucide-react'
+import type { ForexRatesMap } from '@/lib/utils/currency'
 
 interface RecentTransactionsProps {
   transactions: EnrichedTransaction[]
+  rates?: ForexRatesMap | null
+  displayCurrency?: string
 }
 
-export function RecentTransactions({ transactions }: RecentTransactionsProps) {
+export function RecentTransactions({ transactions, rates, displayCurrency }: RecentTransactionsProps) {
   const { t } = useLanguage()
 
   return (
@@ -39,7 +42,7 @@ export function RecentTransactions({ transactions }: RecentTransactionsProps) {
       ) : (
         <div className="flex flex-col gap-1.5">
           {transactions.map((tx) => (
-            <TransactionCard key={tx.id} transaction={tx} />
+            <TransactionCard key={tx.id} transaction={tx} rates={rates} displayCurrency={displayCurrency} />
           ))}
         </div>
       )}

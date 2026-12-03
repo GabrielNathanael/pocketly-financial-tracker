@@ -1,11 +1,10 @@
-// @ts-nocheck
 "use server";
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { normalizeISODate } from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
-import { EnrichedEtfHolding, EnrichedEtfTrade } from "@/types/database";
+import { EnrichedEtfHolding, EnrichedEtfTrade, type CurrencyCode } from "@/types/database";
 import { roundEtfQuantity } from "@/lib/utils/etf";
 
 const cleanTicker = (v: string) => v.trim().toUpperCase();
@@ -46,10 +45,7 @@ async function getEtfFeeCategory(supabase: any, userId: string) {
 }
 
 /**
- * Insert the broker-fee expense for an ETF trade.
- * Tries the `etf_trade_id` link first (migration 018). If the column has
- * not been applied yet, it falls back to a plain insert so the trade never
- * fails for this cosmetic linkage.
+ * Insert the broker-fee expense with its source trade link.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function insertEtfFee(supabase: any, args: {
@@ -75,15 +71,7 @@ async function insertEtfFee(supabase: any, args: {
   const { error } = await supabase
     .from("transactions")
     .insert({ ...base, etf_trade_id: args.tradeId });
-  if (!error) return { error: null as null | unknown };
-  const msg = String((error as { message?: string })?.message ?? "");
-  if (/etf_trade_id|column/i.test(msg)) {
-    const { error: fallbackError } = await supabase
-      .from("transactions")
-      .insert(base);
-    return { error: fallbackError ?? null };
-  }
-  return { error };
+  return { error: error ?? null };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -92,11 +80,7 @@ async function deleteEtfFee(supabase: any, tradeId: string) {
     .from("transactions")
     .delete()
     .eq("etf_trade_id", tradeId);
-  // Column may not exist yet (pre-018). Orphan fee rows are harmless
-  // in that state, so intentionally swallow this specific error.
-  if (error && /etf_trade_id|column/i.test(String(error.message ?? ""))) {
-    return;
-  }
+  return { error: error ?? null };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -278,9 +262,11 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
     realizedPnl = gross - fee - buyCost;
   }
 
-  const cashEffect = input.type === "buy" ? gross + fee : gross - fee;
-  const nextBalance =
-    input.type === "buy" ? balance - cashEffect : balance + cashEffect;
+  // Manual account balance adjustment handles gross cash movement only.
+  // Broker fee is recorded as an expense transaction below; the DB trigger
+  // on transactions handles its balance effect. Including fee here too would
+  // double-count it.
+  const nextBalance = input.type === "buy" ? balance - gross : balance + gross;
   const { error: be } = await supabase
     .from("accounts")
     .update({ current_balance: nextBalance })
@@ -478,31 +464,36 @@ export async function updateEtfTrade(input: {
   const gross = qty * price;
   if (!(gross > 0)) return { error: "Nominal transaksi ETF tidak valid" };
 
-  const { data: trade } = (await supabase
+  const { data: trade, error: tradeFetchError } = await supabase
     .from("etf_trades")
-    .select("*, account:accounts(*)")
+    .select("*")
     .eq("id", input.id)
     .eq("user_id", user.id)
-    .single()) as { data: any; error: any };
+    .single();
+  if (tradeFetchError) return { error: tradeFetchError.message };
   if (!trade) return { error: "Transaksi ETF tidak ditemukan" };
 
-  const account = trade.account as unknown as {
-    id: string;
-    name: string;
-    currency: string;
-    current_balance: number;
-  } | null;
+  const { data: account, error: accountError } = await supabase
+    .from("accounts")
+    .select("id, name, currency, current_balance")
+    .eq("id", trade.account_id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (accountError) return { error: accountError.message };
   if (!account) return { error: "Akun broker tidak ditemukan" };
 
+  const { data: linkedFee, error: linkedFeeError } = await supabase
+    .from("transactions")
+    .select("id, amount")
+    .eq("etf_trade_id", input.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (linkedFeeError) return { error: linkedFeeError.message };
+
   const oldGross = Number(trade.gross_amount) || 0;
-  const oldFee = Number(trade.fee_amount) || 0;
+  const oldFee = Number(linkedFee?.amount) || 0;
   const oldQty = Number(trade.quantity) || 0;
   const oldBuyCost = Number(trade.buy_cost) || 0;
-
-  const oldCashEffect =
-    trade.type === "buy" ? oldGross + oldFee : oldGross - oldFee;
-  const newCashEffect = trade.type === "buy" ? gross + fee : gross - fee;
-  const delta = newCashEffect - oldCashEffect;
 
   if (trade.type === "sell" && fee > gross + EPS) {
     return { error: "Biaya jual tidak boleh melebihi hasil penjualan bruto" };
@@ -534,20 +525,24 @@ export async function updateEtfTrade(input: {
     realizedPnl = gross - fee - newBuyCost;
   }
 
+  // Manual balance adjustment handles gross cash movement only. The linked
+  // fee transaction's trigger applies any fee difference to the balance.
+  const grossDelta = gross - oldGross;
   const balance = Number(account.current_balance) || 0;
-  const nextBalance =
-    trade.type === "buy" ? balance - delta : balance + delta;
-  if (trade.type === "buy" && nextBalance < -EPS) {
+  const projectedBalance =
+    trade.type === "buy"
+      ? balance - grossDelta + oldFee - fee
+      : balance + grossDelta + oldFee - fee;
+  if (projectedBalance < -EPS) {
     return {
-      error: `Saldo ${account.name} tidak cukup untuk perubahan ini.`,
-    };
-  }
-  if (trade.type === "sell" && nextBalance < -EPS) {
-    return {
-      error: `Saldo ${account.name} tidak cukup untuk membatalkan/mengubah penjualan ini.`,
+      error:
+        trade.type === "buy"
+          ? `Saldo ${account.name} tidak cukup untuk perubahan ini.`
+          : `Saldo ${account.name} tidak cukup untuk membatalkan/mengubah penjualan ini.`,
     };
   }
 
+  const nextBalance = trade.type === "buy" ? balance - grossDelta : balance + grossDelta;
   const { error: balanceError } = await supabase
     .from("accounts")
     .update({ current_balance: nextBalance })
@@ -575,27 +570,83 @@ export async function updateEtfTrade(input: {
     .eq("id", input.id)
     .eq("user_id", user.id);
   if (updErr) {
-    await supabase
+    const { error: rollbackError } = await supabase
       .from("accounts")
       .update({ current_balance: balance })
       .eq("id", account.id);
-    return { error: updErr.message };
+    return {
+      error: rollbackError
+        ? `${updErr.message}; saldo akun juga gagal dipulihkan: ${rollbackError.message}`
+        : updErr.message,
+    };
   }
 
-  // Rebuild fee expense so the ledger never shows a stale amount.
-  await deleteEtfFee(supabase, input.id);
-  if (fee > EPS && newBuyCost !== undefined) {
-    const cat = await getEtfFeeCategory(supabase, user.id);
-    await insertEtfFee(supabase, {
-      userId: user.id,
-      accountId: account.id,
-      categoryId: cat.id,
-      fee,
-      currency: account.currency || "IDR",
-      tradeId: input.id,
-      description: `Biaya trading ETF ${trade.ticker} (${account.name})`,
-      tradeDate,
-    });
+  let feeError: string | null = null;
+  if (linkedFee && fee > EPS) {
+    const { error } = await supabase
+      .from("transactions")
+      .update({
+        amount: fee,
+        currency: account.currency || "IDR",
+        transaction_date: tradeDate,
+      })
+      .eq("id", linkedFee.id)
+      .eq("user_id", user.id);
+    feeError = error?.message || null;
+  } else if (linkedFee) {
+    const { error } = await supabase
+      .from("transactions")
+      .delete()
+      .eq("id", linkedFee.id)
+      .eq("user_id", user.id);
+    feeError = error?.message || null;
+  } else if (fee > EPS) {
+    try {
+      const cat = await getEtfFeeCategory(supabase, user.id);
+      const { error } = await insertEtfFee(supabase, {
+        userId: user.id,
+        accountId: account.id,
+        categoryId: cat.id,
+        fee,
+        currency: account.currency || "IDR",
+        tradeId: input.id,
+        description: `Biaya trading ETF ${trade.ticker} (${account.name})`,
+        tradeDate,
+      });
+      feeError = error ? String((error as { message?: string }).message ?? error) : null;
+    } catch (error) {
+      feeError = error instanceof Error ? error.message : "Gagal menyiapkan biaya ETF";
+    }
+  }
+
+  if (feeError) {
+    const { error: tradeRollbackError } = await supabase
+      .from("etf_trades")
+      .update({
+        currency: trade.currency,
+        quantity: trade.quantity,
+        price_per_unit: trade.price_per_unit,
+        gross_amount: trade.gross_amount,
+        fee_amount: trade.fee_amount,
+        buy_cost: trade.buy_cost,
+        realized_pnl: trade.realized_pnl,
+        notes: trade.notes,
+        trade_date: trade.trade_date,
+      })
+      .eq("id", input.id)
+      .eq("user_id", user.id);
+    const { error: balanceRollbackError } = await supabase
+      .from("accounts")
+      .update({ current_balance: balance })
+      .eq("id", account.id)
+      .eq("user_id", user.id);
+    const rollbackError =
+      tradeRollbackError?.message || balanceRollbackError?.message;
+    return {
+      error: rollbackError
+        ? `Gagal memperbarui biaya ETF (${feeError}); rollback juga gagal (${rollbackError}).`
+        : `Gagal memperbarui biaya ETF: ${feeError}`,
+    };
   }
 
   try {
@@ -614,26 +665,44 @@ export async function deleteEtfTrade(id: string) {
   } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
 
-  const { data: trade } = (await supabase
+  const { data: trade, error: tradeFetchError } = await supabase
     .from("etf_trades")
-    .select("*, account:accounts(*)")
+    .select("*")
     .eq("id", id)
     .eq("user_id", user.id)
-    .single()) as { data: any; error: any };
+    .single();
+  if (tradeFetchError) return { error: tradeFetchError.message };
   if (!trade) return { error: "Transaksi ETF tidak ditemukan" };
 
-  const account = trade.account as unknown as {
-    id: string;
-    current_balance: number;
-  } | null;
+  const { data: account, error: accountError } = await supabase
+    .from("accounts")
+    .select("id, current_balance")
+    .eq("id", trade.account_id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (accountError) return { error: accountError.message };
+
+  const { data: linkedFee, error: linkedFeeError } = await supabase
+    .from("transactions")
+    .select("*")
+    .eq("etf_trade_id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (linkedFeeError) return { error: linkedFeeError.message };
+
   const gross = Number(trade.gross_amount) || 0;
-  const fee = Number(trade.fee_amount) || 0;
+  const fee = Number(linkedFee?.amount) || 0;
 
   if (account) {
     const bal = Number(account.current_balance) || 0;
-    const next =
-      trade.type === "buy" ? bal + gross + fee : bal - (gross - fee);
-    if (next < -EPS) return { error: "Saldo tidak cukup untuk membatalkan transaksi ini" };
+    // Manual reversal handles gross only. Fee expense tx is deleted below and
+    // its DB trigger reverses the fee balance effect. Including fee here too
+    // would double-count it.
+    const projected =
+      trade.type === "buy" ? bal + gross + fee : bal - gross + fee;
+    if (projected < -EPS)
+      return { error: "Saldo tidak cukup untuk membatalkan transaksi ini" };
+    const next = trade.type === "buy" ? bal + gross : bal - gross;
     const { error: be } = await supabase
       .from("accounts")
       .update({ current_balance: next })
@@ -642,15 +711,65 @@ export async function deleteEtfTrade(id: string) {
     if (be) return { error: be.message };
   }
 
-  // Fee link has ON DELETE CASCADE (018), but delete explicitly too so
-  // pre-018 rows edited/deleted here do not orphan (best effort).
-  await deleteEtfFee(supabase, id);
+  if (!account) return { error: "Akun broker tidak ditemukan" };
+
+  // Delete the expense explicitly so its balance trigger reverses the fee.
+  // Deleting the fee expense tx also triggers balance reversal for the fee.
+  const { error: feeDeleteError } = await deleteEtfFee(supabase, id);
+  if (feeDeleteError) {
+    let restoreBalanceError: string | null = null;
+    if (account) {
+      const { error } = await supabase
+        .from("accounts")
+        .update({ current_balance: Number(account.current_balance) || 0 })
+        .eq("id", account.id)
+        .eq("user_id", user.id);
+      restoreBalanceError = error?.message || null;
+    }
+    return {
+      error: restoreBalanceError
+        ? `${feeDeleteError.message}; saldo akun gagal dipulihkan: ${restoreBalanceError}`
+        : feeDeleteError.message,
+    };
+  }
+
   const { error: de } = await supabase
     .from("etf_trades")
     .delete()
     .eq("id", id)
     .eq("user_id", user.id);
-  if (de) return { error: de.message };
+  if (de) {
+    let restoreFeeError: string | null = null;
+    if (linkedFee) {
+      const { error } = await supabase.from("transactions").insert({
+        user_id: linkedFee.user_id,
+        account_id: linkedFee.account_id,
+        category_id: linkedFee.category_id,
+        type: linkedFee.type,
+        amount: linkedFee.amount,
+        currency: linkedFee.currency,
+        description: linkedFee.description,
+        transaction_date: linkedFee.transaction_date,
+        etf_trade_id: id,
+      });
+      restoreFeeError = error?.message || null;
+    }
+    let restoreBalanceError: string | null = null;
+    if (account) {
+      const { error } = await supabase
+        .from("accounts")
+        .update({ current_balance: Number(account.current_balance) || 0 })
+        .eq("id", account.id)
+        .eq("user_id", user.id);
+      restoreBalanceError = error?.message || null;
+    }
+    const rollbackError = restoreFeeError || restoreBalanceError;
+    return {
+      error: rollbackError
+        ? `${de.message}; rollback juga gagal (${rollbackError}).`
+        : de.message,
+    };
+  }
 
   try {
     await syncEtfHolding(supabase, user.id, trade.account_id, cleanTicker(trade.ticker));

@@ -194,7 +194,7 @@ export function BottomSheet({
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
         >
-          <div className="w-12 h-1.5 bg-border-strong/30 dark:bg-border-inverse rounded-full active:scale-95 transition-transform" />
+          <div className="w-12 h-1.5 bg-foreground-muted/30 rounded-full active:scale-95 transition-transform" />
         </div>
 
         {/* Header - Also draggable on touch */}

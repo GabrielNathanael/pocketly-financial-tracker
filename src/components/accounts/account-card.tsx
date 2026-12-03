@@ -4,19 +4,21 @@ import React from "react";
 import Link from "next/link";
 import { Account } from "@/types/database";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
-import { formatCurrency } from "@/lib/utils/currency";
-import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { type ForexRatesMap } from "@/lib/utils/currency";
+import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { MoneyWithConversion } from "@/components/ui/money-display";
 import { ChevronRight, BadgeCheck } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
 interface AccountCardProps {
   account: Account;
+  rates?: ForexRatesMap | number;
 }
 
-export function AccountCard({ account }: AccountCardProps) {
+export function AccountCard({ account, rates }: AccountCardProps) {
   const { t } = useLanguage();
-  const isPrivate = usePrivacyMode();
+  const displayCurrency = usePreferredCurrency();
   const isDefault = account.is_default;
 
   return (
@@ -51,21 +53,25 @@ export function AccountCard({ account }: AccountCardProps) {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0 ml-3">
-        <span
-          className={cn(
-            "text-xs sm:text-sm font-mono font-bold tracking-tight tnum",
-            Number(account.current_balance) < 0
-              ? "text-destructive"
-              : "text-foreground",
-          )}
-        >
-          {maskCurrency(
-            formatCurrency(account.current_balance, account.currency),
-            isPrivate,
-          )}
-        </span>
-        <ChevronRight className="w-4 h-4 text-foreground-secondary group-hover:text-foreground transition-colors" />
+      <div className="flex items-center gap-2 min-w-0 ml-3">
+        <div className="flex flex-col items-end min-w-0">
+          <MoneyWithConversion
+            amount={account.current_balance}
+            currency={account.currency}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            truncate
+            amountClassName={cn(
+              "text-xs sm:text-sm font-mono font-bold tracking-tight tnum",
+              Number(account.current_balance) < 0
+                ? "text-destructive"
+                : "text-foreground",
+            )}
+            approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
+            className="items-end"
+          />
+        </div>
+        <ChevronRight className="w-4 h-4 text-foreground-secondary group-hover:text-foreground transition-colors shrink-0" />
       </div>
     </Link>
   );

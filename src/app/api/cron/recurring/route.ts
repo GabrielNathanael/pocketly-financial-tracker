@@ -6,17 +6,37 @@ import {
   type RecurringSupabaseClient,
 } from "@/lib/recurring/process-due-recurring";
 import { getTodayDateStringInTimeZone } from "@/lib/utils/date";
+import { getUserTimeZoneFromSettings } from "@/lib/utils/timezone-server";
 import { fetchActiveTagRules } from "@/lib/tags/tag-rules";
 import type { TagRule } from "@/types/database";
 
-// Cron runs in the background without a user session. Personal app:
-// all users are in Asia/Jakarta by default (cookie timezone is not
-// available to a service-role job).
-const CRON_TIME_ZONE = "Asia/Jakarta";
 const MAX_CATCH_UP_PER_RULE = 36;
+const DEFAULT_CRON_TIME_ZONE = "UTC";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+function addDaysToDateString(dateStr: string, days: number): string {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + days));
+  return next.toISOString().slice(0, 10);
+}
+
+async function resolveUserTimeZoneCached(
+  supabase: ReturnType<typeof createAdminSupabaseClient>,
+  userId: string,
+  cache: Map<string, string>,
+): Promise<string> {
+  const cached = cache.get(userId);
+  if (cached) return cached;
+  const tz =
+    (await getUserTimeZoneFromSettings(
+      supabase as unknown as Parameters<typeof getUserTimeZoneFromSettings>[0],
+      userId,
+    )) || DEFAULT_CRON_TIME_ZONE;
+  cache.set(userId, tz);
+  return tz;
+}
 
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -44,14 +64,16 @@ export async function GET(req: NextRequest) {
   }
   const admin = supabase as unknown as RecurringSupabaseClient;
 
-  const todayStr = getTodayDateStringInTimeZone(CRON_TIME_ZONE);
+  // Query generously across timezone boundaries, then filter precisely per user.
+  const todayUtc = getTodayDateStringInTimeZone("UTC");
+  const queryUpperBound = addDaysToDateString(todayUtc, 2);
 
   const { data: dueRules, error: dueErr } = await supabase
     .from("recurring_transactions")
     .select("*")
     .eq("is_active", true)
     .eq("auto_process", true)
-    .lte("next_due_date", todayStr)
+    .lte("next_due_date", queryUpperBound)
     .order("next_due_date", { ascending: true })
     .limit(500);
 
@@ -61,24 +83,39 @@ export async function GET(req: NextRequest) {
   }
 
   let processed = 0;
+  let checked = 0;
   const skipped: Array<{ id: string; name: string; reason: string }> = [];
   const failed: Array<{ id: string; name: string; error: string }> = [];
   const rulesByUser = new Map<string, TagRule[]>();
+  const tzByUser = new Map<string, string>();
 
   for (const initialRule of dueRules || []) {
     let rule = initialRule as DueRecurringRule;
+    const userTimeZone = await resolveUserTimeZoneCached(
+      supabase,
+      rule.user_id,
+      tzByUser,
+    );
+    const todayForUser = getTodayDateStringInTimeZone(userTimeZone);
+
+    if (String(rule.next_due_date).substring(0, 10) > todayForUser) {
+      continue;
+    }
+
+    checked++;
     let userTagRules = rulesByUser.get(rule.user_id);
     if (!userTagRules) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       userTagRules = await fetchActiveTagRules(supabase as any, rule.user_id);
       rulesByUser.set(rule.user_id, userTagRules);
     }
+
     let iterations = 0;
     // Catch-up: a rule missed for several periods inserts one transaction
     // per missed due date, each dated on its own due date.
     while (
       rule &&
-      String(rule.next_due_date).substring(0, 10) <= todayStr &&
+      String(rule.next_due_date).substring(0, 10) <= todayForUser &&
       (!rule.end_date ||
         String(rule.next_due_date).substring(0, 10) <=
           String(rule.end_date).substring(0, 10)) &&
@@ -88,7 +125,7 @@ export async function GET(req: NextRequest) {
       const result = await processOneRecurringPeriod(
         admin,
         rule,
-        CRON_TIME_ZONE,
+        userTimeZone,
         undefined,
         userTagRules,
       );
@@ -116,10 +153,12 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     ok: true,
-    today: todayStr,
-    checked: (dueRules || []).length,
+    today: todayUtc,
+    todayUtc,
+    checked,
     processed,
     skipped,
     failed,
+    timeZones: Object.fromEntries(tzByUser.entries()),
   });
 }

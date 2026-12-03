@@ -14,11 +14,13 @@ import {
   Category,
   EnrichedRecurringTransaction,
 } from '@/types/database'
-import { formatCurrency } from '@/lib/utils/currency'
+import { type ForexRatesMap } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
+import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
+import { FxAsOfNote, MoneyWithConversion } from '@/components/ui/money-display'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { RecurringFormModal } from '@/components/recurring/recurring-form-modal'
@@ -41,15 +43,20 @@ interface RecurringDetailViewProps {
   recurring: EnrichedRecurringTransaction
   accounts: Account[]
   categories: Category[]
+  rates?: ForexRatesMap
+  ratesAsOf?: string | null
 }
 
 export function RecurringDetailView({
   recurring,
   accounts,
   categories,
+  rates,
+  ratesAsOf,
 }: RecurringDetailViewProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
+  const displayCurrency = usePreferredCurrency()
   const [busy, setBusy] = useState<'pay' | 'toggle' | 'delete' | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -138,10 +145,10 @@ export function RecurringDetailView({
               </span>
               <span
                 className={cn(
-                  'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1',
+                  'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1 border',
                   isPaused
-                    ? 'bg-warning-muted text-warning'
-                    : 'bg-success-muted text-success',
+                    ? 'bg-warning-muted text-warning border-warning/20'
+                    : 'bg-success-muted text-success border-success/20',
                 )}
               >
                 {isPaused ? (
@@ -159,20 +166,29 @@ export function RecurringDetailView({
         </div>
 
         <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-center shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-border">
-          <span
-            className={cn(
-              'text-lg sm:text-2xl font-black font-mono tracking-tight',
-              isExpense ? 'text-destructive' : 'text-success',
-            )}
-          >
-            {isExpense ? '-' : '+'}
-            {formatCurrency(amount, recurring.currency)}
-          </span>
+          <div className="flex flex-col sm:items-end">
+            <MoneyWithConversion
+              amount={isExpense ? -amount : amount}
+              currency={recurring.currency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              showSign={!isExpense}
+              amountClassName={cn(
+                'text-lg sm:text-2xl font-black font-mono tracking-tight',
+                isExpense ? 'text-destructive' : 'text-success',
+              )}
+              approxClassName="text-[10px] font-mono tnum text-foreground-secondary"
+              className="sm:items-end"
+            />
+          </div>
           <span className="text-[10px] font-mono uppercase tracking-wider text-foreground-secondary">
             / {freqLabel.toLowerCase()}
           </span>
         </div>
       </div>
+      {ratesAsOf && !!rates && recurring.currency?.toUpperCase() !== displayCurrency?.toUpperCase() && (
+        <FxAsOfNote asOf={ratesAsOf} className="-mt-2" />
+      )}
 
       {/* Schedule */}
       <div className="flex flex-col gap-2.5">
@@ -200,13 +216,19 @@ export function RecurringDetailView({
           </div>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between gap-3">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.annualProjection}
           </span>
-          <span className="text-xs sm:text-sm font-bold font-mono text-foreground">
-            {formatCurrency(annualTotal, recurring.currency)}
-          </span>
+          <MoneyWithConversion
+            amount={annualTotal}
+            currency={recurring.currency}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            amountClassName="text-xs sm:text-sm font-bold font-mono text-foreground"
+            approxClassName="text-[10px] font-mono tnum text-foreground-secondary"
+            className="items-end"
+          />
         </div>
 
         <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">

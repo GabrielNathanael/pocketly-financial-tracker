@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -11,26 +12,23 @@ import { PrivacyScreenCard } from "@/components/settings/privacy-screen-card";
 import { logout } from "@/actions/auth";
 import {
   fetchAndSaveForexRates,
-  getLatestForexRates,
+  getLatestForexRatesWithMeta,
 } from "@/actions/exchange-rate";
+import { updateUserSettings } from "@/actions/user-settings";
+import type { ForexRatesMeta } from "@/actions/exchange-rate";
 import {
-  formatCurrency,
-  ForexRatesMap,
-  DEFAULT_FALLBACK_RATES,
-  getCrossRate,
+  formatSmartForexPair,
+  getRequiredForexCurrencies,
+  type ForexRatesMap,
 } from "@/lib/utils/currency";
 import {
   setPreferredCurrency,
+  syncPreferredCurrencyFromServer,
   usePreferredCurrency,
 } from "@/lib/storage/preferred-currency";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-import { CURRENCY_LIST, CurrencyCode } from "@/lib/constants/currencies";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { getCurrencyConfig, getCurrencyOptions, normalizeCurrencyCode, CurrencyCode } from "@/lib/constants/currencies";
+import { DEFAULT_TIME_ZONE, isValidTimeZone, TIMEZONE_COOKIE_NAME } from "@/lib/utils/date";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   RefreshCw,
@@ -42,31 +40,130 @@ import {
   History,
   Coins,
   Loader2,
+  Clock,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
 
 interface SettingsViewProps {
   userEmail: string;
+  initialTimezone?: string;
+  initialPreferredCurrency?: string;
+  initialFxMeta?: ForexRatesMeta;
+  activeCurrencies?: string[];
 }
 
-export function SettingsView({ userEmail }: SettingsViewProps) {
+function getTimeZoneOptions(): string[] {
+  try {
+    const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+    const supported = intl.supportedValuesOf?.("timeZone");
+    if (Array.isArray(supported) && supported.length > 0) return supported;
+  } catch {
+    // Fallback below
+  }
+  return [
+    "UTC",
+    "Asia/Jakarta",
+    "Asia/Makassar",
+    "Asia/Jayapura",
+    "Asia/Singapore",
+    "Asia/Kuala_Lumpur",
+    "Asia/Bangkok",
+    "Asia/Tokyo",
+    "Australia/Sydney",
+    "Europe/London",
+    "America/New_York",
+    "America/Los_Angeles",
+  ];
+}
+
+export function SettingsView({
+  userEmail,
+  initialTimezone,
+  initialPreferredCurrency,
+  initialFxMeta,
+  activeCurrencies = [],
+}: SettingsViewProps) {
   const { language, setLanguage, t } = useLanguage();
+  const router = useRouter();
   const [forexRates, setForexRates] = useState<ForexRatesMap>(
-    DEFAULT_FALLBACK_RATES,
+    initialFxMeta?.rates || { USD: 1 },
   );
+  const [fxMeta, setFxMeta] = useState<ForexRatesMeta | null>(initialFxMeta ?? null);
   const displayCurrency = usePreferredCurrency();
+  const hasFxRequirement =
+    getRequiredForexCurrencies(activeCurrencies, displayCurrency).length > 0;
+  const currencyOptions = getCurrencyOptions([displayCurrency]);
+  const [timezone, setTimezone] = useState(
+    initialTimezone && isValidTimeZone(initialTimezone) ? initialTimezone : DEFAULT_TIME_ZONE,
+  );
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<number | null>(null);
   const [isResettingDemo, setIsResettingDemo] = useState(false);
 
-  useEffect(() => {
-    getLatestForexRates().then(setForexRates);
-  }, []);
+  const timeZoneOptions = useMemo(() => {
+    const opts = getTimeZoneOptions();
+    if (timezone && !opts.includes(timezone)) return [timezone, ...opts];
+    return opts;
+  }, [timezone]);
 
-  const handleSelectDisplayCurrency = (code: CurrencyCode) => {
+  useEffect(() => {
+    if (initialPreferredCurrency) {
+      syncPreferredCurrencyFromServer(initialPreferredCurrency);
+    }
+  }, [initialPreferredCurrency]);
+
+  useEffect(() => {
+    if (!initialTimezone || !isValidTimeZone(initialTimezone)) return;
+    try {
+      const match = document.cookie.split("; ").find((c) => c.startsWith(`${TIMEZONE_COOKIE_NAME}=`));
+      const current = match ? decodeURIComponent(match.slice(TIMEZONE_COOKIE_NAME.length + 1)) : null;
+      if (current !== initialTimezone) {
+        document.cookie = `${TIMEZONE_COOKIE_NAME}=${encodeURIComponent(initialTimezone)}; path=/; max-age=31536000; SameSite=Lax`;
+      }
+    } catch {}
+  }, [initialTimezone]);
+
+  useEffect(() => {
+    if (initialFxMeta?.rates) return;
+    getLatestForexRatesWithMeta()
+      .then((meta) => {
+        setForexRates(meta.rates);
+        setFxMeta(meta);
+      })
+      .catch(() => {});
+  }, [initialFxMeta]);
+
+  const handleSelectDisplayCurrency = async (code: CurrencyCode) => {
     setPreferredCurrency(code);
+    try {
+      const res = await updateUserSettings({ preferredDisplayCurrency: code });
+      if (!res.success) {
+        toast.error(res.error || t.settings.ratesFailed);
+      }
+    } catch {
+      // keep local preference as fast source
+    }
+  };
+
+  const handleTimezoneChange = async (nextTz: string) => {
+    const normalized = isValidTimeZone(nextTz) ? nextTz : DEFAULT_TIME_ZONE;
+    setTimezone(normalized);
+    try {
+      localStorage.setItem("pocketly_tz_manual", "1");
+      document.cookie = `${TIMEZONE_COOKIE_NAME}=${encodeURIComponent(normalized)}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch {}
+    try {
+      const res = await updateUserSettings({ timezone: normalized });
+      if (!res.success) {
+        toast.error(res.error || t.settings.ratesFailed);
+      } else {
+        router.refresh();
+      }
+    } catch {
+      // ignore
+    }
   };
 
   const handleSyncRate = async () => {
@@ -80,6 +177,10 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
     try {
       const newRates = await fetchAndSaveForexRates();
       setForexRates(newRates);
+      const meta = await getLatestForexRatesWithMeta(
+        getRequiredForexCurrencies(activeCurrencies, displayCurrency),
+      ).catch(() => null);
+      if (meta) setFxMeta(meta);
       setLastSyncTime(Date.now());
       setSyncSuccess(true);
       toast.success(t.settings.ratesUpdated);
@@ -91,7 +192,27 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
     }
   };
 
-  const sgdToIdr = getCrossRate("SGD", "IDR", forexRates);
+  const activeSet = useMemo(() => new Set(activeCurrencies.map((c) => normalizeCurrencyCode(c))), [activeCurrencies]);
+
+  const rateEntries = useMemo(() => {
+    const entries = Object.entries(forexRates || {})
+      .map(([code, rate]) => ({ code: normalizeCurrencyCode(code), rate: Number(rate) }))
+      .filter((entry) => entry.code && entry.code !== "USD" && Number.isFinite(entry.rate) && entry.rate > 0);
+
+    const seen = new Set<string>();
+    const deduped = entries.filter((entry) => {
+      if (seen.has(entry.code)) return false;
+      seen.add(entry.code);
+      return true;
+    });
+
+    const activeOnly = deduped.filter((entry) => activeSet.has(entry.code) && entry.code !== displayCurrency);
+
+    activeOnly.sort((a, b) => a.code.localeCompare(b.code));
+
+    return activeOnly;
+  }, [forexRates, displayCurrency, activeSet]);
+
   const displayEmail =
     userEmail || t.settings.authenticatedUser || "Pengguna";
 
@@ -158,28 +279,43 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
             </div>
 
             <div className="w-full sm:w-52 shrink-0">
-              <Select
+              <SearchableSelect
                 value={displayCurrency}
                 onValueChange={(val) =>
                   handleSelectDisplayCurrency(val as CurrencyCode)
                 }
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CURRENCY_LIST.map((curr) => (
-                    <SelectItem key={curr.code} value={curr.code}>
-                      <span className="flex items-center gap-1.5">
-                        <span className="font-bold">{curr.code}</span>
-                        <span className="text-[11px] text-foreground-secondary font-normal truncate">
-                          ({curr.name})
-                        </span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={currencyOptions.map((c) => ({ value: c.code, label: c.label }))}
+                placeholder={t.settings.primaryCurrencyTitle}
+                searchPlaceholder={t.settings.primaryCurrencyTitle}
+              />
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t.settings.timezoneTitle}
+                </h3>
+                <p className="text-xs text-foreground-secondary">
+                  {t.settings.timezoneDesc}
+                </p>
+              </div>
+            </div>
+            <div className="w-full sm:w-64 shrink-0">
+              <SearchableSelect
+                value={timezone}
+                onValueChange={(v) => void handleTimezoneChange(v)}
+                options={timeZoneOptions.map((tz) => ({ value: tz, label: tz }))}
+                placeholder={t.settings.timezonePlaceholder}
+                searchPlaceholder={language === "en" ? "Search timezone..." : "Cari timezone..."}
+                emptyText={language === "en" ? "Timezone not found" : "Timezone tidak ditemukan"}
+                showSearch
+                minSearchItems={1}
+              />
             </div>
           </div>
 
@@ -192,13 +328,27 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
                 <p className="text-xs text-foreground-secondary mt-0.5">
                   {t.settings.forexMatrixDesc}
                 </p>
+                <div className="mt-2 text-[11px] text-foreground-secondary space-y-0.5">
+                  <p>
+                    {t.settings.asOf}:{" "}
+                    <span className="font-medium text-foreground">
+                      {fxMeta?.asOf ? new Date(fxMeta.asOf).toLocaleString(language === "id" ? "id-ID" : "en-US") : t.settings.neverSynced}
+                    </span>
+                  </p>
+                  <p>
+                    {t.settings.rateSource}:{" "}
+                    <span className="font-medium text-foreground">
+                      {fxMeta?.source || "—"}
+                    </span>
+                  </p>
+                </div>
               </div>
 
               <Button
                 size="sm"
                 variant="outline"
                 onClick={handleSyncRate}
-                disabled={isSyncing}
+                disabled={isSyncing || !hasFxRequirement}
                 className="gap-1.5 shrink-0 whitespace-nowrap self-start sm:self-auto"
               >
                 {isSyncing ? (
@@ -220,32 +370,53 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
               </Button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-xs">
-              <div className="p-3 rounded-xl bg-surface-subtle/50 border border-border/60 flex flex-col">
-                <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-foreground-secondary">
-                  USD / IDR
-                </span>
-                <span className="font-bold text-foreground mt-1">
-                  1 USD = {formatCurrency(forexRates.IDR || 16200, "IDR")}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-foreground-secondary">
+                <span className="font-mono text-[10px]">
+                  {rateEntries.length} {language === "en" ? "currencies" : "mata uang"}
                 </span>
               </div>
 
-              <div className="p-3 rounded-xl bg-surface-subtle/50 border border-border/60 flex flex-col">
-                <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-foreground-secondary">
-                  USD / SGD
-                </span>
-                <span className="font-bold text-foreground mt-1">
-                  1 USD = {formatCurrency(forexRates.SGD || 1.34, "SGD")}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-surface-subtle/50 border border-border/60 flex flex-col">
-                <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-foreground-secondary">
-                  SGD / IDR (Cross)
-                </span>
-                <span className="font-bold text-success mt-1">
-                  1 SGD = {formatCurrency(sgdToIdr, "IDR")}
-                </span>
+              <div className="flex flex-col gap-2">
+                {rateEntries.length === 0 ? (
+                  <div className="p-3 rounded-xl bg-surface-subtle/50 border border-border/60 text-xs text-foreground-secondary">
+                    {language === "en" ? "No exchange rates available." : "Belum ada kurs yang tersedia."}
+                  </div>
+                ) : (
+                  rateEntries.slice(0, 3).map(({ code }) => {
+                    const config = getCurrencyConfig(code);
+                    const pairText = formatSmartForexPair(displayCurrency, code, forexRates);
+                    return (
+                      <div
+                        key={code}
+                        className="p-3 rounded-xl border border-border/60 bg-surface-subtle/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary shrink-0">
+                              {code}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-foreground-secondary truncate">
+                            {config.name}
+                          </p>
+                        </div>
+                        <div className="font-mono text-xs sm:text-sm font-semibold text-foreground whitespace-nowrap">
+                          {pairText}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                {rateEntries.length > 3 && (
+                  <Link
+                    href="/settings/exchange-rates"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-border/60 bg-surface-subtle/40 hover:bg-surface-subtle/70 text-xs font-semibold text-foreground transition-colors"
+                  >
+                    {language === "en" ? `View all ${rateEntries.length} rates` : `Lihat semua ${rateEntries.length} kurs`}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -385,7 +556,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
               {t.settings.sectionAccount}
             </h2>
           </div>
-          <div className="p-4 sm:p-5 rounded-xl bg-warning-muted border border-warning/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="p-4 sm:p-5 rounded-xl bg-warning-muted text-warning border border-warning/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2">
                 <RefreshCw className="w-4 h-4 text-warning" />
@@ -426,7 +597,7 @@ export function SettingsView({ userEmail }: SettingsViewProps) {
                   setIsResettingDemo(false);
                 }
               }}
-              className="border-warning/40 text-warning hover:bg-warning-muted shrink-0 font-bold"
+              className="border-warning/30 text-warning hover:bg-warning-muted shrink-0 font-bold"
             >
               {isResettingDemo ? (
                 <>
