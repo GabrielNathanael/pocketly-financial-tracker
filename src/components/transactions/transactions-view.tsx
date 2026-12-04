@@ -7,7 +7,7 @@ import { TransactionsHeader } from './transactions-header'
 import { TransactionFilters } from './transaction-filters'
 import { TransactionList } from './transaction-list'
 import { TransactionSkeletonList } from './transaction-skeleton'
-import { Hash, Trash2, FolderInput, Tag, Calculator } from 'lucide-react'
+import { Hash, Trash2, FolderInput, Tag, Calculator, Filter } from 'lucide-react'
 import { type ForexRatesMap } from '@/lib/utils/currency'
 import { MoneyValue } from '@/components/ui/money-display'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -76,6 +76,21 @@ export function TransactionsView({
   const currencyEntries = Object.entries(totalsByCurrency).sort(([a], [b]) =>
     a.localeCompare(b),
   )
+  const activeTagFilters =
+    activeTag && activeTag !== 'all' ? [`#${activeTag}`] : activeTags.map((tag) => `#${tag}`)
+  const activeCategoryNames = activeCategories.map(
+    (id) => categories.find((category) => category.id === id)?.name ?? id,
+  )
+  const hasTagFilters = activeTagFilters.length > 0
+  const hasCategoryFilters = activeCategoryNames.length > 0
+  const filterSummaryTitle =
+    hasTagFilters && hasCategoryFilters
+      ? t.common.filter
+      : hasCategoryFilters
+        ? t.tags.multiCategoryFilter
+        : activeTag && activeTag !== 'all'
+          ? t.transactions.tagLabel
+          : t.tags.multiFilter
   const hasMultiCurrency = currencyEntries.length > 1
   const selectedCategory = categories.find((c) => c.id === bulkCategoryId)
   const compatibleCount = selectedCategory
@@ -156,34 +171,58 @@ export function TransactionsView({
       />
 
       {/* Active filter summary pill */}
-      {(activeTag && activeTag !== 'all') || activeTags.length > 0 || activeCategories.length > 0 ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl p-3.5 gloss-strong shadow-xs">
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="shrink-0 rounded-lg glass-soft p-1.5">
-              <Hash className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <span className="block text-[10px] font-bold uppercase tracking-wider opacity-70">
-                {t.tags.multiFilter}
-              </span>
-              <span className="block truncate text-sm font-bold">
-                {activeTag && activeTag !== 'all'
-                  ? `#${activeTag}`
-                  : activeTags.length > 0
-                    ? activeTags.map((tag) => `#${tag}`).join(' / ')
-                    : activeCategories
-                        .map((id) => categories.find((category) => category.id === id)?.name ?? id)
-                        .join(' / ')}
-              </span>
+      {hasTagFilters || hasCategoryFilters ? (
+        <div className="flex items-start gap-2 rounded-xl px-2.5 py-2 gloss-strong">
+          <div className="mt-0.5 shrink-0 rounded-md p-1 glass-soft">
+            {hasTagFilters && !hasCategoryFilters ? (
+              <Hash className="h-3.5 w-3.5" />
+            ) : (
+              <Filter className="h-3.5 w-3.5 text-primary" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="block text-[10px] font-semibold leading-4 text-foreground-secondary">
+              {filterSummaryTitle}
+            </span>
+            <div className="mt-1 flex flex-col gap-1">
+              {hasCategoryFilters && (
+                <div className="flex flex-wrap gap-1">
+                  {hasTagFilters && (
+                    <span className="self-center text-[10px] text-foreground-secondary">
+                      {t.common.category}:
+                    </span>
+                  )}
+                  {activeCategoryNames.map((name, index) => (
+                    <span
+                      key={`${activeCategories[index]}-${name}`}
+                      className="max-w-full break-words rounded-md px-1.5 py-0.5 text-[11px] leading-4 glass-soft [overflow-wrap:anywhere]"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {hasTagFilters && (
+                <div className="flex flex-wrap gap-1">
+                  {hasCategoryFilters && (
+                    <span className="self-center text-[10px] text-foreground-secondary">
+                      {t.transactions.tagLabel}:
+                    </span>
+                  )}
+                  {activeTagFilters.map((tag, index) => (
+                    <span
+                      key={`${tag}-${index}`}
+                      className="max-w-full break-words rounded-md px-1.5 py-0.5 text-[11px] leading-4 glass-soft [overflow-wrap:anywhere]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
-          <div className="shrink-0 text-right">
-            <span className="block text-[10px] font-bold uppercase tracking-wider opacity-70">
-              {t.tags.analyticsTransactions}
-            </span>
-            <span className="text-sm font-mono font-bold">
-              {transactions.length} {t.tags.analyticsTransactions}
-            </span>
+          <div className="shrink-0 pt-0.5 text-right text-[11px] font-semibold leading-4 text-foreground-secondary">
+            {transactions.length} {t.tags.analyticsTransactions}
           </div>
         </div>
       ) : null}

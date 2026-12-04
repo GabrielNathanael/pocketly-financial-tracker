@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { Account, Category, TransactionType } from "@/types/database";
 import { useLanguage } from "@/lib/i18n/language-context";
@@ -29,6 +29,15 @@ interface TransactionFiltersProps {
   onToggleBulkMode?: () => void;
 }
 
+interface AdvancedFilterDraft {
+  accountId: string;
+  categoryId: string;
+  categories: string[];
+  tags: string[];
+  startDate: string;
+  endDate: string;
+}
+
 export function TransactionFilters({
   accounts,
   categories,
@@ -47,6 +56,14 @@ export function TransactionFilters({
   const [isOpen, setIsOpen] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [internalIsPending, startTransition] = useTransition();
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    },
+    [],
+  );
 
   // Cuma satu dropdown filter yang boleh terbuka dalam satu waktu.
   const dropdownProps = (key: string) => ({
@@ -73,19 +90,45 @@ export function TransactionFilters({
   const currentEndDate = searchParams.get("endDate") || "";
   const currentSort = searchParams.get("sort") || "date_desc";
 
+  const appliedAdvancedFilters: AdvancedFilterDraft = {
+    accountId: currentAccountId,
+    categoryId: currentCategoryId,
+    categories: currentCategories,
+    tags: currentTags,
+    startDate: currentStartDate,
+    endDate: currentEndDate,
+  };
+  const appliedAdvancedKey = JSON.stringify(appliedAdvancedFilters);
+  const [draftState, setDraftState] = useState<{
+    key: string;
+    filters: AdvancedFilterDraft;
+  }>(() => ({ key: appliedAdvancedKey, filters: appliedAdvancedFilters }));
+  const draftFilters =
+    draftState.key === appliedAdvancedKey || isPending
+      ? draftState.filters
+      : appliedAdvancedFilters;
+  const hasUnappliedFilters =
+    JSON.stringify(draftFilters) !== appliedAdvancedKey;
+  const updateDraftFilters = (updates: Partial<AdvancedFilterDraft>) => {
+    setDraftState({
+      key: appliedAdvancedKey,
+      filters: { ...draftFilters, ...updates },
+    });
+  };
+
   const expenseCategories = categories.filter((c) => c.type === "expense");
   const incomeCategories = categories.filter((c) => c.type === "income");
 
   const currentExpenseCategoryVal = expenseCategories.some(
-    (c) => c.id === currentCategoryId,
+    (c) => c.id === draftFilters.categoryId,
   )
-    ? currentCategoryId
+    ? draftFilters.categoryId
     : "all";
 
   const currentIncomeCategoryVal = incomeCategories.some(
-    (c) => c.id === currentCategoryId,
+    (c) => c.id === draftFilters.categoryId,
   )
-    ? currentCategoryId
+    ? draftFilters.categoryId
     : "all";
 
   const updateFilters = (updates: Record<string, string | null>) => {
@@ -107,18 +150,68 @@ export function TransactionFilters({
   };
 
   const handleTypeChange = (newType: "all" | "expense" | "income") => {
+    const updates: Record<string, string | null> = { type: newType };
+    let nextAppliedFilters = appliedAdvancedFilters;
+    let nextDraftFilters = draftFilters;
+
     if (currentCategories.length > 0) {
-      updateFilters({ type: newType, categories: null });
-      return;
+      updates.categories = null;
+      nextAppliedFilters = { ...nextAppliedFilters, categories: [] };
+      nextDraftFilters = { ...nextDraftFilters, categories: [] };
     }
-    if (newType !== "all" && currentCategoryId !== "all") {
-      const selectedCat = categories.find((c) => c.id === currentCategoryId);
-      if (selectedCat && selectedCat.type !== newType) {
-        updateFilters({ type: newType, categoryId: null });
-        return;
+    if (currentCategories.length === 0) {
+      if (newType !== "all" && currentCategoryId !== "all") {
+        const appliedCategory = categories.find((c) => c.id === currentCategoryId);
+        if (appliedCategory && appliedCategory.type !== newType) {
+          updates.categoryId = null;
+          nextAppliedFilters = { ...nextAppliedFilters, categoryId: "all" };
+        }
+      }
+      if (newType !== "all" && nextDraftFilters.categoryId !== "all") {
+        const draftCategory = categories.find(
+          (category) => category.id === nextDraftFilters.categoryId,
+        );
+        if (draftCategory && draftCategory.type !== newType) {
+          nextDraftFilters = { ...nextDraftFilters, categoryId: "all" };
+        }
       }
     }
-    updateFilters({ type: newType });
+
+    setDraftState({
+      key: JSON.stringify(nextAppliedFilters),
+      filters: nextDraftFilters,
+    });
+    updateFilters(updates);
+  };
+
+  const handleApplyAdvancedFilters = () => {
+    const selectedCategory = categories.find(
+      (category) => category.id === draftFilters.categoryId,
+    );
+    const type =
+      selectedCategory &&
+      currentType !== "all" &&
+      selectedCategory.type !== currentType
+        ? "all"
+        : currentType;
+
+    const updates = {
+      accountId: draftFilters.accountId,
+      categoryId: draftFilters.categoryId,
+      categories: draftFilters.categories.join(","),
+      tag: null,
+      tags: draftFilters.tags.join(","),
+      tagMode: null,
+      startDate: draftFilters.startDate,
+      endDate: draftFilters.endDate,
+      type,
+    };
+    setDraftState({
+      key: JSON.stringify(draftFilters),
+      filters: draftFilters,
+    });
+    updateFilters(updates);
+    setIsOpen(false);
   };
 
   const hasAdvancedFilters =
@@ -128,9 +221,23 @@ export function TransactionFilters({
     currentTag !== "all" ||
     currentTags.length > 0 ||
     currentStartDate !== "" ||
-    currentEndDate !== "";
+    currentEndDate !== "" ||
+    hasUnappliedFilters;
 
   const handleReset = () => {
+    const emptyFilters: AdvancedFilterDraft = {
+      accountId: "all",
+      categoryId: "all",
+      categories: [],
+      tags: [],
+      startDate: "",
+      endDate: "",
+    };
+    setDraftState({
+      key: JSON.stringify(emptyFilters),
+      filters: emptyFilters,
+    });
+    setIsOpen(false);
     if (onReset) {
       onReset();
       return;
@@ -156,10 +263,10 @@ export function TransactionFilters({
             defaultValue={currentSearch}
             onChange={(e) => {
               const val = e.target.value;
-              const timer = setTimeout(() => {
+              if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+              searchDebounceRef.current = setTimeout(() => {
                 updateFilters({ search: val });
               }, 300);
-              return () => clearTimeout(timer);
             }}
             className={cn(
               "glass-soft w-full pl-8.5 pr-3 py-1.5 sm:py-2 text-xs rounded-lg text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-primary transition-all",
@@ -179,7 +286,14 @@ export function TransactionFilters({
           )}
           title={t.common.filter}
         >
-          <Filter className="w-4 h-4" />
+          <Filter
+            className={cn(
+              "w-4 h-4",
+              hasAdvancedFilters || isOpen
+                ? "!text-primary !fill-primary"
+                : "text-foreground-secondary",
+            )}
+          />
         </button>
       </div>
 
@@ -287,8 +401,8 @@ export function TransactionFilters({
             </label>
             <SearchableSelect
               {...dropdownProps("account")}
-              value={currentAccountId}
-              onValueChange={(val) => updateFilters({ accountId: val })}
+              value={draftFilters.accountId}
+              onValueChange={(val) => updateDraftFilters({ accountId: val })}
               options={[
                 { value: "all", label: t.common.all },
                 ...accounts.map((a) => ({
@@ -314,10 +428,7 @@ export function TransactionFilters({
               {...dropdownProps("expenseCategory")}
               value={currentExpenseCategoryVal}
               onValueChange={(val) =>
-                updateFilters({
-                  categoryId: val === "all" ? null : val,
-                  type: currentType === "income" ? "all" : currentType,
-                })
+                updateDraftFilters({ categoryId: val })
               }
               options={[
                 { value: "all", label: t.transactions.allExpenseCategories },
@@ -344,10 +455,7 @@ export function TransactionFilters({
               {...dropdownProps("incomeCategory")}
               value={currentIncomeCategoryVal}
               onValueChange={(val) =>
-                updateFilters({
-                  categoryId: val === "all" ? null : val,
-                  type: currentType === "expense" ? "all" : currentType,
-                })
+                updateDraftFilters({ categoryId: val })
               }
               options={[
                 { value: "all", label: t.transactions.allIncomeCategories },
@@ -370,15 +478,14 @@ export function TransactionFilters({
               {t.tags.multiCategory}
             </label>
             <TagMultiSelect
-              {...dropdownProps("multiCategory")}
-              tags={currentCategories}
+              tags={draftFilters.categories}
               mode="any"
               options={categories.map((category) => ({
                 value: category.id,
                 label: formatCategoryName(category.name, language),
               }))}
               onChange={(nextCategories) =>
-                updateFilters({ categories: nextCategories.join(",") })
+                updateDraftFilters({ categories: nextCategories })
               }
               label={t.tags.bulkSelectCategory}
               anyLabel={t.tags.multiModeAny}
@@ -394,17 +501,12 @@ export function TransactionFilters({
               {t.transactions.tagLabel}
             </label>
             <TagMultiSelect
-              {...dropdownProps("multiTag")}
-              tags={currentTags}
+              tags={draftFilters.tags}
               mode="any"
               options={availableTags.map((tag) => ({ value: tag, label: tag }))}
               prefix="#"
               onChange={(nextTags) =>
-                updateFilters({
-                  tag: null,
-                  tags: nextTags.join(","),
-                  tagMode: null,
-                })
+                updateDraftFilters({ tags: nextTags })
               }
               label={t.tags.manageSearch}
               anyLabel={t.tags.multiModeAny}
@@ -420,17 +522,17 @@ export function TransactionFilters({
               {t.transactions.dateRange}
             </label>
             <DateRangePicker
-              startDate={currentStartDate}
-              endDate={currentEndDate}
+              startDate={draftFilters.startDate}
+              endDate={draftFilters.endDate}
               onChange={(start, end) =>
-                updateFilters({ startDate: start, endDate: end })
+                updateDraftFilters({ startDate: start, endDate: end })
               }
               placeholder={t.transactions.dateRange}
             />
           </div>
 
-          {hasAdvancedFilters && (
-            <div className="sm:col-span-2 lg:col-span-3 flex justify-end pt-1">
+          <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-between gap-2 pt-1">
+            {hasAdvancedFilters ? (
               <button
                 type="button"
                 onClick={handleReset}
@@ -439,8 +541,19 @@ export function TransactionFilters({
                 <X className="w-3.5 h-3.5" />
                 <span>{t.common.resetFilter}</span>
               </button>
-            </div>
-          )}
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              onClick={handleApplyAdvancedFilters}
+              disabled={!hasUnappliedFilters || isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {t.common.apply}
+            </button>
+          </div>
         </div>
       )}
     </div>

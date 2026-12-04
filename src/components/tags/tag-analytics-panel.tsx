@@ -468,19 +468,24 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-foreground">{t.tags.analyticsByMonth}</h3>
               {monthCurrencies.length > 3 && (
-                <select
+                <SearchableSelect
                   value={monthCurrencyFilter}
-                  onChange={(e) => setMonthCurrencyFilter(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-2 py-1.5 text-[11px] font-semibold text-foreground outline-none"
-                  aria-label={t.tags.analyticsCurrency}
-                >
-                  <option value="all">{language === "id" ? "Semua mata uang" : "All currencies"}</option>
-                  {monthCurrencies.map((currency) => (
-                    <option key={currency} value={currency}>
-                      {currency}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setMonthCurrencyFilter}
+                  options={[
+                    {
+                      value: "all",
+                      label: language === "id" ? "Semua mata uang" : "All currencies",
+                    },
+                    ...monthCurrencies.map((currency) => ({
+                      value: currency,
+                      label: currency,
+                    })),
+                  ]}
+                  placeholder={t.tags.analyticsCurrency}
+                  searchPlaceholder={t.tags.analyticsSearchCurrencies}
+                  emptyText={t.tags.analyticsNoCurrenciesFound}
+                  className="w-full sm:w-40"
+                />
               )}
             </div>
 

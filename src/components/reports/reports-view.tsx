@@ -1992,21 +1992,27 @@ export function ReportsView({
 
           {/* Active Tag Pill Indicator */}
           {selectedTags.length > 0 && (
-            <div className="flex items-center gap-2 pt-0.5">
-              <span className="text-[11px] text-foreground-secondary font-medium">
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="shrink-0 text-[10px] font-medium text-foreground-secondary">
                 {t.reports.filteredByTag}
               </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary text-primary-foreground text-xs font-bold font-mono">
-                {selectedTags.map((tag) => `#${tag}`).join(" / ")}
-                <button
-                  type="button"
-                  onClick={() => setSelectedTags([])}
-                  className="hover:opacity-75 cursor-pointer ml-0.5"
-                  title={t.reports.clearTagFilter}
+              {selectedTags.map((tag) => (
+                <span
+                  key={tag}
+                  className="max-w-full break-words rounded-md px-1.5 py-0.5 text-[10px] leading-4 glass-soft [overflow-wrap:anywhere]"
                 >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
+                  #{tag}
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSelectedTags([])}
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-foreground-secondary transition-colors hover:text-foreground hover:glass-soft"
+                title={t.reports.clearTagFilter}
+                aria-label={t.reports.clearTagFilter}
+              >
+                <X className="w-3 h-3" />
+              </button>
             </div>
           )}
 
