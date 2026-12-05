@@ -472,6 +472,38 @@ body {
   animation: modal-panel-out 180ms ease-in both;
 }
 
+.investment-tab-indicator {
+  width: calc((100% - 1rem) / 3);
+}
+
+@keyframes mobile-sheet-slide-down {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100vh);
+  }
+}
+
+.mobile-sheet-panel-enter {
+  animation: modal-panel-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mobile-sheet-panel-exit {
+  animation: modal-panel-out 180ms ease-in both;
+}
+
+@media (max-width: 639px) {
+  .mobile-sheet-panel-enter {
+    animation: bottom-sheet-slide-up 300ms cubic-bezier(0.22, 1, 0.36, 1)
+      both;
+  }
+
+  .mobile-sheet-panel-exit {
+    animation: mobile-sheet-slide-down 180ms ease-in both;
+  }
+}
+
 @keyframes mobile-more-panel-in {
   from {
     opacity: 0;

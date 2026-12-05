@@ -14,6 +14,7 @@ interface ModalProps {
   children: React.ReactNode
   className?: string
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl'
+  mobileSheet?: boolean
 }
 
 export function Modal({
@@ -24,6 +25,7 @@ export function Modal({
   children,
   className,
   maxWidth = 'md',
+  mobileSheet = false,
 }: ModalProps) {
   const [isMounted, setIsMounted] = React.useState(isOpen)
   const [isClosing, setIsClosing] = React.useState(false)
@@ -113,6 +115,7 @@ export function Modal({
       aria-hidden={!isOpen}
       className={cn(
         'fixed inset-0 z-50 flex items-center justify-center p-4',
+        mobileSheet && 'max-sm:items-end max-sm:p-0',
         !isOpen && 'pointer-events-none'
       )}
     >
@@ -129,8 +132,16 @@ export function Modal({
       <div
         className={cn(
           'relative w-full glass-strong rounded-xl z-10 overflow-hidden flex flex-col max-h-[90vh]',
-          isClosing ? 'modal-panel-exit' : 'modal-panel-enter',
+          mobileSheet
+            ? isClosing
+              ? 'mobile-sheet-panel-exit'
+              : 'mobile-sheet-panel-enter'
+            : isClosing
+              ? 'modal-panel-exit'
+              : 'modal-panel-enter',
           maxWidths[maxWidth],
+          mobileSheet &&
+            'max-sm:max-w-none max-sm:max-h-[85dvh] max-sm:rounded-b-none max-sm:rounded-t-2xl',
           className
         )}
       >

@@ -1,6 +1,14 @@
 ﻿"use client";
 
-import { useCallback, useMemo, useState, useId, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useId,
+  useRef,
+  type CSSProperties,
+} from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -215,7 +223,25 @@ export function PortfolioInvestmentView({
   );
 
   const [tab, setTab] = useState<TabKey>("portfolio");
+  const tabScrollPositions = useRef<Record<TabKey, number>>({
+    portfolio: 0,
+    activity: 0,
+    reporting: 0,
+  });
+  const pendingTabScrollPosition = useRef<number | null>(null);
+  useEffect(() => {
+    const position = pendingTabScrollPosition.current;
+    if (position === null) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo(0, position);
+      pendingTabScrollPosition.current = null;
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab]);
   const [modal, setModal] = useState<"buy" | "sell" | "edit" | null>(null);
+  const [isReviewingTrade, setIsReviewingTrade] = useState(false);
   const [editTradeType, setEditTradeType] = useState<"buy" | "sell" | null>(
     null,
   );
@@ -712,6 +738,39 @@ export function PortfolioInvestmentView({
   const selectedAccount = accounts.find((account) => account.id === accountId);
   const formSettlementCurrency =
     editSettlementCurrency || selectedAccount?.currency || "IDR";
+  const activeTabIndex =
+    tab === "portfolio" ? 0 : tab === "activity" ? 1 : 2;
+  const tradePreviewGrossAmount =
+    assetKind === "stock"
+      ? Number(amount) || (modal === "sell" ? stockSellGrossAmount : 0)
+      : assetKind === "etf"
+        ? modal === "sell" && Number(amount) > 0
+          ? Number(amount)
+          : (Number(quantity) || 0) * (Number(price) || 0)
+        : modal === "buy"
+          ? Number(amount) || 0
+          : Number(amount) || cryptoSellGrossAmount;
+  const tradePreviewFeeAmount =
+    assetKind === "stock" ? 0 : Number(fee) || 0;
+  const tradePreviewCashImpact =
+    modal === "buy"
+      ? -(tradePreviewGrossAmount + tradePreviewFeeAmount)
+      : tradePreviewGrossAmount - tradePreviewFeeAmount;
+  const tradePreviewBalanceAfter =
+    selectedAccount
+      ? Number(selectedAccount.current_balance || 0) + tradePreviewCashImpact
+      : null;
+  const tradePreviewQuantityLabel =
+    assetKind === "stock"
+      ? `${Number(lots) || 0} ${isEn ? "lots" : "lot"} · ${Math.round((Number(lots) || 0) * 100)} ${i18n.stockShares}`
+      : `${quantity || "0"} ${assetKind === "etf" ? i18n.etf.title : symbol}`;
+
+  const changeTab = (nextTab: TabKey) => {
+    if (nextTab === tab) return;
+    tabScrollPositions.current[tab] = window.scrollY;
+    pendingTabScrollPosition.current = tabScrollPositions.current[nextTab];
+    setTab(nextTab);
+  };
 
   // Synchronize crypto percentage slider
   const handleCryptoBuyPercentChange = (pct: number) => {
@@ -767,6 +826,7 @@ export function PortfolioInvestmentView({
 
   const closeModal = () => {
     setModal(null);
+    setIsReviewingTrade(false);
     setEditTradeType(null);
     setEditSettlementCurrency(null);
     setSelectedId("");
@@ -791,6 +851,7 @@ export function PortfolioInvestmentView({
     holding?: EnrichedStockHolding | EnrichedCryptoHolding | EnrichedEtfHolding,
   ) => {
     setAssetKind(kind);
+    setIsReviewingTrade(false);
     setSelectedId(holding?.id || "");
     setCryptoPercent(0);
     setRequestedAmount("");
@@ -819,6 +880,7 @@ export function PortfolioInvestmentView({
     holding?: EnrichedStockHolding | EnrichedCryptoHolding | EnrichedEtfHolding,
   ) => {
     setAssetKind(kind);
+    setIsReviewingTrade(false);
     setSelectedId(holding?.id || "");
     setCryptoPercent(0);
     setRequestedAmount("");
@@ -847,6 +909,10 @@ export function PortfolioInvestmentView({
 
   const submitTransaction = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (modal !== "edit" && !isReviewingTrade) {
+      setIsReviewingTrade(true);
+      return;
+    }
     setBusy(true);
     try {
       let result: { error?: string } = {};
@@ -1307,7 +1373,18 @@ export function PortfolioInvestmentView({
       </header>
 
       {/* Segmented Control 3-Tab Bar (Fits 100% Mobile Screen with Zero Cutoff) */}
-      <div className="glass-soft grid grid-cols-3 gap-1 rounded-2xl p-1">
+      <div
+        className="glass-soft relative grid grid-cols-3 gap-1 rounded-2xl p-1"
+        role="group"
+        aria-label={i18n.title}
+      >
+        <span
+          aria-hidden="true"
+          className="investment-tab-indicator pointer-events-none absolute inset-y-1 left-1 rounded-xl glass transition-transform duration-200 ease-out"
+          style={{
+            transform: `translateX(calc(${activeTabIndex * 100}% + ${activeTabIndex * 0.25}rem))`,
+          }}
+        />
         {(
           [
             ["portfolio", isEn ? "Portfolio" : "Portofolio", Layers],
@@ -1318,11 +1395,12 @@ export function PortfolioInvestmentView({
           <button
             key={value}
             type="button"
-            onClick={() => setTab(value)}
+            onClick={() => changeTab(value)}
+            aria-pressed={tab === value}
             className={cn(
-              "flex min-h-10.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center text-xs font-bold transition-all sm:min-h-11",
+              "relative z-10 flex min-h-10.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center text-xs font-bold transition-colors sm:min-h-11",
               tab === value
-                ? "glass text-foreground"
+                ? "text-foreground"
                 : "text-foreground-secondary hover:text-foreground",
             )}
           >
@@ -1334,7 +1412,7 @@ export function PortfolioInvestmentView({
 
       {/* TAB 1: PORTFOLIO HOLDINGS */}
       {tab === "portfolio" && (
-        <section className="flex flex-col gap-3 sm:gap-4">
+        <section className="flex animate-in fade-in slide-in-from-bottom-1 duration-200 flex-col gap-3 sm:gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
             {stocks.map((holding) => {
               const shares =
@@ -1430,7 +1508,7 @@ export function PortfolioInvestmentView({
 
       {/* TAB 2: BUKU TRANSAKSI (RESTYLED TRADE BOOK) */}
       {tab === "activity" && (
-        <section className="flex flex-col gap-3">
+        <section className="flex animate-in fade-in slide-in-from-bottom-1 duration-200 flex-col gap-3">
           {/* Filter Bar (100% full width on mobile, no empty spaces) */}
           <div className="glass-soft flex flex-col gap-2 rounded-2xl p-3 sm:p-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1645,6 +1723,7 @@ export function PortfolioInvestmentView({
                             setAssetKind("crypto");
                           }
                           setSelectedId(activity.id);
+                          setIsReviewingTrade(false);
                           setEditTradeType(activity.type);
                           setModal("edit");
                         }}
@@ -1785,7 +1864,7 @@ export function PortfolioInvestmentView({
 
       {/* TAB 3: REPORTING & ANALYTICS WITH CUSTOM DATE RANGE */}
       {tab === "reporting" && (
-        <section className="flex flex-col gap-3.5 sm:gap-4">
+        <section className="flex animate-in fade-in slide-in-from-bottom-1 duration-200 flex-col gap-3.5 sm:gap-4">
           {/* Period Filter Card (Without "last_month", perfectly balanced 4-columns) */}
           <div className="glass-soft flex flex-col gap-2.5 rounded-2xl p-3 sm:p-4">
             <div className="flex items-center gap-2">
@@ -2440,27 +2519,230 @@ export function PortfolioInvestmentView({
       <Modal
         isOpen={modal !== null}
         onClose={closeModal}
+        mobileSheet={modal === "buy" || modal === "sell"}
         title={
-          modal === "edit"
-            ? assetKind === "crypto"
-              ? `${i18n.editCryptoTrade || "Edit Kripto"} · ${editTradeType === "buy" ? i18n.buy : i18n.sell}`
-              : assetKind === "etf"
-                ? `${i18n.etf.editTitle} · ${editTradeType === "buy" ? i18n.buy : i18n.sell}`
-                : `${i18n.modalEditTradeTitle} · ${editTradeType === "buy" ? i18n.buy : i18n.sell}`
-            : modal === "buy"
-              ? assetKind === "stock"
-                ? i18n.modalBuyTitle
+          isReviewingTrade && modal !== "edit"
+            ? `${i18n.reviewTradeTitle} · ${modal === "buy" ? i18n.buy : i18n.sell}`
+            : modal === "edit"
+              ? assetKind === "crypto"
+                ? `${i18n.editCryptoTrade || "Edit Kripto"} · ${editTradeType === "buy" ? i18n.buy : i18n.sell}`
                 : assetKind === "etf"
-                  ? i18n.etf.buyTitle
-                  : cryptoI18n.buyTitle
-              : assetKind === "stock"
-                ? i18n.modalSellTitle
-                : assetKind === "etf"
-                  ? i18n.etf.sellTitle
-                  : cryptoI18n.sellTitle
+                  ? `${i18n.etf.editTitle} · ${editTradeType === "buy" ? i18n.buy : i18n.sell}`
+                  : `${i18n.modalEditTradeTitle} · ${editTradeType === "buy" ? i18n.buy : i18n.sell}`
+              : modal === "buy"
+                ? assetKind === "stock"
+                  ? i18n.modalBuyTitle
+                  : assetKind === "etf"
+                    ? i18n.etf.buyTitle
+                    : cryptoI18n.buyTitle
+                : assetKind === "stock"
+                  ? i18n.modalSellTitle
+                  : assetKind === "etf"
+                    ? i18n.etf.sellTitle
+                    : cryptoI18n.sellTitle
+        }
+        description={
+          isReviewingTrade && modal !== "edit"
+            ? i18n.reviewTradeDescription
+            : undefined
         }
       >
         <form onSubmit={submitTransaction} className="flex flex-col gap-3.5">
+          {isReviewingTrade && modal !== "edit" ? (
+            <div
+              aria-live="polite"
+              className="glass-soft animate-in fade-in duration-150 rounded-2xl p-4"
+            >
+              <div className="flex items-center gap-3">
+                <span
+                  className={cn(
+                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                    modal === "buy"
+                      ? "bg-success-muted text-success"
+                      : "bg-info-muted text-info",
+                  )}
+                >
+                  {modal === "buy" ? (
+                    <ArrowDownRight className="h-5 w-5" />
+                  ) : (
+                    <ArrowUpRight className="h-5 w-5" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-black text-foreground">
+                    {assetKind === "stock"
+                      ? ticker
+                      : symbol || i18n.etf.title}
+                  </p>
+                  <p className="text-xs text-foreground-secondary">
+                    {assetKind === "stock"
+                      ? i18n.stock
+                      : assetKind === "etf"
+                        ? i18n.etf.title
+                        : i18n.cryptoAsset}
+                  </p>
+                </div>
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-xs font-bold",
+                    modal === "buy"
+                      ? "bg-success-muted text-success"
+                      : "bg-info-muted text-info",
+                  )}
+                >
+                  {modal === "buy" ? i18n.buy : i18n.sell}
+                </span>
+              </div>
+
+              <dl className="mt-4 divide-y divide-border text-xs">
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <dt className="text-foreground-secondary">
+                    {i18n.accountFallback}
+                  </dt>
+                  <dd className="text-right font-semibold text-foreground">
+                    {selectedAccount
+                      ? `${selectedAccount.name} (${selectedAccount.currency})`
+                      : "—"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <dt className="text-foreground-secondary">
+                    {i18n.quantityLabel}
+                  </dt>
+                  <dd className="text-right font-semibold text-foreground">
+                    {tradePreviewQuantityLabel}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <dt className="text-foreground-secondary">
+                    {i18n.tradeDateLabel}
+                  </dt>
+                  <dd className="font-semibold text-foreground">
+                    {format(parseISO(date), isEn ? "MMM d, yyyy" : "d MMM yyyy")}
+                  </dd>
+                </div>
+                {Number(price) > 0 && (
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-foreground-secondary">
+                      {i18n.pricePerAsset} {symbol || ticker}
+                    </dt>
+                    <dd className="font-mono font-semibold text-foreground">
+                      {maskCurrency(
+                        formatCurrency(Number(price), formSettlementCurrency),
+                        isPrivate,
+                      )}
+                    </dd>
+                  </div>
+                )}
+                {notes.trim() && (
+                  <div className="flex items-start justify-between gap-3 py-2">
+                    <dt className="shrink-0 text-foreground-secondary">
+                      {i18n.notesLabel}
+                    </dt>
+                    <dd className="break-words text-right font-semibold text-foreground">
+                      {notes.trim()}
+                    </dd>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <dt className="text-foreground-secondary">
+                    {assetKind === "stock"
+                      ? modal === "buy"
+                        ? i18n.netBuyAmountLabel
+                        : i18n.netSellAmountLabel
+                      : modal === "buy"
+                        ? i18n.grossBuyAmount
+                        : i18n.grossSaleProceeds}
+                  </dt>
+                  <dd className="font-mono font-semibold text-foreground">
+                    {maskCurrency(
+                      formatCurrency(
+                        tradePreviewGrossAmount,
+                        formSettlementCurrency,
+                      ),
+                      isPrivate,
+                    )}
+                  </dd>
+                </div>
+                {assetKind !== "stock" && (
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-foreground-secondary">
+                      {cryptoI18n.fee}
+                    </dt>
+                    <dd className="font-mono font-semibold text-foreground">
+                      {maskCurrency(
+                        formatCurrency(
+                          tradePreviewFeeAmount,
+                          formSettlementCurrency,
+                        ),
+                        isPrivate,
+                      )}
+                    </dd>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <dt className="font-bold text-foreground">
+                    {i18n.previewCashImpact}
+                  </dt>
+                  <dd className="font-mono font-black text-foreground">
+                    {maskCurrency(
+                      formatCurrency(
+                        tradePreviewCashImpact,
+                        formSettlementCurrency,
+                      ),
+                      isPrivate,
+                    )}
+                  </dd>
+                </div>
+                {selectedAccount && tradePreviewBalanceAfter !== null && (
+                  <>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <dt className="text-foreground-secondary">
+                        {i18n.accountBalanceNow}
+                      </dt>
+                      <dd className="font-mono font-semibold text-foreground">
+                        {maskCurrency(
+                          formatCurrency(
+                            Number(selectedAccount.current_balance || 0),
+                            selectedAccount.currency,
+                          ),
+                          isPrivate,
+                        )}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <dt className="font-bold text-foreground">
+                        {i18n.accountBalanceAfter}
+                      </dt>
+                      <dd className="font-mono font-black text-foreground">
+                        {maskCurrency(
+                          formatCurrency(
+                            tradePreviewBalanceAfter,
+                            selectedAccount.currency,
+                          ),
+                          isPrivate,
+                        )}
+                      </dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+
+              {assetKind === "stock" && (
+                <p className="mt-3 rounded-xl border border-warning/20 bg-warning-muted p-2.5 text-[11px] text-warning">
+                  {i18n.stampDutyMayApply}
+                </p>
+              )}
+              {modal === "sell" &&
+                assetKind !== "stock" &&
+                tradePreviewFeeAmount > tradePreviewGrossAmount && (
+                  <p className="mt-3 rounded-xl border border-destructive/20 bg-destructive-muted p-2.5 text-[11px] text-destructive">
+                    {i18n.feeExceedsProceeds}
+                  </p>
+                )}
+            </div>
+          ) : (
+            <>
           {modal !== "edit" && !selectedId && (
             <div className="glass-soft grid grid-cols-3 gap-2 rounded-xl p-1.5">
               <button
@@ -2933,14 +3215,34 @@ export function PortfolioInvestmentView({
             onChange={(event) => setNotes(event.target.value)}
             placeholder={i18n.notesPlaceholder}
           />
-
-          <Button type="submit" disabled={busy} className="min-h-11">
+            </>
+          )}
+          <div className="flex gap-2">
+            {isReviewingTrade && modal !== "edit" && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsReviewingTrade(false)}
+                disabled={busy}
+                className="min-h-11 flex-1"
+              >
+                {i18n.backToEdit}
+              </Button>
+            )}
+            <Button
+              type="submit"
+              disabled={busy}
+              className={cn("min-h-11", isReviewingTrade && "flex-1")}
+            >
             {busy
               ? i18n.saving
               : modal === "edit"
                 ? i18n.updateTradeBtn
-                : i18n.saveSuccess}
-          </Button>
+                : isReviewingTrade
+                  ? `${i18n.confirmTrade} ${modal === "buy" ? i18n.buy : i18n.sell}`
+                  : i18n.reviewTradeTitle}
+            </Button>
+          </div>
         </form>
       </Modal>
 

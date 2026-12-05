@@ -158,6 +158,19 @@ export const investments = {
       grossSaleProceeds: "Hasil jual bruto",
       grossSaleProceedsCalculated: "Hasil jual bruto (dihitung otomatis)",
       pricePerAsset: "Harga per",
+      reviewTradeTitle: "Tinjau transaksi",
+      reviewTradeDescription:
+        "Pastikan rincian dan perkiraan dampak saldo sebelum menyimpan.",
+      backToEdit: "Kembali edit",
+      confirmTrade: "Konfirmasi",
+      previewAmount: "Nominal transaksi",
+      previewCashImpact: "Perkiraan perubahan saldo",
+      accountBalanceNow: "Saldo akun saat ini",
+      accountBalanceAfter: "Perkiraan saldo setelah transaksi",
+      stampDutyMayApply:
+        "Perkiraan saldo belum memasukkan bea materai jika berlaku.",
+      feeExceedsProceeds:
+        "Biaya tidak boleh melebihi hasil penjualan bruto.",
       calculatedQuantity: "Jumlah {symbol} dihitung otomatis",
       editCryptoTrade: "Edit transaksi kripto",
       deleteInvestmentTransaction: "Hapus transaksi investasi",
@@ -368,6 +381,19 @@ export const investments = {
       grossSaleProceeds: "Gross sale proceeds",
       grossSaleProceedsCalculated: "Gross sale proceeds (calculated)",
       pricePerAsset: "Price per",
+      reviewTradeTitle: "Review trade",
+      reviewTradeDescription:
+        "Check the details and estimated balance impact before saving.",
+      backToEdit: "Back to edit",
+      confirmTrade: "Confirm",
+      previewAmount: "Trade amount",
+      previewCashImpact: "Estimated balance change",
+      accountBalanceNow: "Current account balance",
+      accountBalanceAfter: "Estimated balance after trade",
+      stampDutyMayApply:
+        "The estimate excludes stamp duty if it applies.",
+      feeExceedsProceeds:
+        "The fee cannot exceed gross sale proceeds.",
       calculatedQuantity: "{symbol} quantity is calculated automatically",
       editCryptoTrade: "Edit crypto trade",
       deleteInvestmentTransaction: "Delete investment transaction",
