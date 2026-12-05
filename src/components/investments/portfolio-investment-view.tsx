@@ -85,6 +85,7 @@ import { getLocalDateString } from "@/lib/utils/date";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
+import { ViewportAnimation } from "@/components/ui/viewport-animation";
 import {
   PieChart,
   Pie,
@@ -2076,6 +2077,8 @@ export function PortfolioInvestmentView({
               </h3>
               {allocationData.length > 0 ? (
                 <>
+                  <ViewportAnimation className="w-full">
+                    {(isInViewport) => (
                   <ResponsiveContainer width="100%" height={180}>
                     <PieChart>
                       <defs>
@@ -2094,6 +2097,7 @@ export function PortfolioInvestmentView({
                         ))}
                       </defs>
                       <Pie
+                        key={isInViewport ? "visible" : "waiting"}
                         data={allocationData}
                         cx="50%"
                         cy="50%"
@@ -2101,9 +2105,9 @@ export function PortfolioInvestmentView({
                         outerRadius={75}
                         paddingAngle={3}
                         dataKey="value"
-                        isAnimationActive={!prefersReducedMotion}
-                        animationDuration={450}
-                        animationEasing="ease-out"
+                        isAnimationActive={!prefersReducedMotion && isInViewport}
+                        animationDuration={1000}
+                        animationEasing="ease-in-out"
                       >
                         {allocationData.map((d) => (
                           <Cell key={d.key} fill={`url(#${chartUid}-alloc-${d.key})`} />
@@ -2132,6 +2136,8 @@ export function PortfolioInvestmentView({
                       />
                     </PieChart>
                   </ResponsiveContainer>
+                    )}
+                  </ViewportAnimation>
                   <div className="flex flex-col gap-1.5">
                     {allocationData.map((d) => (
                       <div
@@ -2180,6 +2186,8 @@ export function PortfolioInvestmentView({
               </div>
               <div className="mt-auto mb-2 w-full">
               {pnlBarData.length > 0 ? (
+                <ViewportAnimation className="w-full">
+                  {(isInViewport) => (
                 <ResponsiveContainer
                   width="100%"
                   height={Math.max(80, pnlBarData.length * 36 + 32)}
@@ -2246,12 +2254,13 @@ export function PortfolioInvestmentView({
                       }}
                     />
                     <Bar
+                      key={isInViewport ? "visible" : "waiting"}
                       dataKey="pnl"
                       radius={[0, 6, 6, 0]}
                       maxBarSize={22}
-                      isAnimationActive={!prefersReducedMotion}
-                      animationDuration={450}
-                      animationEasing="ease-out"
+                      isAnimationActive={!prefersReducedMotion && isInViewport}
+                      animationDuration={1000}
+                      animationEasing="ease-in-out"
                     >
                       {pnlBarData.map((d, i) => (
                         <Cell
@@ -2262,6 +2271,8 @@ export function PortfolioInvestmentView({
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
+                  )}
+                </ViewportAnimation>
               ) : (
                 <p className="text-center text-xs text-foreground-secondary py-8">
                   {isEn ? "No closed trades yet" : "Belum ada transaksi jual"}
@@ -2289,6 +2300,8 @@ export function PortfolioInvestmentView({
                 {isEn ? "Cumulative P&L Over Time" : "Tren P&L Kumulatif"}
                 <span className="ml-1 font-semibold text-foreground-secondary">({reportCurrency})</span>
               </h3>
+              <ViewportAnimation className="w-full">
+                {(isInViewport) => (
               <ResponsiveContainer width="100%" height={200}>
                 <LineChart
                   data={cumulativePnlData}
@@ -2347,18 +2360,21 @@ export function PortfolioInvestmentView({
                     }}
                   />
                   <Line
+                    key={isInViewport ? "visible" : "waiting"}
                     type="monotone"
                     dataKey="cumulative"
                     stroke={`url(#${chartUid}-pnl-line)`}
                     strokeWidth={2}
                     dot={cumulativePnlData.length <= 10}
                     activeDot={{ r: 4 }}
-                    isAnimationActive={!prefersReducedMotion}
-                    animationDuration={450}
-                    animationEasing="ease-out"
+                    isAnimationActive={!prefersReducedMotion && isInViewport}
+                    animationDuration={1000}
+                    animationEasing="ease-in-out"
                   />
                 </LineChart>
               </ResponsiveContainer>
+                )}
+              </ViewportAnimation>
             </div>
           )}
 

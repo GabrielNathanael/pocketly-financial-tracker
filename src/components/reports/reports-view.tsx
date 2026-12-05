@@ -21,9 +21,13 @@ import { Button } from "@/components/ui/button";
 import { TagMultiSelect } from "@/components/tags/tag-multi-select";
 import { cn } from "@/lib/utils/cn";
 import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
+import { ViewportAnimation } from "@/components/ui/viewport-animation";
 import {
   ResponsiveContainer,
   ComposedChart,
+  PieChart,
+  Pie,
+  Cell,
   Area,
   XAxis,
   YAxis,
@@ -939,62 +943,7 @@ export function ReportsView({
     return timelineCurrencies[0] || reportCurrency;
   }, [trendCurrency, timelineCurrencies, displayCurrency, reportCurrency]);
 
-  // Donut SVG — full donut with gap between slices (like Net Worth).
-  // Coordinates are rounded to 2 decimals so server & client render
-  // the exact same path string (avoids hydration mismatch from
-  // floating-point last-digit differences in Math.cos/sin).
-  const donutSlices = useMemo(() => {
-    const center = 120;
-    const outerR = 104;
-    const innerR = 82;
-    const GAP = 2; // degrees between slices
-    const r2 = (n: number) => Math.round(n * 100) / 100;
-    const slices: ((typeof categoryBreakdown)[number] & { pathData: string })[] =
-      [];
-
-    if (categoryBreakdown.length === 1) {
-      const cat = categoryBreakdown[0];
-      slices.push({
-        ...cat,
-        pathData: `M ${center} ${center - outerR} A ${outerR} ${outerR} 0 1 1 ${center} ${center + outerR} A ${outerR} ${outerR} 0 1 1 ${center} ${center - outerR} L ${center} ${center - innerR} A ${innerR} ${innerR} 0 1 0 ${center} ${center + innerR} A ${innerR} ${innerR} 0 1 0 ${center} ${center - innerR} Z`,
-      });
-      return slices;
-    }
-
-    let cumulative = 0;
-    for (let i = 0; i < categoryBreakdown.length; i++) {
-      const cat = categoryBreakdown[i];
-      const startPct = cumulative;
-      cumulative += cat.percentage;
-      const endPct = cumulative;
-      const startAngle = (startPct / 100) * 360 + GAP / 2;
-      const endAngle = (endPct / 100) * 360 - GAP / 2;
-
-      const startRad = ((startAngle - 90) * Math.PI) / 180;
-      const endRad = ((endAngle - 90) * Math.PI) / 180;
-
-      const x1 = r2(center + outerR * Math.cos(startRad));
-      const y1 = r2(center + outerR * Math.sin(startRad));
-      const x2 = r2(center + outerR * Math.cos(endRad));
-      const y2 = r2(center + outerR * Math.sin(endRad));
-
-      const ix1 = r2(center + innerR * Math.cos(startRad));
-      const iy1 = r2(center + innerR * Math.sin(startRad));
-      const ix2 = r2(center + innerR * Math.cos(endRad));
-      const iy2 = r2(center + innerR * Math.sin(endRad));
-
-      const largeArc = endAngle - startAngle > 180 ? 1 : 0;
-
-      const pathData = `M ${x1} ${y1} A ${outerR} ${outerR} 0 ${largeArc} 1 ${x2} ${y2} L ${ix2} ${iy2} A ${innerR} ${innerR} 0 ${largeArc} 0 ${ix1} ${iy1} Z`;
-
-      slices.push({
-        ...cat,
-        pathData,
-      });
-    }
-
-    return slices;
-  }, [categoryBreakdown]);
+  const donutData = categoryBreakdown.filter((category) => category.percentage > 0);
 
   // Export CSV
   const handleExportCSV = () => {
@@ -1732,8 +1681,10 @@ export function ReportsView({
       {chartTitle && (
         <div className="mb-1 text-[10px] font-bold font-mono text-foreground-secondary truncate">{chartTitle}</div>
       )}
-      <ResponsiveContainer width="100%" height={200}>
-        <ComposedChart data={chartData} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
+      <ViewportAnimation className="w-full">
+        {(isInViewport) => (
+          <ResponsiveContainer width="100%" height={200}>
+            <ComposedChart data={chartData} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
           <defs>
             <linearGradient id={`${chartUid}-incomeFill-${idSuffix}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--token-chart-1)" stopOpacity={0.45} />
@@ -1796,6 +1747,7 @@ export function ReportsView({
             }}
           />
           <Area
+            key={`income-${idSuffix}-${isInViewport ? "visible" : "waiting"}`}
             type="monotone"
             dataKey="income"
             name={t.quickAdd.income}
@@ -1804,11 +1756,12 @@ export function ReportsView({
             fill={`url(#${chartUid}-incomeFill-${idSuffix})`}
             dot={chartData.length <= 8}
             activeDot={{ r: 3 }}
-            isAnimationActive={!prefersReducedMotion}
-            animationDuration={450}
-            animationEasing="ease-out"
+            isAnimationActive={!prefersReducedMotion && isInViewport}
+            animationDuration={1000}
+            animationEasing="ease-in-out"
           />
           <Area
+            key={`expense-${idSuffix}-${isInViewport ? "visible" : "waiting"}`}
             type="monotone"
             dataKey="expense"
             name={t.quickAdd.expense}
@@ -1817,12 +1770,14 @@ export function ReportsView({
             fill={`url(#${chartUid}-expenseFill-${idSuffix})`}
             dot={chartData.length <= 8}
             activeDot={{ r: 3 }}
-            isAnimationActive={!prefersReducedMotion}
-            animationDuration={450}
-            animationEasing="ease-out"
+            isAnimationActive={!prefersReducedMotion && isInViewport}
+            animationDuration={1000}
+            animationEasing="ease-in-out"
           />
-        </ComposedChart>
-      </ResponsiveContainer>
+            </ComposedChart>
+          </ResponsiveContainer>
+        )}
+      </ViewportAnimation>
     </div>
   );
 
@@ -2688,53 +2643,75 @@ export function ReportsView({
               </button>
             </div>
 
-            {categoryBreakdown.length === 0 ? (
+            {donutData.length === 0 ? (
               <div className="py-12 text-center text-xs text-foreground-secondary">
                 {t.reports.noDataDesc}
               </div>
             ) : (
-              <div className="relative flex items-center justify-center my-2">
-                <svg
-                  width="240"
-                  height="240"
-                  viewBox="0 0 240 240"
-                  className="select-none w-full max-w-[240px] h-auto"
-                >
-                  <defs>
-                    {donutSlices.map((slice, idx) => (
-                      <linearGradient
-                        key={idx}
-                        id={`${chartUid}-donut-${idx}`}
-                        x1="0" y1="0" x2="1" y2="1"
-                      >
-                        <stop offset="0%" stopColor={slice.color} />
-                        <stop
-                          offset="100%"
-                          stopColor={CELESTIAL_NEXT_HUE[slice.color] ?? slice.color}
-                        />
-                      </linearGradient>
-                    ))}
-                  </defs>
-                  {donutSlices.map((slice, idx) => (
-                    <path
-                      key={idx}
-                      d={slice.pathData}
-                      fill={`url(#${chartUid}-donut-${idx})`}
-                      onClick={() =>
-                        setSelectedCategoryFilter(
-                          selectedCategoryFilter === slice.id ? null : slice.id,
-                        )
-                      }
-                      className={cn(
-                        "cursor-pointer transition-opacity duration-200 hover:opacity-85",
-                        selectedCategoryFilter &&
-                          selectedCategoryFilter !== slice.id &&
-                          "opacity-25",
-                      )}
-                    />
-                  ))}
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-3 max-w-40 mx-auto">
+              <ViewportAnimation className="w-full">
+                {(isInViewport) => (
+                  <div className="relative mx-auto my-2 h-[240px] w-full max-w-[240px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+                        <defs>
+                          {donutData.map((slice, idx) => (
+                            <linearGradient
+                              key={slice.id}
+                              id={`${chartUid}-donut-${idx}`}
+                              x1="0"
+                              y1="0"
+                              x2="1"
+                              y2="1"
+                            >
+                              <stop offset="0%" stopColor={slice.color} />
+                              <stop
+                                offset="100%"
+                                stopColor={CELESTIAL_NEXT_HUE[slice.color] ?? slice.color}
+                              />
+                            </linearGradient>
+                          ))}
+                        </defs>
+                        <Pie
+                          key={isInViewport ? "visible" : "waiting"}
+                          data={donutData}
+                          dataKey="percentage"
+                          cx="50%"
+                          cy="50%"
+                          startAngle={-90}
+                          endAngle={270}
+                          innerRadius={82}
+                          outerRadius={104}
+                          paddingAngle={donutData.length > 1 ? 2 : 0}
+                          stroke="none"
+                          isAnimationActive={!prefersReducedMotion && isInViewport}
+                          animationDuration={1000}
+                          animationEasing="ease-in-out"
+                          onClick={(_entry, index) => {
+                            const category = donutData[index];
+                            if (category) {
+                              setSelectedCategoryFilter((current) =>
+                                current === category.id ? null : category.id,
+                              );
+                            }
+                          }}
+                        >
+                          {donutData.map((slice, idx) => (
+                            <Cell
+                              key={slice.id}
+                              fill={`url(#${chartUid}-donut-${idx})`}
+                              opacity={
+                                selectedCategoryFilter &&
+                                selectedCategoryFilter !== slice.id
+                                  ? 0.25
+                                  : 1
+                              }
+                              className="cursor-pointer transition-opacity duration-200 hover:opacity-85"
+                            />
+                          ))}
+                        </Pie>
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 mx-auto flex max-w-40 flex-col items-center justify-center px-3 text-center">
                   <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight line-clamp-2">
                     {selectedCategoryFilter
                       ? categoryBreakdown.find(
@@ -2845,8 +2822,10 @@ export function ReportsView({
                       %
                     </span>
                   )}
-                </div>
-              </div>
+                    </div>
+                  </div>
+                )}
+              </ViewportAnimation>
             )}
 
 
@@ -2937,13 +2916,20 @@ export function ReportsView({
                       </div>
                       {/* Progress Bar */}
                       <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                        <div
-                          style={{
-                            width: `${Math.min(100, Math.max(2, cat.percentage))}%`,
-                            backgroundColor: cat.color,
-                          }}
-                          className="chart-bar-enter h-full rounded-full transition-[width] duration-300 ease-out"
-                        />
+                        <ViewportAnimation className="h-full w-full">
+                          {(isInViewport) => (
+                            <div
+                              style={{
+                                width: `${Math.min(100, Math.max(2, cat.percentage))}%`,
+                                backgroundColor: cat.color,
+                              }}
+                              className={cn(
+                                "h-full rounded-full transition-[width] duration-700 ease-in-out",
+                                isInViewport && "chart-bar-enter",
+                              )}
+                            />
+                          )}
+                        </ViewportAnimation>
                       </div>
                     </button>
                   );
@@ -3090,12 +3076,19 @@ export function ReportsView({
                       </div>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                      <div
-                        style={{
-                          width: `${Math.min(100, Math.max(2, acc.percentage))}%`,
-                        }}
-                        className="chart-bar-enter h-full bg-chart-1 rounded-full transition-[width] duration-300 ease-out"
-                      />
+                      <ViewportAnimation className="h-full w-full">
+                        {(isInViewport) => (
+                          <div
+                            style={{
+                              width: `${Math.min(100, Math.max(2, acc.percentage))}%`,
+                            }}
+                            className={cn(
+                              "h-full bg-chart-1 rounded-full transition-[width] duration-700 ease-in-out",
+                              isInViewport && "chart-bar-enter",
+                            )}
+                          />
+                        )}
+                      </ViewportAnimation>
                     </div>
                   </div>
                 ))}

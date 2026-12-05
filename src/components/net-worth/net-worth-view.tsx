@@ -27,8 +27,12 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
+import { ViewportAnimation } from "@/components/ui/viewport-animation";
 import {
   ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
   AreaChart,
   Area,
   XAxis,
@@ -235,55 +239,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
   }));
 
   const activeCategory = assetCategories.find((c) => c.id === selectedSlice);
-
-  // Full donut via arc paths (gap between slices, clean edges).
-  const donut = (() => {
-    const cx = 100;
-    const cy = 100;
-    const outerR = 84;
-    const innerR = 62;
-    const GAP = 2; // degrees between slices
-    const fmtN = (n: number) => {
-      const v = Math.round(n * 1e6) / 1e6;
-      return Number.isInteger(v) ? String(v) : String(v);
-    };
-    const visible = assetCategories.filter((c) => c.total > 0);
-    if (visible.length === 0) return [];
-    // Single slice: draw a full ring as two half arcs.
-    if (visible.length === 1) {
-      const c = visible[0];
-      return [
-        {
-          ...c,
-          path: `M ${cx} ${cy - outerR} A ${outerR} ${outerR} 0 1 1 ${cx} ${cy + outerR} A ${outerR} ${outerR} 0 1 1 ${cx} ${cy - outerR} L ${cx} ${cy - innerR} A ${innerR} ${innerR} 0 1 0 ${cx} ${cy + innerR} A ${innerR} ${innerR} 0 1 0 ${cx} ${cy - innerR} Z`,
-        },
-      ];
-    }
-    let cumulative = 0;
-    return visible.map((c) => {
-      const startPct = cumulative;
-      cumulative += c.percentage;
-      const endPct = cumulative;
-      // Start at top (-90deg), sweep clockwise.
-      const startDeg = -90 + (startPct / 100) * 360 + GAP / 2;
-      const endDeg = -90 + (endPct / 100) * 360 - GAP / 2;
-      const startRad = (startDeg * Math.PI) / 180;
-      const endRad = (endDeg * Math.PI) / 180;
-      const x1 = cx + outerR * Math.cos(startRad);
-      const y1 = cy + outerR * Math.sin(startRad);
-      const x2 = cx + outerR * Math.cos(endRad);
-      const y2 = cy + outerR * Math.sin(endRad);
-      const ix1 = cx + innerR * Math.cos(startRad);
-      const iy1 = cy + innerR * Math.sin(startRad);
-      const ix2 = cx + innerR * Math.cos(endRad);
-      const iy2 = cy + innerR * Math.sin(endRad);
-      const largeArc = endDeg - startDeg > 180 ? 1 : 0;
-      return {
-        ...c,
-        path: `M ${fmtN(x1)} ${fmtN(y1)} A ${outerR} ${outerR} 0 ${largeArc} 1 ${fmtN(x2)} ${fmtN(y2)} L ${fmtN(ix2)} ${fmtN(iy2)} A ${innerR} ${innerR} 0 ${largeArc} 0 ${fmtN(ix1)} ${fmtN(iy1)} Z`,
-      };
-    });
-  })();
+  const donutData = assetCategories.filter((category) => category.total > 0);
 
   const { trendData, trendRateMissing, trendCurrency } = useMemo(() => {
     const days = RANGE_DAYS[range];
@@ -461,8 +417,10 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
             )}
           </div>
         ) : (
-          <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={trendData} margin={{ top: 16, right: 12, left: 12, bottom: 0 }}>
+          <ViewportAnimation className="w-full">
+            {(isInViewport) => (
+              <ResponsiveContainer width="100%" height={200}>
+                <AreaChart data={trendData} margin={{ top: 16, right: 12, left: 12, bottom: 0 }}>
               <defs>
                 <linearGradient id={`${chartUid}-fill`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--token-chart-1)" stopOpacity={0.45} />
@@ -545,6 +503,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 }}
               />
               <Area
+                key={isInViewport ? "visible" : "waiting"}
                 type="monotone"
                 dataKey="netWorth"
                 stroke="var(--token-chart-1)"
@@ -552,12 +511,14 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 fill={`url(#${chartUid}-fill)`}
                 dot={trendData.length <= 10}
                 activeDot={{ r: 4 }}
-                isAnimationActive={!prefersReducedMotion}
-                animationDuration={450}
-                animationEasing="ease-out"
+                isAnimationActive={!prefersReducedMotion && isInViewport}
+                animationDuration={1000}
+                animationEasing="ease-in-out"
               />
-            </AreaChart>
-          </ResponsiveContainer>
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </ViewportAnimation>
         )}
       </div>
 
@@ -568,36 +529,77 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-5 items-center">
           <div className="relative mx-auto h-50 w-50 shrink-0">
-            <svg width="200" height="200" viewBox="0 0 200 200" className="select-none">
-              <defs>
-                {donut.map((seg) => (
-                  <linearGradient
-                    key={seg.id}
-                    id={`${chartUid}-alloc-${seg.id}`}
-                    x1="0" y1="0" x2="1" y2="1"
-                  >
-                    <stop offset="0%" stopColor={seg.color} />
-                    <stop
-                      offset="100%"
-                      stopColor={CELESTIAL_NEXT_HUE[seg.color] ?? seg.color}
-                    />
-                  </linearGradient>
-                ))}
-              </defs>
+            <svg
+              width="200"
+              height="200"
+              viewBox="0 0 200 200"
+              className="pointer-events-none absolute inset-0 select-none"
+            >
               <circle cx="100" cy="100" r="73" fill="none" stroke="var(--token-surface-subtle)" strokeWidth="22" />
-              {donut.map((seg) => (
-                <path
-                  key={seg.id}
-                  d={seg.path}
-                  fill={`url(#${chartUid}-alloc-${seg.id})`}
-                  onClick={() => setSelectedSlice(selectedSlice === seg.id ? null : seg.id)}
-                  className={cn(
-                    "cursor-pointer transition-opacity",
-                    selectedSlice && selectedSlice !== seg.id && "opacity-25",
-                  )}
-                />
-              ))}
             </svg>
+            <ViewportAnimation className="absolute inset-0">
+              {(isInViewport) => (
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+                    <defs>
+                      {donutData.map((category) => (
+                        <linearGradient
+                          key={category.id}
+                          id={`${chartUid}-alloc-${category.id}`}
+                          x1="0"
+                          y1="0"
+                          x2="1"
+                          y2="1"
+                        >
+                          <stop offset="0%" stopColor={category.color} />
+                          <stop
+                            offset="100%"
+                            stopColor={CELESTIAL_NEXT_HUE[category.color] ?? category.color}
+                          />
+                        </linearGradient>
+                      ))}
+                    </defs>
+                    <Pie
+                      key={isInViewport ? "visible" : "waiting"}
+                      data={donutData}
+                      dataKey="total"
+                      cx="50%"
+                      cy="50%"
+                      startAngle={-90}
+                      endAngle={270}
+                      innerRadius={62}
+                      outerRadius={84}
+                      paddingAngle={donutData.length > 1 ? 2 : 0}
+                      stroke="none"
+                      isAnimationActive={!prefersReducedMotion && isInViewport}
+                      animationDuration={1000}
+                      animationEasing="ease-in-out"
+                      onClick={(_entry, index) => {
+                        const category = donutData[index];
+                        if (category) {
+                          setSelectedSlice((current) =>
+                            current === category.id ? null : category.id,
+                          );
+                        }
+                      }}
+                    >
+                      {donutData.map((category) => (
+                        <Cell
+                          key={category.id}
+                          fill={`url(#${chartUid}-alloc-${category.id})`}
+                          opacity={
+                            selectedSlice && selectedSlice !== category.id
+                              ? 0.25
+                              : 1
+                          }
+                          className="cursor-pointer transition-opacity"
+                        />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ResponsiveContainer>
+              )}
+            </ViewportAnimation>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-8">
               <span className="max-w-full truncate text-[9px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {activeCategory ? activeCategory.name : t.netWorth.totalAssets}
@@ -644,12 +646,22 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                     <span className="whitespace-nowrap text-foreground-secondary font-semibold">{c.percentage.toFixed(1)}%</span>
                   </span>
                 </span>
-                <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
-                  <span
-                    className="chart-bar-enter block h-full rounded-full transition-[width] duration-[450ms] ease-out"
-                    style={{ width: `${Math.min(100, c.percentage)}%`, backgroundColor: c.color }}
-                  />
-                </span>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
+                  <ViewportAnimation className="block h-full w-full">
+                    {(isInViewport) => (
+                      <span
+                        className={cn(
+                          "block h-full rounded-full transition-[width] duration-700 ease-in-out",
+                          isInViewport && "chart-bar-enter",
+                        )}
+                        style={{
+                          width: `${Math.min(100, c.percentage)}%`,
+                          backgroundColor: c.color,
+                        }}
+                      />
+                    )}
+                  </ViewportAnimation>
+                </div>
               </button>
             ))}
           </div>

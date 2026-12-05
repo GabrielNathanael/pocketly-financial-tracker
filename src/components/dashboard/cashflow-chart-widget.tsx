@@ -7,6 +7,7 @@ import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
+import { ViewportAnimation } from '@/components/ui/viewport-animation'
 import { BarChart3, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 import {
@@ -292,7 +293,14 @@ export function CashflowChartWidget({
                     <span className="font-bold text-success tnum truncate">{maskCurrency(formatCurrency(ct.income, ct.currency), isPrivate)}</span>
                   </div>
                   <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
-                    <div className="chart-bar-enter h-full bg-chart-1 rounded-full transition-[width] duration-500 ease-out" style={{ width: `${inW}%` }} />
+                    <ViewportAnimation className="h-full w-full">
+                      {(isInViewport) => (
+                        <div
+                          className={cn('h-full bg-chart-1 rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter')}
+                          style={{ width: `${inW}%` }}
+                        />
+                      )}
+                    </ViewportAnimation>
                   </div>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -301,7 +309,14 @@ export function CashflowChartWidget({
                     <span className="font-bold text-destructive tnum truncate">{maskCurrency(formatCurrency(ct.expense, ct.currency), isPrivate)}</span>
                   </div>
                   <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
-                    <div className="chart-bar-enter h-full bg-chart-2 rounded-full transition-[width] duration-500 ease-out" style={{ width: `${outW}%` }} />
+                    <ViewportAnimation className="h-full w-full">
+                      {(isInViewport) => (
+                        <div
+                          className={cn('h-full bg-chart-2 rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter')}
+                          style={{ width: `${outW}%` }}
+                        />
+                      )}
+                    </ViewportAnimation>
                   </div>
                 </div>
               </div>
@@ -355,10 +370,14 @@ export function CashflowChartWidget({
 
                   {!hasMixedCurrencies && (
                     <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className={cn('chart-bar-enter h-full rounded-full transition-[width] duration-300 ease-out', CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length])}
-                        style={{ width: `${Math.min(100, pct)}%` }}
-                      />
+                      <ViewportAnimation className="h-full w-full">
+                        {(isInViewport) => (
+                          <div
+                            className={cn('h-full rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter', CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length])}
+                            style={{ width: `${Math.min(100, pct)}%` }}
+                          />
+                        )}
+                      </ViewportAnimation>
                     </div>
                   )}
                 </div>

@@ -560,7 +560,14 @@ body {
 
 .chart-bar-enter {
   transform-origin: left center;
-  animation: chart-bar-grow-in 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: chart-bar-grow-in 1000ms cubic-bezier(0.42, 0, 0.58, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-bar-enter {
+    animation: none;
+    transition: none;
+  }
 }
 
 @keyframes chart-ring-reveal {
