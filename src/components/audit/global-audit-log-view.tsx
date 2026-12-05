@@ -193,7 +193,7 @@ export function GlobalAuditLogView({
         </div>
         <div className="min-w-0">
           <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
-            {t.auditLog.title}
+            {t.nav.auditTrail}
           </h1>
           <p className="text-xs text-foreground-secondary mt-0.5 leading-relaxed">
             {t.auditLog.subtitle}

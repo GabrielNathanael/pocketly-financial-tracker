@@ -14,7 +14,7 @@ export function TransactionsHeader({ count }: TransactionsHeaderProps) {
     <div className="flex items-center justify-between">
       <div>
         <h1 className="text-xl font-bold tracking-tight text-foreground">
-          {t.transactions.title}
+          {t.nav.transactions}
         </h1>
         <p className="text-xs text-foreground-secondary font-mono">
           {language === 'en'

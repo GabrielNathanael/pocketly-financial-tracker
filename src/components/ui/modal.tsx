@@ -25,10 +25,63 @@ export function Modal({
   className,
   maxWidth = 'md',
 }: ModalProps) {
+  const [isMounted, setIsMounted] = React.useState(isOpen)
+  const [isClosing, setIsClosing] = React.useState(false)
   const lockedByMeRef = useRef(false)
+  const closeFrameRef = useRef<number | null>(null)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
+    if (closeFrameRef.current !== null) {
+      cancelAnimationFrame(closeFrameRef.current)
+      closeFrameRef.current = null
+    }
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+
     if (isOpen) {
+      closeFrameRef.current = requestAnimationFrame(() => {
+        closeFrameRef.current = null
+        setIsClosing(false)
+        if (!isMounted) setIsMounted(true)
+      })
+    } else if (isMounted) {
+      const prefersReducedMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)'
+      ).matches
+      const finishClose = () => {
+        closeTimerRef.current = null
+        setIsMounted(false)
+        setIsClosing(false)
+      }
+
+      if (prefersReducedMotion) {
+        closeTimerRef.current = setTimeout(finishClose, 0)
+      } else {
+        closeFrameRef.current = requestAnimationFrame(() => {
+          closeFrameRef.current = null
+          setIsClosing(true)
+          closeTimerRef.current = setTimeout(finishClose, 180)
+        })
+      }
+    }
+
+    return () => {
+      if (closeFrameRef.current !== null) {
+        cancelAnimationFrame(closeFrameRef.current)
+        closeFrameRef.current = null
+      }
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+    }
+  }, [isOpen, isMounted])
+
+  useEffect(() => {
+    if (isMounted) {
       if (!lockedByMeRef.current) {
         lockBodyScroll()
         lockedByMeRef.current = true
@@ -44,9 +97,9 @@ export function Modal({
         lockedByMeRef.current = false
       }
     }
-  }, [isOpen])
+  }, [isMounted])
 
-  if (!isOpen) return null
+  if (!isMounted) return null
 
   const maxWidths = {
     sm: 'max-w-sm',
@@ -56,17 +109,27 @@ export function Modal({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      aria-hidden={!isOpen}
+      className={cn(
+        'fixed inset-0 z-50 flex items-center justify-center p-4',
+        !isOpen && 'pointer-events-none'
+      )}
+    >
       {/* Crisp Solid Backdrop */}
       <div
-        className="fixed inset-0 bg-overlay transition-opacity"
-        onClick={onClose}
+        className={cn(
+          'fixed inset-0 bg-overlay',
+          isClosing ? 'modal-backdrop-exit' : 'modal-backdrop-enter'
+        )}
+        onClick={isOpen ? onClose : undefined}
       />
 
       {/* Modal Box */}
       <div
         className={cn(
           'relative w-full glass-strong rounded-xl z-10 overflow-hidden flex flex-col max-h-[90vh]',
+          isClosing ? 'modal-panel-exit' : 'modal-panel-enter',
           maxWidths[maxWidth],
           className
         )}

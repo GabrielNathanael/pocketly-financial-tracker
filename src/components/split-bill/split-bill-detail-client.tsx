@@ -2357,7 +2357,10 @@ export function SplitBillDetailClient({
           </div>
 
           {/* Step content (1 step bergantian, scroll halaman normal) */}
-          <div className="px-1 py-2">
+          <div
+            key={`${step}-${editingDetails}`}
+            className="px-1 py-2 split-step-enter"
+          >
       {/* Step 1: Review items/prices (read-only by default), edit only when needed */}
       {step === 1 && (
         <div className="glass rounded-xl p-4 flex flex-col gap-4">

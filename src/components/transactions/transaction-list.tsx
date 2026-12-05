@@ -22,6 +22,9 @@ interface TransactionListProps {
   bulkMode?: boolean;
   selectedIds?: string[];
   onToggleSelect?: (id: string) => void;
+  openSwipeId: string | null;
+  onSwipeActionsChange: (id: string | null) => void;
+  onRequestDelete: (transaction: EnrichedTransaction) => void;
 }
 
 const BATCH_SIZE = 50;
@@ -34,6 +37,9 @@ export function TransactionList({
   bulkMode = false,
   selectedIds = [],
   onToggleSelect,
+  openSwipeId,
+  onSwipeActionsChange,
+  onRequestDelete,
 }: TransactionListProps) {
   const { t, language } = useLanguage();
   const { isPendingDelete } = useUndo();
@@ -72,7 +78,12 @@ export function TransactionList({
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div
+      className="flex flex-col gap-4"
+      onClick={() => {
+        if (openSwipeId) onSwipeActionsChange(null);
+      }}
+    >
       {sortedDates.map((dateKey) => {
         const dayTxs = groups.get(dateKey) || [];
         const dayNetsByCurrency = dayTxs.reduce<Record<string, number>>((acc, tx) => {
@@ -142,6 +153,11 @@ export function TransactionList({
                   bulkMode={bulkMode}
                   selected={selectedIds.includes(tx.id)}
                   onToggleSelect={onToggleSelect}
+                  swipeActionsOpen={openSwipeId === tx.id}
+                  onSwipeActionsChange={(open) =>
+                    onSwipeActionsChange(open ? tx.id : null)
+                  }
+                  onRequestDelete={onRequestDelete}
                 />
               ))}
             </div>

@@ -26,6 +26,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -62,6 +63,7 @@ const RANGE_DAYS: Record<RangeKey, number | null> = {
 export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
   const { t, language } = useLanguage();
   const isPrivate = usePrivacyMode();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const displayCurrency = usePreferredCurrency();
   // Stable per-instance prefix keeps SVG gradient IDs collision-free.
   const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -550,6 +552,9 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 fill={`url(#${chartUid}-fill)`}
                 dot={trendData.length <= 10}
                 activeDot={{ r: 4 }}
+                isAnimationActive={!prefersReducedMotion}
+                animationDuration={450}
+                animationEasing="ease-out"
               />
             </AreaChart>
           </ResponsiveContainer>
@@ -641,7 +646,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 </span>
                 <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
                   <span
-                    className="block h-full rounded-full transition-all"
+                    className="chart-bar-enter block h-full rounded-full transition-[width] duration-[450ms] ease-out"
                     style={{ width: `${Math.min(100, c.percentage)}%`, backgroundColor: c.color }}
                   />
                 </span>

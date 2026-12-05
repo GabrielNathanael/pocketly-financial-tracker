@@ -213,7 +213,7 @@ export function DueCenterView({
       {/* Header */}
       <div>
         <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
-          {t.dueCenter.centerTitle}
+          {t.nav.dueDatesBills}
         </h1>
         <p className="text-xs sm:text-sm text-foreground-secondary mt-1">
           {t.dueCenter.subtitle}

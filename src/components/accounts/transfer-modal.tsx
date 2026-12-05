@@ -56,8 +56,6 @@ export function TransferModal({
   const { t } = useLanguage();
   const handleClose = clearDraftOnClose("transfer", onClose);
 
-  if (!isOpen) return null;
-
   return (
     <Modal
       isOpen={isOpen}

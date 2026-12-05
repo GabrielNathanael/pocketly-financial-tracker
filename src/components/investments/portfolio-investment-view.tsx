@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useCallback, useMemo, useState, useId } from "react";
+import { useCallback, useMemo, useState, useId, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -76,6 +76,7 @@ import { DataAsOfNote, FxAsOfNote, MoneyWithConversion } from "@/components/ui/m
 import { getLocalDateString } from "@/lib/utils/date";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
+import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
 import {
   PieChart,
   Pie,
@@ -165,6 +166,7 @@ export function PortfolioInvestmentView({
   const cryptoI18n = i18n.crypto;
   const isEn = language === "en";
   const isPrivate = usePrivacyMode();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const displayCurrency = usePreferredCurrency();
   const rateUnavailableLabel = isEn ? "FX unavailable" : "Kurs tidak tersedia";
   const effectiveDisplayCurrency =
@@ -1931,9 +1933,16 @@ export function PortfolioInvestmentView({
                         fill="none"
                         strokeWidth={stroke}
                         strokeLinecap="round"
-                        className="stroke-[var(--token-chart-1)] transition-all duration-500"
+                        className="chart-ring-enter stroke-[var(--token-chart-1)] transition-[stroke-dashoffset] duration-500 ease-out"
                         strokeDasharray={c}
                         strokeDashoffset={offset}
+                        style={{
+                          "--chart-ring-circumference": c,
+                          "--chart-ring-offset": offset,
+                        } as CSSProperties & {
+                          "--chart-ring-circumference": number;
+                          "--chart-ring-offset": number;
+                        }}
                       />
                     </svg>
                     <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -2013,6 +2022,9 @@ export function PortfolioInvestmentView({
                         outerRadius={75}
                         paddingAngle={3}
                         dataKey="value"
+                        isAnimationActive={!prefersReducedMotion}
+                        animationDuration={450}
+                        animationEasing="ease-out"
                       >
                         {allocationData.map((d) => (
                           <Cell key={d.key} fill={`url(#${chartUid}-alloc-${d.key})`} />
@@ -2154,7 +2166,14 @@ export function PortfolioInvestmentView({
                         color: "var(--token-foreground)",
                       }}
                     />
-                    <Bar dataKey="pnl" radius={[0, 6, 6, 0]} maxBarSize={22}>
+                    <Bar
+                      dataKey="pnl"
+                      radius={[0, 6, 6, 0]}
+                      maxBarSize={22}
+                      isAnimationActive={!prefersReducedMotion}
+                      animationDuration={450}
+                      animationEasing="ease-out"
+                    >
                       {pnlBarData.map((d, i) => (
                         <Cell
                           key={i}
@@ -2255,6 +2274,9 @@ export function PortfolioInvestmentView({
                     strokeWidth={2}
                     dot={cumulativePnlData.length <= 10}
                     activeDot={{ r: 4 }}
+                    isAnimationActive={!prefersReducedMotion}
+                    animationDuration={450}
+                    animationEasing="ease-out"
                   />
                 </LineChart>
               </ResponsiveContainer>

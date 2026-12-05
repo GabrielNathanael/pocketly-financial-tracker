@@ -127,7 +127,7 @@ export function BudgetManager({
       {/* Dynamic Bilingual Header */}
       <div>
         <h1 className="text-xl font-bold tracking-tight text-foreground">
-          {t.budgets.title}
+          {t.nav.budget}
         </h1>
         <p className="text-xs text-foreground-secondary font-mono">
           {t.budgets.subtitle}

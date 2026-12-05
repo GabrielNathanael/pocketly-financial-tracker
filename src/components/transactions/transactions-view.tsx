@@ -15,10 +15,13 @@ import { toast } from 'sonner'
 import { TagInput } from '@/components/tags/tag-input'
 import { bulkAddTags, bulkRemoveTags } from '@/actions/bulk-tags'
 import { bulkDeleteTransactions, bulkUpdateCategory } from '@/actions/bulk-transactions'
+import { deleteTransaction } from '@/actions/transactions'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SearchableSelect } from '@/components/ui/searchable-select'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { useUndo } from '@/lib/context/undo-context'
 
 interface TransactionsViewProps {
   transactions: EnrichedTransaction[]
@@ -49,6 +52,7 @@ export function TransactionsView({
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { t } = useLanguage()
+  const { queueDelete } = useUndo()
   const [isPending, startTransition] = useTransition()
   const [bulkMode, setBulkMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -60,6 +64,9 @@ export function TransactionsView({
   const [bulkTagMode, setBulkTagMode] = useState<'add' | 'remove'>('add')
   const [isApplying, setIsApplying] = useState(false)
   const [showTotal, setShowTotal] = useState(false)
+  const [openSwipeId, setOpenSwipeId] = useState<string | null>(null)
+  const [pendingSwipeDelete, setPendingSwipeDelete] =
+    useState<EnrichedTransaction | null>(null)
 
   const selectedTransactions = transactions.filter((tx) => selectedIds.includes(tx.id))
   const totalsByCurrency = selectedTransactions.reduce<Record<string, { expense: number; income: number }>>(
@@ -133,7 +140,36 @@ export function TransactionsView({
     router.refresh()
   }
 
+  const handleConfirmSwipeDelete = () => {
+    if (!pendingSwipeDelete) return
+
+    const transaction = pendingSwipeDelete
+    setPendingSwipeDelete(null)
+    queueDelete({
+      id: transaction.id,
+      title:
+        transaction.description ||
+        transaction.category?.name ||
+        t.transactions.fallbackTransactionTitle,
+      onExecuteDelete: async () => {
+        const result = await deleteTransaction(transaction.id)
+        if (result?.error) {
+          toast.error(t.transactions.deleteFailed, {
+            description: result.error,
+          })
+        } else {
+          router.refresh()
+        }
+      },
+      onUndo: () => {
+        toast.success(t.undo.transactionRestored)
+        router.refresh()
+      },
+    })
+  }
+
   const handleFilterChange = (updates: Record<string, string | null>) => {
+    setOpenSwipeId(null)
     const params = new URLSearchParams(searchParams.toString())
     for (const [key, value] of Object.entries(updates)) {
       if (value === null || value === '' || value === 'all') {
@@ -148,6 +184,7 @@ export function TransactionsView({
   }
 
   const handleReset = () => {
+    setOpenSwipeId(null)
     startTransition(() => {
       router.replace(pathname)
     })
@@ -167,7 +204,10 @@ export function TransactionsView({
         onFilterChange={handleFilterChange}
         onReset={handleReset}
         bulkMode={bulkMode}
-        onToggleBulkMode={() => setBulkMode(!bulkMode)}
+        onToggleBulkMode={() => {
+          setBulkMode((current) => !current)
+          setOpenSwipeId(null)
+        }}
       />
 
       {/* Active filter summary pill */}
@@ -521,6 +561,9 @@ export function TransactionsView({
           transactions={transactions}
           bulkMode={bulkMode}
           selectedIds={selectedIds}
+          openSwipeId={openSwipeId}
+          onSwipeActionsChange={setOpenSwipeId}
+          onRequestDelete={setPendingSwipeDelete}
           onToggleSelect={(id) =>
             setSelectedIds(
               selectedIds.includes(id)
@@ -530,6 +573,13 @@ export function TransactionsView({
           }
         />
       )}
+      <ConfirmDialog
+        isOpen={pendingSwipeDelete !== null}
+        onClose={() => setPendingSwipeDelete(null)}
+        onConfirm={handleConfirmSwipeDelete}
+        title={t.transactions.deleteConfirmTitle}
+        message={t.transactions.deleteConfirmMsg}
+      />
     </div>
   )
 }

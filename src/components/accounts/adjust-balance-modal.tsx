@@ -35,8 +35,6 @@ export function AdjustBalanceModal({
   const [isLoading, setIsLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (!isOpen) return null
-
   const targetAmount = parseFloat(actualBalanceInput)
   const hasValidInput = !isNaN(targetAmount)
   const delta = hasValidInput ? targetAmount - currentBal : 0

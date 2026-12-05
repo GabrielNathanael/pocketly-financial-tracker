@@ -33,8 +33,6 @@ export function GlobalSearch({
 }: GlobalSearchProps) {
   const { t } = useLanguage()
 
-  if (!isOpen) return null
-
   return (
     <Modal
       isOpen={isOpen}
@@ -93,9 +91,9 @@ function GlobalSearchContent({
       { name: t.nav.transactions, href: '/transactions', icon: 'Receipt' },
       { name: t.nav.splitBill, href: '/split-bill', icon: 'Split' },
       { name: t.nav.budget, href: '/budget', icon: 'PieChart' },
-      { name: t.dueCenter?.title || 'Pusat Tagihan', href: '/due-center', icon: 'CalendarClock' },
+      { name: t.nav.dueDatesBills, href: '/due-center', icon: 'CalendarClock' },
       { name: t.investments?.title || 'Portofolio Investasi', href: '/investments', icon: 'TrendingUp' },
-      { name: t.nav.reports, href: '/reports', icon: 'BarChart3' },
+      { name: t.nav.analytics, href: '/reports', icon: 'BarChart3' },
       { name: t.nav.goals, href: '/goals', icon: 'Target' },
       { name: t.nav.recurring, href: '/recurring', icon: 'RefreshCw' },
       { name: t.nav.accounts, href: '/accounts', icon: 'Wallet' },
@@ -105,7 +103,7 @@ function GlobalSearchContent({
       { name: t.nav.netWorth, href: '/net-worth', icon: 'Coins' },
       { name: t.nav.guide, href: '/guide', icon: 'BookOpen' },
       { name: t.nav.settings, href: '/settings', icon: 'Settings' },
-      { name: t.auditLog?.title || 'Audit Trail', href: '/audit-log', icon: 'History' },
+      { name: t.nav.auditTrail, href: '/audit-log', icon: 'History' },
     ],
     [t]
   )

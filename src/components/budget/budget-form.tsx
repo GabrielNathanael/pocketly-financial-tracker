@@ -35,8 +35,6 @@ export function BudgetFormModal({
   const { t } = useLanguage()
   const handleClose = clearDraftOnClose('budget', onClose)
 
-  if (!isOpen) return null
-
   const isEditing = !!budget && !budget.id.startsWith('virtual-') && (budget.amount || 0) > 0
   const modalTitle = budget?.category?.name
     ? `${t.budgets.modalTitle}: ${budget.category.name}`

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Account, Category, EnrichedTransaction } from "@/types/database";
@@ -43,20 +43,28 @@ interface TransactionDetailViewProps {
   transaction: EnrichedTransaction;
   accounts: Account[];
   categories: Category[];
+  initialEditing?: boolean;
 }
 
 export function TransactionDetailView({
   transaction,
   accounts,
   categories,
+  initialEditing = false,
 }: TransactionDetailViewProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
   const { queueDelete } = useUndo();
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(initialEditing);
   const [isDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
+
+  useEffect(() => {
+    if (initialEditing) {
+      router.replace(`/transactions/${transaction.id}`, { scroll: false });
+    }
+  }, [initialEditing, router, transaction.id]);
 
   const account =
     accounts.find((a) => a.id === transaction.account_id) ||

@@ -20,6 +20,7 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Button } from "@/components/ui/button";
 import { TagMultiSelect } from "@/components/tags/tag-multi-select";
 import { cn } from "@/lib/utils/cn";
+import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -128,6 +129,7 @@ export function ReportsView({
   const { t, language } = useLanguage();
   const displayCurrency = usePreferredCurrency();
   const isPrivate = usePrivacyMode();
+  const prefersReducedMotion = usePrefersReducedMotion();
   // Stable per-instance prefix keeps SVG gradient IDs collision-free.
   const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const moreCurrenciesLabel = useCallback(
@@ -1802,6 +1804,9 @@ export function ReportsView({
             fill={`url(#${chartUid}-incomeFill-${idSuffix})`}
             dot={chartData.length <= 8}
             activeDot={{ r: 3 }}
+            isAnimationActive={!prefersReducedMotion}
+            animationDuration={450}
+            animationEasing="ease-out"
           />
           <Area
             type="monotone"
@@ -1812,6 +1817,9 @@ export function ReportsView({
             fill={`url(#${chartUid}-expenseFill-${idSuffix})`}
             dot={chartData.length <= 8}
             activeDot={{ r: 3 }}
+            isAnimationActive={!prefersReducedMotion}
+            animationDuration={450}
+            animationEasing="ease-out"
           />
         </ComposedChart>
       </ResponsiveContainer>
@@ -1828,7 +1836,7 @@ export function ReportsView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold tracking-tight text-foreground">
-              {t.reports.title}
+              {t.nav.analytics}
             </h1>
             <p className="text-xs text-foreground-secondary font-mono leading-relaxed mt-0.5">
               {t.reports.subtitle}
@@ -2934,7 +2942,7 @@ export function ReportsView({
                             width: `${Math.min(100, Math.max(2, cat.percentage))}%`,
                             backgroundColor: cat.color,
                           }}
-                          className="h-full rounded-full transition-all duration-300"
+                          className="chart-bar-enter h-full rounded-full transition-[width] duration-300 ease-out"
                         />
                       </div>
                     </button>
@@ -3086,7 +3094,7 @@ export function ReportsView({
                         style={{
                           width: `${Math.min(100, Math.max(2, acc.percentage))}%`,
                         }}
-                        className="h-full bg-chart-1 rounded-full transition-all duration-300"
+                        className="chart-bar-enter h-full bg-chart-1 rounded-full transition-[width] duration-300 ease-out"
                       />
                     </div>
                   </div>

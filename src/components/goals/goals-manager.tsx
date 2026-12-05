@@ -181,7 +181,7 @@ export function GoalsManager({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight text-foreground">
-            {t.goals.title}
+            {t.nav.goals}
           </h1>
           <p className="text-xs text-foreground-secondary font-mono leading-relaxed mt-0.5">
             {t.goals.subtitle}

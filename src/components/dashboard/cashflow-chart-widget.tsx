@@ -292,7 +292,7 @@ export function CashflowChartWidget({
                     <span className="font-bold text-success tnum truncate">{maskCurrency(formatCurrency(ct.income, ct.currency), isPrivate)}</span>
                   </div>
                   <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
-                    <div className="h-full bg-chart-1 rounded-full transition-all duration-500" style={{ width: `${inW}%` }} />
+                    <div className="chart-bar-enter h-full bg-chart-1 rounded-full transition-[width] duration-500 ease-out" style={{ width: `${inW}%` }} />
                   </div>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -301,7 +301,7 @@ export function CashflowChartWidget({
                     <span className="font-bold text-destructive tnum truncate">{maskCurrency(formatCurrency(ct.expense, ct.currency), isPrivate)}</span>
                   </div>
                   <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
-                    <div className="h-full bg-chart-2 rounded-full transition-all duration-500" style={{ width: `${outW}%` }} />
+                    <div className="chart-bar-enter h-full bg-chart-2 rounded-full transition-[width] duration-500 ease-out" style={{ width: `${outW}%` }} />
                   </div>
                 </div>
               </div>
@@ -356,7 +356,7 @@ export function CashflowChartWidget({
                   {!hasMixedCurrencies && (
                     <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden">
                       <div
-                        className={cn('h-full rounded-full transition-all duration-300', CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length])}
+                        className={cn('chart-bar-enter h-full rounded-full transition-[width] duration-300 ease-out', CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length])}
                         style={{ width: `${Math.min(100, pct)}%` }}
                       />
                     </div>

@@ -69,7 +69,34 @@ export function BottomNav({
     setIsQuickAddOpen(false),
   );
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const [isMoreMenuMounted, setIsMoreMenuMounted] = useState(false);
+  const [isMoreMenuClosing, setIsMoreMenuClosing] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  const openMoreMenu = () => {
+    setIsMoreMenuClosing(false);
+    setIsMoreMenuOpen(true);
+    setIsMoreMenuMounted(true);
+  };
+
+  const closeMoreMenu = () => {
+    if (!isMoreMenuOpen) return;
+    setIsMoreMenuOpen(false);
+    setIsMoreMenuClosing(true);
+  };
+
+  useEffect(() => {
+    if (!isMoreMenuClosing) return;
+
+    const closeDelay = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : 180;
+    const closeTimer = setTimeout(() => {
+      setIsMoreMenuMounted(false);
+      setIsMoreMenuClosing(false);
+    }, closeDelay);
+    return () => clearTimeout(closeTimer);
+  }, [isMoreMenuClosing]);
 
   // Global keyboard shortcut listener for Ctrl+K / Cmd+K
   useEffect(() => {
@@ -112,7 +139,7 @@ export function BottomNav({
     {
       label: t.nav.more,
       isMore: true,
-      onClick: () => setIsMoreMenuOpen(true),
+      onClick: openMoreMenu,
       icon: Menu,
       isActive:
         pathname.startsWith("/budget") ||
@@ -154,7 +181,7 @@ export function BottomNav({
           isActive: pathname.startsWith("/split-bill"),
         },
         {
-          label: t.nav.reports,
+          label: t.nav.analytics,
           href: "/reports",
           icon: BarChart3,
           isActive: pathname.startsWith("/reports"),
@@ -189,19 +216,19 @@ export function BottomNav({
           isActive: pathname.startsWith("/goals"),
         },
         {
-          label: t.nav.recurringShort,
+          label: t.nav.recurring,
           href: "/recurring",
           icon: RefreshCw,
           isActive: pathname.startsWith("/recurring"),
         },
         {
-          label: t.debts.title,
+          label: t.nav.debts,
           href: "/debts",
           icon: Scale,
           isActive: pathname.startsWith("/debts"),
         },
         {
-          label: t.nav.netWorthShort,
+          label: t.nav.netWorth,
           href: "/net-worth",
           icon: Coins,
           isActive: pathname.startsWith("/net-worth"),
@@ -212,13 +239,13 @@ export function BottomNav({
       title: t.nav.masterDataTools,
       items: [
         {
-          label: t.accounts.title,
+          label: t.nav.accounts,
           href: "/accounts",
           icon: Wallet,
           isActive: pathname.startsWith("/accounts"),
         },
         {
-          label: t.categories.title,
+          label: t.nav.categories,
           href: "/categories",
           icon: Tags,
           isActive: pathname.startsWith("/categories"),
@@ -478,19 +505,37 @@ export function BottomNav({
       </aside>
 
       {/* 3. More Slide-over Sheet (Mobile) */}
-      {isMoreMenuOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center md:hidden">
+      {isMoreMenuMounted && (
+        <div
+          aria-hidden={!isMoreMenuOpen}
+          className={cn(
+            "fixed inset-0 z-50 flex items-end justify-center md:hidden",
+            !isMoreMenuOpen && "pointer-events-none",
+          )}
+        >
           <div
-            className="fixed inset-0 bg-overlay"
-            onClick={() => setIsMoreMenuOpen(false)}
+            className={cn(
+              "fixed inset-0 bg-overlay",
+              isMoreMenuClosing
+                ? "mobile-more-backdrop-exit"
+                : "mobile-more-backdrop-enter",
+            )}
+            onClick={closeMoreMenu}
           />
-          <div className="relative w-full glass-strong rounded-t-xl p-5 z-10 max-h-[85vh] overflow-y-auto">
+          <div
+            className={cn(
+              "relative w-full glass-strong rounded-t-xl p-5 z-10 max-h-[85vh] overflow-y-auto",
+              isMoreMenuClosing
+                ? "mobile-more-panel-exit"
+                : "mobile-more-panel-enter",
+            )}
+          >
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-sm uppercase tracking-wider text-foreground">
                 {t.nav.more}
               </h3>
               <button
-                onClick={() => setIsMoreMenuOpen(false)}
+                onClick={closeMoreMenu}
                 className="p-1 text-foreground-secondary hover:text-foreground rounded-md cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -500,7 +545,7 @@ export function BottomNav({
             {/* Mobile Search button */}
             <button
               onClick={() => {
-                setIsMoreMenuOpen(false);
+                closeMoreMenu();
                 setIsSearchOpen(true);
               }}
               className="w-full flex items-center justify-between p-3 rounded-lg glass hover:glass-strong transition-colors mb-3 text-left cursor-pointer"
@@ -521,7 +566,7 @@ export function BottomNav({
                 <Link
                   key={link.href}
                   href={link.href}
-                  onClick={() => setIsMoreMenuOpen(false)}
+                  onClick={closeMoreMenu}
                   className="flex items-center gap-3 p-3 rounded-lg glass hover:glass-strong transition-colors"
                 >
                   <div className="w-8 h-8 rounded-md glass text-foreground flex items-center justify-center shrink-0">
