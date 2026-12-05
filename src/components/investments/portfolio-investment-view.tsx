@@ -2077,7 +2077,10 @@ export function PortfolioInvestmentView({
               </h3>
               {allocationData.length > 0 ? (
                 <>
-                  <ViewportAnimation className="w-full">
+                  <ViewportAnimation
+                    className="w-full"
+                    resetKey={`${effectiveDisplayCurrency}:${JSON.stringify(allocationData.map(({ key, value }) => [key, value]))}`}
+                  >
                     {(isInViewport) => (
                   <ResponsiveContainer width="100%" height={180}>
                     <PieChart>
@@ -2186,7 +2189,10 @@ export function PortfolioInvestmentView({
               </div>
               <div className="mt-auto mb-2 w-full">
               {pnlBarData.length > 0 ? (
-                <ViewportAnimation className="w-full">
+                <ViewportAnimation
+                  className="w-full"
+                  resetKey={`${reportPeriod}:${customRange.start}:${customRange.end}:${reportCurrency}:${showAllPnl}:${JSON.stringify(pnlBarData)}`}
+                >
                   {(isInViewport) => (
                 <ResponsiveContainer
                   width="100%"
@@ -2300,7 +2306,10 @@ export function PortfolioInvestmentView({
                 {isEn ? "Cumulative P&L Over Time" : "Tren P&L Kumulatif"}
                 <span className="ml-1 font-semibold text-foreground-secondary">({reportCurrency})</span>
               </h3>
-              <ViewportAnimation className="w-full">
+              <ViewportAnimation
+                className="w-full"
+                resetKey={`${reportPeriod}:${customRange.start}:${customRange.end}:${reportCurrency}:${JSON.stringify(cumulativePnlData)}`}
+              >
                 {(isInViewport) => (
               <ResponsiveContainer width="100%" height={200}>
                 <LineChart

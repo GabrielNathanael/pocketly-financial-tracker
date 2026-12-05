@@ -293,7 +293,10 @@ export function CashflowChartWidget({
                     <span className="font-bold text-success tnum truncate">{maskCurrency(formatCurrency(ct.income, ct.currency), isPrivate)}</span>
                   </div>
                   <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
-                    <ViewportAnimation className="h-full w-full">
+                    <ViewportAnimation
+                      className="h-full w-full"
+                      resetKey={`${period}:${preferredCurrency}:${ct.income}:${ct.expense}`}
+                    >
                       {(isInViewport) => (
                         <div
                           className={cn('h-full bg-chart-1 rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter')}
@@ -309,7 +312,10 @@ export function CashflowChartWidget({
                     <span className="font-bold text-destructive tnum truncate">{maskCurrency(formatCurrency(ct.expense, ct.currency), isPrivate)}</span>
                   </div>
                   <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
-                    <ViewportAnimation className="h-full w-full">
+                    <ViewportAnimation
+                      className="h-full w-full"
+                      resetKey={`${period}:${preferredCurrency}:${ct.income}:${ct.expense}`}
+                    >
                       {(isInViewport) => (
                         <div
                           className={cn('h-full bg-chart-2 rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter')}
@@ -370,7 +376,10 @@ export function CashflowChartWidget({
 
                   {!hasMixedCurrencies && (
                     <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden">
-                      <ViewportAnimation className="h-full w-full">
+                      <ViewportAnimation
+                        className="h-full w-full"
+                        resetKey={`${period}:${preferredCurrency}:${cat.name}:${cat.count}:${JSON.stringify(cat.amountsByCurrency)}`}
+                      >
                         {(isInViewport) => (
                           <div
                             className={cn('h-full rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter', CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length])}

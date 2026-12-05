@@ -226,6 +226,20 @@ export function ReportsView({
       };
     }, [period, customRange, now]);
 
+  const reportChartResetKey = JSON.stringify([
+    period,
+    intervalStart.getTime(),
+    intervalEnd.getTime(),
+    selectedTags,
+    excludedCategoryIds,
+    excludedTags,
+    excludedTransactionIds,
+    categoryTab,
+    trendCurrency,
+    selectedCategoryFilter,
+    displayCurrency,
+  ]);
+
   // Filter current & prior period transactions (with tag support)
   const currentPeriodTx = useMemo(() => {
     return transactions.filter((tx) => {
@@ -1681,7 +1695,10 @@ export function ReportsView({
       {chartTitle && (
         <div className="mb-1 text-[10px] font-bold font-mono text-foreground-secondary truncate">{chartTitle}</div>
       )}
-      <ViewportAnimation className="w-full">
+      <ViewportAnimation
+        className="w-full"
+        resetKey={`${reportChartResetKey}:${JSON.stringify(chartData)}`}
+      >
         {(isInViewport) => (
           <ResponsiveContainer width="100%" height={200}>
             <ComposedChart data={chartData} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
@@ -2648,7 +2665,10 @@ export function ReportsView({
                 {t.reports.noDataDesc}
               </div>
             ) : (
-              <ViewportAnimation className="w-full">
+              <ViewportAnimation
+                className="w-full"
+                resetKey={`${reportChartResetKey}:${JSON.stringify(donutData.map(({ id, percentage }) => [id, percentage]))}`}
+              >
                 {(isInViewport) => (
                   <div className="relative mx-auto my-2 h-[240px] w-full max-w-[240px]">
                     <ResponsiveContainer width="100%" height="100%">
@@ -2916,7 +2936,10 @@ export function ReportsView({
                       </div>
                       {/* Progress Bar */}
                       <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                        <ViewportAnimation className="h-full w-full">
+                        <ViewportAnimation
+                          className="h-full w-full"
+                          resetKey={`${reportChartResetKey}:${cat.id}:${cat.percentage}`}
+                        >
                           {(isInViewport) => (
                             <div
                               style={{
@@ -3076,7 +3099,10 @@ export function ReportsView({
                       </div>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                      <ViewportAnimation className="h-full w-full">
+                      <ViewportAnimation
+                        className="h-full w-full"
+                        resetKey={`${reportChartResetKey}:${acc.account?.id ?? idx}:${acc.percentage}`}
+                      >
                         {(isInViewport) => (
                           <div
                             style={{

@@ -417,7 +417,10 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
             )}
           </div>
         ) : (
-          <ViewportAnimation className="w-full">
+          <ViewportAnimation
+            className="w-full"
+            resetKey={`${range}:${trendCurrency}:${JSON.stringify(trendData)}`}
+          >
             {(isInViewport) => (
               <ResponsiveContainer width="100%" height={200}>
                 <AreaChart data={trendData} margin={{ top: 16, right: 12, left: 12, bottom: 0 }}>
@@ -537,7 +540,10 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
             >
               <circle cx="100" cy="100" r="73" fill="none" stroke="var(--token-surface-subtle)" strokeWidth="22" />
             </svg>
-            <ViewportAnimation className="absolute inset-0">
+            <ViewportAnimation
+              className="absolute inset-0"
+              resetKey={`${effectiveCurrency}:${selectedSlice ?? ""}:${JSON.stringify(donutData.map(({ id, total }) => [id, total]))}`}
+            >
               {(isInViewport) => (
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
@@ -647,7 +653,10 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                   </span>
                 </span>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
-                  <ViewportAnimation className="block h-full w-full">
+                  <ViewportAnimation
+                    className="block h-full w-full"
+                    resetKey={`${effectiveCurrency}:${c.id}:${c.total}:${c.percentage}`}
+                  >
                     {(isInViewport) => (
                       <span
                         className={cn(
