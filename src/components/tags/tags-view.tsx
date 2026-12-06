@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BarChart3, SlidersHorizontal, Tags } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import type { Account, Category, TagRule } from "@/types/database";
@@ -37,11 +38,13 @@ export function TagsView({
   const { t } = useLanguage();
   const [tab, setTab] = useState<Tab>("analytics");
 
-  const tabs: Array<{ id: Tab; label: string }> = [
-    { id: "analytics", label: t.tags.tabAnalytics },
-    { id: "rules", label: t.tags.tabRules },
-    { id: "manage", label: t.tags.tabManage },
-  ];
+  const tabs = [
+    { id: "analytics", label: t.tags.tabAnalytics, icon: BarChart3 },
+    { id: "rules", label: t.tags.tabRules, icon: SlidersHorizontal },
+    { id: "manage", label: t.tags.tabManage, icon: Tags },
+  ] as const;
+
+  const activeTabIndex = tabs.findIndex((item) => item.id === tab);
 
   return (
     <div className="flex flex-col gap-5">
@@ -53,20 +56,34 @@ export function TagsView({
         )}
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {tabs.map((item) => (
+      {/* Segmented Control 3-Tab Bar (Matches Portfolio Investment switcher) */}
+      <div
+        className="glass-soft relative grid grid-cols-3 gap-1 rounded-2xl p-1"
+        role="group"
+        aria-label={t.tags.title}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-1rem)/3)] rounded-xl glass transition-transform duration-200 ease-out"
+          style={{
+            transform: `translateX(calc(${activeTabIndex * 100}% + ${activeTabIndex * 0.25}rem))`,
+          }}
+        />
+        {tabs.map(({ id, label, icon: Icon }) => (
           <button
-            key={item.id}
+            key={id}
             type="button"
-            onClick={() => setTab(item.id)}
+            onClick={() => setTab(id)}
+            aria-pressed={tab === id}
             className={cn(
-              "rounded-lg px-3 py-2 text-xs font-bold transition-colors",
-              tab === item.id
-                ? "gloss-strong border border-primary/20"
-                : "glass-soft text-foreground-secondary hover:text-foreground",
+              "relative z-10 flex min-h-10.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center text-xs font-bold transition-colors sm:min-h-11",
+              tab === id
+                ? "text-foreground"
+                : "text-foreground-secondary hover:text-foreground",
             )}
           >
-            {item.label}
+            <Icon className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>

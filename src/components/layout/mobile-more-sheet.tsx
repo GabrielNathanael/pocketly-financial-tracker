@@ -1,0 +1,334 @@
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import {
+  ArrowUpRight,
+  BookOpen,
+  CalendarClock,
+  Coins,
+  Hash,
+  History,
+  LogOut,
+  PieChart,
+  RefreshCw,
+  Scale,
+  Search,
+  Settings,
+  Split,
+  Tags,
+  Target,
+  TrendingUp,
+  Wallet,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "@/lib/utils/cn";
+import { logout } from "@/actions/auth";
+import { useLanguage } from "@/lib/i18n/language-context";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { PrivacyToggle } from "@/components/layout/privacy-toggle";
+
+interface MobileMoreSheetProps {
+  isOpen: boolean;
+  pathname: string;
+  onClose: () => void;
+  onOpenSearch: () => void;
+}
+
+type BentoVariant = "hero" | "wide" | "tile";
+
+interface BentoItem {
+  label: string;
+  desc?: string;
+  href: string;
+  icon: LucideIcon;
+  variant: BentoVariant;
+  spanClass: string;
+}
+
+/**
+ * Interlocking Bento-grid "More" sheet for mobile navigation, powered by
+ * the shared draggable BottomSheet with uniform glass icon styling and a
+ * bottom quick-controls bar.
+ */
+export function MobileMoreSheet({
+  isOpen,
+  pathname,
+  onClose,
+  onOpenSearch,
+}: MobileMoreSheetProps) {
+  const { t } = useLanguage();
+
+  const bentoItems: BentoItem[] = [
+    // Row 1-2: 2x2 Hero + two stacked 2x1 wide cards
+    {
+      label: t.nav.splitBill,
+      desc: t.nav.splitBillSpotlightDesc,
+      href: "/split-bill",
+      icon: Split,
+      variant: "hero",
+      spanClass: "col-span-2 row-span-2",
+    },
+    {
+      label: t.nav.dueDatesBills,
+      href: "/due-center",
+      icon: CalendarClock,
+      variant: "wide",
+      spanClass: "col-span-2",
+    },
+    {
+      label: t.nav.recurringShort,
+      href: "/recurring",
+      icon: RefreshCw,
+      variant: "wide",
+      spanClass: "col-span-2",
+    },
+    // Row 3: 1 + 1 + 2
+    {
+      label: t.nav.budget,
+      href: "/budget",
+      icon: PieChart,
+      variant: "tile",
+      spanClass: "col-span-1",
+    },
+    {
+      label: t.nav.investmentsShort,
+      href: "/investments",
+      icon: TrendingUp,
+      variant: "tile",
+      spanClass: "col-span-1",
+    },
+    {
+      label: t.nav.debts,
+      href: "/debts",
+      icon: Scale,
+      variant: "wide",
+      spanClass: "col-span-2",
+    },
+    // Row 4: 2 + 2
+    {
+      label: t.nav.goals,
+      href: "/goals",
+      icon: Target,
+      variant: "wide",
+      spanClass: "col-span-2",
+    },
+    {
+      label: t.nav.netWorthShort,
+      href: "/net-worth",
+      icon: Coins,
+      variant: "wide",
+      spanClass: "col-span-2",
+    },
+    // Row 5: 1 + 1 + 2
+    {
+      label: t.nav.accounts,
+      href: "/accounts",
+      icon: Wallet,
+      variant: "tile",
+      spanClass: "col-span-1",
+    },
+    {
+      label: t.tags.title,
+      href: "/tags",
+      icon: Hash,
+      variant: "tile",
+      spanClass: "col-span-1",
+    },
+    {
+      label: t.nav.categories,
+      href: "/categories",
+      icon: Tags,
+      variant: "wide",
+      spanClass: "col-span-2",
+    },
+    // Row 6: 2 + 1 + 1
+    {
+      label: t.nav.auditTrail,
+      href: "/audit-log",
+      icon: History,
+      variant: "wide",
+      spanClass: "col-span-2",
+    },
+    {
+      label: t.nav.guideShort,
+      href: "/guide",
+      icon: BookOpen,
+      variant: "tile",
+      spanClass: "col-span-1",
+    },
+    {
+      label: t.nav.settingsShort,
+      href: "/settings",
+      icon: Settings,
+      variant: "tile",
+      spanClass: "col-span-1",
+    },
+  ];
+
+  const isRouteActive = (href: string) => pathname.startsWith(href);
+
+  return (
+    <BottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      wrapperClassName="md:hidden"
+      className="!rounded-t-3xl"
+      bodyClassName="!px-4 !pt-1 !pb-[calc(env(safe-area-inset-bottom,0.75rem)+0.75rem)] no-scrollbar"
+      dragFromBodyAtTop
+      renderHeader={(closeSheet) => (
+        <div className="flex items-center gap-2 px-4 pt-1 pb-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenSearch();
+            }}
+            className="flex-1 h-10 px-3.5 rounded-2xl glass hover:glass-strong transition-colors flex items-center gap-2.5 text-left active:scale-[0.99] cursor-pointer min-w-0"
+          >
+            <Search className="w-4 h-4 text-foreground-secondary shrink-0" />
+            <span className="text-xs font-medium text-foreground-secondary truncate">
+              {t.nav.searchMobilePlaceholder}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={closeSheet}
+            aria-label={t.common.close}
+            className="w-10 h-10 rounded-2xl glass hover:glass-strong text-foreground-secondary hover:text-foreground flex items-center justify-center shrink-0 transition-colors active:scale-95 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    >
+      {/* Interlocking Bento Grid */}
+      <div className="grid grid-cols-4 gap-2 mb-4">
+        {bentoItems.map((item) => {
+          const active = isRouteActive(item.href);
+          const surfaceClass = active
+            ? "gloss-strong border-border-strong/60 shadow-xs"
+            : item.variant === "hero"
+              ? "gloss-surface border-glass-stroke hover:border-border-strong/40"
+              : "glass border-glass-stroke hover:glass-strong";
+
+          if (item.variant === "hero") {
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onClose}
+                className={cn(
+                  item.spanClass,
+                  surfaceClass,
+                  "group relative flex flex-col justify-between p-3.5 rounded-2xl border transition-all active:scale-[0.98] min-h-[124px]",
+                )}
+              >
+                <div className="flex items-start justify-between">
+                  <div className="w-9 h-9 rounded-xl glass text-foreground flex items-center justify-center shrink-0">
+                    <item.icon className="w-4 h-4" />
+                  </div>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-foreground-secondary/70 group-hover:text-foreground transition-colors" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold leading-tight truncate">
+                    {item.label}
+                  </div>
+                  {item.desc && (
+                    <div className="text-[11px] text-foreground-secondary leading-snug line-clamp-2 mt-1">
+                      {item.desc}
+                    </div>
+                  )}
+                </div>
+              </Link>
+            );
+          }
+
+          if (item.variant === "wide") {
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onClose}
+                className={cn(
+                  item.spanClass,
+                  surfaceClass,
+                  "relative flex items-center gap-2.5 px-3 py-2.5 rounded-2xl border transition-all active:scale-[0.98] min-h-[58px]",
+                )}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-primary"
+                  />
+                )}
+                <div className="w-8 h-8 rounded-xl glass text-foreground flex items-center justify-center shrink-0">
+                  <item.icon className="w-4 h-4" />
+                </div>
+                <span
+                  className={cn(
+                    "text-xs leading-tight line-clamp-2 min-w-0",
+                    active ? "font-bold" : "font-semibold text-foreground",
+                  )}
+                >
+                  {item.label}
+                </span>
+              </Link>
+            );
+          }
+
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={onClose}
+              className={cn(
+                item.spanClass,
+                surfaceClass,
+                "relative flex flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 rounded-2xl border transition-all active:scale-95 min-h-[70px]",
+              )}
+            >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-primary"
+                />
+              )}
+              <div className="w-8 h-8 rounded-xl glass text-foreground flex items-center justify-center shrink-0">
+                <item.icon className="w-4 h-4" />
+              </div>
+              <span
+                className={cn(
+                  "text-[11px] leading-tight text-center truncate w-full",
+                  active ? "font-bold" : "font-semibold text-foreground",
+                )}
+              >
+                {item.label}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+
+      {/* Quick Controls Footer Bar */}
+      <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <PrivacyToggle />
+          <ThemeToggle />
+        </div>
+
+        <form action={logout}>
+          <button
+            type="submit"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 active:scale-95 transition-all border border-destructive/20 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{t.nav.signOut}</span>
+          </button>
+        </form>
+      </div>
+    </BottomSheet>
+  );
+}

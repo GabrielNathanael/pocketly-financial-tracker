@@ -12,6 +12,10 @@ interface BottomSheetProps {
   title?: string;
   children: React.ReactNode;
   className?: string;
+  wrapperClassName?: string;
+  bodyClassName?: string;
+  renderHeader?: (closeSheet: () => void) => React.ReactNode;
+  dragFromBodyAtTop?: boolean;
 }
 
 export function BottomSheet({
@@ -20,18 +24,23 @@ export function BottomSheet({
   title,
   children,
   className,
+  wrapperClassName,
+  bodyClassName,
+  renderHeader,
+  dragFromBodyAtTop = false,
 }: BottomSheetProps) {
   const [dragOffset, setDragOffset] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isClosing, setIsClosing] = useState<boolean>(false);
-  const [isMounted, setIsMounted] = useState<boolean>(isOpen);
+  const [isMounted, setIsMounted] = useState<boolean>(false);
   const [isEntered, setIsEntered] = useState<boolean>(false);
-  const [isEntering, setIsEntering] = useState<boolean>(isOpen);
+  const [isEntering, setIsEntering] = useState<boolean>(false);
 
   const startYRef = useRef<number>(0);
   const currentYRef = useRef<number>(0);
   const startTimeRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(false);
   const enterFrameRef = useRef<number | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockedByMeRef = useRef(false);
@@ -47,6 +56,7 @@ export function BottomSheet({
 
   useEffect(() => {
     if (isOpen) {
+      isMountedRef.current = true;
       queueMicrotask(() => {
         setIsMounted(true);
         setDragOffset(0);
@@ -71,11 +81,16 @@ export function BottomSheet({
       };
     }
 
+    if (!isMountedRef.current) return;
+
     queueMicrotask(() => {
       setIsEntered(false);
       setIsClosing(true);
     });
-    const timeout = setTimeout(() => setIsMounted(false), 200);
+    const timeout = setTimeout(() => {
+      isMountedRef.current = false;
+      setIsMounted(false);
+    }, 200);
     return () => clearTimeout(timeout);
   }, [isOpen]);
 
@@ -152,14 +167,42 @@ export function BottomSheet({
     handleDragEnd();
   };
 
-  if (!isMounted) return null;
+  const onBodyTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!dragFromBodyAtTop || e.currentTarget.scrollTop > 0) return;
+    handleDragStart(e.touches[0].clientY);
+  };
+
+  const onBodyTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!dragFromBodyAtTop || !isDraggingRef.current) return;
+    if (e.currentTarget.scrollTop > 0) {
+      isDraggingRef.current = false;
+      setIsDragging(false);
+      setDragOffset(0);
+      return;
+    }
+    const clientY = e.touches[0].clientY;
+    if (clientY - startYRef.current <= 0) {
+      isDraggingRef.current = false;
+      setIsDragging(false);
+      setDragOffset(0);
+      return;
+    }
+    handleDragMove(clientY);
+  };
+
+  if (!isMounted || typeof document === "undefined") return null;
 
   // Backdrop opacity fades slightly as user pulls down
   const backdropOpacity = Math.max(0.2, 1 - (dragOffset / 300) * 0.7);
 
   return createPortal(
     (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center p-0 md:p-4">
+    <div
+      className={cn(
+        "fixed inset-0 z-50 flex items-end justify-center md:items-center p-0 md:p-4",
+        wrapperClassName,
+      )}
+    >
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-overlay transition-opacity duration-200 ease-out"
@@ -193,31 +236,54 @@ export function BottomSheet({
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
+          onTouchCancel={onTouchEnd}
         >
           <div className="w-12 h-1.5 bg-foreground-muted/30 rounded-full active:scale-95 transition-transform" />
         </div>
 
         {/* Header - Also draggable on touch */}
-        <div
-          className="flex items-center justify-between px-5 py-3 border-b border-border select-none touch-none"
-          onTouchStart={onTouchStart}
-          onTouchMove={onTouchMove}
-          onTouchEnd={onTouchEnd}
-        >
-          <h3 className="font-bold text-sm sm:text-base text-foreground">
-            {title}
-          </h3>
-          <button
-            type="button"
-            onClick={closeSheet}
-            className="p-1 text-foreground-secondary hover:text-foreground rounded-md hover:glass-soft transition-colors"
+        {renderHeader ? (
+          <div
+            className="select-none touch-none"
+            onTouchStart={onTouchStart}
+            onTouchMove={onTouchMove}
+            onTouchEnd={onTouchEnd}
+            onTouchCancel={onTouchEnd}
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            {renderHeader(closeSheet)}
+          </div>
+        ) : (
+          <div
+            className="flex items-center justify-between px-5 py-3 border-b border-border select-none touch-none"
+            onTouchStart={onTouchStart}
+            onTouchMove={onTouchMove}
+            onTouchEnd={onTouchEnd}
+            onTouchCancel={onTouchEnd}
+          >
+            <h3 className="font-bold text-sm sm:text-base text-foreground">
+              {title}
+            </h3>
+            <button
+              type="button"
+              onClick={closeSheet}
+              className="p-1 text-foreground-secondary hover:text-foreground rounded-md hover:glass-soft transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Scrollable Body */}
-        <div className="flex-1 flex flex-col min-h-0 px-5 py-4 overflow-y-auto overscroll-contain pb-8 md:pb-5">
+        <div
+          className={cn(
+            "flex-1 flex flex-col min-h-0 px-5 py-4 overflow-y-auto overscroll-contain pb-8 md:pb-5",
+            bodyClassName,
+          )}
+          onTouchStart={onBodyTouchStart}
+          onTouchMove={onBodyTouchMove}
+          onTouchEnd={onTouchEnd}
+          onTouchCancel={onTouchEnd}
+        >
           {children}
         </div>
       </div>

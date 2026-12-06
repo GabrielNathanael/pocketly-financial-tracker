@@ -16,7 +16,6 @@ import {
   Tags,
   Coins,
   Settings,
-  X,
   LogOut,
   Search,
   BookOpen,
@@ -31,6 +30,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { QuickAddSheet } from "@/components/layout/quick-add-sheet";
 import { GlobalSearch } from "@/components/layout/global-search";
+import { MobileMoreSheet } from "@/components/layout/mobile-more-sheet";
 import { Account, Category, EnrichedTransaction, Debt } from "@/types/database";
 import { logout } from "@/actions/auth";
 import { useLanguage } from "@/lib/i18n/language-context";
@@ -69,34 +69,7 @@ export function BottomNav({
     setIsQuickAddOpen(false),
   );
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-  const [isMoreMenuMounted, setIsMoreMenuMounted] = useState(false);
-  const [isMoreMenuClosing, setIsMoreMenuClosing] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-
-  const openMoreMenu = () => {
-    setIsMoreMenuClosing(false);
-    setIsMoreMenuOpen(true);
-    setIsMoreMenuMounted(true);
-  };
-
-  const closeMoreMenu = () => {
-    if (!isMoreMenuOpen) return;
-    setIsMoreMenuOpen(false);
-    setIsMoreMenuClosing(true);
-  };
-
-  useEffect(() => {
-    if (!isMoreMenuClosing) return;
-
-    const closeDelay = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? 0
-      : 180;
-    const closeTimer = setTimeout(() => {
-      setIsMoreMenuMounted(false);
-      setIsMoreMenuClosing(false);
-    }, closeDelay);
-    return () => clearTimeout(closeTimer);
-  }, [isMoreMenuClosing]);
 
   // Global keyboard shortcut listener for Ctrl+K / Cmd+K
   useEffect(() => {
@@ -139,7 +112,7 @@ export function BottomNav({
     {
       label: t.nav.more,
       isMore: true,
-      onClick: openMoreMenu,
+      onClick: () => setIsMoreMenuOpen(true),
       icon: Menu,
       isActive:
         pathname.startsWith("/budget") ||
@@ -151,7 +124,9 @@ export function BottomNav({
         pathname.startsWith("/accounts") ||
         pathname.startsWith("/debts") ||
         pathname.startsWith("/categories") ||
+        pathname.startsWith("/tags") ||
         pathname.startsWith("/net-worth") ||
+        pathname.startsWith("/audit-log") ||
         pathname.startsWith("/guide") ||
         pathname.startsWith("/settings"),
     },
@@ -275,77 +250,6 @@ export function BottomNav({
           isActive: pathname.startsWith("/settings"),
         },
       ],
-    },
-  ];
-
-  const moreLinks = [
-    {
-      label: t.nav.splitBill,
-      href: "/split-bill",
-      icon: Split,
-      desc: t.nav.splitBillDesc,
-    },
-    {
-      label: t.nav.dueDatesBills,
-      href: "/due-center",
-      icon: CalendarClock,
-      desc: t.nav.dueDatesDesc,
-    },
-    {
-      label: t.nav.budget,
-      href: "/budget",
-      icon: PieChart,
-      desc: t.nav.budgetDesc,
-    },
-    {
-      label: t.investments.title,
-      href: "/investments",
-      icon: TrendingUp,
-      desc: t.nav.investmentsDesc,
-    },
-    { label: t.nav.goals, href: "/goals", icon: Target, desc: t.nav.goalsDesc },
-    {
-      label: t.nav.recurring,
-      href: "/recurring",
-      icon: RefreshCw,
-      desc: t.nav.recurringDesc,
-    },
-    {
-      label: t.nav.accounts,
-      href: "/accounts",
-      icon: Wallet,
-      desc: t.nav.accountsDesc,
-    },
-    { label: t.nav.debts, href: "/debts", icon: Scale, desc: t.nav.debtsDesc },
-    {
-      label: t.tags.title,
-      href: "/tags",
-      icon: Hash,
-      desc: t.tags.subtitle,
-    },
-    {
-      label: t.nav.categories,
-      href: "/categories",
-      icon: Tags,
-      desc: t.nav.categoriesDesc,
-    },
-    {
-      label: t.nav.netWorth,
-      href: "/net-worth",
-      icon: Coins,
-      desc: t.nav.netWorthDesc,
-    },
-    {
-      label: t.nav.guide,
-      href: "/guide",
-      icon: BookOpen,
-      desc: t.nav.guideDesc,
-    },
-    {
-      label: t.nav.settings,
-      href: "/settings",
-      icon: Settings,
-      desc: t.nav.settingsDesc,
     },
   ];
 
@@ -505,97 +409,12 @@ export function BottomNav({
       </aside>
 
       {/* 3. More Slide-over Sheet (Mobile) */}
-      {isMoreMenuMounted && (
-        <div
-          aria-hidden={!isMoreMenuOpen}
-          className={cn(
-            "fixed inset-0 z-50 flex items-end justify-center md:hidden",
-            !isMoreMenuOpen && "pointer-events-none",
-          )}
-        >
-          <div
-            className={cn(
-              "fixed inset-0 bg-overlay",
-              isMoreMenuClosing
-                ? "mobile-more-backdrop-exit"
-                : "mobile-more-backdrop-enter",
-            )}
-            onClick={closeMoreMenu}
-          />
-          <div
-            className={cn(
-              "relative w-full glass-strong rounded-t-xl p-5 z-10 max-h-[85vh] overflow-y-auto",
-              isMoreMenuClosing
-                ? "mobile-more-panel-exit"
-                : "mobile-more-panel-enter",
-            )}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-sm uppercase tracking-wider text-foreground">
-                {t.nav.more}
-              </h3>
-              <button
-                onClick={closeMoreMenu}
-                className="p-1 text-foreground-secondary hover:text-foreground rounded-md cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Mobile Search button */}
-            <button
-              onClick={() => {
-                closeMoreMenu();
-                setIsSearchOpen(true);
-              }}
-              className="w-full flex items-center justify-between p-3 rounded-lg glass hover:glass-strong transition-colors mb-3 text-left cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Search className="w-4 h-4 text-foreground-secondary" />
-                <span className="text-xs font-bold text-foreground">
-                  {t.nav.globalSearch}
-                </span>
-              </div>
-              <span className="text-[10px] font-mono text-foreground-secondary">
-                Ctrl+K
-              </span>
-            </button>
-
-            <div className="grid grid-cols-1 gap-2 mb-5">
-              {moreLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={closeMoreMenu}
-                  className="flex items-center gap-3 p-3 rounded-lg glass hover:glass-strong transition-colors"
-                >
-                  <div className="w-8 h-8 rounded-md glass text-foreground flex items-center justify-center shrink-0">
-                    <link.icon className="w-4 h-4" />
-                  </div>
-                  <div className="flex flex-col min-w-0">
-                    <div className="text-xs font-bold text-foreground truncate">
-                      {link.label}
-                    </div>
-                    <div className="text-[11px] text-foreground-secondary truncate">
-                      {link.desc}
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-
-            <form action={logout}>
-              <button
-                type="submit"
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 transition-colors border border-destructive/20 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                {t.nav.signOut}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <MobileMoreSheet
+        isOpen={isMoreMenuOpen}
+        pathname={pathname}
+        onClose={() => setIsMoreMenuOpen(false)}
+        onOpenSearch={() => setIsSearchOpen(true)}
+      />
 
       {/* 4. Global Search Modal */}
       <GlobalSearch
