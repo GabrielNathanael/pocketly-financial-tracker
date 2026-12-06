@@ -79,7 +79,7 @@ public/           # Static assets
 
 ### 5.1 Root
 - `layout.tsx`: root metadata/viewport/fonts, global providers (`ThemeProvider`, `LanguageProvider`, `UndoProvider`), global UI (`Toaster`, `UndoSnackbar`, timezone/PWA/pinned sync helpers), analytics
-- `manifest.ts`: PWA manifest (`standalone`, start URL `/dashboard`)
+- `manifest.ts`: PWA manifest (`standalone`, start URL `/dashboard`). Brand logo/icons source of truth is `public/favicon/` (`favicon.ico`, `favicon-16x16/32x32.png`, `apple-touch-icon.png`, `android-chrome-192x192/512x512.png`), referenced from root metadata instead of `src/app/icon*` file conventions; `/favicon.ico` is rewritten to `/favicon/favicon.ico` in `next.config.ts`. All icon/logo URLs carry `?v=2`: bump this suffix whenever the artwork changes, since browser favicon/PWA caches key off the URL
 - `globals.css`: Celestial theme tokens (soft pastel light + night dark), aurora canvas wash, base styles, safe-area utilities, animations, tabular numerics, print styles
 - `page.tsx`: public landing/demo preview
 

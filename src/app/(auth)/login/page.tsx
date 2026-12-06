@@ -158,7 +158,7 @@ export default function LoginPage() {
           <div className="flex flex-col items-center text-center gap-2.5">
             <div className="relative">
               <Image
-                src="/favicon/android-chrome-512x512.png"
+                src="/favicon/android-chrome-512x512.png?v=2"
                 alt="Pocketly Logo"
                 width={56}
                 height={56}

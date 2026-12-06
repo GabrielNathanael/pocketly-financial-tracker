@@ -97,7 +97,7 @@ export default function LandingPage() {
         <div className="flex items-center gap-2.5">
           <Link href="/" className="flex items-center gap-2.5 group">
             <Image
-              src="/favicon/android-chrome-512x512.png"
+              src="/favicon/android-chrome-512x512.png?v=2"
               alt="Pocketly Logo"
               width={32}
               height={32}
@@ -748,7 +748,7 @@ export default function LandingPage() {
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
           <div className="flex items-center gap-2.5">
             <Image
-              src="/favicon/android-chrome-512x512.png"
+              src="/favicon/android-chrome-512x512.png?v=2"
               alt="Pocketly Logo"
               width={24}
               height={24}

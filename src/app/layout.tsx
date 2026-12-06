@@ -29,30 +29,58 @@ const geistMono = Geist_Mono({
 });
 
 const BASE_URL = "https://pocketly.gabrielnathanael.com";
+const SITE_TITLE = "Pocketly — Personal Financial Ledger by Gabriel Nathanael";
+const SITE_DESCRIPTION =
+  "Precision personal finance and multi-currency liquidity management platform built by Gabriel Nathanael.";
+// Bump the ?v= suffix on every /favicon/* URL when the artwork in
+// public/favicon/ changes: browsers (tab favicon) and PWA install caches
+// key off the URL, so a same-path file swap alone can stay stale.
+const OG_IMAGE_URL = `${BASE_URL}/favicon/android-chrome-512x512.png?v=2`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(BASE_URL),
-  title: "Pocketly — Personal Financial Ledger by Gabriel Nathanael",
-  description:
-    "Precision personal finance and multi-currency liquidity management platform built by Gabriel Nathanael.",
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
   alternates: { canonical: BASE_URL },
   robots: { index: true, follow: true },
   icons: {
     icon: [
-      { url: "/favicon/favicon.ico" },
-      { url: "/favicon/favicon-16x16.png", sizes: "16x16", type: "image/png" },
-      { url: "/favicon/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon/favicon.ico?v=2" },
+      { url: "/favicon/favicon-16x16.png?v=2", sizes: "16x16", type: "image/png" },
+      { url: "/favicon/favicon-32x32.png?v=2", sizes: "32x32", type: "image/png" },
     ],
-    shortcut: "/favicon/favicon.ico",
+    shortcut: "/favicon/favicon.ico?v=2",
     apple: [
       {
-        url: "/favicon/apple-touch-icon.png",
+        url: "/favicon/apple-touch-icon.png?v=2",
         sizes: "180x180",
         type: "image/png",
       },
     ],
   },
   manifest: "/manifest.webmanifest",
+  openGraph: {
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: BASE_URL,
+    siteName: "Pocketly",
+    images: [
+      {
+        url: OG_IMAGE_URL,
+        width: 512,
+        height: 512,
+        alt: "Pocketly logo",
+        type: "image/png",
+      },
+    ],
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [OG_IMAGE_URL],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.png" alt="Pocketly Logo" width="120" style="border-radius: 24px;" />
+  <img src="public/favicon/android-chrome-512x512.png" alt="Pocketly Logo" width="120" style="border-radius: 24px;" />
 </p>
 
 <h1 align="center">Pocketly — Multi-Currency Personal Finance Tracker</h1>

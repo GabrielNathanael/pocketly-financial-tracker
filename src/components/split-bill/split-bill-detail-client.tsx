@@ -2849,7 +2849,7 @@ export function SplitBillDetailClient({
         <div className="pt-1 flex items-center justify-center gap-1.5 text-[10px] text-foreground-secondary">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/favicon/android-chrome-512x512.png"
+            src="/favicon/favicon-32x32.png?v=2"
             alt=""
             className="w-3.5 h-3.5 rounded object-contain"
           />

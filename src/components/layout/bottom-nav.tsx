@@ -316,7 +316,7 @@ export function BottomNav({
         <div className="p-4 flex items-center justify-between border-b border-border">
           <Link href="/dashboard" className="flex items-center gap-2.5 group">
             <Image
-              src="/favicon/android-chrome-512x512.png"
+              src="/favicon/android-chrome-512x512.png?v=2"
               alt="Pocketly"
               width={28}
               height={28}

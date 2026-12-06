@@ -87,7 +87,7 @@ export function PrivacyScreen() {
       aria-hidden="true"
     >
       <Image
-        src="/favicon/android-chrome-512x512.png"
+        src="/favicon/android-chrome-512x512.png?v=2"
         alt="Pocketly"
         width={72}
         height={72}
