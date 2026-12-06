@@ -208,7 +208,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
       {/* Add Debt Modal */}
       <Modal
         isOpen={isAddModalOpen}
-        onClose={clearDraftOnClose('debt', () => setIsAddModalOpen(false))}
+        onClose={clearDraftOnClose('debt:new', () => setIsAddModalOpen(false))}
         title={t.debts.modalTitle}
         maxWidth="md"
       >

@@ -61,7 +61,7 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 ### Experience and privacy
 - **PWA:** installable standalone experience (manifest, icons, mobile-first UI)
 - **i18n:** Indonesian and English language support
-- **Privacy mode:** mask sensitive currency values in the UI; enabled by default (toggle with the eye icon) so app-switcher snapshots never contain readable figures. The recent-apps cover is best-effort only — browsers may not repaint after `visibilitychange: hidden`.
+- **Privacy mode:** mask sensitive currency values in the UI when enabled with the eye icon
 - **Quick actions:** quick-add flows, pinned templates, global search/navigation aids, and in-app guide/settings
 
 ## Tech Stack

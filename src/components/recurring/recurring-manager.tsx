@@ -272,8 +272,8 @@ export function RecurringManager({
             <TrendingDown className="w-3.5 h-3.5 text-destructive shrink-0" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm sm:text-base font-bold font-mono text-destructive tracking-tight tnum truncate">
-              <MoneyValue amount={monthlyOutflow > 0 ? -monthlyOutflow : 0} currency={displayCurrency} />
+            <h3 className="text-sm sm:text-base font-bold font-mono text-destructive tracking-tight tnum">
+              <MoneyValue compact amount={monthlyOutflow > 0 ? -monthlyOutflow : 0} currency={displayCurrency} />
             </h3>
             <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               /{t.recurring.perMonth}
@@ -295,8 +295,8 @@ export function RecurringManager({
             <TrendingUp className="w-3.5 h-3.5 text-success shrink-0" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm sm:text-base font-bold font-mono text-success tracking-tight tnum truncate">
-              <MoneyValue amount={monthlyInflow} currency={displayCurrency} showSign={monthlyInflow > 0} />
+            <h3 className="text-sm sm:text-base font-bold font-mono text-success tracking-tight tnum">
+              <MoneyValue compact amount={monthlyInflow} currency={displayCurrency} showSign={monthlyInflow > 0} />
             </h3>
             <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               /{t.recurring.perMonth}
@@ -320,11 +320,11 @@ export function RecurringManager({
           <div className="min-w-0">
             <h3
               className={cn(
-                'text-sm sm:text-base font-bold font-mono tracking-tight tnum truncate',
+                'text-sm sm:text-base font-bold font-mono tracking-tight tnum',
                 netMonthly >= 0 ? 'text-success' : 'text-destructive'
               )}
             >
-              <MoneyValue amount={netMonthly} currency={displayCurrency} showSign={netMonthly > 0} />
+              <MoneyValue compact amount={netMonthly} currency={displayCurrency} showSign={netMonthly > 0} />
             </h3>
             <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               {netMonthly >= 0

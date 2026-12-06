@@ -33,7 +33,11 @@ export function BudgetFormModal({
   onSuccess,
 }: BudgetFormModalProps) {
   const { t } = useLanguage()
-  const handleClose = clearDraftOnClose('budget', onClose)
+  // Drafts are scoped per budget target (category + currency + period) so a
+  // draft for one budget never overwrites another (mirrors
+  // TransactionForm's transaction-edit:<id> key).
+  const formKey = `budget:${budget?.category_id || 'new'}-${budget?.currency || 'IDR'}-${periodStartDate}`
+  const handleClose = clearDraftOnClose(formKey, onClose)
 
   const isEditing = !!budget && !budget.id.startsWith('virtual-') && (budget.amount || 0) > 0
   const modalTitle = budget?.category?.name
@@ -48,7 +52,8 @@ export function BudgetFormModal({
       maxWidth="sm"
     >
       <BudgetForm
-        key={`${budget?.category_id || 'new'}-${budget?.currency || 'IDR'}`}
+        key={formKey}
+        formKey={formKey}
         budget={budget}
         categories={categories}
         periodStartDate={periodStartDate}
@@ -61,6 +66,7 @@ export function BudgetFormModal({
 }
 
 interface BudgetFormProps {
+  formKey: string
   budget?: EnrichedBudget | null
   categories: Category[]
   periodStartDate: string
@@ -70,6 +76,7 @@ interface BudgetFormProps {
 }
 
 function BudgetForm({
+  formKey,
   budget,
   categories,
   periodStartDate,
@@ -82,18 +89,18 @@ function BudgetForm({
   const originalCurrency = normalizeCurrencyCode(budget?.currency) || budget?.currency || 'IDR'
 
   const [categoryId, setCategoryId] = useDraftState<string>(
-    'budget',
+    formKey,
     'categoryId',
     budget?.category_id || categories[0]?.id || '',
   )
   const [currency, setCurrency] = useDraftState<string>(
-    'budget',
+    formKey,
     'currency',
     budget?.currency || 'IDR',
   )
   const currencyOptions = getCurrencyOptions([currency, budget?.currency])
   const [amount, setAmount] = useDraftState<string>(
-    'budget',
+    formKey,
     'amount',
     budget?.amount ? String(budget.amount) : '',
   )
@@ -143,7 +150,7 @@ function BudgetForm({
       if (res.error) {
         setError(res.error)
       } else {
-        clearFormDraft('budget')
+        clearFormDraft(formKey)
         onSuccess?.()
         onClose()
       }
@@ -166,7 +173,7 @@ function BudgetForm({
       if (res.error) {
         setError(res.error)
       } else {
-        clearFormDraft('budget')
+        clearFormDraft(formKey)
         onSuccess?.()
         onClose()
       }

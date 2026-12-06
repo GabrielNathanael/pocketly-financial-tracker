@@ -171,24 +171,6 @@ export default function SettingsLoading() {
             </div>
             <Skeleton className="h-8 w-full sm:w-24 rounded-lg glass-strong shrink-0 self-start sm:self-auto" />
           </div>
-
-          <div
-            className={`${CARD} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <Skeleton className={SMALL_ICON} />
-              <div className="flex flex-col gap-1.5 min-w-0">
-                <Skeleton className="h-3 w-32 rounded-md" />
-                <Skeleton className="h-2.5 w-56 max-w-full rounded-md" />
-              </div>
-            </div>
-            <div className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl glass-soft self-start sm:self-auto shrink-0">
-              <Skeleton className="relative w-8 h-4.5 rounded-full glass">
-                <span className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-surface shadow-xs" />
-              </Skeleton>
-              <Skeleton className="h-3 w-8 rounded-md glass" />
-            </div>
-          </div>
         </div>
       </section>
 

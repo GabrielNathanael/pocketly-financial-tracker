@@ -121,7 +121,7 @@ export function CategoriesManager({ categories }: CategoriesManagerProps) {
       {/* Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={clearDraftOnClose('category', () => {
+        onClose={clearDraftOnClose(`category:${selectedCategory?.id ?? 'new'}`, () => {
           setIsModalOpen(false)
           setSelectedCategory(null)
         })}

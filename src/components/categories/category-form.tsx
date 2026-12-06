@@ -717,18 +717,22 @@ export function CategoryForm({
   const { t, language } = useLanguage();
   const isEditing = !!initialData;
 
+  // Drafts are scoped per item so a create draft never overwrites an edit
+  // (mirrors TransactionForm's transaction-edit:<id> key).
+  const formKey = `category:${initialData?.id ?? "new"}`;
+
   const [name, setName] = useDraftState<string>(
-    "category",
+    formKey,
     "name",
     initialData?.name || "",
   );
   const [type, setType] = useDraftState<TransactionType>(
-    "category",
+    formKey,
     "type",
     initialData?.type || "expense",
   );
   const [icon, setIcon] = useDraftState<string>(
-    "category",
+    formKey,
     "icon",
     initialData?.icon || "Tags",
   );
@@ -815,7 +819,7 @@ export function CategoryForm({
         toast.success(t.categories.createSuccess);
       }
 
-      clearFormDraft("category");
+      clearFormDraft(formKey);
       if (onSuccess) {
         onSuccess();
       } else {
@@ -839,7 +843,7 @@ export function CategoryForm({
       if (res.error) {
         setError(res.error);
       } else {
-        clearFormDraft("category");
+        clearFormDraft(formKey);
         toast.success(t.categories.deleteSuccess);
         if (onSuccess) {
           onSuccess();

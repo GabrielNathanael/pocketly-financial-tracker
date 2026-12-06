@@ -34,8 +34,11 @@ export async function getDbPinnedTemplates(): Promise<PinnedTemplateItem[]> {
     .order('created_at', { ascending: false })
 
   if (error) {
-    // If table doesn't exist yet in remote instance, fail gracefully
-    return []
+    // Throw instead of returning [] so the client store can tell a failed
+    // fetch apart from a legitimately empty list: its catch handler resets
+    // hasFetchedFromDb, allowing a later retry. Returning [] here would
+    // cache "no pins" for the whole session after any transient error.
+    throw new Error(error.message)
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

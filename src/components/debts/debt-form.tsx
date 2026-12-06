@@ -44,6 +44,10 @@ export function DebtForm({
 
   const initCurrency = initialData?.currency || DEFAULT_CURRENCY;
 
+  // Drafts are scoped per item so a create draft never overwrites an edit
+  // (mirrors TransactionForm's transaction-edit:<id> key).
+  const formKey = `debt:${initialData?.id ?? "new"}`;
+
   const getBestAccountId = (accs: Account[], curr: string) => {
     const defaultMatch = accs.find((a) => a.is_default && a.currency === curr);
     if (defaultMatch) return defaultMatch.id;
@@ -52,42 +56,42 @@ export function DebtForm({
   };
 
   const [type, setType] = useDraftState<DebtType>(
-    "debt",
+    formKey,
     "type",
     initialData?.type || "debt",
   );
   const [counterpartyName, setCounterpartyName] = useDraftState<string>(
-    "debt",
+    formKey,
     "counterpartyName",
     initialData?.counterparty_name || "",
   );
   const [initialAmount, setInitialAmount] = useDraftState<string>(
-    "debt",
+    formKey,
     "initialAmount",
     initialData?.initial_amount ? String(initialData.initial_amount) : "",
   );
   const [currency, setCurrency] = useDraftState<string>(
-    "debt",
+    formKey,
     "currency",
     initCurrency,
   );
   const [dueDate, setDueDate] = useDraftState<string>(
-    "debt",
+    formKey,
     "dueDate",
     initialData?.due_date || "",
   );
   const [notes, setNotes] = useDraftState<string>(
-    "debt",
+    formKey,
     "notes",
     initialData?.notes || "",
   );
   const [accountId, setAccountId] = useDraftState<string>(
-    "debt",
+    formKey,
     "accountId",
     getBestAccountId(accounts, initCurrency),
   );
   const [recordTransaction, setRecordTransaction] = useDraftState<boolean>(
-    "debt",
+    formKey,
     "recordTransaction",
     true,
   );
@@ -154,7 +158,7 @@ export function DebtForm({
         }
       }
 
-      clearFormDraft("debt");
+      clearFormDraft(formKey);
 
       if (onSuccess) {
         onSuccess();

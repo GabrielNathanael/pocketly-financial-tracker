@@ -30,7 +30,7 @@ import { TagInput } from "@/components/tags/tag-input";
 import { CameraLiveView } from "@/components/ui/camera-live-view";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
-  getPinnedTemplates,
+  usePinnedTemplates,
   savePinnedTemplate,
   PinnedTemplate,
 } from "@/lib/storage/pinned-templates";
@@ -344,7 +344,7 @@ function QuickAddSheetContent({
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pinnedTemplates] = useState<PinnedTemplate[]>(getPinnedTemplates);
+  const pinnedTemplates = usePinnedTemplates();
 
   // Receipt OCR File Handler
   // Step 1: keep the photo & show a preview first, so the user can retake

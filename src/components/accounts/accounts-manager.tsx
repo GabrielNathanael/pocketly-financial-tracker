@@ -130,7 +130,7 @@ export function AccountsManager({ accounts, exchangeRate, rates, ratesAsOf }: Ac
       {/* Create Account Modal */}
       <Modal
         isOpen={isAddOpen}
-        onClose={clearDraftOnClose('account', () => setIsAddOpen(false))}
+        onClose={clearDraftOnClose('account:new', () => setIsAddOpen(false))}
         title={t.accounts.modalTitle}
         maxWidth="md"
       >

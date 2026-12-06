@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   useDraftState,
   clearFormDraft,
@@ -37,50 +37,62 @@ export function GoalFormModal({
   onSuccess,
 }: GoalFormModalProps) {
   const { t, language } = useLanguage()
-  const handleClose = clearDraftOnClose('goal', onClose)
+  // Drafts are scoped per item so an edit/create draft never leaks into a
+  // different record (mirrors TransactionForm's transaction-edit:<id> key).
+  const formKey = `goal:${editItem?.id ?? 'new'}`
+  const handleClose = clearDraftOnClose(formKey, onClose)
 
-  const [name, setName] = useDraftState('goal', 'name', '')
-  const [targetAmount, setTargetAmount] = useDraftState('goal', 'targetAmount', '')
-  const [initialSaved, setInitialSaved] = useDraftState('goal', 'initialSaved', '')
-  const [currency, setCurrency] = useDraftState<string>('goal', 'currency', DEFAULT_CURRENCY)
+  const [name, setName] = useDraftState(formKey, 'name', '')
+  const [targetAmount, setTargetAmount] = useDraftState(formKey, 'targetAmount', '')
+  const [initialSaved, setInitialSaved] = useDraftState(formKey, 'initialSaved', '')
+  const [currency, setCurrency] = useDraftState<string>(formKey, 'currency', DEFAULT_CURRENCY)
   const currencyOptions = getCurrencyOptions([currency, editItem?.currency])
-  const [targetDate, setTargetDate] = useDraftState('goal', 'targetDate', format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
-  const [icon, setIcon] = useDraftState('goal', 'icon', 'Target')
-  const [status, setStatus] = useDraftState<GoalStatus>('goal', 'status', 'in_progress')
-  const [notes, setNotes] = useDraftState('goal', 'notes', '')
-  const [showMemo, setShowMemo] = useDraftState('goal', 'showMemo', false)
+  const [targetDate, setTargetDate] = useDraftState(formKey, 'targetDate', format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
+  const [icon, setIcon] = useDraftState(formKey, 'icon', 'Target')
+  const [status, setStatus] = useDraftState<GoalStatus>(formKey, 'status', 'in_progress')
+  const [notes, setNotes] = useDraftState(formKey, 'notes', '')
+  const [showMemo, setShowMemo] = useDraftState(formKey, 'showMemo', false)
 
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [confirmCurrencyChange, setConfirmCurrencyChange] = useState(false)
 
+  const initKeyRef = useRef<string>('')
+
   useEffect(() => {
+    const initKey = `${isOpen ? '1' : '0'}:${editItem?.id ?? 'new'}`
+    const isNewInit = initKeyRef.current !== initKey
+    initKeyRef.current = initKey
+    // Only seed defaults when the open/item target actually changed.
+    // Re-runs from new editItem object identities (e.g. router.refresh())
+    // must not reset in-progress edits to fresh.
+    if (!isNewInit) return
     queueMicrotask(() => {
       if (editItem) {
-        if (!hasFormDraft('goal', 'name')) setName(editItem.name)
-        if (!hasFormDraft('goal', 'targetAmount')) setTargetAmount(String(editItem.target_amount))
-        if (!hasFormDraft('goal', 'initialSaved')) setInitialSaved(String(editItem.current_amount))
-        if (!hasFormDraft('goal', 'currency')) setCurrency(editItem.currency || DEFAULT_CURRENCY)
-        if (!hasFormDraft('goal', 'targetDate')) setTargetDate(editItem.target_date.split('T')[0])
-        if (!hasFormDraft('goal', 'icon')) setIcon(editItem.icon || 'Target')
-        if (!hasFormDraft('goal', 'status')) setStatus(editItem.status)
-        if (!hasFormDraft('goal', 'notes')) setNotes(editItem.notes || '')
-        if (!hasFormDraft('goal', 'showMemo')) setShowMemo(!!editItem.notes)
+        if (!hasFormDraft(formKey, 'name')) setName(editItem.name)
+        if (!hasFormDraft(formKey, 'targetAmount')) setTargetAmount(String(editItem.target_amount))
+        if (!hasFormDraft(formKey, 'initialSaved')) setInitialSaved(String(editItem.current_amount))
+        if (!hasFormDraft(formKey, 'currency')) setCurrency(editItem.currency || DEFAULT_CURRENCY)
+        if (!hasFormDraft(formKey, 'targetDate')) setTargetDate(editItem.target_date.split('T')[0])
+        if (!hasFormDraft(formKey, 'icon')) setIcon(editItem.icon || 'Target')
+        if (!hasFormDraft(formKey, 'status')) setStatus(editItem.status)
+        if (!hasFormDraft(formKey, 'notes')) setNotes(editItem.notes || '')
+        if (!hasFormDraft(formKey, 'showMemo')) setShowMemo(!!editItem.notes)
       } else {
-        if (!hasFormDraft('goal', 'name')) setName('')
-        if (!hasFormDraft('goal', 'targetAmount')) setTargetAmount('')
-        if (!hasFormDraft('goal', 'initialSaved')) setInitialSaved('')
-        if (!hasFormDraft('goal', 'currency')) setCurrency(DEFAULT_CURRENCY)
-        if (!hasFormDraft('goal', 'targetDate')) setTargetDate(format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
-        if (!hasFormDraft('goal', 'icon')) setIcon('Target')
-        if (!hasFormDraft('goal', 'status')) setStatus('in_progress')
-        if (!hasFormDraft('goal', 'notes')) setNotes('')
-        if (!hasFormDraft('goal', 'showMemo')) setShowMemo(false)
+        if (!hasFormDraft(formKey, 'name')) setName('')
+        if (!hasFormDraft(formKey, 'targetAmount')) setTargetAmount('')
+        if (!hasFormDraft(formKey, 'initialSaved')) setInitialSaved('')
+        if (!hasFormDraft(formKey, 'currency')) setCurrency(DEFAULT_CURRENCY)
+        if (!hasFormDraft(formKey, 'targetDate')) setTargetDate(format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
+        if (!hasFormDraft(formKey, 'icon')) setIcon('Target')
+        if (!hasFormDraft(formKey, 'status')) setStatus('in_progress')
+        if (!hasFormDraft(formKey, 'notes')) setNotes('')
+        if (!hasFormDraft(formKey, 'showMemo')) setShowMemo(false)
       }
       setErrorMsg(null)
       setConfirmCurrencyChange(false)
     })
-  }, [editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setStatus, setNotes, setShowMemo])
+  }, [formKey, editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setStatus, setNotes, setShowMemo])
 
   const originalCurrency = editItem?.currency || DEFAULT_CURRENCY
   const isCurrencyChange = !!editItem && currency !== originalCurrency
@@ -143,7 +155,7 @@ export function GoalFormModal({
         }
       }
 
-      clearFormDraft('goal')
+      clearFormDraft(formKey)
       onSuccess?.()
       onClose()
     } catch {

@@ -12,7 +12,7 @@ function getPrivacySnapshot(): boolean {
   if (cachedState !== null) return cachedState
   const val = localStorage.getItem(STORAGE_KEY)
   // Default OFF: masking only when the user explicitly enables it via the
-  // masking button. Recent-app protection is handled by PrivacyScreen cover.
+  // eye/masking button.
   cachedState = val === 'true'
   return cachedState
 }

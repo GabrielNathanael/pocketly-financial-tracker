@@ -121,11 +121,17 @@ export async function deduplicateUserCategories(userId?: string) {
         .in("category_id", deleteIds);
 
       // Re-point pinned_templates (FK is ON DELETE CASCADE, so skipping this
-      // would silently delete the user's quick-log templates on dedupe)
-      await supabase
+      // would silently delete the user's quick-log templates on dedupe).
+      // Abort before deleting anything if the re-point fails — proceeding
+      // would cascade-delete the very templates we just failed to move.
+      const { error: pinnedRepointError } = await supabase
         .from("pinned_templates")
         .update({ category_id: survivor.id })
         .in("category_id", deleteIds);
+
+      if (pinnedRepointError) {
+        return { success: false, error: pinnedRepointError.message };
+      }
 
       // Delete duplicate category records
       await supabase.from("categories").delete().in("id", deleteIds);
@@ -393,6 +399,19 @@ export async function deleteCategory(id: string) {
   if (count && count > 0) {
     return {
       error: `Kategori ini tidak dapat dihapus karena masih digunakan oleh ${count} catatan transaksi. Ubah atau hapus transaksi terkait terlebih dahulu.`,
+    };
+  }
+
+  // A pinned template can reference this category even with zero
+  // transactions; deleting would cascade-delete the pin silently (FK).
+  const { count: pinCount } = await supabase
+    .from("pinned_templates")
+    .select("*", { count: "exact", head: true })
+    .eq("category_id", id);
+
+  if (pinCount && pinCount > 0) {
+    return {
+      error: `Kategori ini tidak dapat dihapus karena masih digunakan oleh ${pinCount} sematan transaksi cepat. Hapus sematan terkait terlebih dahulu.`,
     };
   }
 

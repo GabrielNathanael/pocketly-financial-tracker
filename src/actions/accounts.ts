@@ -179,6 +179,19 @@ export async function deleteAccount(id: string) {
     };
   }
 
+  // A pinned template can reference this account even with zero
+  // transactions; deleting would cascade-delete the pin silently (FK).
+  const { count: pinCount } = await supabase
+    .from("pinned_templates")
+    .select("*", { count: "exact", head: true })
+    .eq("account_id", id);
+
+  if (pinCount && pinCount > 0) {
+    return {
+      error: `Akun ini tidak dapat dihapus karena masih digunakan oleh ${pinCount} sematan transaksi cepat. Hapus sematan terkait terlebih dahulu.`,
+    };
+  }
+
   const { error } = await supabase.from("accounts").delete().eq("id", id);
 
   if (error) {

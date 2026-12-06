@@ -1,11 +1,18 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Lock } from "lucide-react";
 import { useAppLockConfig } from "@/lib/storage/app-lock";
 import { AppLockScreen } from "@/components/app-lock/lock-screen";
 
-/** Short app switches should not force a biometric prompt again. */
-const UNLOCK_GRACE_MS = 15 * 60_000;
+/**
+ * Re-lock 5 minutes after unlock. The relock is enforced by a foreground
+ * timer (scheduled on every unlock) and re-checked on return from
+ * background/app-switch, so short switches inside the window do not force
+ * a biometric prompt again. Semantics are deliberately "since unlock",
+ * not "since last backgrounded".
+ */
+const UNLOCK_GRACE_MS = 5 * 60_000;
 const UNLOCK_AT_KEY = "pocketly_app_lock_unlocked_at";
 
 interface AppLockGateProps {
@@ -19,33 +26,92 @@ export function AppLockGate({ children, initialLocked = false }: AppLockGateProp
   const credentialId = config.credentialId;
 
   const [unlocked, setUnlocked] = useState(false);
+  // False during SSR + hydration: the server snapshot has no credential, so
+  // `initialLocked` (from the cookie hint in the root layout) is the source
+  // of truth for the first paint. Flips true after mount so a stale cookie
+  // hint cannot keep a disabled lock covering the app forever.
+  const [mounted, setMounted] = useState(false);
   const unlockedAtRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+  const coverRef = useRef<HTMLDivElement | null>(null);
+
+  // Synchronous (non-React) cover, toggled straight from native event
+  // handlers (no React render round-trip). Shown the moment the app is hidden so
+  // the OS recent-apps snapshot / a BFCache restore can never paint the
+  // unlocked frame: on return the cover stays up until the relock check has
+  // decided, and is only removed once the lock screen (or the unlocked app)
+  // is actually committed.
+  const showCover = useCallback(() => {
+    coverRef.current?.style.setProperty("display", "flex");
+  }, []);
+
+  const hideCover = useCallback(() => {
+    coverRef.current?.style.setProperty("display", "none");
+  }, []);
+
+  const clearRelockTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const expireUnlock = useCallback(() => {
+    unlockedAtRef.current = 0;
+    clearRelockTimer();
+    setUnlocked(false);
+    try {
+      sessionStorage.removeItem(UNLOCK_AT_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [clearRelockTimer]);
+
+  const scheduleRelock = useCallback(
+    (delayMs: number) => {
+      clearRelockTimer();
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        expireUnlock();
+      }, delayMs);
+    },
+    [clearRelockTimer, expireUnlock],
+  );
 
   const markUnlocked = useCallback(() => {
     if (!credentialId) return;
     const now = Date.now();
     unlockedAtRef.current = now;
     setUnlocked(true);
+    hideCover();
     try {
       sessionStorage.setItem(UNLOCK_AT_KEY, String(now));
     } catch {
       // In-memory unlock still works for this page context.
     }
-  }, [credentialId]);
+    // Foreground relock: without this the app would stay unlocked forever
+    // while simply left open in the foreground.
+    scheduleRelock(UNLOCK_GRACE_MS);
+  }, [credentialId, hideCover, scheduleRelock]);
 
-  const relockIfNeeded = useCallback(() => {
-    if (!shouldLock) return;
+  /** Returns true when the app is (still) within its unlock grace window. */
+  const relockIfNeeded = useCallback((): boolean => {
+    if (!shouldLock) return true;
     const last = unlockedAtRef.current;
     if (last === 0 || Date.now() - last >= UNLOCK_GRACE_MS) {
-      unlockedAtRef.current = 0;
-      setUnlocked(false);
-      try {
-        sessionStorage.removeItem(UNLOCK_AT_KEY);
-      } catch {
-        // Ignore storage errors.
-      }
+      expireUnlock();
+      return false;
     }
-  }, [shouldLock]);
+    return true;
+  }, [shouldLock, expireUnlock]);
+
+  useEffect(() => {
+    queueMicrotask(() => setMounted(true));
+  }, []);
+
+  useEffect(() => {
+    return () => clearRelockTimer();
+  }, [clearRelockTimer]);
 
   // Restore an unlock from this browser tab (survives reloads/page discards).
   useEffect(() => {
@@ -55,38 +121,58 @@ export function AppLockGate({ children, initialLocked = false }: AppLockGateProp
       if (stored > 0 && Date.now() - stored < UNLOCK_GRACE_MS) {
         unlockedAtRef.current = stored;
         queueMicrotask(() => setUnlocked(true));
-        const remaining = UNLOCK_GRACE_MS - (Date.now() - stored);
-        const timeout = window.setTimeout(relockIfNeeded, remaining);
-        return () => window.clearTimeout(timeout);
+        scheduleRelock(UNLOCK_GRACE_MS - (Date.now() - stored));
+      } else if (stored > 0) {
+        queueMicrotask(() => expireUnlock());
       }
     } catch {
       // Storage unavailable: stay locked until an explicit unlock.
     }
-  }, [shouldLock, relockIfNeeded]);
+  }, [shouldLock, scheduleRelock, expireUnlock]);
 
   useEffect(() => {
     if (!shouldLock) return;
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") relockIfNeeded();
+    const onHide = () => showCover();
+    const onShow = () => {
+      // Decide BEFORE revealing: if the grace window expired while away,
+      // keep the cover up until the React lock screen has committed
+      // (state updates flush before the next frame/rAF).
+      if (relockIfNeeded()) {
+        hideCover();
+      } else {
+        requestAnimationFrame(() => hideCover());
+      }
     };
-    const onPageShow = () => relockIfNeeded();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") showCover();
+      else onShow();
+    };
     const onFocus = () => {
-      if (document.visibilityState !== "hidden") relockIfNeeded();
+      if (document.visibilityState !== "hidden") onShow();
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
     window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onHide);
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onHide);
+      hideCover();
     };
-  }, [shouldLock, relockIfNeeded]);
+  }, [shouldLock, relockIfNeeded, showCover, hideCover]);
 
-  const isUnlocked = !shouldLock || unlocked;
-  const locked = !isUnlocked || (initialLocked && !unlocked && credentialId !== null);
+  // Server fallback: while the client config (hence credentialId) is not
+  // known yet, `initialLocked` from the cookie drives the first paint, so
+  // the solid cover below is already in the SSR HTML and no content can be
+  // painted before hydration. Once the real config resolves, `shouldLock`
+  // takes over; for a disabled lock `mounted` drops the stale hint.
+  const locked = shouldLock ? !unlocked : initialLocked && !mounted;
 
   // Keep the app mounted behind the lock screen instead of unmounting it, so
   // an in-progress bottom sheet/form is not destroyed by a brief app switch.
@@ -99,8 +185,25 @@ export function AppLockGate({ children, initialLocked = false }: AppLockGateProp
         (credentialId ? (
           <AppLockScreen credentialId={credentialId} onUnlocked={markUnlocked} />
         ) : (
-          <div className="fixed inset-0 z-[120] bg-canvas" aria-busy="true" />
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-canvas"
+            aria-busy="true"
+          >
+            <span className="text-sm font-black tracking-tight text-foreground">Pocketly</span>
+          </div>
         ))}
+      <div
+        ref={coverRef}
+        aria-hidden="true"
+        className="fixed inset-0 z-[10000] items-center justify-center bg-canvas text-foreground"
+        style={{ display: "none" }}
+      >
+        <div className="flex flex-col items-center gap-2">
+          <Lock className="w-10 h-10" />
+          <span className="text-lg font-black tracking-tight">Pocketly</span>
+          <span className="text-xs font-mono text-foreground-muted">••••••••</span>
+        </div>
+      </div>
     </>
   );
 }

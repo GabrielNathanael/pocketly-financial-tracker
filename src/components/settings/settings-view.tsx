@@ -8,7 +8,6 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ExportDataCard } from "@/components/settings/export-data-card";
 import { AppLockCard } from "@/components/settings/app-lock-card";
-import { PrivacyScreenCard } from "@/components/settings/privacy-screen-card";
 import { logout } from "@/actions/auth";
 import {
   fetchAndSaveForexRates,
@@ -486,7 +485,6 @@ export function SettingsView({
         </div>
         <div className="flex flex-col gap-3">
           <AppLockCard userEmail={userEmail} />
-          <PrivacyScreenCard />
         </div>
       </section>
 

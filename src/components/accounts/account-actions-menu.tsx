@@ -76,7 +76,7 @@ export function AccountActionsMenu({ account }: AccountActionsMenuProps) {
 
       <Modal
         isOpen={isEditOpen}
-        onClose={clearDraftOnClose('account', () => setIsEditOpen(false))}
+        onClose={clearDraftOnClose(`account:${account.id}`, () => setIsEditOpen(false))}
         title={t.accounts.modalEditTitle || 'Edit Account'}
         maxWidth="md"
       >

@@ -7,6 +7,7 @@ import {
   createDbPinnedTemplate,
   deleteDbPinnedTemplate,
 } from "@/actions/pinned";
+import { createClient } from "@/lib/supabase/client";
 
 export interface PinnedTemplate {
   id: string;
@@ -26,14 +27,22 @@ const EMPTY_TEMPLATES: PinnedTemplate[] = [];
 let currentUserId: string | null | undefined;
 let cachedTemplates: PinnedTemplate[] = EMPTY_TEMPLATES;
 let hasFetchedFromDb = false;
+let fetchFailureRetries = 0;
 
 export function setPinnedTemplatesScope(userId: string | null) {
   if (userId === currentUserId) return;
   currentUserId = userId;
   cachedTemplates = EMPTY_TEMPLATES;
   hasFetchedFromDb = false;
+  fetchFailureRetries = 0;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("pocketly_pinned_updated"));
+    // Kick off the DB fetch the moment the scope becomes known. Widgets
+    // subscribe once on mount, and on a PWA cold start (start_url is
+    // /dashboard) they mount *before* AuthSync resolves getSession(), so
+    // their initial syncPinnedTemplatesFromDb() call sees no user yet and
+    // would otherwise never be retried.
+    syncPinnedTemplatesFromDb();
   }
 }
 
@@ -56,17 +65,36 @@ function syncPinnedTemplatesFromDb() {
   getDbPinnedTemplates()
     .then((dbTemplates) => {
       if (currentUserId !== userId) return;
+      fetchFailureRetries = 0;
       cachedTemplates = dbTemplates;
       notifyPinnedTemplatesChanged();
     })
     .catch(() => {
       hasFetchedFromDb = false;
+      // Bounded retry: a transient failure at PWA cold start (e.g. briefly
+      // offline) would otherwise leave the store empty until a subscriber
+      // remounts or the scope changes again.
+      if (currentUserId === userId && fetchFailureRetries < 2) {
+        fetchFailureRetries += 1;
+        setTimeout(() => {
+          if (currentUserId === userId) syncPinnedTemplatesFromDb();
+        }, 1500);
+      }
     });
 }
 
 export async function savePinnedTemplate(
   template: Omit<PinnedTemplate, "id">,
 ): Promise<PinnedTemplate> {
+  if (!currentUserId) {
+    // The auth scope may not be known yet if a pin is tapped immediately
+    // after a cold start; resolve it from the browser session instead of
+    // failing a save the server would happily accept.
+    const {
+      data: { session },
+    } = await createClient().auth.getSession();
+    setPinnedTemplatesScope(session?.user?.id ?? null);
+  }
   if (!currentUserId) {
     throw new Error("Cannot save a pin without an active user");
   }
@@ -109,8 +137,17 @@ export async function removePinnedTemplate(id: string): Promise<void> {
 
 function subscribePinnedTemplates(callback: () => void) {
   syncPinnedTemplatesFromDb();
-  window.addEventListener("pocketly_pinned_updated", callback);
-  return () => window.removeEventListener("pocketly_pinned_updated", callback);
+  // Re-run the sync on every update event (e.g. the scope-change dispatch
+  // from setPinnedTemplatesScope): if this subscriber mounted before the
+  // user id was known, the mount-time sync above was a no-op. The
+  // hasFetchedFromDb guard in syncPinnedTemplatesFromDb keeps this from
+  // refetching once a fetch has succeeded or is already in flight.
+  const listener = () => {
+    syncPinnedTemplatesFromDb();
+    callback();
+  };
+  window.addEventListener("pocketly_pinned_updated", listener);
+  return () => window.removeEventListener("pocketly_pinned_updated", listener);
 }
 
 export function usePinnedTemplates(): PinnedTemplate[] {

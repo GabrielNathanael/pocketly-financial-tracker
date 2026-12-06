@@ -26,7 +26,6 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { RecurringFormModal } from '@/components/recurring/recurring-form-modal'
 import {
   ArrowLeft,
-  ArrowRight,
   Calendar,
   Wallet,
   History,
@@ -303,14 +302,6 @@ export function RecurringDetailView({
             {t.common.delete}
           </Button>
         </div>
-
-        <Link
-          href="/recurring"
-          className="mt-1 flex items-center justify-center gap-1.5 text-[11px] font-bold text-foreground-secondary hover:text-foreground transition-colors py-1"
-        >
-          {t.recurring.viewAllBtn}
-          <ArrowRight className="w-3 h-3" />
-        </Link>
       </div>
 
       <RecurringFormModal

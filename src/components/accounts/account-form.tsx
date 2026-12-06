@@ -43,23 +43,27 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
   const { t } = useLanguage();
   const isEditing = !!initialData;
 
+  // Drafts are scoped per item so a create draft never overwrites an edit
+  // (mirrors TransactionForm's transaction-edit:<id> key).
+  const formKey = `account:${initialData?.id ?? "new"}`;
+
   const [name, setName] = useDraftState<string>(
-    "account",
+    formKey,
     "name",
     initialData?.name || "",
   );
   const [type, setType] = useDraftState<AccountType>(
-    "account",
+    formKey,
     "type",
     initialData?.type || "bank",
   );
   const [currency, setCurrency] = useDraftState<string>(
-    "account",
+    formKey,
     "currency",
     initialData?.currency || "IDR",
   );
   const [initialBalance, setInitialBalance] = useDraftState<string>(
-    "account",
+    formKey,
     "initialBalance",
     initialData?.initial_balance !== undefined
       ? String(initialData.initial_balance)
@@ -67,12 +71,12 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
   );
   const currencyOptions = getCurrencyOptions([currency, initialData?.currency]);
   const [icon, setIcon] = useDraftState<string>(
-    "account",
+    formKey,
     "icon",
     initialData?.icon || "Wallet",
   );
   const [isDefault, setIsDefault] = useDraftState<boolean>(
-    "account",
+    formKey,
     "isDefault",
     initialData && typeof window !== "undefined"
       ? getDefaultAccountId() === initialData.id
@@ -130,7 +134,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
         }
       }
 
-      clearFormDraft("account");
+      clearFormDraft(formKey);
       if (onSuccess) {
         onSuccess();
       } else {
@@ -157,7 +161,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
         if (getDefaultAccountId() === initialData.id) {
           setDefaultAccountId(null);
         }
-        clearFormDraft("account");
+        clearFormDraft(formKey);
         toast.success(t.accounts.deletedSuccess);
         if (onSuccess) {
           onSuccess();

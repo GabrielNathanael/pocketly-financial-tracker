@@ -12,7 +12,6 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import type {
   Account,
@@ -25,7 +24,7 @@ import {
   updateRecurringTransaction,
 } from "@/actions/recurring";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { DEFAULT_CURRENCY, getCurrencyOptions } from "@/lib/constants/currencies";
+import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
 import { formatCurrency } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
 import { cn } from "@/lib/utils/cn";
@@ -57,62 +56,66 @@ export function RecurringFormModal({
   onSuccess,
 }: RecurringFormModalProps) {
   const { t } = useLanguage();
-  const handleClose = clearDraftOnClose("recurring", onClose);
+  // Drafts are scoped per item so an edit/create draft never leaks into a
+  // different record (mirrors TransactionForm's transaction-edit:<id> key).
+  const formKey = `recurring:${editItem?.id ?? "new"}`;
+  const handleClose = clearDraftOnClose(formKey, onClose);
   const isPrivate = usePrivacyMode();
 
-  const [name, setName] = useDraftState<string>("recurring", "name", "");
+  const [name, setName] = useDraftState<string>(formKey, "name", "");
   const [type, setType] = useDraftState<"income" | "expense">(
-    "recurring",
+    formKey,
     "type",
     "expense",
   );
-  const [amount, setAmount] = useDraftState<string>("recurring", "amount", "");
-  const [currency, setCurrency] = useDraftState<string>(
-    "recurring",
-    "currency",
-    DEFAULT_CURRENCY,
-  );
+  const [amount, setAmount] = useDraftState<string>(formKey, "amount", "");
   const [accountId, setAccountId] = useDraftState<string>(
-    "recurring",
+    formKey,
     "accountId",
     "",
   );
+  // Currency follows the selected account — a recurring schedule must use
+  // its account's currency (enforced server-side), so no separate picker.
+  const currency =
+    accounts.find((a) => a.id === accountId)?.currency ??
+    editItem?.currency ??
+    DEFAULT_CURRENCY;
   const [categoryId, setCategoryId] = useDraftState<string>(
-    "recurring",
+    formKey,
     "categoryId",
     "none",
   );
   const [frequency, setFrequency] = useDraftState<RecurringFrequency>(
-    "recurring",
+    formKey,
     "frequency",
     "monthly",
   );
   const [intervalCount, setIntervalCount] = useDraftState<number>(
-    "recurring",
+    formKey,
     "intervalCount",
     1,
   );
   const [startDate, setStartDate] = useDraftState<string>(
-    "recurring",
+    formKey,
     "startDate",
     format(new Date(), "yyyy-MM-dd"),
   );
   const [nextDueDate, setNextDueDate] = useDraftState<string>(
-    "recurring",
+    formKey,
     "nextDueDate",
     format(new Date(), "yyyy-MM-dd"),
   );
-  const [endDate, setEndDate] = useDraftState<string>("recurring", "endDate", "");
+  const [endDate, setEndDate] = useDraftState<string>(formKey, "endDate", "");
   const [autoProcess, setAutoProcess] = useDraftState<boolean>(
-    "recurring",
+    formKey,
     "autoProcess",
     false,
   );
-  const [notes, setNotes] = useDraftState<string>("recurring", "notes", "");
+  const [notes, setNotes] = useDraftState<string>(formKey, "notes", "");
   // Kept in draft because the submit payload only includes notes while this
   // flag is on — restoring notes must also restore memo visibility.
   const [showMemo, setShowMemo] = useDraftState<boolean>(
-    "recurring",
+    formKey,
     "showMemo",
     false,
   );
@@ -127,13 +130,16 @@ export function RecurringFormModal({
     const initKey = `${isOpen ? "1" : "0"}:${editItem?.id ?? "new"}`;
     const isNewInit = initKeyRef.current !== initKey;
     if (isNewInit) initKeyRef.current = initKey;
-    const needsDefault = (field: string) => !hasFormDraft("recurring", field);
+    const needsDefault = (field: string) => !hasFormDraft(formKey, field);
     queueMicrotask(() => {
+      // Only seed defaults when the open/item target actually changed.
+      // Re-runs from new accounts/categories/editItem object identities
+      // (e.g. router.refresh()) must not reset in-progress edits to fresh.
+      if (!isNewInit) return;
       if (editItem) {
         if (needsDefault("name")) setName(editItem.name);
         if (needsDefault("type")) setType(editItem.type);
         if (needsDefault("amount")) setAmount(String(editItem.amount));
-        if (needsDefault("currency")) setCurrency(editItem.currency);
         if (needsDefault("accountId")) setAccountId(editItem.account_id);
         if (needsDefault("categoryId"))
           setCategoryId(editItem.category_id || "none");
@@ -155,7 +161,6 @@ export function RecurringFormModal({
         if (needsDefault("type")) setType("expense");
         if (needsDefault("amount")) setAmount("");
         const defaultAcc = accounts.find((a) => a.is_default) || accounts[0];
-        if (needsDefault("currency")) setCurrency(defaultAcc?.currency || DEFAULT_CURRENCY);
         if (needsDefault("accountId")) setAccountId(defaultAcc?.id || "");
         const defaultCat = categories.find((c) => c.type === "expense");
         if (needsDefault("categoryId"))
@@ -173,6 +178,7 @@ export function RecurringFormModal({
       if (isNewInit) setErrorMsg(null);
     });
   }, [
+    formKey,
     editItem,
     isOpen,
     accounts,
@@ -180,7 +186,6 @@ export function RecurringFormModal({
     setName,
     setType,
     setAmount,
-    setCurrency,
     setAccountId,
     setCategoryId,
     setFrequency,
@@ -195,20 +200,6 @@ export function RecurringFormModal({
 
   // Sync category options when type changes
   const filteredCategories = categories.filter((c) => c.type === type);
-  const currencyOptions = getCurrencyOptions([
-    currency,
-    editItem?.currency,
-    ...accounts.map((a) => a.currency),
-  ]);
-
-  // Auto-switch currency when account is selected
-  const handleAccountChange = (accId: string) => {
-    setAccountId(accId);
-    const selectedAcc = accounts.find((a) => a.id === accId);
-    if (selectedAcc?.currency) {
-      setCurrency(selectedAcc.currency);
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,7 +267,7 @@ export function RecurringFormModal({
         }
       }
 
-      clearFormDraft("recurring");
+      clearFormDraft(formKey);
 
       onSuccess?.();
       onClose();
@@ -385,38 +376,21 @@ export function RecurringFormModal({
           </div>
         )}
 
-        {/* Amount & Currency Selection Grid (Like Create Account) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="sm:col-span-2 flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-foreground">
-              {t.common.amount} <span className="text-destructive">*</span>
-            </label>
-            <Input
-              type="number"
-              step="any"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              currency={currency}
-              placeholder="0"
-              required
-              className="text-xs font-mono font-bold"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-foreground">
-              {t.common.currency}
-            </label>
-            <SearchableSelect
-              value={currency}
-              onValueChange={setCurrency}
-              options={currencyOptions.map((c) => ({ value: c.code, label: c.label }))}
-              placeholder={t.common.currency}
-              searchPlaceholder={t.common.currency}
-              triggerClassName="w-full text-xs font-bold h-9"
-              disabled={Boolean(accountId)}
-            />
-          </div>
+        {/* Amount (currency follows the selected account below) */}
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-semibold text-foreground">
+            {t.common.amount} <span className="text-destructive">*</span>
+          </label>
+          <Input
+            type="number"
+            step="any"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            currency={currency}
+            placeholder="0"
+            required
+            className="text-xs font-mono font-bold"
+          />
         </div>
 
         {/* Frequency Selector */}
@@ -456,7 +430,7 @@ export function RecurringFormModal({
           <label className="text-xs font-semibold text-foreground">
             {t.common.account} <span className="text-destructive">*</span>
           </label>
-          <Select value={accountId} onValueChange={handleAccountChange}>
+          <Select value={accountId} onValueChange={setAccountId}>
             <SelectTrigger className="w-full min-w-0 text-xs">
               <SelectValue placeholder={t.common.account}>
                 {(() => {

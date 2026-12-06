@@ -199,13 +199,12 @@ export const guide = {
       backup: {
         title: "15. Keamanan Perangkat, Privasi, Tema & Ekspor Data",
         subtitle:
-          "Kunci aplikasi, privasi layar, tema tampilan, dan pencadangan data",
+          "Kunci aplikasi, tema tampilan, dan pencadangan data",
         content:
           "Kelola keamanan perangkat, preferensi tampilan, dan cadangan data pada menu Pengaturan:",
         steps: [
           "Kunci Aplikasi (Perangkat Ini): Aktifkan Face ID, sidik jari, atau kunci layar agar Pocketly meminta verifikasi setiap kali dibuka di perangkat ini. Pengaturan ini hanya berlaku di perangkat yang mengaktifkannya.",
           "Mode Privasi (Sensor Saldo): Tekan ikon mata di navigasi atas untuk menyamarkan seluruh angka nominal saat berada di tempat umum.",
-          "Layar Privasi Recent Apps: Aktifkan untuk menutup layar otomatis saat aplikasi berpindah ke recent apps, sehingga saldo tidak terlihat di pratinjau.",
           "Tema Tampilan: Pilih mode Terang, Gelap, atau Ikuti Sistem sesuai kenyamanan mata dan preferensi perangkat Anda.",
           "Pilihan Bahasa: Beralih antara Bahasa Indonesia dan English secara instan.",
           "Instalasi PWA ke Layar HP: Gunakan menu 'Add to Home Screen' di browser HP (Chrome/Safari) untuk memasang Pocketly seperti aplikasi native.",
@@ -414,13 +413,12 @@ export const guide = {
       backup: {
         title: "15. Device Security, Privacy, Themes & Data Backups",
         subtitle:
-          "App lock, screen privacy, display themes, and data export features",
+          "App lock, display themes, and data export features",
         content:
           "Manage device security, display preferences, and backups in the Settings menu:",
         steps: [
           "App Lock (This Device): Enable Face ID, fingerprint, or device screen lock so Pocketly requires verification every time it is opened on this device. This setting only applies to the device where it is enabled.",
           "Privacy Mode (Hide Balances): Tap the eye icon in the header to blur all sensitive figures in public spaces.",
-          "Recent Apps Privacy Screen: Enable it to automatically cover the screen when the app moves to recent apps, keeping balances out of previews.",
           "Display Theme: Choose Light, Dark, or System to match your visual comfort and device preference.",
           "Language Switcher: Toggle between English and Bahasa Indonesia on-the-fly.",
           "Install PWA to Home Screen: Use 'Add to Home Screen' in your mobile browser (Chrome/Safari) for a native fullscreen experience.",

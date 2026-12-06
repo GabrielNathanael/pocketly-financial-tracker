@@ -216,9 +216,10 @@ export function GoalsManager({
           </div>
           <div className="min-w-0">
             <MoneyValue
+              compact
               amount={totalTargetCapital}
               currency={displayCurrency}
-              className="text-sm sm:text-base font-bold text-foreground tracking-tight break-words [overflow-wrap:anywhere] block"
+              className="text-sm sm:text-base font-bold text-foreground tracking-tight block"
             />
             <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               {savingsGoals.length} {t.goals.milestonesLabel}
@@ -241,9 +242,10 @@ export function GoalsManager({
           </div>
           <div className="min-w-0">
             <MoneyValue
+              compact
               amount={totalSavedCapital}
               currency={displayCurrency}
-              className="text-sm sm:text-base font-bold text-success tracking-tight break-words [overflow-wrap:anywhere] block"
+              className="text-sm sm:text-base font-bold text-success tracking-tight block"
             />
             <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
               {t.goals.allocatedFundsLabel}
@@ -620,12 +622,7 @@ export function GoalsManager({
                       setSelectedGoal(goal)
                       setDepositModalOpen(true)
                     }}
-                    className={cn(
-                      'text-xs font-bold gap-1.5 cursor-pointer h-8 px-3',
-                      isCompleted
-                        ? 'bg-success text-success-foreground hover:opacity-90'
-                        : 'bg-success text-success-foreground hover:opacity-90'
-                    )}
+                    className="text-xs font-bold gap-1.5 cursor-pointer h-8 px-3 !gloss-strong"
                   >
                     <Coins className="w-3.5 h-3.5" />
                     <span>{t.goals.depositWithdrawBtn}</span>

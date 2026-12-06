@@ -199,7 +199,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 - Actions `receipt-ai.ts` and `split-bill-scan.ts` produce normalized draft structures for transaction and split-bill flows; transaction scan may return detected `currency`, split-bill scan returns/normalizes `currency`
 
 ### 8.6 Client storage and context
-- `storage/*`: preferred currency, privacy mode, privacy-screen toggle (best-effort recent-apps cover), app-lock config, default-account cache (legacy), pinned templates cache/sync
+- `storage/*`: preferred currency, privacy mode, app-lock config, default-account cache (legacy), pinned templates (DB-first store synced from the `pinned_templates` table; in-memory cache only, no localStorage)
 - `context/undo-context.tsx`: deferred delete with timed execution/undo
 
 ### 8.7 Multi-currency display standard (UI)

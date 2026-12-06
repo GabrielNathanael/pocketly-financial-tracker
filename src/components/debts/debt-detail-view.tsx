@@ -257,7 +257,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
       {/* Edit Debt Modal */}
       <Modal
         isOpen={isEditOpen}
-        onClose={clearDraftOnClose('debt', () => setIsEditOpen(false))}
+        onClose={clearDraftOnClose(`debt:${debt.id}`, () => setIsEditOpen(false))}
         title={t.debts.editModalTitle}
         maxWidth="md"
       >
