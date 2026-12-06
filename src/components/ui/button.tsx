@@ -12,7 +12,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', isLoading, children, disabled, ...props }, ref) => {
     const baseStyles =
-      'inline-flex items-center justify-center font-semibold transition-all duration-100 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none rounded-lg cursor-pointer select-none text-center'
+      'inline-flex items-center justify-center font-semibold transition-all duration-100 active:scale-[0.99] disabled:opacity-40 disabled:pointer-events-none rounded-lg cursor-pointer select-none text-center'
 
     const variants = {
       primary:

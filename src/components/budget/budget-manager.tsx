@@ -153,9 +153,6 @@ export function BudgetManager({
               </span>
               {isPending && <Loader2 className="w-3.5 h-3.5 text-info animate-spin" />}
             </div>
-            <span className="text-[9px] sm:text-[10px] uppercase tracking-wider text-foreground-secondary font-bold">
-              {t.budgets.periodLabel}
-            </span>
           </div>
 
           <button

@@ -13,8 +13,10 @@ import { MoneyValue } from "@/components/ui/money-display";
 import { findBracketTag, stripSystemTags } from "@/lib/utils/bracket-tags";
 import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import {
+  getItemBaseTotal,
   getItemMyTotal,
   getItemTotal,
+  hasItemDiscount,
   parseItemsFromDescription,
   normalizeStoredItems,
 } from "@/lib/utils/transaction-items";
@@ -368,9 +370,13 @@ export function TransactionDetailView({
                 const qty = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
                 const unit = parseFloat(item.price) || 0;
                 const subtotal = getItemTotal(item, transaction.currency);
-                const baseTotal = qty * unit;
+                // Compare against the rounded base (same rule as quick-add /
+                // edit) so sub-unit POS rounding residue on weighed items
+                // isn't mislabelled as a discount. Subtotal itself is
+                // untouched — the printed/override value always wins.
+                const baseTotal = getItemBaseTotal(item, transaction.currency);
                 const discount = baseTotal - subtotal;
-                const hasDiscount = discount > 0 && subtotal > 0;
+                const hasDiscount = hasItemDiscount(item, transaction.currency);
                 const mySubtotal = getItemMyTotal(item, transaction.currency);
                 const shares = parseFloat(item.shareCount ?? "");
                 const isShared = (!isNaN(shares) && shares >= 2) || (item.mySubtotal != null && mySubtotal !== subtotal);

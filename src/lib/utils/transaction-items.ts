@@ -75,6 +75,52 @@ export function getItemTotal(
 }
 
 /**
+ * Original line amount before any printed/override subtotal, rounded to the
+ * currency's minor unit (IDR -> whole rupiah, USD/SGD -> cents). This is the
+ * comparison basis for discount detection — never a replacement for the
+ * stored/printed subtotal, which always wins for the line total itself.
+ */
+export function getItemBaseTotal(
+  item: TransactionItem,
+  currency: string = "IDR",
+): number {
+  const qRaw = parseFloat(item.quantity);
+  const q = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
+  const p = parseFloat(item.price) || 0;
+  const factor = 10 ** getCurrencyMinorUnit(currency);
+  return Math.round(q * p * factor) / factor;
+}
+
+/**
+ * Discount implied by the stored/printed subtotal vs the rounded base,
+ * snapped to minor units so float residue (e.g. 0.4000000001) can't leak
+ * into the displayed amount.
+ */
+export function getItemDiscountAmount(
+  item: TransactionItem,
+  currency: string = "IDR",
+): number {
+  const factor = 10 ** getCurrencyMinorUnit(currency);
+  const discount = getItemBaseTotal(item, currency) - getItemTotal(item, currency);
+  return Math.round(discount * factor) / factor;
+}
+
+/**
+ * True only when the subtotal sits at least one minor unit below the rounded
+ * base. POS rounding of weighed items (0.306 x 12.900 = 3.947,40 printed as
+ * 3.947) leaves a sub-unit residue that must not be labelled a discount;
+ * a real discount / manual subtotal override of >= 1 minor unit still counts.
+ */
+export function hasItemDiscount(
+  item: TransactionItem,
+  currency: string = "IDR",
+): boolean {
+  if (getItemTotal(item, currency) <= 0) return false;
+  const factor = 10 ** getCurrencyMinorUnit(currency);
+  return Math.round(getItemDiscountAmount(item, currency) * factor) >= 1;
+}
+
+/**
  * User's own portion for a line item.
  * Prefer explicit mySubtotal, else split subtotal by shareCount (rounded),
  * else fall back to the full receipt subtotal.

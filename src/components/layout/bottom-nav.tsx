@@ -36,6 +36,7 @@ import { logout } from "@/actions/auth";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { PrivacyToggle } from "@/components/layout/privacy-toggle";
+import { LanguageToggle } from "@/components/layout/language-toggle";
 import { useDraftState, clearDraftOnClose } from "@/lib/storage/form-draft";
 import type { ForexRatesMap } from "@/lib/utils/currency";
 
@@ -389,11 +390,14 @@ export function BottomNav({
           ))}
         </div>
 
-        {/* Footer: Privacy, Theme & Logout */}
+        {/* Footer: Privacy, Language, Theme & Logout */}
         <div className="p-3 glass flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-1">
+          <div className="flex items-center justify-between gap-1.5">
             <PrivacyToggle />
-            <ThemeToggle />
+            <div className="flex items-center gap-1.5">
+              <LanguageToggle />
+              <ThemeToggle />
+            </div>
           </div>
 
           <form action={logout}>

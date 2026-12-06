@@ -17,8 +17,10 @@ import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
 import { MoneyWithConversion } from "@/components/ui/money-display";
 import { normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import {
+  getItemBaseTotal as getSharedItemBaseTotal,
   getItemMyTotal,
   getItemTotal as getSharedItemTotal,
+  hasItemDiscount as hasSharedItemDiscount,
   formatItemsSummary,
 } from "@/lib/utils/transaction-items";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
@@ -56,6 +58,8 @@ import {
   Loader2,
   Calculator,
   ScanLine,
+  Eye,
+  Pencil,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
@@ -180,6 +184,14 @@ function QuickAddSheetContent({
     "quick-add",
     "showItemsBreakdown",
     false,
+  );
+  // "edit" = kontrol isian rincian. "preview" = rincian bersih read-only
+  // yang hanya muncul setelah user menekan "Cek Rincian" — bukan status
+  // simpan; transaksi tetap disimpan sekali lewat tombol footer.
+  const [itemsViewMode, setItemsViewMode] = useDraftState<"edit" | "preview">(
+    "quick-add",
+    "itemsViewMode",
+    "edit",
   );
 
   // Diskon per item. Hasilnya ditulis ke `subtotal` — field yang sudah
@@ -430,6 +442,7 @@ function QuickAddSheetContent({
       if (parsed.items && parsed.items.length > 0) {
         setItems(parsed.items);
         setShowItemsBreakdown(true);
+        setItemsViewMode("edit");
       }
 
       if (filledSomething) {
@@ -529,18 +542,13 @@ function QuickAddSheetContent({
 
   // Basis diskon selalu harga asli (qty × price), bukan `subtotal` OCR,
   // karena subtotal adalah hasil akhir yang sudah dipotong / dibulatkan.
-  const getItemBaseTotal = (item: ItemRow): number => {
-    const qRaw = parseFloat(item.quantity);
-    const q = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
-    const p = parseFloat(item.price) || 0;
-    return roundToCurrency(q * p);
-  };
+  // Shared rounded-base helper (lib/utils/transaction-items) — same rule as
+  // the edit form and detail view.
+  const getItemBaseTotal = (item: ItemRow): number =>
+    getSharedItemBaseTotal(item, currentCurrency);
 
-  const hasItemDiscount = (item: ItemRow): boolean => {
-    const sub = parseFloat(item.subtotal ?? "");
-    const base = getItemBaseTotal(item);
-    return !isNaN(sub) && base > 0 && base - sub >= 1 / getCurrencyFactor();
-  };
+  const hasItemDiscount = (item: ItemRow): boolean =>
+    hasSharedItemDiscount(item, currentCurrency);
 
   const getDiscountedTotal = (
     item: ItemRow,
@@ -580,6 +588,23 @@ function QuickAddSheetContent({
     items.length > 0 &&
     remainingAmount > 0 &&
     numericAmount > 0;
+
+  // Preview bersih menampilkan persis item valid yang akan disimpan
+  // handleSave (nama terisi & harga > 0) — bukan semua baris draft,
+  // supaya total di preview tidak menjanjikan item yang ternyata dibuang.
+  const previewItems = items.filter(
+    (i) => i.name.trim() && parseFloat(i.price) > 0,
+  );
+  const isItemsPreview = itemsViewMode === "preview" && previewItems.length > 0;
+  const previewItemsTotal = previewItems.reduce(
+    (sum, item) => sum + getItemTotal(item),
+    0,
+  );
+  const previewMyPortionTotal = previewItems.reduce(
+    (sum, item) => sum + getItemMyTotal(item, currentCurrency),
+    0,
+  );
+  const previewRemainingAmount = numericAmount - previewMyPortionTotal;
 
   // Lightweight haptic tap for keypad presses (Android Chrome/Firefox only;
   // iOS Safari silently ignores navigator.vibrate, so this is purely additive
@@ -665,7 +690,10 @@ function QuickAddSheetContent({
   };
 
   // Sub-items CRUD
+  // Setiap perubahan isi rincian membatalkan status "sudah dicek":
+  // mode harus kembali ke edit sampai user menekan Cek Rincian lagi.
   const handleAddItem = () => {
+    setItemsViewMode("edit");
     const lastIndex = items.length - 1;
     if (
       lastIndex >= 0 &&
@@ -692,6 +720,7 @@ function QuickAddSheetContent({
     field: keyof ItemRow,
     value: string,
   ) => {
+    setItemsViewMode("edit");
     setItems((prev) => {
       const updated = [...prev];
       const current = { ...updated[index] };
@@ -733,6 +762,7 @@ function QuickAddSheetContent({
     mode: "%" | "amount",
     raw: string,
   ) => {
+    setItemsViewMode("edit");
     setItems((prev) => {
       const current = prev[index];
       if (!current) return prev;
@@ -817,6 +847,7 @@ function QuickAddSheetContent({
   };
 
   const handleRemoveItem = (index: number) => {
+    setItemsViewMode("edit");
     setItems((prev) => prev.filter((_, i) => i !== index));
   };
 
@@ -1480,22 +1511,197 @@ function QuickAddSheetContent({
           {showItemsBreakdown && (
             <div className="p-3 rounded-xl glass flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary truncate">
-                  {t.quickAdd.itemizedBreakdownTitle}
+                <span className="flex min-w-0 items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  <span className="truncate">
+                    {t.quickAdd.itemizedBreakdownTitle}
+                  </span>
+                  {isItemsPreview && (
+                    <Check className="w-3.5 h-3.5 shrink-0 text-success" />
+                  )}
                 </span>
-                <button
-                  type="button"
-                  onClick={handleAddItem}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg glass text-[11px] font-bold text-foreground hover:glass-strong active:scale-95 transition-all cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t.quickAdd.addItem}</span>
-                </button>
+                {isItemsPreview ? (
+                  <button
+                    type="button"
+                    onClick={() => setItemsViewMode("edit")}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg glass text-[11px] font-bold text-foreground hover:glass-strong active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{t.quickAdd.editItems}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleAddItem}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg glass text-[11px] font-bold text-foreground hover:glass-strong active:scale-95 transition-all cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{t.quickAdd.addItem}</span>
+                    </button>
+                    {/* Cek Rincian: ikon saja di header, tidak makan tempat.
+                        Hanya ganti tampilan ke preview — bukan menyimpan;
+                        penyimpanan tetap lewat footer. */}
+                    {items.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={previewItems.length === 0}
+                        title={t.quickAdd.checkItems}
+                        aria-label={t.quickAdd.checkItems}
+                        onClick={() => {
+                          setOpenDiscountIndex(null);
+                          setItemsViewMode("preview");
+                        }}
+                        className="inline-flex items-center justify-center px-2 py-1 rounded-lg glass text-foreground hover:glass-strong active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {items.length === 0 ? (
                 <div className="text-center py-3 text-xs text-foreground-secondary">
                   {t.quickAdd.emptyItems}
+                </div>
+              ) : isItemsPreview ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-1.5 max-h-44 overflow-y-auto pr-0.5">
+                    {previewItems.map((item, idx) => {
+                      const qRaw = parseFloat(item.quantity);
+                      const qty = Number.isFinite(qRaw) && qRaw > 0 ? qRaw : 1;
+                      const unit = parseFloat(item.price) || 0;
+                      const subtotal = getItemTotal(item);
+                      const baseTotal = getItemBaseTotal(item);
+                      const discount = baseTotal - subtotal;
+                      const hasDiscount = hasItemDiscount(item);
+                      const mySubtotal = getItemMyTotal(item, currentCurrency);
+                      const shares = parseFloat(item.shareCount ?? "");
+                      const isShared =
+                        (!isNaN(shares) && shares >= 2) ||
+                        (item.mySubtotal != null && mySubtotal !== subtotal);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setItemsViewMode("edit")}
+                          className="glass-soft flex w-full items-center justify-between gap-2 rounded p-2 text-left text-xs transition-all active:scale-[0.99] cursor-pointer"
+                        >
+                          <div className="flex flex-col min-w-0">
+                            <span className="truncate font-medium text-foreground">
+                              {item.name}
+                            </span>
+                            <span className="font-mono text-[11px] text-foreground-secondary">
+                              {qty} ×{" "}
+                              <MoneyValue amount={unit} currency={currentCurrency} />
+                            </span>
+                            {hasDiscount && (
+                              <span className="mt-0.5 w-fit rounded-md glass px-1.5 py-0.5 text-[10px] font-medium text-foreground-secondary">
+                                {t.quickAdd.discount} −
+                                <MoneyValue
+                                  amount={discount}
+                                  currency={currentCurrency}
+                                />
+                              </span>
+                            )}
+                            {isShared && (
+                              <span className="text-[10px] text-success">
+                                {!isNaN(shares) && shares >= 2 ? (
+                                  language === "id"
+                                    ? `Dibagi ${shares} orang`
+                                    : `Shared by ${shares} people`
+                                ) : (
+                                  <>
+                                    {t.quickAdd.myPortionTotalLabel}:{" "}
+                                    <MoneyValue
+                                      amount={mySubtotal}
+                                      currency={currentCurrency}
+                                    />
+                                  </>
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end">
+                            {hasDiscount && (
+                              <span className="font-mono text-[10px] text-foreground-secondary line-through">
+                                <MoneyValue
+                                  amount={baseTotal}
+                                  currency={currentCurrency}
+                                />
+                              </span>
+                            )}
+                            <span className="font-mono font-semibold text-foreground">
+                              <MoneyValue amount={subtotal} currency={currentCurrency} />
+                            </span>
+                            {isShared && (
+                              <span className="font-mono text-[10px] text-success">
+                                <MoneyValue
+                                  amount={mySubtotal}
+                                  currency={currentCurrency}
+                                />
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-col gap-1 border-t border-border pt-2 text-[11px] font-mono">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-foreground-secondary">
+                        {t.quickAdd.receiptTotalLabel}
+                      </span>
+                      <MoneyValue
+                        amount={previewItemsTotal}
+                        currency={currentCurrency}
+                        className="font-bold text-foreground"
+                      />
+                    </div>
+                    {previewItems.some((i) => {
+                      const shares = parseFloat(i.shareCount ?? "");
+                      return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
+                    }) && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-foreground-secondary">
+                          {t.quickAdd.myPortionTotalLabel}
+                        </span>
+                        <MoneyValue
+                          amount={previewMyPortionTotal}
+                          currency={currentCurrency}
+                          className="font-bold text-success"
+                        />
+                      </div>
+                    )}
+                    {previewMyPortionTotal === numericAmount && numericAmount > 0 ? (
+                      <span className="flex items-center gap-1 text-[10px] font-bold text-success">
+                        <Check className="w-3 h-3" />
+                        <span>{t.transactions.matchedFull}</span>
+                      </span>
+                    ) : previewRemainingAmount > 0 && numericAmount > 0 ? (
+                      <span className="text-[10px] font-bold text-info">
+                        {t.quickAdd.unitemizedRemaining}: +
+                        <MoneyValue
+                          amount={previewRemainingAmount}
+                          currency={currentCurrency}
+                          className="text-inherit"
+                        />
+                      </span>
+                    ) : previewMyPortionTotal > numericAmount && numericAmount > 0 ? (
+                      <span className="flex items-center gap-1 text-[10px] font-bold text-destructive">
+                        <AlertCircle className="w-3 h-3" />
+                        <span>
+                          +
+                          <MoneyValue
+                            amount={previewMyPortionTotal - numericAmount}
+                            currency={currentCurrency}
+                            className="text-inherit"
+                          />{" "}
+                          ({t.transactions.exceedsLabel})
+                        </span>
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
               ) : (
                 <div className="flex flex-col max-h-36 overflow-y-auto pr-0.5">
@@ -1783,8 +1989,9 @@ function QuickAddSheetContent({
                 </div>
               )}
 
-              {/* Smart Allocation Summary Bar */}
-              {items.length > 0 && (
+              {/* Smart Allocation Summary Bar — mode edit saja;
+                  mode preview punya ringkasan sendiri di atas. */}
+              {items.length > 0 && !isItemsPreview && (
                 <div className="pt-2 border-t border-border flex flex-col gap-2">
                   <div className="flex flex-col gap-1 text-[11px] font-mono">
                     <div className="flex items-center justify-between gap-2">
@@ -1841,6 +2048,7 @@ function QuickAddSheetContent({
                   )}
                 </div>
               )}
+
             </div>
           )}
 

@@ -98,17 +98,22 @@
 
 /* Iridescent celestial surfaces. Gradient-valued semantic tokens consumed by role,
    never as raw palette colors. Each gradient has its own matching foreground token. */
+/* gloss-strong matches the Lihat Detail / glass-soft treatment in both modes:
+   translucent glass fill + iridescence + stroke + frosted blur + foreground. */
 @utility gloss-strong {
-  background-color: var(--token-surface);
-  background-image: var(--token-gloss-iridescent);
-  color: var(--token-gloss-foreground) !important;
+  background-color: var(--token-glass-fill);
+  background-image: var(--token-glass-iridescence);
+  border: 1px solid var(--token-glass-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+  color: var(--token-foreground) !important;
 }
 
 /* Any text forced white by solid-primary utilities would vanish on the light
-   iridescent gradient. Keep the whole subtree on the matching dark ink. */
+   iridescent gradient. Keep the whole subtree on the matching foreground. */
 .gloss-strong [class*="text-primary-foreground"],
 .gloss-strong [class*="bg-primary-foreground"] {
-  color: var(--token-gloss-foreground) !important;
+  color: var(--token-foreground) !important;
 }
 
 @utility gloss-surface {
@@ -159,7 +164,7 @@
 }
 
 @utility iridescent-text {
-  background-image: var(--token-gloss-iridescent);
+  background-image: var(--token-glass-iridescence);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -170,7 +175,9 @@
 @supports (backdrop-filter: blur(1px)) {
   .glass,
   .glass-strong,
-  .glass-soft {
+  .glass-soft,
+  .gloss-strong,
+  .\!gloss-strong {
     backdrop-filter: blur(var(--token-glass-blur));
   }
 }
@@ -280,7 +287,6 @@
     --token-aurora-peach: rgba(250, 205, 195, 0.16);
 
     /* Celestial iridescence: gradient-valued semantic tokens (lavender -> pink -> blue) */
-    --token-gloss-iridescent: linear-gradient(120deg, #E7DFF1 0%, #F5EAF1 48%, #E3EDF6 100%);
     --token-gloss-surface: linear-gradient(120deg, rgba(199, 180, 240, 0.38) 0%, rgba(242, 187, 216, 0.32) 50%, rgba(169, 210, 244, 0.38) 100%);
     --token-gloss-foreground: #2E2440;
     --token-gloss-foreground-surface: #2E2440;
@@ -358,7 +364,6 @@
     --token-aurora-pink: rgba(200, 120, 170, 0.12);
     --token-aurora-peach: rgba(210, 145, 140, 0.10);
 
-    --token-gloss-iridescent: linear-gradient(120deg, #B0A3CC 0%, #D2BECB 48%, #A6BECE 100%);
     --token-gloss-surface: linear-gradient(120deg, rgba(169, 139, 224, 0.28) 0%, rgba(224, 163, 204, 0.24) 50%, rgba(139, 189, 232, 0.28) 100%);
     --token-gloss-foreground: #241532;
     --token-gloss-foreground-surface: #F6F0FF;

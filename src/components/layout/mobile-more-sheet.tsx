@@ -29,6 +29,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { PrivacyToggle } from "@/components/layout/privacy-toggle";
+import { LanguageToggle } from "@/components/layout/language-toggle";
 
 interface MobileMoreSheetProps {
   isOpen: boolean;
@@ -314,15 +315,16 @@ export function MobileMoreSheet({
 
       {/* Quick Controls Footer Bar */}
       <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <PrivacyToggle />
+          <LanguageToggle />
           <ThemeToggle />
         </div>
 
-        <form action={logout}>
+        <form action={logout} className="shrink-0">
           <button
             type="submit"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 active:scale-95 transition-all border border-destructive/20 cursor-pointer"
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 active:scale-95 transition-all border border-destructive/20 cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{t.nav.signOut}</span>
