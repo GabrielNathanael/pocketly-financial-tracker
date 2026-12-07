@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/ui/empty-state'
 import { cn } from '@/lib/utils/cn'
+import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { parseISO, differenceInCalendarDays, differenceInCalendarMonths, format } from 'date-fns'
 import { id as idLocale, enUS } from 'date-fns/locale'
 import { toast } from 'sonner'
@@ -137,6 +138,48 @@ export function GoalsManager({
       return true
     })
   }, [savingsGoals, activeTab, searchQuery])
+
+  // Empty state copy differs per tab (and for search): "nothing completed
+  // yet" is progress, not an invitation to create another goal.
+  const goalsEmptyState: {
+    icon: string
+    title: string
+    description: string
+    action: boolean
+  } = searchQuery.trim()
+    ? {
+        icon: 'Search',
+        title: t.goals.emptySearchTitle,
+        description: t.goals.emptySearchDesc,
+        action: false,
+      }
+    : activeTab === 'in_progress'
+      ? {
+          icon: 'Target',
+          title: t.goals.emptyInProgressTitle,
+          description: t.goals.emptyInProgressDesc,
+          action: true,
+        }
+      : activeTab === 'completed'
+        ? {
+            icon: 'CheckCircle2',
+            title: t.goals.emptyCompletedTitle,
+            description: t.goals.emptyCompletedDesc,
+            action: false,
+          }
+        : activeTab === 'paused'
+          ? {
+              icon: 'PauseCircle',
+              title: t.goals.emptyPausedTitle,
+              description: t.goals.emptyPausedDesc,
+              action: false,
+            }
+          : {
+              icon: 'Target',
+              title: t.goals.emptyTitle,
+              description: t.goals.emptyDesc,
+              action: true,
+            }
 
   // Handle Toggle Pause/Resume
   const handleToggleStatus = async (goal: EnrichedSavingsGoal) => {
@@ -314,56 +357,34 @@ export function GoalsManager({
       {/* Filter Tabs without Truncation & Search */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Segmented Tabs */}
-        <div className="flex items-center gap-1 p-1 glass-soft rounded-xl overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('all')}
-            className={cn(
-              'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
-              activeTab === 'all'
-                ? 'glass text-foreground'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.goals.tabAll}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('in_progress')}
-            className={cn(
-              'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
-              activeTab === 'in_progress'
-                ? 'glass text-success'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.goals.tabInProgress}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('completed')}
-            className={cn(
-              'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
-              activeTab === 'completed'
-                ? 'glass text-success'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.goals.tabCompleted}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('paused')}
-            className={cn(
-              'py-1.5 px-3 text-xs font-bold rounded-lg transition-all text-center cursor-pointer whitespace-nowrap shrink-0',
-              activeTab === 'paused'
-                ? 'glass text-foreground-secondary'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.goals.tabPaused}
-          </button>
-        </div>
+        <SegmentedSwitch
+          ariaLabel="Filter"
+          layout="grid"
+          paddingPx={4}
+          gapPx={4}
+          containerClassName="glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]"
+          buttonClassName="px-3 py-1.5 text-xs whitespace-nowrap min-w-0 overflow-hidden"
+          options={[
+            { value: 'all', label: t.goals.tabAll },
+            {
+              value: 'in_progress',
+              label: t.goals.tabInProgress,
+              activeClassName: 'text-success',
+            },
+            {
+              value: 'completed',
+              label: t.goals.tabCompleted,
+              activeClassName: 'text-success',
+            },
+            {
+              value: 'paused',
+              label: t.goals.tabPaused,
+              activeClassName: 'text-foreground-secondary',
+            },
+          ]}
+          value={activeTab}
+          onChange={(value) => setActiveTab(value as TabType)}
+        />
 
         {/* Search Bar */}
         <div className="relative w-full sm:w-64">
@@ -380,14 +401,20 @@ export function GoalsManager({
       {/* Goals Cards Grid */}
       {filteredGoals.length === 0 ? (
         <EmptyState
-          icon="Target"
-          title={t.goals.emptyTitle}
-          description={t.goals.emptyDesc}
-          actionLabel={t.goals.addBtn}
-          onAction={() => {
-            setSelectedGoal(null)
-            setFormModalOpen(true)
-          }}
+          icon={goalsEmptyState.icon}
+          title={goalsEmptyState.title}
+          description={goalsEmptyState.description}
+          actionLabel={
+            goalsEmptyState.action ? t.goals.addBtn : undefined
+          }
+          onAction={
+            goalsEmptyState.action
+              ? () => {
+                  setSelectedGoal(null)
+                  setFormModalOpen(true)
+                }
+              : undefined
+          }
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

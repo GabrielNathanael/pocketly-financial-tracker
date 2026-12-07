@@ -1,13 +1,14 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { EnrichedBudget, Category } from '@/types/database'
-import { setBudget, deleteBudget } from '@/actions/budgets'
+import { setBudget, deleteBudget, getCategoryBudgetHistory } from '@/actions/budgets'
+import { formatCurrency } from '@/lib/utils/currency'
 import { getCurrencyOptions, normalizeCurrencyCode } from '@/lib/constants/currencies'
 import { SearchableSelect } from '@/components/ui/searchable-select'
 // currency is a dynamic ISO code string
@@ -108,6 +109,42 @@ function BudgetForm({
   const [error, setError] = useState<string | null>(null)
   const [confirmCurrencyChange, setConfirmCurrencyChange] = useState(false)
   const isCurrencyChange = isPersistedBudget && normalizeCurrencyCode(currency) !== originalCurrency
+
+  // Suggested limit: median actual spend of the last 3 periods for this
+  // category+currency, from the same history data as the history page.
+  // Stored keyed by category+currency so switching fields never shows a
+  // stale suggestion (and avoids synchronous setState in the effect).
+  const [suggestionState, setSuggestionState] = useState<{
+    key: string
+    value: number | null
+  }>({ key: '', value: null })
+  const suggestionKey = `${categoryId}|${currency}`
+  const suggestedAmount =
+    suggestionState.key === suggestionKey ? suggestionState.value : null
+  useEffect(() => {
+    if (!categoryId || !currency) return
+    let cancelled = false
+    getCategoryBudgetHistory(categoryId, currency, 3)
+      .then((hist) => {
+        if (cancelled) return
+        const values = hist.map((h) => h.actualSpent).filter((v) => v > 0)
+        if (values.length === 0) {
+          setSuggestionState({ key: suggestionKey, value: null })
+          return
+        }
+        const sorted = [...values].sort((a, b) => a - b)
+        const mid = Math.floor(sorted.length / 2)
+        const median =
+          sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+        setSuggestionState({ key: suggestionKey, value: median })
+      })
+      .catch(() => {
+        if (!cancelled) setSuggestionState({ key: suggestionKey, value: null })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [categoryId, currency, suggestionKey])
 
   const expenseCategories = categories.filter((c) => c.type === 'expense')
 
@@ -224,8 +261,8 @@ function BudgetForm({
           searchPlaceholder={t.common.currency}
         />
         {isCurrencyChange && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 flex flex-col gap-2">
-            <p className="text-[11px] text-amber-700 dark:text-amber-300">
+          <div className="rounded-lg border border-warning/30 bg-warning-muted p-3 flex flex-col gap-2">
+            <p className="text-[11px] text-warning">
               {language === 'en'
                 ? 'Changing currency will NOT convert amounts. The numeric value stays the same. Confirm you understand.'
                 : 'Mengubah mata uang TIDAK akan mengonversi nominal. Nilai angka tetap sama. Konfirmasi bahwa Anda memahami.'}
@@ -260,6 +297,24 @@ function BudgetForm({
         autoFocus
         className="font-mono font-bold text-sm tnum"
       />
+
+      {suggestedAmount != null && suggestedAmount > 0 && (
+        <div className="rounded-lg glass-soft p-2.5 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-foreground-secondary">
+            {t.budgets.suggestedAverage}:{' '}
+            <span className="font-mono font-bold text-foreground tnum">
+              {formatCurrency(suggestedAmount, currency)}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setAmount(String(Math.round(suggestedAmount * 100) / 100))}
+            className="px-2 py-1 rounded-md glass text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            {t.budgets.useSuggestion}
+          </button>
+        </div>
+      )}
 
       {error && <p className="text-xs font-semibold text-destructive">{error}</p>}
 

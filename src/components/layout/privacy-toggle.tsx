@@ -25,7 +25,7 @@ export function PrivacyToggle({ className, variant = 'header' }: PrivacyTogglePr
         type="button"
         onClick={() => togglePrivacyMode()}
         className={cn(
-          'p-1.5 rounded-lg transition-all duration-200 cursor-pointer flex items-center justify-center',
+          'p-1.5 rounded-lg transition-colors duration-200 cursor-pointer flex items-center justify-center',
           isPrivate
             ? 'gloss-strong border border-primary/20 hover:opacity-90'
             : 'bg-camera-ink/10 text-camera-ink hover:bg-camera-ink/20 border border-camera-ink/20',
@@ -45,7 +45,7 @@ export function PrivacyToggle({ className, variant = 'header' }: PrivacyTogglePr
         type="button"
         onClick={() => togglePrivacyMode()}
         className={cn(
-          'w-8 h-8 rounded-lg flex items-center justify-center border transition-all duration-200 cursor-pointer relative',
+          'w-8 h-8 rounded-lg flex items-center justify-center border transition-colors duration-200 cursor-pointer relative',
           isPrivate
             ? 'gloss-strong border border-primary/20'
             : 'glass text-foreground-secondary hover:text-foreground hover:glass-strong',

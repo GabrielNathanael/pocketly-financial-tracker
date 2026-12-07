@@ -11,6 +11,7 @@ import { getNextMonth, getPrevMonth, formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ChevronLeft, ChevronRight, Plus, Search, X, Loader2 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
+import { MoneyValue } from '@/components/ui/money-display'
 import { cn } from '@/lib/utils/cn'
 import {
   Select,
@@ -98,6 +99,30 @@ export function BudgetManager({
     })
   }, [budgets, currencyFilter, statusFilter, search])
 
+  // Per-currency period totals over budgets that have a limit set.
+  // Amounts are never summed across currencies.
+  const periodTotals = useMemo(() => {
+    const map = new Map<string, { limit: number; spent: number }>()
+    budgets.forEach((b) => {
+      const cur = b.currency || 'IDR'
+      if (currencyFilter !== 'all' && cur !== currencyFilter) return
+      if ((b.amount || 0) <= 0) return
+      const entry = map.get(cur) || { limit: 0, spent: 0 }
+      entry.limit += b.amount || 0
+      entry.spent += b.actual_spent || 0
+      map.set(cur, entry)
+    })
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, v]) => ({
+        currency,
+        limit: v.limit,
+        spent: v.spent,
+        remaining: v.limit - v.spent,
+        pct: v.limit > 0 ? (v.spent / v.limit) * 100 : 0,
+      }))
+  }, [budgets, currencyFilter])
+
   const hasActiveFilters = statusFilter !== 'all' || currencyFilter !== 'all' || search !== ''
 
   const handleResetFilters = () => {
@@ -176,6 +201,37 @@ export function BudgetManager({
           </button>
         )}
       </div>
+
+      {/* Period Summary (per currency, budgets with a limit only) */}
+      {periodTotals.length > 0 && (
+        <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-1.5">
+          <h2 className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.budgets.periodSummary}
+          </h2>
+          {periodTotals.map((row) => (
+            <div
+              key={row.currency}
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-mono tnum"
+            >
+              <span className="font-bold text-foreground">{row.currency}</span>
+              <span className="text-foreground-secondary">
+                <MoneyValue amount={row.spent} currency={row.currency} /> /{' '}
+                <MoneyValue amount={row.limit} currency={row.currency} /> ({row.pct.toFixed(0)}%)
+              </span>
+              <span
+                className={
+                  row.remaining >= 0
+                    ? 'text-success font-bold'
+                    : 'text-destructive font-bold'
+                }
+              >
+                {row.remaining >= 0 ? t.common.remaining : t.common.deficit}{' '}
+                <MoneyValue amount={Math.abs(row.remaining)} currency={row.currency} />
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Filter & Search Bar */}
       <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-2.5">

@@ -96,6 +96,19 @@ export async function createRecurringTransaction(input: RecurringTransactionInpu
     return { error: 'Amount must be greater than 0' }
   }
 
+  // Validasi kepemilikan kategori dari client sebelum INSERT.
+  if (validated.data.categoryId) {
+    const { data: ownedCategory } = await supabase
+      .from('categories')
+      .select('id')
+      .eq('id', validated.data.categoryId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (!ownedCategory) {
+      return { error: 'Kategori tidak ditemukan' }
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase.from('recurring_transactions') as any)
     .insert({
@@ -176,6 +189,19 @@ export async function updateRecurringTransaction(id: string, input: Partial<Recu
   }
   if (ruleCurrency !== accountCurrency) {
     return { error: `Currency recurring harus sama dengan currency akun (${accountCurrency}).` }
+  }
+
+  // Validasi kepemilikan kategori dari client sebelum UPDATE.
+  if (input.categoryId !== undefined && input.categoryId) {
+    const { data: ownedCategory } = await supabase
+      .from('categories')
+      .select('id')
+      .eq('id', input.categoryId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (!ownedCategory) {
+      return { error: 'Kategori tidak ditemukan' }
+    }
   }
 
   const updateData: Record<string, unknown> = {}

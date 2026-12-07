@@ -48,7 +48,18 @@ export async function updateSession(request: NextRequest) {
   const isLandingRoute = pathname === '/'
   const isAuthRoute = pathname.startsWith('/login') || pathname.startsWith('/register')
   const isApiRoute = pathname.startsWith('/api')
-  const isStaticFile = pathname.includes('.') || pathname.startsWith('/_next') || pathname === '/manifest.webmanifest'
+  // Static assets only: known file extensions or Next.js internals.
+  // (Previously any path containing '.' counted as static, which let
+  // dotted app routes skip the login redirect.)
+  const STATIC_FILE_EXTENSIONS = [
+    '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.webp', '.avif',
+    '.woff', '.woff2', '.ttf', '.css', '.js', '.map', '.txt', '.xml',
+    '.webmanifest',
+  ]
+  const lowerPathname = pathname.toLowerCase()
+  const isStaticFile =
+    pathname.startsWith('/_next/') ||
+    STATIC_FILE_EXTENSIONS.some((ext) => lowerPathname.endsWith(ext))
 
   // If unauthenticated user tries to access protected app routes
   if (!user && !isLandingRoute && !isAuthRoute && !isApiRoute && !isStaticFile) {

@@ -1,39 +1,19 @@
 "use client";
 
 import React, { useState, useMemo, useRef, useCallback, useId } from "react";
-import Link from "next/link";
 import { EnrichedTransaction, Account, Category } from "@/types/database";
 import {
   formatCurrency,
-  formatCurrencyCompactAxis,
-  convertAmountSafe,
   roundMoney,
-  ForexRatesMap,
 } from "@/lib/utils/currency";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getCleanDescription } from "@/lib/utils/description";
 import { buildTransactionTags } from "@/lib/tags/tag-utils";
-import { DynamicIcon } from "@/components/ui/dynamic-icon";
-import { DateRangePicker } from "@/components/ui/date-range-picker";
-import { Button } from "@/components/ui/button";
-import { TagMultiSelect } from "@/components/tags/tag-multi-select";
 import { cn } from "@/lib/utils/cn";
 import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
 import { ViewportAnimation } from "@/components/ui/viewport-animation";
-import {
-  ResponsiveContainer,
-  ComposedChart,
-  PieChart,
-  Pie,
-  Cell,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-} from "recharts";
 import {
   startOfMonth,
   endOfMonth,
@@ -52,50 +32,26 @@ import {
 import { id as idLocale, enUS } from "date-fns/locale";
 import { formatDateTime } from "@/lib/utils/date";
 import {
-  Printer,
   TrendingUp,
-  TrendingDown,
-  Percent,
-  Flame,
   Wallet,
   Calendar,
-  Sparkles,
   AlertTriangle,
-  FileSpreadsheet,
   CheckCircle2,
   PieChart as PieChartIcon,
-  Scale,
-  X,
-  SlidersHorizontal,
-  Search,
-  Check,
-  RotateCcw,
 } from "lucide-react";
-import { BottomSheet } from "@/components/ui/bottom-sheet";
-import { FxAsOfNote } from "@/components/ui/money-display";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { MultiCurrencyKpi, CompactCurrencyList } from "@/components/ui/multi-currency-kpi";
-import {
-  ReportsPrintView,
-  ReportPrintInsight,
-} from "@/components/reports/reports-print-view";
+import { CompactCurrencyList } from "@/components/ui/multi-currency-kpi";
+import type { ReportPrintInsight } from "@/components/reports/reports-helpers";
+import { ReportsKpiCards } from "@/components/reports/reports-kpi-cards";
+import { ReportsInsights } from "@/components/reports/reports-insights";
+import { ReportsCashflowTrend } from "@/components/reports/reports-cashflow-trend";
+import { ReportsSpendingHeatmap } from "@/components/reports/reports-spending-heatmap";
+import { ReportsCurrencySwitcher } from "@/components/reports/reports-currency-switcher";
+import { ReportsHeaderControls } from "@/components/reports/reports-header-controls";
+import { ReportsCategoryBreakdown } from "@/components/reports/reports-category-breakdown";
+import { ReportsExcludeSheet } from "@/components/reports/reports-exclude-sheet";
 
 interface ReportsViewProps {
   transactions: EnrichedTransaction[];
-  categories: Category[];
-  rates?: ForexRatesMap;
-  ratesAsOf?: string | null;
-  stocks?: import("@/types/database").EnrichedStockHolding[];
-  cryptos?: import("@/types/database").EnrichedCryptoHolding[];
-  etfs?: import("@/types/database").EnrichedEtfHolding[];
-  prices?: Array<{ kind: string; symbol: string; price: number; currency: string; fetchedAt: string }>;
 }
 
 type PeriodType = "this_month" | "last_month" | "this_year" | "custom";
@@ -109,37 +65,17 @@ const DONUT_COLORS = [
   "var(--token-chart-5)",
 ];
 
-// Each slice blends into the next celestial hue for an iridescent arc.
-const CELESTIAL_NEXT_HUE: Record<string, string> = {
-  "var(--token-chart-1)": "var(--token-chart-2)",
-  "var(--token-chart-2)": "var(--token-chart-3)",
-  "var(--token-chart-3)": "var(--token-chart-4)",
-  "var(--token-chart-4)": "var(--token-chart-5)",
-  "var(--token-chart-5)": "var(--token-chart-1)",
-};
 
 
 
-export function ReportsView({
-  transactions,
-  categories,
-  rates,
-  ratesAsOf = null,
-  stocks = [],
-  cryptos = [],
-  etfs = [],
-  prices = [],
-}: ReportsViewProps) {
+export function ReportsView({ transactions }: ReportsViewProps) {
   const { t, language } = useLanguage();
   const displayCurrency = usePreferredCurrency();
   const isPrivate = usePrivacyMode();
   const prefersReducedMotion = usePrefersReducedMotion();
   // Stable per-instance prefix keeps SVG gradient IDs collision-free.
   const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const moreCurrenciesLabel = useCallback(
-    (n: number) => (language === "en" ? `+${n} currencies` : `+${n} mata uang`),
-    [language],
-  );
+  const moreCurrenciesLabel = useCallback((n: number) => `+${n}`, []);
   const dateFnsLocale = language === "id" ? idLocale : enUS;
 
   const [period, setPeriod] = useState<PeriodType>("this_month");
@@ -151,6 +87,8 @@ export function ReportsView({
     string | null
   >(null);
   const [trendCurrency, setTrendCurrency] = useState<string>("");
+  const [donutCurrency, setDonutCurrency] = useState<string>("");
+  const [insightCurrency, setInsightCurrency] = useState<string>("");
   const [customRange, setCustomRange] = useState<{
     start: string;
     end: string;
@@ -170,7 +108,6 @@ export function ReportsView({
   const [txSearchQuery, setTxSearchQuery] = useState<string>("");
   const [excludeSection, setExcludeSection] = useState<"categories" | "tags" | "transactions">("categories");
   const [insightSlideIdx, setInsightSlideIdx] = useState(0);
-  const INSIGHTS_PER_SLIDE = 4;
 
   // Tag tersedia: gabungkan kolom tags + hashtag lama di description, urut paling sering.
   const availableTags = useMemo(() => {
@@ -226,6 +163,11 @@ export function ReportsView({
       };
     }, [period, customRange, now]);
 
+  // Chart enter-animation reset key. Deliberately excludes categoryTab and
+  // selectedCategoryFilter: those are selection states, not data changes,
+  // and including them replayed every chart animation on any click.
+  // Data-driven replays still happen via each chart's own data-bearing key
+  // (percentages / chartData), which do change on tab or period switches.
   const reportChartResetKey = JSON.stringify([
     period,
     intervalStart.getTime(),
@@ -234,9 +176,7 @@ export function ReportsView({
     excludedCategoryIds,
     excludedTags,
     excludedTransactionIds,
-    categoryTab,
     trendCurrency,
-    selectedCategoryFilter,
     displayCurrency,
   ]);
 
@@ -434,7 +374,6 @@ export function ReportsView({
     return out;
   }, [incomeByCurrency, expenseByCurrency]);
   const kpiNetDisplay = maskCurrency(formatCurrency(netSavings, reportCurrency), isPrivate);
-  const kpiBurnDisplay = maskCurrency(formatCurrency(dailyBurnRate, reportCurrency), isPrivate);
 
   // Aggregate Prior Period Totals - same native/per-currency principle (8.7)
   const {
@@ -486,6 +425,21 @@ export function ReportsView({
   const needsCurrencyBreakdownForComparison =
     isMultiCurrencyPeriod || !canComparePeriodsByCurrency;
   const priorReportCurrency = priorPeriodCurrencies[0] || reportCurrency;
+  // Prior net per native currency for the Net KPI sub-line (never summed across currencies).
+  const priorNetByCurrency = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [c, v] of Object.entries(priorIncomeByCurrency)) out[c] = (out[c] || 0) + v;
+    for (const [c, v] of Object.entries(priorExpenseByCurrency)) out[c] = (out[c] || 0) - v;
+    return out;
+  }, [priorIncomeByCurrency, priorExpenseByCurrency]);
+  // Scalar prior net display — render ONLY when periods are comparable in one currency.
+  const kpiPriorNetDisplay = `${priorNetSavings >= 0 ? "+" : ""}${maskCurrency(formatCurrency(priorNetSavings, priorReportCurrency), isPrivate)}`;
+  // Scalar prior savings rate — only when the prior period is single-currency with
+  // activity; otherwise priorSavingsRate is a 0 fallback and must render as "—".
+  const kpiPriorSavingsRate =
+    priorPeriodCurrencies.length <= 1 && (priorTotalIncome > 0 || priorTotalExpense > 0)
+      ? priorSavingsRate
+      : null;
 
   const expenseGrowthPct = useMemo(() => {
     if (!canComparePeriodsByCurrency) return null;
@@ -600,6 +554,95 @@ export function ReportsView({
       : allIncomeCategories;
   }, [categoryTab, allExpenseCategories, allIncomeCategories]);
 
+  // In multi-currency periods the donut/list are computed inside ONE selected
+  // currency (nominal share there), never summed across currencies. Defaults
+  // to the preferred display currency when present in the period.
+  const effectiveDonutCurrency = useMemo(() => {
+    if (donutCurrency && periodCurrencies.includes(donutCurrency)) {
+      return donutCurrency;
+    }
+    if (periodCurrencies.includes(displayCurrency)) return displayCurrency;
+    return periodCurrencies[0] || displayCurrency;
+  }, [donutCurrency, periodCurrencies, displayCurrency]);
+
+  // Insights in multi-currency periods are generated for ONE selected
+  // currency at a time (chosen via the insights header switcher).
+  const effectiveInsightCurrency = useMemo(() => {
+    if (insightCurrency && periodCurrencies.includes(insightCurrency)) {
+      return insightCurrency;
+    }
+    if (periodCurrencies.includes(displayCurrency)) return displayCurrency;
+    return periodCurrencies[0] || displayCurrency;
+  }, [insightCurrency, periodCurrencies, displayCurrency]);
+
+  const breakdownDisplay = useMemo(() => {
+    if (!isMultiCurrencyPeriod) return categoryBreakdown;
+    const cur = effectiveDonutCurrency;
+    const totalCur =
+      categoryTab === "expense"
+        ? expenseByCurrency[cur] || 0
+        : incomeByCurrency[cur] || 0;
+    return categoryBreakdown
+      .map((cat) => {
+        const value = cat.totalByCurrency[cur] || 0;
+        return {
+          ...cat,
+          total: value,
+          totalByCurrency: { [cur]: value },
+          percentage: totalCur > 0 ? (value / totalCur) * 100 : 0,
+        };
+      })
+      .filter((cat) => cat.total > 0)
+      .sort((a, b) => b.total - a.total || b.count - a.count);
+  }, [
+    categoryBreakdown,
+    isMultiCurrencyPeriod,
+    effectiveDonutCurrency,
+    categoryTab,
+    expenseByCurrency,
+    incomeByCurrency,
+  ]);
+
+  // Per-category delta vs prior period inside the effective donut currency,
+  // shown as a sub-line on each category row. Empty when the prior period has
+  // no activity in that currency (delta would be meaningless across currencies).
+  const categoryDeltas = useMemo(() => {
+    const cur = effectiveDonutCurrency;
+    const priorByCat = new Map<string, number>();
+    priorPeriodTx.forEach((tx) => {
+      if (tx.type !== categoryTab || isSavingsTransfer(tx) || isExcludedTx(tx)) return;
+      if ((tx.currency || tx.account?.currency || "IDR") !== cur) return;
+      const catId = tx.category_id || "uncategorized";
+      priorByCat.set(catId, (priorByCat.get(catId) || 0) + (Number(tx.amount) || 0));
+    });
+    if (priorByCat.size === 0) {
+      return {} as Record<
+        string,
+        { delta: number; pct: number | null; isNew: boolean }
+      >;
+    }
+    const map: Record<
+      string,
+      { delta: number; pct: number | null; isNew: boolean }
+    > = {};
+    breakdownDisplay.forEach((cat) => {
+      const prior = priorByCat.get(cat.id) || 0;
+      const delta = cat.total - prior;
+      map[cat.id] = {
+        delta,
+        pct: prior > 0 ? (delta / prior) * 100 : null,
+        isNew: prior === 0 && cat.total > 0,
+      };
+    });
+    return map;
+  }, [
+    breakdownDisplay,
+    priorPeriodTx,
+    categoryTab,
+    effectiveDonutCurrency,
+    isExcludedTx,
+  ]);
+
   // Raw Category Breakdown for Bottom Sheet Category Exclude Modal (unfiltered by exclusion)
   const rawCategorySummary = useMemo(() => {
     const expenseMap = new Map<
@@ -664,16 +707,11 @@ export function ReportsView({
     totalExcludedIncome,
     excludedExpenseByCurrency,
     excludedIncomeByCurrency,
-    excludedCategoryNames,
-    excludedTagNames,
-    excludedTxCount,
   } = useMemo(() => {
     let expSum = 0;
     let incSum = 0;
     const expByCur: Record<string, number> = {};
     const incByCur: Record<string, number> = {};
-    const catNames: string[] = [];
-    const excludedTxIdsSet = new Set(excludedTransactionIds);
 
     currentPeriodTx.forEach((tx) => {
       if (isSavingsTransfer(tx)) return;
@@ -687,46 +725,15 @@ export function ReportsView({
         incSum += amt;
         incByCur[txCur] = (incByCur[txCur] || 0) + amt;
       }
-
-      const catId = tx.category_id || "uncategorized";
-      if (excludedCategoryIds.includes(catId)) {
-        const name = tx.category?.name || t.reports.uncategorized;
-        if (!catNames.includes(name)) catNames.push(name);
-      }
     });
-
-    excludedCategoryIds.forEach((id) => {
-      if (id === "uncategorized") {
-        const name = t.reports.uncategorized;
-        if (!catNames.includes(name)) catNames.push(name);
-      } else {
-        const found = categories.find((c) => c.id === id);
-        if (found && !catNames.includes(found.name)) catNames.push(found.name);
-      }
-    });
-
-    const excludedTxCountInPeriod = currentPeriodTx.filter(
-      (tx) => !isSavingsTransfer(tx) && tx.id && excludedTxIdsSet.has(tx.id) && isExcludedTx(tx),
-    ).length;
 
     return {
       totalExcludedExpense: expSum,
       totalExcludedIncome: incSum,
       excludedExpenseByCurrency: expByCur,
       excludedIncomeByCurrency: incByCur,
-      excludedCategoryNames: catNames,
-      excludedTagNames: excludedTags,
-      excludedTxCount: excludedTxCountInPeriod,
     };
-  }, [
-    currentPeriodTx,
-    excludedCategoryIds,
-    excludedTags,
-    excludedTransactionIds,
-    categories,
-    isExcludedTx,
-    t.reports.uncategorized,
-  ]);
+  }, [currentPeriodTx, isExcludedTx]);
 
   const filteredSheetCategories = useMemo(() => {
     const list =
@@ -841,10 +848,21 @@ export function ReportsView({
       excludedCategoryIds.includes(selectedCategoryFilter)
     )
       return [];
+    const isOtherGroup = selectedCategoryFilter === "__other__";
+    const tailIds = isOtherGroup
+      ? new Set(
+          breakdownDisplay
+            .filter((cat) => cat.percentage > 0)
+            .slice(5)
+            .map((cat) => cat.id),
+        )
+      : null;
     return currentPeriodTx
       .filter(
         (tx) =>
-          (tx.category_id || "uncategorized") === selectedCategoryFilter &&
+          (isOtherGroup
+            ? tailIds!.has(tx.category_id || "uncategorized")
+            : (tx.category_id || "uncategorized") === selectedCategoryFilter) &&
           tx.type === categoryTab &&
           !isExcludedTx(tx),
       )
@@ -855,6 +873,7 @@ export function ReportsView({
     categoryTab,
     isExcludedTx,
     excludedCategoryIds,
+    breakdownDisplay,
   ]);
 
   // Rank top expenses only within each native currency; never compare unlike units.
@@ -957,53 +976,63 @@ export function ReportsView({
     return timelineCurrencies[0] || reportCurrency;
   }, [trendCurrency, timelineCurrencies, displayCurrency, reportCurrency]);
 
-  const donutData = categoryBreakdown.filter((category) => category.percentage > 0);
-
-  // Export CSV
-  const handleExportCSV = () => {
-    const headers = [
-      t.reports.csvDate,
-      t.reports.csvType,
-      t.reports.csvCategory,
-      t.reports.csvAccount,
-      t.reports.csvAmount,
-      t.reports.csvCurrency,
-      t.reports.csvNormalizedAmount,
-      t.reports.csvDisplayCurrency,
-      t.reports.csvTags,
-      t.reports.csvDescription,
+  // Donut shows at most 5 categories; the tail is grouped into one "Others"
+  // slice so small slices stay clickable and slice colors don't repeat.
+  const donutData = useMemo(() => {
+    const visible = breakdownDisplay.filter((category) => category.percentage > 0);
+    if (visible.length <= 5) return visible;
+    const otherByCurrency: Record<string, number> = {};
+    visible.slice(5).forEach((cat) => {
+      Object.entries(cat.totalByCurrency).forEach(([cur, val]) => {
+        otherByCurrency[cur] = (otherByCurrency[cur] || 0) + val;
+      });
+    });
+    return [
+      ...visible.slice(0, 5),
+      {
+        id: "__other__",
+        category: null,
+        total: visible.slice(5).reduce((sum, cat) => sum + cat.total, 0),
+        count: visible.slice(5).reduce((sum, cat) => sum + cat.count, 0),
+        totalByCurrency: otherByCurrency,
+        color: "var(--token-foreground-muted)",
+        percentage: visible
+          .slice(5)
+          .reduce((sum, cat) => sum + cat.percentage, 0),
+      },
     ];
-    const rows = currentPeriodTx
-      .filter((tx) => !isExcludedTx(tx))
-      .map((tx) => [
-        format(parseISO(tx.transaction_date), "yyyy-MM-dd HH:mm"),
-        tx.type,
-        tx.category?.name || t.reports.uncategorized,
-        tx.account?.name || t.reports.unknown,
-        tx.amount,
-        tx.currency || tx.account?.currency || "IDR",
-        (isMultiCurrencyPeriod ? tx.amount : (convertAmountSafe(tx.amount, tx.currency || tx.account?.currency || "IDR", reportCurrency, rates) ?? "")),
-        (isMultiCurrencyPeriod ? (tx.currency || tx.account?.currency || "IDR") : reportCurrency),
-        `"${buildTransactionTags(tx.description, tx.tags ?? []).join("; ")}"`,
-        `"${(getCleanDescription(tx.description) || tx.category?.name || "").replace(/"/g, '""')}"`,
-      ]);
+  }, [breakdownDisplay]);
 
-    const csvContent = [
-      headers.join(","),
-      ...rows.map((r) => r.join(",")),
-    ].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute(
-      "download",
-      `Pocketly-Report-${format(intervalStart, "yyyyMMdd")}-${format(intervalEnd, "yyyyMMdd")}.csv`,
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  // Daily expense totals per currency for the spending calendar. Amounts stay
+  // native per currency; the heatmap scales intensity within each currency.
+  const heatmapData = useMemo(() => {
+    const totalsByCurrency: Record<string, Record<string, number>> = {};
+    const txByCurrencyDate = new Map<string, EnrichedTransaction[]>();
+    currentPeriodTx.forEach((tx) => {
+      if (tx.type !== "expense" || isSavingsTransfer(tx) || isExcludedTx(tx)) return;
+      const cur = tx.currency || tx.account?.currency || "IDR";
+      let dateKey: string;
+      try {
+        dateKey = format(parseISO(tx.transaction_date), "yyyy-MM-dd");
+      } catch {
+        return;
+      }
+      const byDate = totalsByCurrency[cur] || (totalsByCurrency[cur] = {});
+      byDate[dateKey] = (byDate[dateKey] || 0) + (Number(tx.amount) || 0);
+      const key = `${cur}|${dateKey}`;
+      const bucket = txByCurrencyDate.get(key) || [];
+      bucket.push(tx);
+      txByCurrencyDate.set(key, bucket);
+    });
+    const maxByCurrency: Record<string, number> = {};
+    Object.entries(totalsByCurrency).forEach(([cur, byDate]) => {
+      maxByCurrency[cur] = Object.values(byDate).reduce(
+        (max, value) => Math.max(max, value),
+        0,
+      );
+    });
+    return { totalsByCurrency, maxByCurrency, txByCurrencyDate };
+  }, [currentPeriodTx, isExcludedTx]);
 
   // Smart Financial Insights & Highlights Heuristics
   const smartInsights = useMemo(() => {
@@ -1030,10 +1059,419 @@ export function ReportsView({
         "glass-soft text-foreground",
     });
 
+    // Shared anomaly helpers (rule-based statistics; never scored across currencies).
+    const expenseTxsFiltered = currentPeriodTx.filter(
+      (tx) => tx.type === "expense" && !isSavingsTransfer(tx) && !isExcludedTx(tx),
+    );
+    const medianOf = (nums: number[]): number => {
+      if (nums.length === 0) return 0;
+      const sorted = [...nums].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    };
+    const findOutlier = (txs: EnrichedTransaction[]) => {
+      const amountsByCat = new Map<string, number[]>();
+      txs.forEach((tx) => {
+        const catId = tx.category_id || "uncategorized";
+        const arr = amountsByCat.get(catId) || [];
+        arr.push(Number(tx.amount) || 0);
+        amountsByCat.set(catId, arr);
+      });
+      const candidates: { tx: EnrichedTransaction; ratio: number }[] = [];
+      txs.forEach((tx) => {
+        const amounts = amountsByCat.get(tx.category_id || "uncategorized") || [];
+        if (amounts.length < 4) return;
+        const median = medianOf(amounts);
+        if (!(median > 0)) return;
+        const ratio = (Number(tx.amount) || 0) / median;
+        if (ratio >= 3) candidates.push({ tx, ratio });
+      });
+      candidates.sort((a, b) => b.ratio - a.ratio);
+      return candidates[0] || null;
+    };
+    const findDuplicate = (txs: EnrichedTransaction[]) => {
+      const groups = new Map<string, EnrichedTransaction[]>();
+      txs.forEach((tx) => {
+        const desc = (
+          getCleanDescription(tx.description) ||
+          tx.category?.name ||
+          ""
+        )
+          .trim()
+          .toLowerCase();
+        if (!desc) return;
+        const cur = tx.currency || tx.account?.currency || "IDR";
+        const key = `${cur}|${desc}|${Number(tx.amount) || 0}`;
+        const arr = groups.get(key) || [];
+        arr.push(tx);
+        groups.set(key, arr);
+      });
+      const candidates: { tx: EnrichedTransaction; count: number }[] = [];
+      groups.forEach((arr) => {
+        if (arr.length < 2) return;
+        const times = arr
+          .map((tx) => parseISO(tx.transaction_date).getTime())
+          .filter((n) => Number.isFinite(n))
+          .sort((a, b) => a - b);
+        if (times.length < 2) return;
+        const spanDays = (times[times.length - 1] - times[0]) / 86400000;
+        if (spanDays > 3) return;
+        candidates.push({ tx: arr[0], count: times.length });
+      });
+      candidates.sort(
+        (a, b) =>
+          b.count - a.count ||
+          (Number(b.tx.amount) || 0) - (Number(a.tx.amount) || 0),
+      );
+      return candidates[0] || null;
+    };
+    const countUncategorized = (txs: EnrichedTransaction[]) =>
+      txs.filter((tx) => !tx.category_id).length;
+
     // 8.7: Multi-currency historical periods must not be mixed with latest FX.
-    // Skip scalar-based insights to avoid misleading cross-currency comparisons.
+    // Scalar-based insights are skipped, but the strongest heuristics still run
+    // per native currency (income/expenseByCurrency, category totalByCurrency):
+    // amounts are never summed or converted across currencies. Weekend/no-spend
+    // heuristics are intentionally not ported — per-currency no-spend days would
+    // be misleading when spending happened in another currency the same day.
+    const buildPerCurrencyInsights = (): SmartInsightItem[] => {
+      const mcInsights: SmartInsightItem[] = [];
+      const mcStyles = getStyles();
+
+      // 1. Savings Rate / Buffer Health per currency
+      [effectiveInsightCurrency].forEach((cur) => {
+        const inc = incomeByCurrency[cur] || 0;
+        const exp = expenseByCurrency[cur] || 0;
+        if (!(inc > 0 || exp > 0)) return;
+        const net = inc - exp;
+        const rate = inc > 0 ? (net / inc) * 100 : -100;
+        const title = t.reports.insightSavingsRateHealthTitle;
+        if (rate >= 30) {
+          mcInsights.push({
+            id: `mc-savings-health-positive-${cur}`,
+            type: "positive",
+            icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+            title,
+            badge: t.reports.savingsRateHealthy,
+            description: t.reports.insightSavingsRateHealthyDesc.replace(
+              "{rate}",
+              rate.toFixed(1)
+            ),
+            ...mcStyles,
+          });
+        } else if (rate < 0 && exp > 0) {
+          mcInsights.push({
+            id: `mc-savings-health-deficit-${cur}`,
+            type: "danger",
+            icon: <AlertTriangle className="w-3.5 h-3.5" />,
+            title,
+            badge: t.reports.savingsRateDeficit,
+            description: t.reports.insightSavingsRateDeficitDesc.replace(
+              "{amount}",
+              maskCurrency(formatCurrency(Math.abs(net), cur), isPrivate)
+            ),
+            ...mcStyles,
+          });
+        } else if (rate >= 0 && rate < 20 && inc > 0) {
+          mcInsights.push({
+            id: `mc-savings-health-warning-${cur}`,
+            type: "warning",
+            icon: <AlertTriangle className="w-3.5 h-3.5" />,
+            title,
+            badge: t.reports.savingsRateWarning,
+            description: t.reports.insightSavingsRateWarningDesc.replace(
+              "{rate}",
+              rate.toFixed(1)
+            ),
+            ...mcStyles,
+          });
+        }
+      });
+
+      // Prior expense per currency + category (same-currency comparison only).
+      const priorExpenseByCurCat = new Map<string, number>();
+      priorPeriodTx.forEach((tx) => {
+        if (tx.type === "expense" && !isSavingsTransfer(tx) && !isExcludedTx(tx)) {
+          const catId = tx.category_id || "uncategorized";
+          const cur = tx.currency || tx.account?.currency || "IDR";
+          const val = Number(tx.amount) || 0;
+          const key = `${cur}:${catId}`;
+          priorExpenseByCurCat.set(key, (priorExpenseByCurCat.get(key) || 0) + val);
+        }
+      });
+
+      // 2. Category Outflow Surge per currency (strongest spike per currency)
+      [effectiveInsightCurrency].forEach((cur) => {
+        const expCur = expenseByCurrency[cur] || 0;
+        const priorExpCur = priorExpenseByCurrency[cur] || 0;
+        // No same-currency prior baseline -> no spike claim.
+        if (!(expCur > 0 && priorExpCur > 0)) return;
+        const spikesForCur: { name: string; growth: number; diff: number }[] = [];
+        allExpenseCategories.forEach((cat) => {
+          const curVal = cat.totalByCurrency[cur] || 0;
+          const priorVal = priorExpenseByCurCat.get(`${cur}:${cat.id}`) || 0;
+          if (curVal > priorVal) {
+            const diff = curVal - priorVal;
+            const isNewCategory = priorVal === 0;
+            const growth = isNewCategory ? 100 : ((curVal - priorVal) / priorVal) * 100;
+            if (
+              isNewCategory
+                ? diff >= expCur * 0.1
+                : growth >= 25 && diff >= expCur * 0.05
+            ) {
+              spikesForCur.push({
+                name: cat.category?.name || t.reports.uncategorized,
+                growth,
+                diff,
+              });
+            }
+          }
+        });
+        spikesForCur.sort((a, b) => b.diff - a.diff);
+        const spike = spikesForCur[0];
+        if (spike) {
+          mcInsights.push({
+            id: `mc-category-spike-${cur}`,
+            type: "warning",
+            icon: <TrendingUp className="w-3.5 h-3.5" />,
+            title: t.reports.insightSpikeTitle,
+            badge: `+${spike.growth.toFixed(0)}%`,
+            description: t.reports.insightSpikeDesc
+              .replace("{category}", spike.name)
+              .replace("{growth}", spike.growth.toFixed(1))
+              .replace(
+                "{diff}",
+                maskCurrency(formatCurrency(spike.diff, cur), isPrivate)
+              ),
+            ...mcStyles,
+          });
+        }
+      });
+
+      // 3. Dominant Expense Category per currency (>35% of that currency's outflow)
+      [effectiveInsightCurrency].forEach((cur) => {
+        const expCur = expenseByCurrency[cur] || 0;
+        if (!(expCur > 0)) return;
+        const topCategory = [...allExpenseCategories].sort(
+          (a, b) =>
+            (b.totalByCurrency[cur] || 0) - (a.totalByCurrency[cur] || 0)
+        )[0];
+        if (!topCategory) return;
+        const topValue = topCategory.totalByCurrency[cur] || 0;
+        if (!(topValue > 0)) return;
+        const pct = (topValue / expCur) * 100;
+        if (pct >= 35) {
+          mcInsights.push({
+            id: `mc-dominant-category-${cur}`,
+            type: "highlight",
+            icon: <PieChartIcon className="w-3.5 h-3.5" />,
+            title: t.reports.insightDominantCategoryTitle,
+            badge: `${pct.toFixed(0)}% Total`,
+            description: t.reports.insightDominantCategoryDesc
+              .replace(
+                "{category}",
+                topCategory.category?.name || t.reports.uncategorized
+              )
+              .replace("{pct}", pct.toFixed(1))
+              .replace(
+                "{amount}",
+                maskCurrency(formatCurrency(topValue, cur), isPrivate)
+              ),
+            ...mcStyles,
+          });
+        }
+      });
+
+      // 4. Daily Burn Rate Trend per currency vs prior period (same currency)
+      const priorDays = Math.max(
+        1,
+        differenceInCalendarDays(priorIntervalEnd, priorIntervalStart) + 1
+      );
+      [effectiveInsightCurrency].forEach((cur) => {
+        const expCur = expenseByCurrency[cur] || 0;
+        const priorExpCur = priorExpenseByCurrency[cur] || 0;
+        if (!(expCur > 0 && priorExpCur > 0)) return;
+        const burnCur = expCur / Math.max(1, elapsedDays);
+        const priorBurnCur = priorExpCur / priorDays;
+        if (!(burnCur > 0 && priorBurnCur > 0)) return;
+        const burnDiff = burnCur - priorBurnCur;
+        const burnPct = (burnDiff / priorBurnCur) * 100;
+        if (burnPct <= -10) {
+          mcInsights.push({
+            id: `mc-burn-rate-improvement-${cur}`,
+            type: "positive",
+            icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+            title: t.reports.insightBurnRateImprovementTitle,
+            badge: `${burnPct.toFixed(0)}% ${t.reports.perDay}`,
+            description: t.reports.insightBurnRateImprovementDesc
+              .replace(
+                "{amount}",
+                maskCurrency(
+                  formatCurrency(Math.abs(burnDiff), cur),
+                  isPrivate
+                )
+              )
+              .replace("{pct}", Math.abs(burnPct).toFixed(1)),
+            ...mcStyles,
+          });
+        } else if (burnPct >= 20) {
+          // No absolute materiality gate here: the single-currency path's
+          // 10000 threshold is IDR-biased and meaningless for USD/SGD.
+          mcInsights.push({
+            id: `mc-burn-rate-spike-${cur}`,
+            type: "warning",
+            icon: <TrendingUp className="w-3.5 h-3.5" />,
+            title: t.reports.insightBurnRateSpikeTitle,
+            badge: `+${burnPct.toFixed(0)}% ${t.reports.perDay}`,
+            description: t.reports.insightBurnRateSpikeDesc
+              .replace(
+                "{amount}",
+                maskCurrency(formatCurrency(Math.abs(burnDiff), cur), isPrivate)
+              )
+              .replace("{pct}", burnPct.toFixed(1)),
+            ...mcStyles,
+          });
+        }
+      });
+
+      // 5. Single Big Ticket Outflow per currency
+      topExpensesByCurrency
+        .filter((group) => group.currency === effectiveInsightCurrency)
+        .forEach((group) => {
+        const cur = group.currency;
+        const expCur = expenseByCurrency[cur] || 0;
+        if (!(expCur > 0) || group.expenses.length <= 1) return;
+        const topTx = group.expenses[0];
+        const topExpenseAmount = Number(topTx.amount) || 0;
+        if (!(topExpenseAmount > 0)) return;
+        const bigTicketPct = (topExpenseAmount / expCur) * 100;
+        if (bigTicketPct >= 28) {
+          const cleanDesc =
+            getCleanDescription(topTx.description) ||
+            topTx.category?.name ||
+            t.common.custom;
+          mcInsights.push({
+            id: `mc-big-ticket-outflow-${cur}`,
+            type: "highlight",
+            icon: <Wallet className="w-3.5 h-3.5" />,
+            title: t.reports.insightBigTicketTitle,
+            badge: `${bigTicketPct.toFixed(0)}% Total`,
+            description: t.reports.insightBigTicketDesc
+              .replace("{desc}", cleanDesc)
+              .replace(
+                "{amount}",
+                maskCurrency(
+                  formatCurrency(topExpenseAmount, cur),
+                  isPrivate
+                )
+              )
+              .replace("{pct}", bigTicketPct.toFixed(1)),
+            ...mcStyles,
+          });
+        }
+      });
+
+      // 6-8. Outlier, possible duplicate, and uncategorized hygiene per currency
+      [effectiveInsightCurrency].forEach((cur) => {
+        const txCur = expenseTxsFiltered.filter(
+          (tx) => (tx.currency || tx.account?.currency || "IDR") === cur,
+        );
+        if (txCur.length === 0) return;
+
+        const outlier = findOutlier(txCur);
+        if (outlier) {
+          const cleanDesc =
+            getCleanDescription(outlier.tx.description) ||
+            outlier.tx.category?.name ||
+            t.common.custom;
+          mcInsights.push({
+            id: `mc-outlier-${cur}`,
+            type: "highlight",
+            icon: <AlertTriangle className="w-3.5 h-3.5" />,
+            title: t.reports.insightOutlierTitle,
+            badge: `${outlier.ratio.toFixed(1)}x`,
+            description: t.reports.insightOutlierDesc
+              .replace("{desc}", cleanDesc)
+              .replace(
+                "{amount}",
+                maskCurrency(
+                  formatCurrency(Number(outlier.tx.amount) || 0, cur),
+                  isPrivate,
+                ),
+              )
+              .replace("{multiple}", outlier.ratio.toFixed(1))
+              .replace(
+                "{category}",
+                outlier.tx.category?.name || t.reports.uncategorized,
+              ),
+            ...mcStyles,
+          });
+        }
+
+        const dup = findDuplicate(txCur);
+        if (dup) {
+          const cleanDesc =
+            getCleanDescription(dup.tx.description) ||
+            dup.tx.category?.name ||
+            t.common.custom;
+          mcInsights.push({
+            id: `mc-duplicate-${cur}`,
+            type: "warning",
+            icon: <AlertTriangle className="w-3.5 h-3.5" />,
+            title: t.reports.insightDuplicateTitle,
+            badge: `${dup.count}x`,
+            description: t.reports.insightDuplicateDesc
+              .replace("{desc}", cleanDesc)
+              .replace(
+                "{amount}",
+                maskCurrency(
+                  formatCurrency(Number(dup.tx.amount) || 0, cur),
+                  isPrivate,
+                ),
+              )
+              .replace("{count}", String(dup.count)),
+            ...mcStyles,
+          });
+        }
+
+        const uncatCount = countUncategorized(txCur);
+        const uncatPct = (uncatCount / txCur.length) * 100;
+        if (uncatCount >= 5 && uncatPct >= 20) {
+          mcInsights.push({
+            id: `mc-uncategorized-${cur}`,
+            type: "warning",
+            icon: <AlertTriangle className="w-3.5 h-3.5" />,
+            title: t.reports.insightUncategorizedTitle,
+            badge: `${uncatPct.toFixed(0)}%`,
+            description: t.reports.insightUncategorizedDesc
+              .replace("{count}", String(uncatCount))
+              .replace("{pct}", uncatPct.toFixed(1)),
+            ...mcStyles,
+          });
+        }
+      });
+
+      // Fallback if no per-currency condition met but the period has activity.
+      const hasActivity =
+        (incomeByCurrency[effectiveInsightCurrency] || 0) > 0 ||
+        (expenseByCurrency[effectiveInsightCurrency] || 0) > 0;
+      if (mcInsights.length === 0 && hasActivity) {
+        mcInsights.push({
+          id: "mc-balanced-insight",
+          type: "neutral",
+          icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+          title: t.reports.insightBalancedTitle,
+          badge: t.reports.activePeriod,
+          description: t.reports.insightBalancedDesc,
+          ...mcStyles,
+        });
+      }
+
+      return mcInsights;
+    };
+
     if (isMultiCurrencyPeriod || !canComparePeriodsByCurrency) {
-      return insights;
+      return buildPerCurrencyInsights();
     }
 
     // 1. Savings Rate / Buffer Health Evaluation
@@ -1356,6 +1794,83 @@ export function ReportsView({
       }
     }
 
+    // 8. Outlier Transaction (amount >= 3x its category median, category has >= 4 txs)
+    const singleOutlier = findOutlier(expenseTxsFiltered);
+    if (singleOutlier) {
+      const cleanDesc =
+        getCleanDescription(singleOutlier.tx.description) ||
+        singleOutlier.tx.category?.name ||
+        t.common.custom;
+      insights.push({
+        id: "outlier-transaction",
+        type: "highlight",
+        icon: <AlertTriangle className="w-3.5 h-3.5" />,
+        title: t.reports.insightOutlierTitle,
+        badge: `${singleOutlier.ratio.toFixed(1)}x`,
+        description: t.reports.insightOutlierDesc
+          .replace("{desc}", cleanDesc)
+          .replace(
+            "{amount}",
+            maskCurrency(
+              formatCurrency(Number(singleOutlier.tx.amount) || 0, reportCurrency),
+              isPrivate,
+            ),
+          )
+          .replace("{multiple}", singleOutlier.ratio.toFixed(1))
+          .replace(
+            "{category}",
+            singleOutlier.tx.category?.name || t.reports.uncategorized,
+          ),
+        ...getStyles(),
+      });
+    }
+
+    // 9. Possible Duplicate (same description + amount within 3 days)
+    const singleDuplicate = findDuplicate(expenseTxsFiltered);
+    if (singleDuplicate) {
+      const cleanDesc =
+        getCleanDescription(singleDuplicate.tx.description) ||
+        singleDuplicate.tx.category?.name ||
+        t.common.custom;
+      insights.push({
+        id: "possible-duplicate",
+        type: "warning",
+        icon: <AlertTriangle className="w-3.5 h-3.5" />,
+        title: t.reports.insightDuplicateTitle,
+        badge: `${singleDuplicate.count}x`,
+        description: t.reports.insightDuplicateDesc
+          .replace("{desc}", cleanDesc)
+          .replace(
+            "{amount}",
+            maskCurrency(
+              formatCurrency(Number(singleDuplicate.tx.amount) || 0, reportCurrency),
+              isPrivate,
+            ),
+          )
+          .replace("{count}", String(singleDuplicate.count)),
+        ...getStyles(),
+      });
+    }
+
+    // 10. Uncategorized Hygiene (>= 20% of expense transactions, at least 5)
+    if (expenseTxsFiltered.length > 0) {
+      const uncatCount = countUncategorized(expenseTxsFiltered);
+      const uncatPct = (uncatCount / expenseTxsFiltered.length) * 100;
+      if (uncatCount >= 5 && uncatPct >= 20) {
+        insights.push({
+          id: "uncategorized-hygiene",
+          type: "warning",
+          icon: <AlertTriangle className="w-3.5 h-3.5" />,
+          title: t.reports.insightUncategorizedTitle,
+          badge: `${uncatPct.toFixed(0)}%`,
+          description: t.reports.insightUncategorizedDesc
+            .replace("{count}", String(uncatCount))
+            .replace("{pct}", uncatPct.toFixed(1)),
+          ...getStyles(),
+        });
+      }
+    }
+
     // Fallback if no specific condition met, provide a balanced summary if there are transactions
     if (insights.length === 0 && (totalIncome > 0 || totalExpense > 0)) {
       insights.push({
@@ -1392,6 +1907,12 @@ export function ReportsView({
     reportCurrency,
     isMultiCurrencyPeriod,
     canComparePeriodsByCurrency,
+    incomeByCurrency,
+    expenseByCurrency,
+    priorExpenseByCurrency,
+    elapsedDays,
+    topExpensesByCurrency,
+    effectiveInsightCurrency,
   ]);
 
   // PDF beneran via jsPDF + autoTable (dari data, bukan screenshot DOM)
@@ -1476,7 +1997,6 @@ export function ReportsView({
       const netByCurPdf: Record<string, number> = {};
       for (const [c, v] of Object.entries(incomeByCurrency)) netByCurPdf[c] = (netByCurPdf[c] || 0) + v;
       for (const [c, v] of Object.entries(expenseByCurrency)) netByCurPdf[c] = (netByCurPdf[c] || 0) - v;
-      const burnByCurPdf = Object.fromEntries(Object.entries(expenseByCurrency).map(([c, v]) => [c, v / Math.max(1, elapsedDays)]));
       autoTable(doc, {
         ...tableOpts,
         startY: y,
@@ -1486,7 +2006,6 @@ export function ReportsView({
           [t.reports.totalExpense, fmtMaybePerCurrency(expenseByCurrency, totalExpense, { prefix: "-" })],
           [t.reports.pdfNetSavings, fmtMaybePerCurrency(netByCurPdf, netSavings)],
           [t.reports.savingsRate, isMultiCurrencyPeriod ? periodCurrencies.map((cur) => { const inc = incomeByCurrency[cur] || 0; const exp = expenseByCurrency[cur] || 0; if (inc === 0 && exp === 0) return null; const r = inc > 0 ? ((inc - exp) / inc) * 100 : exp > 0 ? -100 : 0; return `${cur} ${r >= 0 ? "+" : ""}${r.toFixed(1)}%`; }).filter(Boolean).join(" · ") : `${savingsRate.toFixed(1)}%`],
-          [t.reports.pdfDailyExpense, isMultiCurrencyPeriod ? `${fmtPerCurrencyPlain(burnByCurPdf)} ${t.reports.perDay}` : `${fmtAmt(dailyBurnRate, reportCurrency)} ${t.reports.perDay}`],
         ],
       });
       y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
@@ -1575,90 +2094,6 @@ export function ReportsView({
         y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
       }
 
-      addSection(`${pdfTagBreakdown.length > 0 ? 7 : 6}. ${t.reports.pdfTopOutflows}`);
-      autoTable(doc, {
-        ...tableOpts,
-        startY: y,
-        head: [["Date", t.reports.csvDescription, t.reports.pdfCategory, t.reports.csvAccount, t.reports.nominal]],
-        body: topExpensesByCurrency.flatMap((group) => group.expenses.slice(0, 3)).map((tx) => {
-          const txCur = tx.currency || tx.account?.currency || "IDR";
-          return [
-            format(parseISO(tx.transaction_date), "dd MMM yyyy", { locale: language === "en" ? enUS : idLocale }),
-            getCleanDescription(tx.description) || tx.category?.name || "-",
-            tx.category?.name || "-",
-            tx.account?.name || "-",
-            `-${fmtAmt(tx.amount, txCur)}`,
-          ];
-        }),
-      });
-      y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
-
-      // Holdings snapshot (paling bawah)
-      // PDF holdingRows (separate from on-screen `marketOrCost`): cost basis per holding.
-      // Snapshot holdings may use latest FX; missing conversions remain native and labeled.
-      const holdingRows = [
-        ...stocks.map((h) => {
-          const nativeCost = Number(h.total_cost) || 0;
-          const nativeCurrency = h.currency || h.account?.currency || "IDR";
-          const convertedCost = convertAmountSafe(nativeCost, nativeCurrency, displayCurrency, rates);
-          return {
-            kind: t.reports.pdfStockKind,
-            symbol: h.ticker,
-            qty: `${Number(h.lots) || Number(h.total_shares) / 100} lot`,
-            cost: convertedCost,
-            nativeCost,
-            nativeCurrency,
-          };
-        }),
-        ...cryptos.map((h) => {
-          const nativeCost = Number(h.cost_basis) || 0;
-          const nativeCurrency = h.price_currency || "IDR";
-          const convertedCost = convertAmountSafe(nativeCost, nativeCurrency, displayCurrency, rates);
-          return {
-            kind: t.reports.pdfCryptoKind,
-            symbol: h.symbol,
-            qty: `${Number(h.quantity)} ${h.symbol}`,
-            cost: convertedCost,
-            nativeCost,
-            nativeCurrency,
-          };
-        }),
-        ...etfs.map((h) => {
-          const nativeCost = Number(h.total_cost) || 0;
-          const nativeCurrency = h.currency || h.account?.currency || "IDR";
-          const convertedCost = convertAmountSafe(nativeCost, nativeCurrency, displayCurrency, rates);
-          return {
-            kind: t.reports.pdfEtfKind,
-            symbol: h.ticker,
-            qty: `${Number(h.quantity)} unit`,
-            cost: convertedCost,
-            nativeCost,
-            nativeCurrency,
-          };
-        }),
-      ];
-      if (holdingRows.length > 0) {
-        const hasMissingHoldingFx = holdingRows.some((row) => row.cost === null);
-        addSection(`${pdfTagBreakdown.length > 0 ? 8 : 7}. ${t.reports.pdfPortfolioHoldings} (snapshot, latest FX)`);
-        const totalH = hasMissingHoldingFx
-          ? 0
-          : holdingRows.reduce((sum, row) => sum + (row.cost ?? 0), 0);
-        autoTable(doc, {
-          ...tableOpts,
-          startY: y,
-          head: [[t.reports.pdfAsset, t.reports.pdfQuantity, `${t.reports.pdfCost} (${displayCurrency}; native if FX unavailable)`, t.reports.pdfShare]],
-          body: holdingRows.map((row) => [
-            `${row.kind} ${row.symbol}`,
-            row.qty,
-            row.cost === null
-              ? formatCurrency(row.nativeCost, row.nativeCurrency)
-              : fmtAmt(row.cost, displayCurrency),
-            row.cost !== null && totalH > 0 ? `${((row.cost / totalH) * 100).toFixed(1)}%` : "—",
-          ]),
-        });
-        y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
-      }
-
       doc.setFontSize(7);
       doc.setTextColor(148, 163, 184);
       doc.text(t.reports.pdfFooter, margin, y + 4);
@@ -1676,1380 +2111,145 @@ export function ReportsView({
     }
   };
 
-  // Dynamic Auto-scale helper
-  const getCardFont = (strLen: number) => {
-    if (strLen > 18) return "text-[11px] sm:text-xs";
-    if (strLen > 13) return "text-xs sm:text-sm";
-    return "text-sm sm:text-base";
-  };
-
-  // Cashflow trend area chart. Multi-currency: one chart at a time with a currency switcher;
-  // each series uses its own native unit/scale. Amounts are never summed or FX-converted across currencies.
-  const renderCashflowTrendChart = (
-    chartData: { label: string; income: number; expense: number }[],
-    chartCurrency: string,
-    idSuffix: string,
-    chartTitle?: string,
-  ) => (
-    <div className="min-w-0">
-      {chartTitle && (
-        <div className="mb-1 text-[10px] font-bold font-mono text-foreground-secondary truncate">{chartTitle}</div>
-      )}
-      <ViewportAnimation
-        className="w-full"
-        resetKey={`${reportChartResetKey}:${JSON.stringify(chartData)}`}
-      >
-        {(isInViewport) => (
-          <ResponsiveContainer width="100%" height={200}>
-            <ComposedChart data={chartData} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
-          <defs>
-            <linearGradient id={`${chartUid}-incomeFill-${idSuffix}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--token-chart-1)" stopOpacity={0.45} />
-              <stop offset="100%" stopColor="var(--token-chart-3)" stopOpacity={0} />
-            </linearGradient>
-            <linearGradient id={`${chartUid}-expenseFill-${idSuffix}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--token-chart-2)" stopOpacity={0.4} />
-              <stop offset="100%" stopColor="var(--token-chart-4)" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--token-border)" vertical={false} />
-          <XAxis
-            dataKey="label"
-            tick={{ fontSize: 9, fill: "var(--token-foreground-muted)" }}
-            axisLine={false}
-            tickLine={false}
-            minTickGap={24}
-            tickMargin={4}
-          />
-          <YAxis
-            tick={{ fontSize: 9, fill: "var(--token-foreground-muted)" }}
-            axisLine={false}
-            tickLine={false}
-            width={56}
-            tickMargin={4}
-            tickFormatter={(v: number) => (isPrivate ? "•••" : formatCurrencyCompactAxis(v, chartCurrency))}
-          />
-          <Tooltip
-            labelFormatter={(label) => String(label ?? "")}
-            content={({ active, payload, label }) => {
-              if (!active || !payload?.length) return null;
-              const point = payload[0]?.payload as { income?: number; expense?: number } | undefined;
-              const income = Number(point?.income ?? 0);
-              const expense = Number(point?.expense ?? 0);
-              const net = income - expense;
-              const netColor = net >= 0 ? "var(--token-success)" : "var(--token-destructive)";
-              const fmtVal = (v: number) => (isPrivate ? "••••" : formatCurrency(v, chartCurrency));
-              return (
-                <div style={{ fontSize: 11, borderRadius: 12 }} className="glass px-2.5 py-2">
-                  <div className="mb-1 font-bold text-foreground">
-                    {chartCurrency} · {String(label ?? "")}
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="text-success">{t.quickAdd.income}</span>
-                    <span className="font-mono font-bold text-success tnum">{fmtVal(income)}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="text-destructive">{t.quickAdd.expense}</span>
-                    <span className="font-mono font-bold text-destructive tnum">{fmtVal(expense)}</span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between gap-4 border-t border-border pt-1">
-                    <span className="text-foreground-secondary">{t.reports.netLabel}</span>
-                    <span className="font-mono font-bold tnum" style={{ color: netColor }}>
-                      {net > 0 && "+"}
-                      {fmtVal(net)}
-                    </span>
-                  </div>
-                </div>
-              );
-            }}
-          />
-          <Area
-            key={`income-${idSuffix}-${isInViewport ? "visible" : "waiting"}`}
-            type="monotone"
-            dataKey="income"
-            name={t.quickAdd.income}
-            stroke="var(--token-chart-1)"
-            strokeWidth={2}
-            fill={`url(#${chartUid}-incomeFill-${idSuffix})`}
-            dot={chartData.length <= 8}
-            activeDot={{ r: 3 }}
-            isAnimationActive={!prefersReducedMotion && isInViewport}
-            animationDuration={1000}
-            animationEasing="ease-in-out"
-          />
-          <Area
-            key={`expense-${idSuffix}-${isInViewport ? "visible" : "waiting"}`}
-            type="monotone"
-            dataKey="expense"
-            name={t.quickAdd.expense}
-            stroke="var(--token-chart-2)"
-            strokeWidth={2}
-            fill={`url(#${chartUid}-expenseFill-${idSuffix})`}
-            dot={chartData.length <= 8}
-            activeDot={{ r: 3 }}
-            isAnimationActive={!prefersReducedMotion && isInViewport}
-            animationDuration={1000}
-            animationEasing="ease-in-out"
-          />
-            </ComposedChart>
-          </ResponsiveContainer>
-        )}
-      </ViewportAnimation>
-    </div>
-  );
-
   return (
     <div>
-      {/* ========================================================================= */}
-      {/* 1. SCREEN VIEW (Interactive App UI)                                       */}
-      {/* ========================================================================= */}
-      <div className="screen-only flex flex-col gap-6">
-        {/* Header with Title & Action Buttons */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground">
-              {t.nav.analytics}
-            </h1>
-            <p className="text-xs text-foreground-secondary font-mono leading-relaxed mt-0.5">
-              {t.reports.subtitle}
-            </p>
-          </div>
+      {/* Interactive report UI. The PDF button generates the statement via jsPDF;
+          a manual browser print falls back to this layout (buttons are print-hidden). */}
+      <div className="flex flex-col gap-6">
+        <ReportsHeaderControls
+          onPrint={handlePrint}
+          isGeneratingPdf={isGeneratingPdf}
+          period={period}
+          onPeriodChange={(nextPeriod) => {
+            setPeriod(nextPeriod);
+            setSelectedCategoryFilter(null);
+          }}
+          availableTags={availableTags}
+          selectedTags={selectedTags}
+          onSelectedTagsChange={(nextTags) => {
+            setSelectedTags(nextTags);
+            setSelectedCategoryFilter(null);
+          }}
+          onClearSelectedTags={() => setSelectedTags([])}
+          categoryTab={categoryTab}
+          onOpenExcludeSheet={() => {
+            setSheetCategoryType(categoryTab);
+            setIsExcludeSheetOpen(true);
+          }}
+          totalExclusionCount={totalExclusionCount}
+          customRange={customRange}
+          onCustomRangeChange={(range) => setCustomRange(range)}
+          isMultiCurrencyPeriod={isMultiCurrencyPeriod}
+          excludedExpenseByCurrency={excludedExpenseByCurrency}
+          excludedIncomeByCurrency={excludedIncomeByCurrency}
+          totalExcludedExpense={totalExcludedExpense}
+          totalExcludedIncome={totalExcludedIncome}
+          reportCurrency={reportCurrency}
+          excludedCategoryIds={excludedCategoryIds}
+          excludedTags={excludedTags}
+          excludedTransactionIds={excludedTransactionIds}
+          onClearAllExclusions={clearAllExclusions}
+          moreCurrenciesLabel={moreCurrenciesLabel}
+        />
 
-          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
-            <Button
-              onClick={handleExportCSV}
-              size="sm"
-              variant="outline"
-              className="gap-1.5 cursor-pointer text-xs font-bold"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>{t.reports.csvExport}</span>
-            </Button>
-            <Button
-              onClick={handlePrint}
-              size="sm"
-              disabled={isGeneratingPdf}
-              className="gap-1.5 cursor-pointer text-xs font-bold bg-primary text-primary-foreground"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{isGeneratingPdf ? "…" : t.reports.printBtn}</span>
-            </Button>
-          </div>
-        </div>
+        <ReportsKpiCards
+          isMultiCurrencyPeriod={isMultiCurrencyPeriod}
+          periodCurrencies={periodCurrencies}
+          incomeByCurrency={incomeByCurrency}
+          expenseByCurrency={expenseByCurrency}
+          savingsRate={savingsRate}
+          priorSavingsRate={kpiPriorSavingsRate}
+          kpiIncomeDisplay={kpiIncomeDisplay}
+          kpiExpenseDisplay={kpiExpenseDisplay}
+          kpiNetDisplay={kpiNetDisplay}
+          netSavings={netSavings}
+          kpiNetByCurrency={kpiNetByCurrency}
+          kpiPriorNetDisplay={kpiPriorNetDisplay}
+          priorNetByCurrency={priorNetByCurrency}
+          canComparePeriodsByCurrency={canComparePeriodsByCurrency}
+          incomeGrowthPct={incomeGrowthPct}
+          expenseGrowthPct={expenseGrowthPct}
+          priorPeriodLabel={priorPeriodLabel}
+          moreCurrenciesLabel={moreCurrenciesLabel}
+        />
 
-        {/* Period Selector & Tag Filter Row */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-            {/* Period Segmented Controls */}
-            <div className="glass-soft grid grid-cols-2 sm:grid-cols-4 p-1 rounded-xl gap-1 flex-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setPeriod("this_month");
-                  setSelectedCategoryFilter(null);
-                }}
-                className={cn(
-                  "py-2 px-3 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                  period === "this_month"
-                    ? "glass text-foreground"
-                    : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {t.reports.periodThisMonth}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPeriod("last_month");
-                  setSelectedCategoryFilter(null);
-                }}
-                className={cn(
-                  "py-2 px-3 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                  period === "last_month"
-                    ? "glass text-foreground"
-                    : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {t.reports.periodLastMonth}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPeriod("this_year");
-                  setSelectedCategoryFilter(null);
-                }}
-                className={cn(
-                  "py-2 px-3 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                  period === "this_year"
-                    ? "glass text-foreground"
-                    : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {t.reports.periodThisYear}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPeriod("custom");
-                  setSelectedCategoryFilter(null);
-                }}
-                className={cn(
-                  "py-2 px-3 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                  period === "custom"
-                    ? "glass text-foreground"
-                    : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {t.reports.periodCustom}
-              </button>
-            </div>
+        <ReportsInsights
+          smartInsights={smartInsights}
+          insightSlideIdx={insightSlideIdx}
+          onInsightSlideChange={setInsightSlideIdx}
+          currencySwitcher={
+            <ReportsCurrencySwitcher
+              variant="dropdownAbove3"
+              currencies={periodCurrencies}
+              selected={effectiveInsightCurrency}
+              onChange={(cur) => {
+                setInsightCurrency(cur);
+                setInsightSlideIdx(0);
+              }}
+            />
+          }
+        />
 
-            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-              {/* Filter tag — sama seperti halaman transaksi */}
-              {availableTags.length > 0 && (
-                <div className="flex-1 sm:w-44 shrink-0">
-                  <TagMultiSelect
-                    tags={selectedTags}
-                    mode="any"
-                    options={availableTags.map((tag) => ({ value: tag, label: tag }))}
-                    prefix="#"
-                    onChange={(nextTags) => {
-                      setSelectedTags(nextTags);
-                      setSelectedCategoryFilter(null);
-                    }}
-                    label={t.transactions.tagLabel}
-                    anyLabel={t.tags.multiModeAny}
-                    allLabel={t.tags.multiModeAll}
-                    searchPlaceholder={t.tags.manageSearch}
-                    showMode={false}
-                  />
-                </div>
-              )}
+        <ReportsCashflowTrend
+          isMultiCurrencyPeriod={isMultiCurrencyPeriod}
+          timelineDataByCurrency={timelineDataByCurrency}
+          selectedTrendCurrency={selectedTrendCurrency}
+          timelineData={timelineData}
+          reportCurrency={reportCurrency}
+          timelineCurrencies={timelineCurrencies}
+          onTrendCurrencyChange={setTrendCurrency}
+          chartUid={chartUid}
+          reportChartResetKey={reportChartResetKey}
+          prefersReducedMotion={prefersReducedMotion}
+        />
 
-              {/* Exclude Categories Trigger Button */}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setSheetCategoryType(categoryTab);
-                  setIsExcludeSheetOpen(true);
-                }}
-                className={cn(
-                  "h-10 px-3 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors",
-                  availableTags.length === 0 ? "w-full sm:w-auto" : "",
-                  totalExclusionCount > 0
-                    ? "glass border border-border-strong text-foreground font-bold"
-                    : "glass-soft text-foreground",
-                )}
-                title={t.reports.exclude}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>{t.reports.exclude}</span>
-                {totalExclusionCount > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground font-bold">
-                    {totalExclusionCount}
-                  </span>
-                )}
-              </Button>
-            </div>
-          </div>
+        <ReportsCategoryBreakdown
+          categoryTab={categoryTab}
+          onCategoryTabChange={(tab) => {
+            setCategoryTab(tab);
+            setSelectedCategoryFilter(null);
+          }}
+          selectedCategoryFilter={selectedCategoryFilter}
+          onSelectedCategoryFilterChange={setSelectedCategoryFilter}
+          donutData={donutData}
+          categoryBreakdown={breakdownDisplay}
+          categoryDeltas={categoryDeltas}
+          donutCurrencies={periodCurrencies}
+          selectedDonutCurrency={effectiveDonutCurrency}
+          onDonutCurrencyChange={(cur) => {
+            setDonutCurrency(cur);
+            setSelectedCategoryFilter(null);
+          }}
+          chartUid={chartUid}
+          reportChartResetKey={reportChartResetKey}
+          prefersReducedMotion={prefersReducedMotion}
+          isMultiCurrencyPeriod={isMultiCurrencyPeriod}
+          expenseByCurrency={expenseByCurrency}
+          incomeByCurrency={incomeByCurrency}
+          totalExpense={totalExpense}
+          totalIncome={totalIncome}
+          reportCurrency={reportCurrency}
+          displayCurrency={displayCurrency}
+          dateFnsLocale={dateFnsLocale}
+          displayedCategoryTransactions={displayedCategoryTransactions}
+          excludedCategoryIds={excludedCategoryIds}
+          onOpenExcludeSheet={() => {
+            setSheetCategoryType(categoryTab);
+            setIsExcludeSheetOpen(true);
+          }}
+          moreCurrenciesLabel={moreCurrenciesLabel}
+        />
 
-          {/* Custom Range Picker */}
-          {period === "custom" && (
-            <div className="glass-soft p-3.5 rounded-xl flex items-center justify-between gap-3">
-              <span className="text-xs font-semibold text-foreground-secondary flex items-center gap-1.5 shrink-0">
-                <Calendar className="w-3.5 h-3.5" />
-                <span>{t.reports.periodLabel}:</span>
-              </span>
-              <DateRangePicker
-                startDate={customRange.start}
-                endDate={customRange.end}
-                onChange={(s, e) => setCustomRange({ start: s, end: e })}
-                placeholder={t.reports.periodLabel}
-              />
-            </div>
-          )}
+        <ReportsSpendingHeatmap
+          totalsByCurrency={heatmapData.totalsByCurrency}
+          maxByCurrency={heatmapData.maxByCurrency}
+          txByCurrencyDate={heatmapData.txByCurrencyDate}
+          intervalStart={intervalStart}
+          intervalEnd={intervalEnd}
+          dateFnsLocale={dateFnsLocale}
+        />
 
-          {/* Active Tag Pill Indicator */}
-          {selectedTags.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <span className="shrink-0 text-[10px] font-medium text-foreground-secondary">
-                {t.reports.filteredByTag}
-              </span>
-              {selectedTags.map((tag) => (
-                <span
-                  key={tag}
-                  className="max-w-full break-words rounded-md px-1.5 py-0.5 text-[10px] leading-4 glass-soft [overflow-wrap:anywhere]"
-                >
-                  #{tag}
-                </span>
-              ))}
-              <button
-                type="button"
-                onClick={() => setSelectedTags([])}
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-foreground-secondary transition-colors hover:text-foreground hover:glass-soft"
-                title={t.reports.clearTagFilter}
-                aria-label={t.reports.clearTagFilter}
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          )}
-
-          {/* Active Exclusion Banner */}
-          {totalExclusionCount > 0 && (
-            <div className="p-4 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="flex items-start sm:items-center gap-2.5 text-foreground min-w-0">
-                <SlidersHorizontal className="w-4 h-4 shrink-0 text-foreground-secondary mt-0.5 sm:mt-0" />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-bold">{totalExclusionCount} {t.reports.excludedItems}</span>
-                    <span className="text-[11px] text-foreground-secondary">
-                      {isMultiCurrencyPeriod ? (
-                        <span className="flex flex-col gap-0.5 min-w-0">
-                          <span>{categoryTab === "expense" ? t.reports.hiddenExpense : t.reports.hiddenIncome}:</span>
-                          <MultiCurrencyKpi
-                            byCurrency={categoryTab === "expense" ? excludedExpenseByCurrency : excludedIncomeByCurrency}
-                            isPrivate={isPrivate}
-                            compact
-                            maxVisible={2}
-                            moreLabel={moreCurrenciesLabel}
-
-                            className="text-[11px] gap-0.5"
-                          />
-                        </span>
-                      ) : (
-                        categoryTab === "expense"
-                          ? `${t.reports.hiddenExpense}: ${maskCurrency(formatCurrency(totalExcludedExpense, reportCurrency), isPrivate)}`
-                          : `${t.reports.hiddenIncome}: ${maskCurrency(formatCurrency(totalExcludedIncome, reportCurrency), isPrivate)}`
-                      )}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-foreground-secondary truncate">
-                    {[
-                      excludedCategoryIds.length > 0 ? `${excludedCategoryIds.length} ${t.reports.categoriesExcluded}` : null,
-                      excludedTags.length > 0 ? `${excludedTags.length} ${t.reports.tagsExcluded}` : null,
-                      excludedTransactionIds.length > 0 ? `${excludedTransactionIds.length} ${t.reports.transactionsExcluded}` : null,
-                    ].filter(Boolean).join(" · ")}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSheetCategoryType(categoryTab);
-                    setIsExcludeSheetOpen(true);
-                  }}
-                  className="text-xs font-semibold text-foreground underline hover:opacity-80 cursor-pointer"
-                >
-                  {t.reports.adjust}
-                </button>
-                <button
-                  type="button"
-                  onClick={clearAllExclusions}
-                  className="text-xs font-bold px-2.5 py-1 rounded-lg glass-soft border border-border text-foreground hover:bg-surface-strong cursor-pointer transition-colors"
-                >
-                  {t.reports.resetAll}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Financial Health Scorecard (4 Responsive Cards) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {/* Card 1: Savings Rate */}
-          <div className="p-4 glass rounded-xl flex flex-col justify-between gap-2 min-w-0">
-            <div className="flex items-center justify-between gap-1 min-h-7">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
-                {t.reports.savingsRate}
-              </span>
-              <Percent className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
-            </div>
-
-            <div>
-              {isMultiCurrencyPeriod ? (
-                <div className="flex flex-col gap-1">
-                  {periodCurrencies.map((cur) => {
-                    const inc = incomeByCurrency[cur] || 0;
-                    const exp = expenseByCurrency[cur] || 0;
-                    if (inc === 0 && exp === 0) return null;
-                    const rate = inc > 0 ? ((inc - exp) / inc) * 100 : exp > 0 ? -100 : 0;
-                    const positive = rate >= 0;
-                    return (
-                      <div key={cur} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-semibold text-foreground-secondary">{cur}</span>
-                        <span className={cn("font-mono font-bold tnum", positive ? "text-success" : "text-destructive")}>
-                          {positive ? "+" : ""}{rate.toFixed(1)}%
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-xl font-black font-mono tracking-tight text-foreground">
-                      {savingsRate >= 0 ? `+${savingsRate.toFixed(1)}%` : `${savingsRate.toFixed(1)}%`}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 flex items-center gap-1.5">
-                    {savingsRate >= 30 ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-success-muted text-success border border-success/20">
-                        <Sparkles className="w-3 h-3" />
-                        {t.reports.savingsRateHealthy}
-                      </span>
-                    ) : savingsRate >= 10 ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning-muted text-warning border border-warning/20">
-                        <AlertTriangle className="w-3 h-3" />
-                        {t.reports.savingsRateWarning}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-destructive-muted text-destructive border border-destructive/20">
-                        <Flame className="w-3 h-3" />
-                        {t.reports.savingsRateDeficit}
-                      </span>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Card 2: Total Income */}
-          <div className="p-4 glass rounded-xl flex flex-col justify-between gap-2 min-w-0">
-            <div className="flex items-center justify-between gap-1 min-h-7">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
-                {t.reports.totalIncome}
-              </span>
-              <TrendingUp className="w-3.5 h-3.5 text-success shrink-0" />
-            </div>
-
-            <div>
-              <h3
-                className={cn(
-                  "font-bold font-mono text-success tracking-tight tnum min-w-0",
-                  !isMultiCurrencyPeriod && "break-words",
-                  !isMultiCurrencyPeriod && getCardFont(kpiIncomeDisplay.length + 1),
-                )}
-              >
-                {isMultiCurrencyPeriod ? (
-                  <MultiCurrencyKpi
-                    byCurrency={incomeByCurrency}
-                    isPrivate={isPrivate}
-                    compact
-                    prefix="+"
-                    maxVisible={2}
-                    moreLabel={moreCurrenciesLabel}
-
-                    className="text-[11px] sm:text-xs gap-1"
-                  />
-                ) : (
-                  <>+{kpiIncomeDisplay}</>
-                )}
-              </h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] font-mono text-foreground-secondary">
-                <span>vs {priorPeriodLabel}:</span>
-                <span className={cn("font-bold", incomeGrowthPct != null && incomeGrowthPct >= 0 ? "text-success" : incomeGrowthPct != null ? "text-destructive" : "text-foreground-secondary")}>
-                  {incomeGrowthPct == null ? "—" : incomeGrowthPct >= 0 ? `+${incomeGrowthPct.toFixed(1)}%` : `${incomeGrowthPct.toFixed(1)}%`}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Card 3: Total Expense & Growth */}
-          <div className="p-4 glass rounded-xl flex flex-col justify-between gap-2 min-w-0">
-            <div className="flex items-center justify-between gap-1 min-h-7">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
-                {t.reports.totalExpense}
-              </span>
-              <TrendingDown className="w-3.5 h-3.5 text-destructive shrink-0" />
-            </div>
-
-            <div>
-              <h3
-                className={cn(
-                  "font-bold font-mono text-destructive tracking-tight tnum min-w-0",
-                  !isMultiCurrencyPeriod && "break-words",
-                  !isMultiCurrencyPeriod && getCardFont(kpiExpenseDisplay.length + 1),
-                )}
-              >
-                {isMultiCurrencyPeriod ? (
-                  <MultiCurrencyKpi
-                    byCurrency={expenseByCurrency}
-                    isPrivate={isPrivate}
-                    compact
-                    prefix="-"
-                    maxVisible={2}
-                    moreLabel={moreCurrenciesLabel}
-
-                    className="text-[11px] sm:text-xs gap-1"
-                  />
-                ) : (
-                  <>-{kpiExpenseDisplay}</>
-                )}
-              </h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] font-mono text-foreground-secondary">
-                <span>vs {priorPeriodLabel}:</span>
-                <span className={cn("font-bold", expenseGrowthPct != null && expenseGrowthPct > 0 ? "text-destructive" : expenseGrowthPct != null ? "text-success" : "text-foreground-secondary")}>
-                  {expenseGrowthPct == null ? "—" : expenseGrowthPct > 0 ? `+${expenseGrowthPct.toFixed(1)}%` : `${expenseGrowthPct.toFixed(1)}%`}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Card 4: Daily Burn Rate & Net */}
-          <div className="p-4 glass rounded-xl flex flex-col justify-between gap-2 min-w-0">
-            <div className="flex items-center justify-between gap-1 min-h-7">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
-                {t.reports.dailyBurnRate}
-              </span>
-              <Flame className="w-3.5 h-3.5 text-warning shrink-0" />
-            </div>
-
-            <div>
-              <h3
-                className={cn(
-                  "font-bold font-mono text-foreground tracking-tight tnum min-w-0",
-                  !isMultiCurrencyPeriod && "break-words",
-                  !isMultiCurrencyPeriod && getCardFont(kpiBurnDisplay.length),
-                )}
-              >
-                {isMultiCurrencyPeriod ? (
-                  <MultiCurrencyKpi
-                    byCurrency={Object.fromEntries(
-                      Object.entries(expenseByCurrency).map(([c, v]) => [
-                        c,
-                        v / Math.max(1, elapsedDays),
-                      ]),
-                    )}
-                    isPrivate={isPrivate}
-                    compact
-                    suffix={t.reports.perDay}
-                    maxVisible={2}
-                    moreLabel={moreCurrenciesLabel}
-
-                    className="text-[11px] sm:text-xs gap-1"
-                  />
-                ) : (
-                  <>
-                    {kpiBurnDisplay}
-                    <span className="text-[10px] font-normal text-foreground-secondary">
-                      {t.reports.perDay}
-                    </span>
-                  </>
-                )}
-              </h3>
-            </div>
-          </div>
-        </div>
-
-        {/* Smart Financial Insights & Highlights Section */}
-        <div className="p-5 glass rounded-xl flex flex-col gap-3.5 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-            <div className="flex items-center gap-2">
-              <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center text-foreground shrink-0">
-                <TrendingUp className="w-3.5 h-3.5" />
-              </div>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                {t.reports.smartInsightsTitle}
-              </h2>
-            </div>
-            <span className="text-[10px] text-foreground-secondary font-mono">
-              {t.reports.smartInsightsSubtitle}
-            </span>
-          </div>
-
-          {smartInsights.length === 0 ? (
-            <div className="py-6 text-center text-xs text-foreground-secondary">
-              {t.reports.noInsightsDesc}
-            </div>
-          ) : (
-            <>
-              <div
-                className="grid grid-cols-1 md:grid-cols-2 gap-3"
-                onTouchStart={(e) => {
-                  const target = e.currentTarget as HTMLDivElement & { _touchX?: number };
-                  target._touchX = e.touches[0].clientX;
-                }}
-                onTouchEnd={(e) => {
-                  const target = e.currentTarget as HTMLDivElement & { _touchX?: number };
-                  const startX = target._touchX;
-                  if (startX === undefined) return;
-                  const dx = e.changedTouches[0].clientX - startX;
-                  const totalSlides = Math.ceil(smartInsights.length / INSIGHTS_PER_SLIDE);
-                  if (dx < -40) setInsightSlideIdx((i) => Math.min(totalSlides - 1, i + 1));
-                  else if (dx > 40) setInsightSlideIdx((i) => Math.max(0, i - 1));
-                }}
-              >
-              {(() => {
-                const totalSlides = Math.ceil(smartInsights.length / INSIGHTS_PER_SLIDE);
-                const safeIdx = Math.min(insightSlideIdx, totalSlides - 1);
-                const pageInsights = smartInsights.slice(safeIdx * INSIGHTS_PER_SLIDE, safeIdx * INSIGHTS_PER_SLIDE + INSIGHTS_PER_SLIDE);
-                return pageInsights.map((insight) => (
-                <div
-                  key={insight.id}
-                  className={cn(
-                    "glass-soft p-3.5 rounded-xl flex flex-col justify-between gap-2.5 transition-all",
-                    insight.containerClassName
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div
-                        className={cn(
-                          "w-6 h-6 rounded-lg flex items-center justify-center shrink-0",
-                          insight.iconBoxClassName
-                        )}
-                      >
-                        {insight.icon}
-                      </div>
-                      <h3 className="text-xs font-bold text-foreground truncate">
-                        {insight.title}
-                      </h3>
-                    </div>
-                    <span
-                      className={cn(
-                        "text-[10px] font-bold font-mono px-2 py-0.5 rounded-md shrink-0 uppercase tracking-wider",
-                        insight.badgeClassName
-                      )}
-                    >
-                      {insight.badge}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-foreground-secondary leading-relaxed">
-                    {insight.description}
-                  </p>
-                </div>
-                ));
-              })()}
-              </div>
-
-              {(() => {
-                const totalSlides = Math.ceil(smartInsights.length / INSIGHTS_PER_SLIDE);
-                if (totalSlides <= 1) return null;
-                const safeIdx = Math.min(insightSlideIdx, totalSlides - 1);
-                return (
-                  <div className="flex items-center justify-center gap-1.5 pt-1">
-                    {Array.from({ length: totalSlides }).map((_, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setInsightSlideIdx(i)}
-                        aria-label={`Slide ${i + 1}`}
-                        className={cn(
-                          "h-1.5 rounded-full transition-all",
-                          i === safeIdx ? "w-5 bg-primary" : "w-1.5 bg-border",
-                        )}
-                      />
-                    ))}
-                  </div>
-                );
-              })()}
-            </>
-          )}
-        </div>
-
-        {/* Side-by-Side Period Comparison Matrix */}
-        <div className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Scale className="w-4 h-4 text-foreground shrink-0" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground truncate">
-                {t.reports.periodComparison}
-              </h2>
-            </div>
-            <span className="text-[10px] font-bold font-mono text-foreground-secondary">
-              {currentPeriodLabel} vs {priorPeriodLabel}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
-            {/* Income comparison */}
-            <div className="glass-soft p-3 rounded-lg flex flex-col gap-1 min-w-0 overflow-hidden">
-              <span className="text-[10px] font-sans font-bold text-foreground-secondary uppercase">
-                {t.quickAdd.income}
-              </span>
-              <div className="text-sm font-bold text-success tnum min-w-0" title={needsCurrencyBreakdownForComparison ? undefined : kpiIncomeDisplay}>
-                {needsCurrencyBreakdownForComparison ? (
-                  <MultiCurrencyKpi byCurrency={incomeByCurrency} isPrivate={isPrivate} compact maxVisible={2} moreLabel={moreCurrenciesLabel} className="text-[11px] sm:text-xs" prefix="+" />
-                ) : (
-                  <span className="block truncate">+{kpiIncomeDisplay}</span>
-                )}
-              </div>
-              <div className="flex items-start justify-between gap-2 text-[10px] text-foreground-secondary pt-1 border-t border-border min-w-0">
-                <span className="shrink-0">{priorPeriodLabel}:</span>
-                <div className="min-w-0 text-right">
-                  {needsCurrencyBreakdownForComparison ? (
-                    <MultiCurrencyKpi byCurrency={priorIncomeByCurrency} isPrivate={isPrivate} compact maxVisible={2} moreLabel={moreCurrenciesLabel} align="end" className="text-[10px]" />
-                  ) : (
-                    <span className="block truncate">
-                      {maskCurrency(formatCurrency(priorTotalIncome, priorReportCurrency), isPrivate)}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Expense comparison */}
-            <div className="glass-soft p-3 rounded-lg flex flex-col gap-1 min-w-0 overflow-hidden">
-              <span className="text-[10px] font-sans font-bold text-foreground-secondary uppercase">
-                {t.quickAdd.expense}
-              </span>
-              <div className="text-sm font-bold text-destructive tnum min-w-0" title={needsCurrencyBreakdownForComparison ? undefined : kpiExpenseDisplay}>
-                {needsCurrencyBreakdownForComparison ? (
-                  <MultiCurrencyKpi byCurrency={expenseByCurrency} isPrivate={isPrivate} compact maxVisible={2} moreLabel={moreCurrenciesLabel} className="text-[11px] sm:text-xs" prefix="-" />
-                ) : (
-                  <span className="block truncate">-{kpiExpenseDisplay}</span>
-                )}
-              </div>
-              <div className="flex items-start justify-between gap-2 text-[10px] text-foreground-secondary pt-1 border-t border-border min-w-0">
-                <span className="shrink-0">{priorPeriodLabel}:</span>
-                <div className="min-w-0 text-right">
-                  {needsCurrencyBreakdownForComparison ? (
-                    <MultiCurrencyKpi byCurrency={priorExpenseByCurrency} isPrivate={isPrivate} compact align="end" className="text-[10px]" />
-                  ) : (
-                    <span className="block truncate">
-                      {maskCurrency(formatCurrency(priorTotalExpense, priorReportCurrency), isPrivate)}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Net Surplus comparison */}
-            <div className="glass-soft p-3 rounded-lg flex flex-col gap-1 min-w-0 overflow-hidden">
-              <span className="text-[10px] font-sans font-bold text-foreground-secondary uppercase">
-                {t.reports.netSavings}
-              </span>
-              <div
-                className={cn(
-                  "text-sm font-bold tnum min-w-0",
-                  !needsCurrencyBreakdownForComparison && (netSavings >= 0 ? "text-success" : "text-destructive"),
-                )}
-                title={needsCurrencyBreakdownForComparison ? undefined : kpiNetDisplay}
-              >
-                {needsCurrencyBreakdownForComparison ? (
-                  <MultiCurrencyKpi
-                    byCurrency={kpiNetByCurrency}
-                    isPrivate={isPrivate}
-                    compact
-                    maxVisible={2}
-                    moreLabel={moreCurrenciesLabel}
-
-                    className="text-[11px] sm:text-xs"
-                  />
-                ) : (
-                  <span className="block truncate">{kpiNetDisplay}</span>
-                )}
-              </div>
-              <div className="flex items-start justify-between gap-2 text-[10px] text-foreground-secondary pt-1 border-t border-border min-w-0">
-                <span className="shrink-0">{priorPeriodLabel}:</span>
-                <div className="min-w-0 text-right">
-                  {needsCurrencyBreakdownForComparison ? (
-                    <MultiCurrencyKpi
-                      byCurrency={(() => {
-                        const m: Record<string, number> = {};
-                        for (const [c, v] of Object.entries(priorIncomeByCurrency))
-                          m[c] = (m[c] || 0) + v;
-                        for (const [c, v] of Object.entries(priorExpenseByCurrency))
-                          m[c] = (m[c] || 0) - v;
-                        return m;
-                      })()}
-                      isPrivate={isPrivate}
-                      compact
-                      maxVisible={2}
-                      moreLabel={moreCurrenciesLabel}
-
-                      align="end"
-                      className="text-[10px]"
-                    />
-                  ) : (
-                    <span className="block truncate">
-                      {maskCurrency(formatCurrency(priorNetSavings, priorReportCurrency), isPrivate)}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Savings Rate comparison */}
-            <div className="glass-soft p-3 rounded-lg flex flex-col gap-1 min-w-0 overflow-hidden">
-              <span className="text-[10px] font-sans font-bold text-foreground-secondary uppercase">
-                {t.reports.savingsRate}
-              </span>
-              <span className="text-sm font-bold text-foreground tnum truncate">
-                {isMultiCurrencyPeriod
-                  ? periodCurrencies
-                      .map((cur) => {
-                        const inc = incomeByCurrency[cur] || 0;
-                        const exp = expenseByCurrency[cur] || 0;
-                        if (inc === 0 && exp === 0) return null;
-                        const r = inc > 0 ? ((inc - exp) / inc) * 100 : exp > 0 ? -100 : 0;
-                        return `${cur} ${r >= 0 ? "+" : ""}${r.toFixed(1)}%`;
-                      })
-                      .filter(Boolean)
-                      .join(" · ")
-                  : `${savingsRate.toFixed(1)}%`}
-              </span>
-              <div className="flex items-center justify-between text-[10px] text-foreground-secondary pt-1 border-t border-border truncate">
-                <span className="truncate">{priorPeriodLabel}:</span>
-                <span className="shrink-0">
-                  {(() => {
-                    const priorCurs = Array.from(new Set([...Object.keys(priorIncomeByCurrency || {}), ...Object.keys(priorExpenseByCurrency || {})])).sort();
-                    if (priorCurs.length > 1) {
-                      return priorCurs.map((cur) => {
-                        const inc = priorIncomeByCurrency[cur] || 0;
-                        const exp = priorExpenseByCurrency[cur] || 0;
-                        if (inc === 0 && exp === 0) return null;
-                        const r = inc > 0 ? ((inc - exp) / inc) * 100 : exp > 0 ? -100 : 0;
-                        return `${cur} ${r >= 0 ? "+" : ""}${r.toFixed(1)}%`;
-                      }).filter(Boolean).join(" · ");
-                    }
-                    return `${priorSavingsRate.toFixed(1)}%`;
-                  })()}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Cashflow Trajectory Trend Chart */}
-        <div className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                {t.reports.cashflowTrendTitle}
-              </h2>
-            </div>
-            <div className="flex items-center gap-3 text-[10px] font-bold font-mono">
-              <span className="flex items-center gap-1.5 text-foreground-secondary">
-                <span className="w-2 h-2 rounded-full bg-chart-1" />
-                {t.quickAdd.income}
-              </span>
-              <span className="flex items-center gap-1.5 text-foreground-secondary">
-                <span className="w-2 h-2 rounded-full bg-chart-2" />
-                {t.quickAdd.expense}
-              </span>
-            </div>
-          </div>
-
-          {(() => {
-            const chartData = isMultiCurrencyPeriod
-              ? (timelineDataByCurrency[selectedTrendCurrency] ?? [])
-              : timelineData;
-            const chartCurrency = isMultiCurrencyPeriod ? selectedTrendCurrency : reportCurrency;
-            const hasAnyData = chartData.length > 0;
-            if (!hasAnyData) {
-              return (
-                <div className="py-10 text-center text-xs text-foreground-secondary">
-                  {t.reports.noDataDesc}
-                </div>
-              );
-            }
-            return (
-              <div className="min-w-0">
-                {isMultiCurrencyPeriod && timelineCurrencies.length > 1 && (
-                  <div className="mb-3">
-                    {timelineCurrencies.length <= 3 ? (
-                      <div className="glass-soft inline-flex p-0.5 rounded-lg">
-                        {timelineCurrencies.map((cur) => {
-                          const active = cur === selectedTrendCurrency;
-                          return (
-                            <button
-                              key={cur}
-                              type="button"
-                              onClick={() => setTrendCurrency(cur)}
-                              className={cn(
-                                "px-2.5 py-1 rounded-md text-[10px] font-bold font-mono transition-colors cursor-pointer",
-                                active
-                                  ? "bg-surface-inverse text-foreground-inverse"
-                                  : "text-foreground-secondary hover:text-foreground",
-                              )}
-                            >
-                              {cur}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="w-[140px]">
-                        <Select value={selectedTrendCurrency} onValueChange={setTrendCurrency}>
-                          <SelectTrigger className="h-8 text-[10px] font-mono font-bold">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {timelineCurrencies.map((cur) => (
-                              <SelectItem key={cur} value={cur} className="text-[10px] font-mono font-bold">
-                                {cur}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    )}
-                  </div>
-                )}
-                {renderCashflowTrendChart(
-                  chartData,
-                  chartCurrency,
-                  isMultiCurrencyPeriod ? (chartCurrency.replace(/[^a-zA-Z0-9_-]/g, "") || "cur") : "single",
-                )}
-              </div>
-            );
-          })()}
-        </div>
-
-        {/* Interactive Donut & Category Breakdown with Expense / Income Toggle */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Donut Chart Visualizer (5 Cols) */}
-          <div className="lg:col-span-5 p-5 glass rounded-xl flex flex-col items-center justify-between gap-4 min-w-0">
-            <div className="w-full flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PieChartIcon className="w-4 h-4 text-foreground" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  {categoryTab === "expense"
-                    ? t.reports.expenseComposition
-                    : t.reports.incomeComposition}
-                </h2>
-              </div>
-              {selectedCategoryFilter && (
-                <button
-                  onClick={() => setSelectedCategoryFilter(null)}
-                  className="text-[10px] font-bold text-foreground-secondary hover:text-foreground hover:underline cursor-pointer shrink-0"
-                >
-                  {t.reports.reset}
-                </button>
-              )}
-            </div>
-
-            {/* Expense vs Income Toggle Buttons */}
-            <div className="glass-soft flex items-center p-1 rounded-xl w-full max-w-60">
-              <button
-                type="button"
-                onClick={() => {
-                  setCategoryTab("expense");
-                  setSelectedCategoryFilter(null);
-                }}
-                className={cn(
-                  "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
-                  categoryTab === "expense"
-                    ? "glass text-destructive"
-                    : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {t.quickAdd.expense}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCategoryTab("income");
-                  setSelectedCategoryFilter(null);
-                }}
-                className={cn(
-                  "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
-                  categoryTab === "income"
-                    ? "glass text-success"
-                    : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {t.quickAdd.income}
-              </button>
-            </div>
-
-            {donutData.length === 0 ? (
-              <div className="py-12 text-center text-xs text-foreground-secondary">
-                {t.reports.noDataDesc}
-              </div>
-            ) : (
-              <ViewportAnimation
-                className="w-full"
-                resetKey={`${reportChartResetKey}:${JSON.stringify(donutData.map(({ id, percentage }) => [id, percentage]))}`}
-              >
-                {(isInViewport) => (
-                  <div className="relative mx-auto my-2 h-[240px] w-full max-w-[240px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-                        <defs>
-                          {donutData.map((slice, idx) => (
-                            <linearGradient
-                              key={slice.id}
-                              id={`${chartUid}-donut-${idx}`}
-                              x1="0"
-                              y1="0"
-                              x2="1"
-                              y2="1"
-                            >
-                              <stop offset="0%" stopColor={slice.color} />
-                              <stop
-                                offset="100%"
-                                stopColor={CELESTIAL_NEXT_HUE[slice.color] ?? slice.color}
-                              />
-                            </linearGradient>
-                          ))}
-                        </defs>
-                        <Pie
-                          key={isInViewport ? "visible" : "waiting"}
-                          data={donutData}
-                          dataKey="percentage"
-                          cx="50%"
-                          cy="50%"
-                          startAngle={-90}
-                          endAngle={270}
-                          innerRadius={82}
-                          outerRadius={104}
-                          paddingAngle={donutData.length > 1 ? 2 : 0}
-                          stroke="none"
-                          isAnimationActive={!prefersReducedMotion && isInViewport}
-                          animationDuration={1000}
-                          animationEasing="ease-in-out"
-                          onClick={(_entry, index) => {
-                            const category = donutData[index];
-                            if (category) {
-                              setSelectedCategoryFilter((current) =>
-                                current === category.id ? null : category.id,
-                              );
-                            }
-                          }}
-                        >
-                          {donutData.map((slice, idx) => (
-                            <Cell
-                              key={slice.id}
-                              fill={`url(#${chartUid}-donut-${idx})`}
-                              opacity={
-                                selectedCategoryFilter &&
-                                selectedCategoryFilter !== slice.id
-                                  ? 0.25
-                                  : 1
-                              }
-                              className="cursor-pointer transition-opacity duration-200 hover:opacity-85"
-                            />
-                          ))}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="pointer-events-none absolute inset-0 mx-auto flex max-w-40 flex-col items-center justify-center px-3 text-center">
-                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight line-clamp-2">
-                    {selectedCategoryFilter
-                      ? categoryBreakdown.find(
-                          (c) => c.id === selectedCategoryFilter,
-                        )?.category?.name || "Kategori"
-                      : categoryTab === "expense"
-                        ? t.reports.totalExpenseShort
-                        : t.reports.totalIncomeShort}
-                  </span>
-                  {isMultiCurrencyPeriod ? (
-                    <div
-                      className={cn(
-                        "font-black font-mono tracking-tight tnum mt-1 leading-tight w-full",
-                        categoryTab === "expense"
-                          ? "text-destructive"
-                          : "text-success",
-                      )}
-                    >
-                      {(() => {
-                        const byCur = selectedCategoryFilter
-                          ? categoryBreakdown.find((c) => c.id === selectedCategoryFilter)?.totalByCurrency || {}
-                          : categoryTab === "expense"
-                            ? expenseByCurrency
-                            : incomeByCurrency;
-                        const entries = Object.entries(byCur)
-                          .filter(([, v]) => Math.abs(v) > 0.000001)
-                          .sort((a, b) => {
-                            if (a[0] === displayCurrency) return -1;
-                            if (b[0] === displayCurrency) return 1;
-                            return Math.abs(b[1]) - Math.abs(a[1]) || a[0].localeCompare(b[0]);
-                          });
-                        if (entries.length === 0) return <span>-</span>;
-                        const visible = entries.length <= 2 ? entries : entries.slice(0, 2);
-                        const hiddenCount = entries.length - visible.length;
-                        return (
-                          <span className="flex flex-col items-center gap-0.5 w-full">
-                            {visible.map(([cur, val]) => (
-                              <span key={cur} className="block max-w-full truncate text-center text-[10px] sm:text-[11px] leading-tight">
-                                {maskCurrency(formatCurrency(val, cur, { compact: true }), isPrivate)}
-                              </span>
-                            ))}
-                            {hiddenCount > 0 && (
-                              <Popover>
-                                <PopoverTrigger asChild>
-                                  <button
-                                    type="button"
-                                    className="pointer-events-auto inline-flex items-center rounded-md px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary hover:text-foreground glass-soft border border-border/60 cursor-pointer leading-tight tnum"
-                                  >
-                                    +{hiddenCount}
-                                  </button>
-                                </PopoverTrigger>
-                                <PopoverContent align="center" className="w-auto min-w-[180px] max-w-[min(320px,calc(100vw-2rem))] p-2">
-                                  <div className="flex flex-col gap-1">
-                                    {entries.map(([cur, val]) => (
-                                      <div key={cur} className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 text-xs">
-                                        <span className="font-semibold text-foreground-secondary">{cur}</span>
-                                        <span className="font-bold font-mono text-foreground tnum whitespace-nowrap">
-                                          {maskCurrency(formatCurrency(val, cur, { compact: false }), isPrivate)}
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </PopoverContent>
-                              </Popover>
-                            )}
-                          </span>
-                        );
-                      })()}
-                    </div>
-                  ) : (
-                    <span
-                      className={cn(
-                        "font-black font-mono tracking-tight tnum mt-0.5 leading-tight",
-                        categoryTab === "expense"
-                          ? "text-destructive"
-                          : "text-success",
-                        "text-xs sm:text-sm",
-                      )}
-                    >
-                      {(() => {
-                        const v = selectedCategoryFilter
-                          ? categoryBreakdown.find(
-                              (c) => c.id === selectedCategoryFilter,
-                            )?.total || 0
-                          : categoryTab === "expense"
-                            ? totalExpense
-                            : totalIncome;
-                        const full = maskCurrency(
-                          formatCurrency(v, reportCurrency),
-                          isPrivate,
-                        );
-                        return full.length > 20
-                          ? maskCurrency(
-                              formatCurrency(v, reportCurrency, {
-                                compact: true,
-                              }),
-                              isPrivate,
-                            )
-                          : full;
-                      })()}
-                    </span>
-                  )}
-                  {selectedCategoryFilter && (
-                    <span className="text-[9px] font-bold text-foreground font-mono mt-0.5">
-                      {categoryBreakdown
-                        .find((c) => c.id === selectedCategoryFilter)
-                        ?.percentage.toFixed(1)}
-                      %
-                    </span>
-                  )}
-                    </div>
-                  </div>
-                )}
-              </ViewportAnimation>
-            )}
-
-
-
-            <p className="text-[10px] text-foreground-secondary text-center">
-              {t.reports.clickCategoryArc}
-            </p>
-          </div>
-
-          {/* Interactive Category List (7 Cols) */}
-          <div className="lg:col-span-7 p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                {categoryTab === "expense"
-                  ? t.reports.categoryBreakdownTitle
-                  : t.reports.incomeCategoryBreakdownPrint}
-              </h2>
-              <span className="text-[10px] font-mono text-foreground-secondary">
-                {categoryBreakdown.length} {t.reports.activeCategories}
-              </span>
-            </div>
-
-            {categoryBreakdown.length === 0 ? (
-              <div className="py-8 text-center text-xs text-foreground-secondary">
-                {t.reports.noDataDesc}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2.5 max-h-85 overflow-y-auto pr-1">
-                {categoryBreakdown.map((cat, idx) => {
-                  const isSelected = selectedCategoryFilter === cat.id;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() =>
-                        setSelectedCategoryFilter(
-                          selectedCategoryFilter === cat.id ? null : cat.id,
-                        )
-                      }
-                      className={cn(
-                        "flex flex-col gap-1.5 p-2.5 rounded-lg text-left transition-colors cursor-pointer",
-                        isSelected
-                          ? "glass-strong text-foreground"
-                          : "glass-soft hover:text-foreground",
-                      )}
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            style={{ backgroundColor: cat.color }}
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                          />
-                          <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center shrink-0">
-                            <DynamicIcon
-                              name={
-                                cat.category?.icon ||
-                                (categoryTab === "income"
-                                  ? "TrendingUp"
-                                  : "Tag")
-                              }
-                              className="w-3.5 h-3.5 text-foreground"
-                            />
-                          </div>
-                          <span className="font-bold text-foreground truncate">
-                            {cat.category?.name || t.common.custom}
-                          </span>
-                        </div>
-                        <div className="flex items-start sm:items-center gap-2 font-mono text-right shrink-0 sm:shrink-0 self-end sm:self-auto">
-                          {isMultiCurrencyPeriod ? (
-                            <CompactCurrencyList
-                              byCurrency={cat.totalByCurrency}
-                              isPrivate={isPrivate}
-                              moreLabel={moreCurrenciesLabel}
-
-                            />
-                          ) : (
-                            <span className="text-xs font-bold text-foreground tnum">
-                              {maskCurrency(
-                                formatCurrency(cat.total, reportCurrency),
-                                isPrivate,
-                              )}
-                            </span>
-                          )}
-                          <span className="text-[10px] font-bold text-foreground-secondary w-12 text-right">
-                            {cat.percentage.toFixed(1)}%
-                          </span>
-                        </div>
-                      </div>
-                      {/* Progress Bar */}
-                      <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                        <ViewportAnimation
-                          className="h-full w-full"
-                          resetKey={`${reportChartResetKey}:${cat.id}:${cat.percentage}`}
-                        >
-                          {(isInViewport) => (
-                            <div
-                              style={{
-                                width: `${Math.min(100, Math.max(2, cat.percentage))}%`,
-                                backgroundColor: cat.color,
-                              }}
-                              className={cn(
-                                "h-full rounded-full transition-[width] duration-700 ease-in-out",
-                                isInViewport && "chart-bar-enter",
-                              )}
-                            />
-                          )}
-                        </ViewportAnimation>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Excluded categories count indicator at bottom of category list */}
-            {excludedCategoryIds.length > 0 && (
-              <div className="pt-2 border-t border-border flex items-center justify-between text-[11px] text-foreground-secondary">
-                <span>
-                  {excludedCategoryIds.length} {t.reports.categoriesExcluded}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSheetCategoryType(categoryTab);
-                    setIsExcludeSheetOpen(true);
-                  }}
-                  className="text-foreground-secondary font-bold hover:underline cursor-pointer"
-                >
-                  {t.common.actions}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-
-
-        {/* Drill-down Section when a Category is Selected */}
-        {selectedCategoryFilter && (
-          <div className="p-5 glass rounded-xl flex flex-col gap-3 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5 min-w-0">
-                <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
-                <span className="truncate">
-                  {t.reports.drilldownTransactions}{" "}
-                  {categoryBreakdown.find(
-                    (c) => c.id === selectedCategoryFilter,
-                  )?.category?.name || t.common.custom}
-                </span>
-              </h3>
-              <button
-                onClick={() => setSelectedCategoryFilter(null)}
-                className="text-xs text-foreground-secondary hover:text-foreground cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-muted transition-colors shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>{t.common.close}</span>
-              </button>
-            </div>
-
-            <div className="divide-y divide-border">
-              {displayedCategoryTransactions.map((tx) => {
-                const cleanDesc = getCleanDescription(tx.description);
-                return (
-                  <Link
-                    key={tx.id}
-                    href={`/transactions/${tx.id}`}
-                    className="w-full py-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer hover:bg-muted/50 transition-colors rounded-md"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="flex flex-col min-w-0">
-                        <span className="font-bold text-foreground truncate">
-                          {cleanDesc || tx.category?.name || t.common.custom}
-                        </span>
-                        <span className="text-[10px] font-mono text-foreground-secondary">
-                          {format(
-                            parseISO(tx.transaction_date),
-                            "dd MMM yyyy",
-                            { locale: dateFnsLocale },
-                          )}{" "}
-                          • {tx.account?.name}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end shrink-0">
-                      <span
-                        className={cn(
-                          "font-bold font-mono tnum",
-                          categoryTab === "income" ? "text-success" : "text-destructive",
-                        )}
-                      >
-                        {categoryTab === "income" ? "+" : "-"}
-                        {maskCurrency(formatCurrency(tx.amount, tx.currency || tx.account?.currency || displayCurrency), isPrivate)}
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Account Utilization & Top Expenses Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Account Utilization Card */}
+        {/* Account Utilization Card */}
           <div className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
@@ -3122,459 +2322,42 @@ export function ReportsView({
             )}
           </div>
 
-          {/* Top Expenses */}
-          <div className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                {t.reports.topExpensesTitle}
-              </h2>
-              <FileSpreadsheet className="w-4 h-4 text-foreground-secondary" />
-            </div>
-
-            {topExpenses.length === 0 ? (
-              <div className="py-6 text-center text-xs text-foreground-secondary">
-                {t.reports.noDataDesc}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {topExpensesByCurrency.map((group) => (
-                  <div key={group.currency} className="min-w-0">
-                    {topExpensesByCurrency.length > 1 && (
-                      <h3 className="border-b border-border pb-1 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                        {group.currency}
-                      </h3>
-                    )}
-                    <div className="divide-y divide-border">
-                      {group.expenses.slice(0, 5).map((tx) => {
-                        const cleanDesc = getCleanDescription(tx.description);
-                        return (
-                          <Link
-                            key={tx.id}
-                            href={`/transactions/${tx.id}`}
-                            className="w-full py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3 cursor-pointer hover:bg-muted/50 transition-colors rounded-md"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-8 h-8 rounded-lg bg-destructive-muted border border-destructive/20 flex items-center justify-center text-destructive shrink-0">
-                                <DynamicIcon name={tx.category?.icon || "ShoppingBag"} className="w-4 h-4" />
-                              </div>
-                              <div className="flex flex-col min-w-0">
-                                <span className="text-xs font-bold text-foreground truncate">
-                                  {cleanDesc || tx.category?.name || t.common.custom}
-                                </span>
-                                <span className="text-[10px] font-mono text-foreground-secondary">
-                                  {format(parseISO(tx.transaction_date), "dd MMM yyyy", { locale: dateFnsLocale })}{" "}• {tx.account?.name}
-                                </span>
-                              </div>
-                            </div>
-                            <span className="shrink-0 text-right font-mono text-xs font-bold text-destructive tnum">
-                              -{maskCurrency(formatCurrency(tx.amount, tx.currency || tx.account?.currency || "IDR"), isPrivate)}
-                            </span>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Kepemilikan Portofolio — paling bawah, snapshot terakhir (tidak difilter tanggal) */}
-        {(stocks.length > 0 || cryptos.length > 0 || etfs.length > 0) && (
-          <div className="p-5 glass rounded-xl flex flex-col gap-3 min-w-0">
-            {(() => {
-              const priceMap = new Map(
-                prices.map((p) => [`${p.kind}:${p.symbol.toUpperCase()}`, p]),
-              );
-              const rateUnavailableLabel =
-                language === "en" ? "FX unavailable" : "Kurs tidak tersedia";
-              // Shared timestamp formatting (year + time, id/en); no toLocaleString.
-              const fmtFetched = (iso?: string | null) => {
-                if (!iso) return null;
-                const d = new Date(iso);
-                if (Number.isNaN(d.getTime())) return null;
-                return formatDateTime(d, language === "en" ? "en" : "id", { style: "short" });
-              };
-              // Holding value order: market -> last cached asset_prices -> cost basis.
-              // convertAmountSafe (never silent 0); quantity<=0 -> value 0 (NOT cost); cost basis preserved.
-              // `marketOrCost` is already `convertAmountSafe`; on missing FX for market value it
-              // returns value=cost (`rateMissing`), not silent-0. Leave as-is; no raw `convertAmount`.
-              const marketOrCost = (
-                kind: "stock" | "crypto" | "etf",
-                symbol: string,
-                quantity: number,
-                costIdr: number | null,
-              ): { valueIdr: number | null; costIdr: number | null; fetchedAt: string | null; hasMarket: boolean; rateMissing: boolean } => {
-                const qty = Number(quantity) || 0;
-                const cached = priceMap.get(`${kind}:${symbol.toUpperCase()}`);
-                if (qty <= 0) {
-                  return { valueIdr: 0, costIdr, fetchedAt: null, hasMarket: false, rateMissing: false };
-                }
-                if (cached && cached.price > 0) {
-                  const conv = convertAmountSafe(qty * cached.price, cached.currency, "IDR", rates);
-                  if (conv !== null) {
-                    return { valueIdr: conv, costIdr, fetchedAt: cached.fetchedAt || null, hasMarket: true, rateMissing: false };
-                  }
-                  return { valueIdr: costIdr, costIdr, fetchedAt: cached.fetchedAt || null, hasMarket: true, rateMissing: true };
-                }
-                return { valueIdr: costIdr, costIdr, fetchedAt: null, hasMarket: false, rateMissing: false };
-              };
-              const idrCost = (native: number, currency: string): number | null => {
-                const n = Number(native) || 0;
-                return convertAmountSafe(n, currency || "IDR", "IDR", rates);
-              };
-              const rows = [
-                ...stocks.map((h) => {
-                  const settlementCurrency = h.currency || h.account?.currency || "IDR";
-                  const costIdr = idrCost(Number(h.total_cost) || 0, settlementCurrency);
-                  const shares =
-                    Number((h as { total_shares?: number }).total_shares) ||
-                    Number(h.lots || 0) * 100 ||
-                    0;
-                  const mv = marketOrCost("stock", h.ticker || "", shares, costIdr);
-                  return {
-                    kind: t.reports.pdfStockKind,
-                    symbol: h.ticker,
-                    settlementCurrency,
-                    qtyText: `${Number(h.lots) || Number(h.total_shares) / 100} lot (${Number(h.total_shares) || 0} lbr)`,
-                    cost: costIdr,
-                    valueIdr: mv.valueIdr,
-                    fetchedAt: mv.fetchedAt,
-                    rateMissing: mv.rateMissing,
-                    nativeCost: Number(h.total_cost) || 0,
-                    nativeCurrency: settlementCurrency,
-                  };
-                }),
-                ...cryptos.map((h) => {
-                  const settlementCurrency = h.price_currency || "IDR";
-                  const costIdr = idrCost(Number(h.cost_basis) || 0, settlementCurrency);
-                  const mv = marketOrCost("crypto", h.symbol || "", Number(h.quantity) || 0, costIdr);
-                  return {
-                    kind: t.reports.pdfCryptoKind,
-                    symbol: h.symbol,
-                    settlementCurrency,
-                    qtyText: `${Number(h.quantity)} ${h.symbol}`,
-                    cost: costIdr,
-                    valueIdr: mv.valueIdr,
-                    fetchedAt: mv.fetchedAt,
-                    rateMissing: mv.rateMissing,
-                    nativeCost: Number(h.cost_basis) || 0,
-                    nativeCurrency: settlementCurrency,
-                  };
-                }),
-                ...etfs.map((h) => {
-                  const settlementCurrency = h.currency || h.account?.currency || "IDR";
-                  const costIdr = idrCost(Number(h.total_cost) || 0, settlementCurrency);
-                  const mv = marketOrCost("etf", h.ticker || "", Number(h.quantity) || 0, costIdr);
-                  return {
-                    kind: t.reports.pdfEtfKind,
-                    symbol: h.ticker,
-                    settlementCurrency,
-                    qtyText: `${Number(h.quantity)} unit`,
-                    cost: costIdr,
-                    valueIdr: mv.valueIdr,
-                    fetchedAt: mv.fetchedAt,
-                    rateMissing: mv.rateMissing,
-                    nativeCost: Number(h.total_cost) || 0,
-                    nativeCurrency: settlementCurrency,
-                  };
-                }),
-              ].map((r) => {
-                const portfolioDisplayCurrency =
-                  convertAmountSafe(1, "IDR", displayCurrency, rates) === null ? "IDR" : displayCurrency;
-                const toDisplay = (idr: number | null) =>
-                  idr === null ? null : convertAmountSafe(idr, "IDR", portfolioDisplayCurrency, rates);
-                const valueDisplay = toDisplay(r.valueIdr);
-                const costBasisDisplay = toDisplay(r.cost);
-                const pnlDisplay = valueDisplay !== null && costBasisDisplay !== null
-                  ? valueDisplay - costBasisDisplay
-                  : null;
-                const pnlPercent = costBasisDisplay !== null && costBasisDisplay > 0 && pnlDisplay !== null
-                  ? (pnlDisplay / costBasisDisplay) * 100
-                  : null;
-                return {
-                  ...r,
-                  portfolioDisplayCurrency,
-                  costDisplay: valueDisplay,
-                  valueDisplay,
-                  costBasisDisplay,
-                  pnlDisplay,
-                  pnlPercent,
-                };
-              });
-              const totalHoldingsCost = rows.every((r) => r.costDisplay !== null)
-                ? rows.reduce((sum, row) => sum + (row.costDisplay ?? 0), 0)
-                : null;
-              const latestFetched = rows.reduce<string | null>(
-                (m, r) => (r.fetchedAt && (!m || r.fetchedAt > m) ? r.fetchedAt : m),
-                null,
-              );
-              const latestFetchedLabel = fmtFetched(latestFetched);
-              return (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center text-foreground shrink-0">
-                        <Wallet className="w-3.5 h-3.5" />
-                      </div>
-                      <h2 className="text-xs font-bold uppercase tracking-wider text-foreground truncate">
-                        {t.reports.portfolioHoldingsTitle}
-                      </h2>
-                    </div>
-                    <span className="text-[10px] text-foreground-secondary font-mono text-right flex flex-col items-end gap-0.5">
-                      <span>
-                        {latestFetchedLabel
-                          ? `${language === "en" ? "Prices as of" : "Harga per"} ${latestFetchedLabel}`
-                          : t.reports.snapshotToday}
-                      </span>
-                      <FxAsOfNote asOf={ratesAsOf} />
-                    </span>
-                  </div>
-                  <div className="divide-y divide-border">
-                    {rows.map((r, i) => (
-                      <div key={`${r.kind}-${r.symbol}-${i}`} className="flex items-center justify-between gap-3 py-2.5">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-black text-xs text-foreground">{r.symbol}</span>
-                            <span className="glass-soft rounded-md px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary">{r.kind}</span>
-                          </div>
-                          <p className="truncate text-[10px] text-foreground-secondary">{r.qtyText}</p>
-                          {r.fetchedAt && (
-                            <p className="truncate text-[9px] text-foreground-secondary">
-                              {language === "en" ? "Market" : "Harga"} {fmtFetched(r.fetchedAt)}
-                            </p>
-                          )}
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <p className="font-mono text-xs font-black text-foreground">
-                            {r.costDisplay === null
-                              ? rateUnavailableLabel
-                              : maskCurrency(formatCurrency(r.costDisplay, r.portfolioDisplayCurrency), isPrivate)}
-                          </p>
-                          {r.rateMissing && (
-                            <p className="font-mono text-[9px] text-warning">
-                              {language === "en" ? "Cost basis used; FX unavailable" : "Menggunakan modal; kurs tidak tersedia"}
-                            </p>
-                          )}
-                          <p className="font-mono text-[9px] text-foreground-secondary">
-                            {r.costDisplay !== null && totalHoldingsCost !== null && totalHoldingsCost > 0
-                              ? `${((r.costDisplay / totalHoldingsCost) * 100).toFixed(1)}%`
-                              : "—"}
-                          </p>
-                          <p className="font-mono text-[9px] text-foreground-secondary">
-                            {language === "en" ? "Cost" : "Modal"}{" "}
-                            {r.costBasisDisplay === null
-                              ? `${maskCurrency(formatCurrency(r.nativeCost, r.nativeCurrency), isPrivate)} · ${rateUnavailableLabel}`
-                              : maskCurrency(formatCurrency(r.costBasisDisplay, r.portfolioDisplayCurrency), isPrivate)}
-                          </p>
-                          <p className={cn("font-mono text-[9px] font-bold", r.pnlDisplay === null ? "text-warning" : r.pnlDisplay >= 0 ? "text-success" : "text-destructive")}>
-                            {language === "en" ? "PnL" : "P&L"}{" "}
-                            {r.pnlDisplay === null
-                              ? rateUnavailableLabel
-                              : `${r.pnlDisplay >= 0 ? "+" : ""}${maskCurrency(formatCurrency(r.pnlDisplay, r.portfolioDisplayCurrency), isPrivate)}${r.pnlPercent != null ? ` (${r.pnlPercent >= 0 ? "+" : ""}${r.pnlPercent.toFixed(1)}%)` : ""}`}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        )}
       </div>
 
-      {/* PDF print view */}
-      <ReportsPrintView
-        intervalStart={intervalStart}
-        intervalEnd={intervalEnd}
-        dateFnsLocale={dateFnsLocale}
-        displayCurrency={reportCurrency}
-        priorCurrency={priorReportCurrency}
-        currentPeriodLabel={currentPeriodLabel}
-        priorPeriodLabel={priorPeriodLabel}
-        currentPeriodTx={currentPeriodTx}
-        totalIncome={totalIncome}
-        totalExpense={totalExpense}
-        netSavings={netSavings}
-        savingsRate={savingsRate}
-        dailyBurnRate={dailyBurnRate}
-        elapsedDays={elapsedDays}
-        smartInsights={smartInsights}
-        priorTotalIncome={priorTotalIncome}
-        priorTotalExpense={priorTotalExpense}
-        priorNetSavings={priorNetSavings}
-        priorSavingsRate={priorSavingsRate}
-        incomeGrowthPct={incomeGrowthPct}
-        expenseGrowthPct={expenseGrowthPct}
-        allExpenseCategories={allExpenseCategories}
-        allIncomeCategories={allIncomeCategories}
-        topExpenses={topExpenses}
-        excludedCategoryIds={excludedCategoryIds}
-        excludedCategoryNames={excludedCategoryNames}
-        excludedTagNames={excludedTagNames}
-        excludedTransactionCount={excludedTxCount}
-        isMultiCurrencyPeriod={isMultiCurrencyPeriod}
-        needsCurrencyBreakdownForComparison={needsCurrencyBreakdownForComparison}
-        incomeByCurrency={incomeByCurrency}
-        expenseByCurrency={expenseByCurrency}
-        priorIncomeByCurrency={priorIncomeByCurrency}
-        priorExpenseByCurrency={priorExpenseByCurrency}
-      />
-      {/* Exclude Bottom Sheet / Modal */}
-      <BottomSheet
-        isOpen={isExcludeSheetOpen}
+      <ReportsExcludeSheet
+        isExcludeSheetOpen={isExcludeSheetOpen}
         onClose={() => {
           setIsExcludeSheetOpen(false);
           setCategorySearchQuery("");
           setTagSearchQuery("");
           setTxSearchQuery("");
         }}
-        title={t.reports.exclude}
-      >
-        <div className="flex flex-col gap-3">
-          <div className="glass-soft flex items-center p-1 rounded-xl w-full">
-            {([
-              ["categories", t.reports.excludedSectionCategories, excludedCategoryIds.length],
-              ["tags", t.reports.excludedSectionTags, excludedTags.length],
-              ["transactions", t.reports.excludedSectionTransactions, excludedTransactionIds.length],
-            ] as const).map(([key, label, count]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setExcludeSection(key)}
-                className={cn(
-                  "flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
-                  excludeSection === key ? "glass text-foreground" : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                <span>{label}</span>
-                {count > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground">{count}</span>
-                )}
-              </button>
-            ))}
-          </div>
-
-          {excludeSection === "categories" && (
-            <>
-              <p className="text-xs text-foreground-secondary leading-relaxed">{t.reports.excludeCategoriesDesc}</p>
-              <div className="glass-soft flex items-center p-1 rounded-xl w-full">
-                <button type="button" onClick={() => setSheetCategoryType("expense")} className={cn("flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer", sheetCategoryType === "expense" ? "glass text-destructive" : "text-foreground-secondary hover:text-foreground")}>{t.reports.expenses}</button>
-                <button type="button" onClick={() => setSheetCategoryType("income")} className={cn("flex-1 py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer", sheetCategoryType === "income" ? "glass text-success" : "text-foreground-secondary hover:text-foreground")}>{t.reports.income}</button>
-              </div>
-              <div className="relative">
-                <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-                <input type="text" placeholder={t.reports.searchCategoryPlaceholder} value={categorySearchQuery} onChange={(e) => setCategorySearchQuery(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
-                {categorySearchQuery && <button type="button" onClick={() => setCategorySearchQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
-              </div>
-              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
-                {filteredSheetCategories.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noDataDesc}</div>
-                ) : filteredSheetCategories.map((cat) => {
-                  const isExcluded = excludedCategoryIds.includes(cat.id);
-                  return (
-                    <div key={cat.id} onClick={() => toggleExcludeCategory(cat.id)} className={cn("flex items-start sm:items-center justify-between gap-2 p-2.5 rounded-xl transition-all cursor-pointer select-none", isExcluded ? "border border-destructive/20 bg-destructive-muted" : "glass-soft hover:text-foreground")}>
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
-                        <div className="glass-soft w-7 h-7 rounded-lg flex items-center justify-center shrink-0"><DynamicIcon name={cat.category?.icon || (sheetCategoryType === "income" ? "TrendingUp" : "Tag")} className="w-3.5 h-3.5 text-foreground" /></div>
-                        <div className="flex flex-col min-w-0">
-                          <span className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>{cat.name}</span>
-                          <span className="text-[10px] text-foreground-secondary font-mono">{cat.count} {t.reports.transactionCount}</span>
-                        </div>
-                      </div>
-                      {isMultiCurrencyPeriod ? (
-                        <CompactCurrencyList
-                          byCurrency={cat.totalByCurrency}
-                          isPrivate={isPrivate}
-                          moreLabel={moreCurrenciesLabel}
-
-                          className="shrink-0 pl-2"
-                          valueClassName={isExcluded ? "text-destructive" : "text-foreground"}
-                        />
-                      ) : (
-                        <span className={cn("text-xs font-bold font-mono tnum shrink-0 pl-2", isExcluded ? "text-destructive" : "text-foreground")}>{maskCurrency(formatCurrency(cat.total, reportCurrency), isPrivate)}</span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {excludeSection === "tags" && (
-            <>
-              <div className="relative">
-                <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-                <input type="text" placeholder={t.reports.searchTagPlaceholder} value={tagSearchQuery} onChange={(e) => setTagSearchQuery(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
-                {tagSearchQuery && <button type="button" onClick={() => setTagSearchQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
-              </div>
-              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
-                {filteredSheetTags.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noDataDesc}</div>
-                ) : filteredSheetTags.map((tag) => {
-                  const isExcluded = excludedTags.includes(tag);
-                  return (
-                    <div key={tag} onClick={() => toggleExcludeTag(tag)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-all cursor-pointer select-none", isExcluded ? "border border-destructive/20 bg-destructive-muted" : "glass-soft hover:text-foreground")}>
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
-                        <span className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>#{tag}</span>
-                      </div>
-                      {isExcluded && <span className="text-[9px] font-bold text-destructive uppercase tracking-wider">{t.reports.excluded}</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {excludeSection === "transactions" && (
-            <>
-              <p className="text-xs text-foreground-secondary leading-relaxed">{t.reports.excludedTransactionsHint}</p>
-              <div className="relative">
-                <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-                <input type="text" placeholder={t.reports.searchTransactionPlaceholder} value={txSearchQuery} onChange={(e) => setTxSearchQuery(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
-                {txSearchQuery && <button type="button" onClick={() => setTxSearchQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
-              </div>
-              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
-                {filteredSheetTransactions.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noTransactions}</div>
-                ) : filteredSheetTransactions.map((tx) => {
-                  const isExcluded = excludedTransactionIds.includes(tx.id);
-                  const desc = getCleanDescription(tx.description) || tx.category?.name || t.common.custom;
-                  const txCurrency = tx.currency || tx.account?.currency || "IDR";
-                  return (
-                    <div key={tx.id} onClick={() => toggleExcludeTransaction(tx.id)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-all cursor-pointer select-none gap-2", isExcluded ? "border border-destructive/20 bg-destructive-muted" : "glass-soft hover:text-foreground")}>
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
-                        <div className="min-w-0">
-                          <p className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>{desc}</p>
-                          <p className="text-[10px] text-foreground-secondary font-mono truncate">{format(parseISO(tx.transaction_date), "dd MMM yyyy", { locale: dateFnsLocale })} • {tx.category?.name || t.reports.uncategorized}</p>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className={cn("text-xs font-bold font-mono tnum block", tx.type === "expense" ? "text-destructive" : "text-success")}>{tx.type === "expense" ? "-" : "+"}{maskCurrency(formatCurrency(tx.amount, txCurrency), isPrivate)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          <div className="pt-2 mt-1 border-t border-border flex gap-2">
-            {totalExclusionCount > 0 && (
-              <Button type="button" variant="outline" onClick={clearAllExclusions} className="py-2.5 px-3 rounded-xl font-bold text-xs cursor-pointer">
-                <RotateCcw className="w-3.5 h-3.5" />
-              </Button>
-            )}
-            <Button type="button" onClick={() => { setIsExcludeSheetOpen(false); setCategorySearchQuery(""); setTagSearchQuery(""); setTxSearchQuery(""); }} className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-primary text-primary-foreground cursor-pointer">
-              {t.reports.applyFilter.replace("{count}", String(totalExclusionCount))}
-            </Button>
-          </div>
-        </div>
-      </BottomSheet>
+        excludeSection={excludeSection}
+        onExcludeSectionChange={setExcludeSection}
+        excludedCategoryIds={excludedCategoryIds}
+        excludedTags={excludedTags}
+        excludedTransactionIds={excludedTransactionIds}
+        sheetCategoryType={sheetCategoryType}
+        onSheetCategoryTypeChange={setSheetCategoryType}
+        categorySearchQuery={categorySearchQuery}
+        onCategorySearchQueryChange={setCategorySearchQuery}
+        tagSearchQuery={tagSearchQuery}
+        onTagSearchQueryChange={setTagSearchQuery}
+        txSearchQuery={txSearchQuery}
+        onTxSearchQueryChange={setTxSearchQuery}
+        filteredSheetCategories={filteredSheetCategories}
+        filteredSheetTags={filteredSheetTags}
+        filteredSheetTransactions={filteredSheetTransactions}
+        onToggleExcludeCategory={toggleExcludeCategory}
+        onToggleExcludeTag={toggleExcludeTag}
+        onToggleExcludeTransaction={toggleExcludeTransaction}
+        isMultiCurrencyPeriod={isMultiCurrencyPeriod}
+        reportCurrency={reportCurrency}
+        moreCurrenciesLabel={moreCurrenciesLabel}
+        dateFnsLocale={dateFnsLocale}
+        onClearAllExclusions={clearAllExclusions}
+        totalExclusionCount={totalExclusionCount}
+      />
     </div>
   );
 }

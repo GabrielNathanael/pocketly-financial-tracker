@@ -1,5 +1,5 @@
 import React from "react";
-import { getGlobalAuditLogs } from "@/actions/transactions";
+import { getGlobalAuditLogs } from "@/actions/audit-logs";
 import { GlobalAuditLogView } from "@/components/audit/global-audit-log-view";
 
 export const dynamic = "force-dynamic";

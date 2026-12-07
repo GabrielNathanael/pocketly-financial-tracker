@@ -4,6 +4,7 @@ import React, { useSyncExternalStore } from "react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import type { Language } from "@/lib/i18n/translations";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 
 const subscribe = () => () => {};
 const getSnapshot = () => true;
@@ -15,39 +16,29 @@ const LANGUAGES: Array<{ id: Language; shortLabel: string; ariaLabel: string }> 
 ];
 
 /**
- * Compact ID / EN segmented switcher matching ThemeToggle sizing and glass tokens.
+ * Compact ID / EN segmented switcher (shared SegmentedSwitch, portfolio
+ * sliding-indicator pattern). Inactive until mounted to avoid hydration
+ * mismatch from the stored language.
  */
 export function LanguageToggle({ className }: { className?: string }) {
   const { language, setLanguage } = useLanguage();
   const mounted = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   return (
-    <div
-      className={cn("h-8 p-0.5 glass rounded-lg inline-flex items-center", className)}
-      role="group"
-      aria-label="Language"
-    >
-      {LANGUAGES.map(({ id, shortLabel, ariaLabel }) => {
-        const isActive = mounted && language === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setLanguage(id)}
-            aria-label={ariaLabel}
-            aria-pressed={isActive}
-            title={ariaLabel}
-            className={cn(
-              "px-2 py-1 rounded-md text-[11px] leading-4 tracking-wide transition-all cursor-pointer",
-              isActive
-                ? "gloss-strong font-bold"
-                : "font-semibold text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            {shortLabel}
-          </button>
-        );
-      })}
-    </div>
+    <SegmentedSwitch
+      ariaLabel="Language"
+      paddingPx={2}
+      containerClassName={cn("glass rounded-lg min-h-8", className)}
+      indicatorClassName="gloss-strong"
+      options={LANGUAGES.map(({ id, shortLabel, ariaLabel }) => ({
+        value: id,
+        label: shortLabel,
+        ariaLabel,
+        title: ariaLabel,
+      }))}
+      value={mounted ? language : ""}
+      onChange={(value) => setLanguage(value as Language)}
+      buttonClassName="px-2 py-1 tracking-wide"
+    />
   );
 }

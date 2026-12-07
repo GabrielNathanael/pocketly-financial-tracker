@@ -1,6 +1,7 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
-import { getTransactionById, getTransactionAuditLogs } from '@/actions/transactions'
+import { getTransactionById } from '@/actions/transactions'
+import { getTransactionAuditLogs } from '@/actions/audit-logs'
 import { SingleTransactionAuditView } from '@/components/transactions/single-transaction-audit-view'
 
 export const dynamic = 'force-dynamic'
@@ -16,7 +17,7 @@ export default async function TransactionAuditLogPage({ params }: AuditLogPagePr
     getTransactionAuditLogs(id),
   ])
 
-  if (!transaction && logs.length === 0) {
+  if (!transaction) {
     notFound()
   }
 

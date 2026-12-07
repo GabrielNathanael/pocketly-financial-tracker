@@ -26,7 +26,15 @@ export interface RecurringSupabaseClient {
       };
     };
     update: (values: unknown) => {
-      eq: (column: string, value: unknown) => PromiseLike<{ error: { message?: string } | null }>;
+      eq: (
+        column: string,
+        value: unknown,
+      ) => PromiseLike<{ error: { message?: string } | null }> & {
+        eq: (
+          column: string,
+          value: unknown,
+        ) => PromiseLike<{ error: { message?: string } | null }>;
+      };
     };
   };
 }
@@ -182,7 +190,8 @@ export async function processOneRecurringPeriod(
       is_active: shouldDeactivate ? false : rule.is_active,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", rule.id);
+    .eq("id", rule.id)
+    .eq("user_id", rule.user_id);
 
   if (updErr) {
     return {

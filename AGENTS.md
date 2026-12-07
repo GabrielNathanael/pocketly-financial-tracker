@@ -24,7 +24,7 @@ This file provides practical guidance for AI coding agents and contributors work
 - `src/lib/`: Supabase clients/middleware/admin, i18n, utils, validations, net-worth, OCR, recurring processing, storage/context helpers, shared tag normalization/rules (`src/lib/tags/`)
 - `src/components/tags/`: tag input with autocomplete, multi-tag filter, per-tag analytics, rules manager, tag manager
 - `src/types/`: database and feature/domain types (e.g. `split-bill.ts`)
-- `supabase/migrations/`: ordered SQL migrations (`001`–`030`)
+- `supabase/migrations/`: ordered SQL migrations (`001`–`035`)
 - `supabase/functions/`: edge functions (e.g. forex fetch)
 
 ## 3. Core conventions
@@ -50,7 +50,7 @@ When changing money flows, preserve:
 Reuse existing utilities (`lib/utils/*`, `lib/net-worth/*`, `lib/ocr/*`, `lib/recurring/*`) instead of ad-hoc logic.
 
 ## 5. Migrations, types, and schema changes
-- Add schema changes as **new ordered SQL migrations** in `supabase/migrations/` (current sequence reaches `030`; continue incrementally).
+- Add schema changes as **new ordered SQL migrations** in `supabase/migrations/` (current sequence reaches `035`; continue incrementally).
 - Update affected TypeScript contracts/types (`src/types/database.ts`, feature types like `src/types/split-bill.ts`) and dependent actions/components/lib code.
 - Be aware `database.ts` may not fully cover every newer table/feature; inspect actual migrations and usage before assuming type coverage.
 

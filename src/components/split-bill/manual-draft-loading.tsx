@@ -5,18 +5,29 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createManualSplitBillDraft } from "@/actions/split-bills";
 import { DetailHeaderSkeleton, DetailStepperSkeleton, SplitBillDetailStepSkeleton } from "@/components/split-bill/split-bill-step-skeleton";
+import { getStorageScopeUserId } from "@/lib/storage/form-draft";
 
-const MANUAL_DRAFT_ATTEMPT_KEY = "split-bill:manual-draft-attempt-key";
+const MANUAL_DRAFT_ATTEMPT_KEY_PREFIX = "split-bill:manual-draft-attempt-key";
+
+function getManualDraftAttemptStorageKey(): string {
+  let scope = "anon";
+  try {
+    scope = getStorageScopeUserId() ?? "anon";
+  } catch {
+    scope = "anon";
+  }
+  return `${MANUAL_DRAFT_ATTEMPT_KEY_PREFIX}:${scope}`;
+}
 
 function getOrCreateManualDraftAttemptKey(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    const existing = window.sessionStorage.getItem(MANUAL_DRAFT_ATTEMPT_KEY);
+    const existing = window.sessionStorage.getItem(getManualDraftAttemptStorageKey());
     if (existing) return existing;
     const key = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    window.sessionStorage.setItem(MANUAL_DRAFT_ATTEMPT_KEY, key);
+    window.sessionStorage.setItem(getManualDraftAttemptStorageKey(), key);
     return key;
   } catch {
     return null;
@@ -26,7 +37,7 @@ function getOrCreateManualDraftAttemptKey(): string | null {
 function clearManualDraftAttemptKey() {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.removeItem(MANUAL_DRAFT_ATTEMPT_KEY);
+    window.sessionStorage.removeItem(getManualDraftAttemptStorageKey());
   } catch {
     // ignore storage errors
   }

@@ -231,7 +231,8 @@ async function syncStockHolding(
       const { error: deleteError } = await supabase
         .from("stock_holdings")
         .delete()
-        .eq("id", holding.id);
+        .eq("id", holding.id)
+        .eq("user_id", userId);
       if (deleteError) throw new Error(deleteError.message);
     }
   } else {
@@ -246,7 +247,8 @@ async function syncStockHolding(
           avg_buy_price: avgBuyPrice,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", holding.id);
+        .eq("id", holding.id)
+        .eq("user_id", userId);
       if (updateError) throw new Error(updateError.message);
     } else {
       const { error: insertError } = await supabase.from("stock_holdings").insert({
@@ -290,7 +292,7 @@ export async function getInvestmentHoldings(): Promise<EnrichedStockHolding[]> {
     return [];
   }
 
-  const holdings = (data as EnrichedStockHolding[]) || [];
+  const holdings = (data as unknown as EnrichedStockHolding[]) || [];
 
   // Auto-sync if any holding in the database has 0 or null lots from older migrations
   let hasSyncedAny = false;
@@ -316,7 +318,7 @@ export async function getInvestmentHoldings(): Promise<EnrichedStockHolding[]> {
       .eq("user_id", user.id)
       .gt("total_cost", 0)
       .order("ticker", { ascending: true });
-    return (refreshed as EnrichedStockHolding[]) || [];
+    return (refreshed as unknown as EnrichedStockHolding[]) || [];
   }
 
   return holdings;
@@ -349,7 +351,7 @@ export async function getInvestmentTradesHistory(): Promise<
     return [];
   }
 
-  return (data as EnrichedStockTrade[]) || [];
+  return (data as unknown as EnrichedStockTrade[]) || [];
 }
 
 /**
@@ -467,7 +469,8 @@ export async function recordStockBuy(input: {
   // Deduct RDN Balance
   const { error: updBalErr } = await supabase.from("accounts")
     .update({ current_balance: currentBal - netAmount })
-    .eq("id", acc.id);
+    .eq("id", acc.id)
+    .eq("user_id", user.id);
 
   if (updBalErr) {
     return { error: updBalErr.message };
@@ -646,7 +649,8 @@ export async function recordStockSell(input: {
   const currentBal = Number(acc.current_balance) || 0;
   const { error: updBalErr } = await supabase.from("accounts")
     .update({ current_balance: currentBal + netAmount })
-    .eq("id", acc.id);
+    .eq("id", acc.id)
+    .eq("user_id", user.id);
 
   if (updBalErr) {
     return { error: updBalErr.message };

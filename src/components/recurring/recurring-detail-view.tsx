@@ -20,7 +20,7 @@ import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
-import { FxAsOfNote, MoneyWithConversion } from '@/components/ui/money-display'
+import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { RecurringFormModal } from '@/components/recurring/recurring-form-modal'
@@ -40,6 +40,7 @@ import {
 
 interface RecurringDetailViewProps {
   recurring: EnrichedRecurringTransaction
+  latestActualAmount?: number | null
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
@@ -48,6 +49,7 @@ interface RecurringDetailViewProps {
 
 export function RecurringDetailView({
   recurring,
+  latestActualAmount,
   accounts,
   categories,
   rates,
@@ -69,6 +71,13 @@ export function RecurringDetailView({
   else if (recurring.frequency === 'weekly') annualMultiplier = 52
   else if (recurring.frequency === 'yearly') annualMultiplier = 1
   const annualTotal = amount * annualMultiplier
+
+  // Drift between the template nominal and the latest actual transaction
+  // (template edited mid-history, manual entry, or a price change).
+  const amountDrift =
+    latestActualAmount != null && Math.abs(latestActualAmount - amount) > 0.005
+      ? latestActualAmount - amount
+      : null
 
   const freqLabel =
     recurring.frequency === 'daily'
@@ -229,6 +238,26 @@ export function RecurringDetailView({
             className="items-end"
           />
         </div>
+
+        {latestActualAmount != null && amountDrift !== null && (
+          <div className="p-3 sm:p-3.5 rounded-xl border border-warning/20 bg-warning-muted flex items-center justify-between gap-3">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-warning">
+              {t.recurring.latestActualLabel}
+            </span>
+            <span className="text-right">
+              <MoneyValue
+                amount={latestActualAmount}
+                currency={recurring.currency}
+                className="text-xs sm:text-sm font-bold font-mono text-foreground tnum block"
+              />
+              <span className="text-[10px] font-mono font-bold text-warning tnum block">
+                ({amountDrift > 0 ? '+' : ''}
+                <MoneyValue amount={amountDrift} currency={recurring.currency} />{' '}
+                {t.recurring.amountDiffFromTemplate})
+              </span>
+            </span>
+          </div>
+        )}
 
         <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">

@@ -32,6 +32,8 @@ export interface EnrichedDebtWithPayments extends Debt {
 
 export async function getDebts(typeFilter?: DebtType | 'all', statusFilter?: DebtStatus | 'all'): Promise<EnrichedDebtWithPayments[]> {
   const supabase = await createServerSupabaseClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return []
   let query = supabase
     .from('debts')
     .select(`
@@ -41,6 +43,7 @@ export async function getDebts(typeFilter?: DebtType | 'all', statusFilter?: Deb
         transaction:transactions(id, account_id)
       )
     `)
+    .eq('user_id', user.id)
     .order('created_at', { ascending: false })
 
   if (typeFilter && typeFilter !== 'all') {
@@ -63,6 +66,8 @@ export async function getDebts(typeFilter?: DebtType | 'all', statusFilter?: Deb
 
 export async function getDebtById(id: string): Promise<EnrichedDebtWithPayments | null> {
   const supabase = await createServerSupabaseClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
   const { data, error } = await supabase
     .from('debts')
     .select(`
@@ -73,6 +78,7 @@ export async function getDebtById(id: string): Promise<EnrichedDebtWithPayments 
       )
     `)
     .eq('id', id)
+    .eq('user_id', user.id)
     .single()
 
   if (error) return null
@@ -121,6 +127,7 @@ export async function createDebt(input: {
     const { data: acc, error: accErr } = await (supabase.from('accounts') as any)
       .select('id, name, currency, current_balance')
       .eq('id', input.accountId)
+      .eq('user_id', user.id)
       .single()
 
     if (accErr || !acc) {
@@ -243,6 +250,8 @@ export async function updateDebt(
   }
 ) {
   const supabase = await createServerSupabaseClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Unauthorized' }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase.from('debts') as any)
     .update({
@@ -252,6 +261,7 @@ export async function updateDebt(
       status: input.status,
     })
     .eq('id', id)
+    .eq('user_id', user.id)
 
   if (error) {
     return { error: error.message }
@@ -272,6 +282,16 @@ export async function deleteDebt(
   const supabase = await createServerSupabaseClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
+
+  // Validasi kepemilikan debt sebelum menyentuh debt_payments/transactions
+  // terkait (debt_payments tidak punya kolom user_id).
+  const { data: ownedDebt } = await supabase
+    .from('debts')
+    .select('id')
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (!ownedDebt) return { error: 'Data utang/piutang tidak ditemukan' }
 
   if (options.deleteTransactions) {
     // Remove only explicitly linked payment transactions and the initial
@@ -348,7 +368,7 @@ export async function addDebtPayment(input: {
 
   // 1. Fetch Debt Record
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: debt } = await (supabase.from('debts') as any).select('*').eq('id', input.debtId).single()
+  const { data: debt } = await (supabase.from('debts') as any).select('*').eq('id', input.debtId).eq('user_id', user.id).single()
   if (!debt) return { error: 'Data utang/piutang tidak ditemukan' }
 
   let debtCurrency: string = DEFAULT_CURRENCY
@@ -372,6 +392,7 @@ export async function addDebtPayment(input: {
     const { data: acc, error: accErr } = await (supabase.from('accounts') as any)
       .select('id, name, currency, current_balance')
       .eq('id', input.accountId)
+      .eq('user_id', user.id)
       .single()
 
     if (accErr || !acc) {
@@ -513,6 +534,11 @@ export async function updateDebtPayment(input: {
   }
 
   const debt = payment.debt
+  // debt_payments tidak punya user_id: kepemilikan divalidasi lewat debt
+  // terjoin yang harus milik user sesi & sesuai debtId dari client.
+  if (!debt || debt.user_id !== user.id || debt.id !== input.debtId) {
+    return { error: 'Data cicilan tidak ditemukan' }
+  }
   let debtCurrency: string = DEFAULT_CURRENCY
   if (debt?.currency) {
     const normalizedDebtCurrency = normalizeCurrencyCodeStrict(debt.currency)
@@ -533,6 +559,7 @@ export async function updateDebtPayment(input: {
     const { data: targetAcc, error: targetAccErr } = await (supabase.from('accounts') as any)
       .select('id, name, currency, current_balance')
       .eq('id', input.accountId)
+      .eq('user_id', user.id)
       .single()
 
     if (targetAccErr || !targetAcc) {
@@ -582,6 +609,7 @@ export async function updateDebtPayment(input: {
           transaction_date: input.paymentDate,
         })
         .eq('id', linkedTxId)
+        .eq('user_id', user.id)
       if (txUpdErr) return { error: friendlyDbError(txUpdErr, txUpdErr.message) }
     } else {
       // Create new linked transaction
@@ -638,7 +666,7 @@ export async function updateDebtPayment(input: {
   } else if (!input.accountId && linkedTxId) {
     // User unlinked the account, delete the transaction
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase.from('transactions') as any).delete().eq('id', linkedTxId)
+    await (supabase.from('transactions') as any).delete().eq('id', linkedTxId).eq('user_id', user.id)
     linkedTxId = null
   }
 
@@ -667,6 +695,7 @@ export async function updateDebtPayment(input: {
   const { data: debtRecord } = await (supabase.from('debts') as any)
     .select('initial_amount')
     .eq('id', input.debtId)
+    .eq('user_id', user.id)
     .single()
 
   if (debtRecord && allPayments) {
@@ -685,6 +714,7 @@ export async function updateDebtPayment(input: {
         status: newStatus,
       })
       .eq('id', input.debtId)
+      .eq('user_id', user.id)
   }
 
   revalidatePath('/debts')
@@ -699,6 +729,8 @@ export async function updateDebtPayment(input: {
 
 export async function deleteDebtPayment(paymentId: string, debtId: string) {
   const supabase = await createServerSupabaseClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Unauthorized' }
 
   // 1. Check if linked transaction exists and if deleting it creates negative balance
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -706,6 +738,12 @@ export async function deleteDebtPayment(paymentId: string, debtId: string) {
     .select('*, debt:debts(*), transaction:transactions(*, account:accounts(*))')
     .eq('id', paymentId)
     .single()
+
+  // debt_payments tidak punya user_id: kepemilikan divalidasi lewat debt
+  // terjoin yang harus milik user sesi & sesuai debtId dari client.
+  if (!payment || !payment.debt || payment.debt.user_id !== user.id || payment.debt.id !== debtId) {
+    return { error: 'Data cicilan tidak ditemukan' }
+  }
 
   if (payment?.transaction) {
     const tx = payment.transaction
@@ -721,7 +759,7 @@ export async function deleteDebtPayment(paymentId: string, debtId: string) {
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase.from('transactions') as any).delete().eq('id', tx.id)
+    await (supabase.from('transactions') as any).delete().eq('id', tx.id).eq('user_id', user.id)
   }
 
   // 2. Delete the payment
@@ -741,6 +779,7 @@ export async function deleteDebtPayment(paymentId: string, debtId: string) {
   const { data: debtRecord } = await (supabase.from('debts') as any)
     .select('initial_amount')
     .eq('id', debtId)
+    .eq('user_id', user.id)
     .single()
 
   if (debtRecord) {
@@ -758,6 +797,7 @@ export async function deleteDebtPayment(paymentId: string, debtId: string) {
         status: newStatus,
       })
       .eq('id', debtId)
+      .eq('user_id', user.id)
   }
 
   revalidatePath('/debts')

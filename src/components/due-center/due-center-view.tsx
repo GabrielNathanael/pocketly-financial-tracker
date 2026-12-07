@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { EnrichedRecurringTransaction, EnrichedSavingsGoal, Account } from '@/types/database'
@@ -8,10 +8,10 @@ import { EnrichedDebtWithPayments } from '@/actions/debts'
 import { processRecurringPayment } from '@/actions/recurring'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
-import type { ForexRatesMap } from '@/lib/utils/currency'
-import { FxAsOfNote, MoneyWithConversion } from '@/components/ui/money-display'
+import { formatCurrency } from '@/lib/utils/currency'
+import { MoneyValue } from '@/components/ui/money-display'
+import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
-import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import {
   Select,
   SelectContent,
@@ -21,15 +21,24 @@ import {
 } from '@/components/ui/select'
 import {
   CheckCircle2,
-  AlertTriangle,
-  ArrowRight,
   Search,
-  Check,
-  Clock,
-  Plus,
+  CalendarDays,
 } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
-import { differenceInCalendarDays, parseISO } from 'date-fns'
+import {
+  addDays,
+  addMonths,
+  addWeeks,
+  addYears,
+  differenceInCalendarDays,
+  eachMonthOfInterval,
+  format,
+  getDaysInMonth,
+  parseISO,
+  startOfDay,
+  startOfMonth,
+} from 'date-fns'
+import { id as idLocale, enUS } from 'date-fns/locale'
 import { toast } from 'sonner'
 
 interface DueCenterViewProps {
@@ -37,9 +46,6 @@ interface DueCenterViewProps {
   debts: EnrichedDebtWithPayments[]
   goals: EnrichedSavingsGoal[]
   accounts: Account[]
-  exchangeRate?: number
-  rates?: ForexRatesMap | null
-  ratesAsOf?: string | null
 }
 
 interface DueItem {
@@ -65,23 +71,17 @@ export function DueCenterView({
   debts,
   goals,
   accounts,
-  exchangeRate,
-  rates: ratesProp,
-  ratesAsOf,
 }: DueCenterViewProps) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const router = useRouter()
-  const displayCurrency = usePreferredCurrency()
-  const rates = React.useMemo<ForexRatesMap | undefined>(() => {
-    if (ratesProp) return ratesProp
-    if (exchangeRate && exchangeRate > 0) return { USD: 1, IDR: exchangeRate }
-    return undefined
-  }, [ratesProp, exchangeRate])
+  const isPrivate = usePrivacyMode()
+  const dateFnsLocale = language === 'id' ? idLocale : enUS
   const [filterSource, setFilterSource] = useState<'all' | 'recurring' | 'debt' | 'goal'>('all')
   const [filterUrgency, setFilterUrgency] = useState<'all' | 'overdue' | 'today' | 'soon' | 'later'>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [paymentDebtId, setPaymentDebtId] = useState<string | null>(null)
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null)
 
   const paymentDebt = paymentDebtId ? debts.find((d) => d.id === paymentDebtId) ?? null : null
 
@@ -188,6 +188,311 @@ export function DueCenterView({
     return true
   })
 
+  // Recurring occurrences over the next 30 days (from today), grouped by date.
+  // Future occurrences are stepped with the same frequency rules the processor
+  // uses; totals stay per currency and are never summed across currencies.
+  const recurringTimeline = React.useMemo(() => {
+    const stepDate = (date: Date, frequency: string, interval: number): Date => {
+      if (frequency === 'daily') return addDays(date, interval)
+      if (frequency === 'weekly') return addWeeks(date, interval)
+      if (frequency === 'yearly') return addYears(date, interval)
+      return addMonths(date, interval)
+    }
+
+    const todayStart = startOfDay(new Date())
+    const horizon = addDays(todayStart, 30)
+
+    type Occurrence = {
+      dateKey: string
+      name: string
+      amount: number
+      currency: string
+      type: string
+      icon: string
+      recurringId: string
+    }
+    const occurrences: Occurrence[] = []
+
+    recurringTransactions.forEach((rec) => {
+      if (!rec.is_active) return
+      let current = parseISO(rec.next_due_date)
+      if (Number.isNaN(current.getTime())) return
+      const endLimit = rec.end_date ? parseISO(rec.end_date) : null
+      const interval = rec.interval_count || 1
+      let guard = 0
+      while (current < todayStart && guard++ < 400) {
+        current = stepDate(current, rec.frequency, interval)
+      }
+      while (current <= horizon && guard++ < 400) {
+        if (!endLimit || current <= endLimit) {
+          occurrences.push({
+            dateKey: format(current, 'yyyy-MM-dd'),
+            name: rec.name,
+            amount: Number(rec.amount) || 0,
+            currency: rec.currency || rec.account?.currency || 'IDR',
+            type: rec.type,
+            icon: rec.category?.icon || 'Repeat',
+            recurringId: rec.id,
+          })
+        }
+        current = stepDate(current, rec.frequency, interval)
+      }
+    })
+
+    occurrences.sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+
+    const byDate = new Map<
+      string,
+      {
+        items: Occurrence[]
+        expenseByCur: Map<string, number>
+        incomeByCur: Map<string, number>
+      }
+    >()
+    occurrences.forEach((occ) => {
+      const group =
+        byDate.get(occ.dateKey) ||
+        { items: [] as Occurrence[], expenseByCur: new Map(), incomeByCur: new Map() }
+      group.items.push(occ)
+      const totals = occ.type === 'income' ? group.incomeByCur : group.expenseByCur
+      totals.set(occ.currency, (totals.get(occ.currency) || 0) + occ.amount)
+      byDate.set(occ.dateKey, group)
+    })
+
+    return Array.from(byDate.entries()).map(([dateKey, group]) => ({
+      dateKey,
+      items: group.items,
+      expenseByCur: group.expenseByCur,
+      incomeByCur: group.incomeByCur,
+    }))
+  }, [recurringTransactions])
+
+  const earliestOverdueDate = filteredItems.reduce<Date | null>((min, item) => {
+    if (item.daysDiff >= 0) return min
+    const d = parseISO(item.dueDate)
+    return !min || d < min ? d : min
+  }, null)
+  const timelineMonths = eachMonthOfInterval({
+    start: startOfMonth(earliestOverdueDate ?? new Date()),
+    end: addDays(startOfDay(new Date()), 30),
+  })
+  const weekdayLabels = Array.from({ length: 7 }, (_, i) =>
+    format(addDays(new Date(2023, 0, 1), i), 'EEE', { locale: dateFnsLocale }),
+  )
+  const todayKey = format(new Date(), 'yyyy-MM-dd')
+
+  // Unified 30-day calendar entries: recurring occurrences plus debt due
+  // dates and goal deadlines inside the horizon, honoring the source filter.
+  // Goal amounts are savings milestones (not cash out), so they tint the day
+  // but stay out of the cash totals; displayed amounts stay native.
+  const calendarDays = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    const todayStart = startOfDay(new Date())
+    const todayKeyLocal = format(todayStart, 'yyyy-MM-dd')
+    const horizon = addDays(todayStart, 30)
+
+    type CalItem = {
+      kind: 'recurring' | 'debt' | 'goal'
+      id: string
+      name: string
+      amount: number
+      currency: string
+      type: 'expense' | 'income' | 'goal'
+      icon: string
+      href: string
+      debtId?: string
+    }
+    type CalDay = {
+      dateKey: string
+      items: CalItem[]
+      expenseByCur: Map<string, number>
+      incomeByCur: Map<string, number>
+    }
+
+    const byDate = new Map<string, CalDay>()
+    const addItem = (dateKey: string, item: CalItem) => {
+      const day =
+        byDate.get(dateKey) ||
+        ({
+          dateKey,
+          items: [] as CalItem[],
+          expenseByCur: new Map<string, number>(),
+          incomeByCur: new Map<string, number>(),
+        } satisfies CalDay)
+      day.items.push(item)
+      // Cash totals only count from today forward (the 30-day header totals);
+      // overdue items still tint their own day cells and appear in popovers.
+      if (dateKey >= todayKeyLocal) {
+        if (item.type === 'expense') {
+          day.expenseByCur.set(
+            item.currency,
+            (day.expenseByCur.get(item.currency) || 0) + item.amount,
+          )
+        } else if (item.type === 'income') {
+          day.incomeByCur.set(
+            item.currency,
+            (day.incomeByCur.get(item.currency) || 0) + item.amount,
+          )
+        }
+      }
+      byDate.set(dateKey, day)
+    }
+
+    const matchesSearch = (name: string) =>
+      !query || name.toLowerCase().includes(query)
+    const matchesUrgency = (date: Date) => {
+      if (filterUrgency === 'all') return true
+      const diff = differenceInCalendarDays(date, todayStart)
+      if (filterUrgency === 'overdue') return diff < 0
+      if (filterUrgency === 'today') return diff === 0
+      if (filterUrgency === 'soon') return diff > 0 && diff <= 7
+      return diff > 7
+    }
+
+    if (filterSource === 'all' || filterSource === 'recurring') {
+      recurringTimeline.forEach((day) => {
+        day.items.forEach((occ) => {
+          if (!matchesSearch(occ.name)) return
+          if (!matchesUrgency(parseISO(day.dateKey))) return
+          addItem(day.dateKey, {
+            kind: 'recurring',
+            id: occ.recurringId,
+            name: occ.name,
+            amount: occ.amount,
+            currency: occ.currency,
+            type: occ.type === 'income' ? 'income' : 'expense',
+            icon: occ.icon,
+            href: `/recurring/${occ.recurringId}`,
+          })
+        })
+      })
+    }
+
+    // Overdue recurring occurrences stay on their actual past dates so the
+    // calendar strip can navigate back to them (they are not in the 30-day
+    // cash totals above — addItem only totals from today forward).
+    if (filterSource === 'all' || filterSource === 'recurring') {
+      recurringTransactions.forEach((rec) => {
+        if (!rec.is_active) return
+        const due = parseISO(rec.next_due_date)
+        if (Number.isNaN(due.getTime()) || due >= todayStart) return
+        if (!matchesSearch(rec.name)) return
+        if (!matchesUrgency(due)) return
+        addItem(format(due, 'yyyy-MM-dd'), {
+          kind: 'recurring',
+          id: rec.id,
+          name: rec.name,
+          amount: Number(rec.amount) || 0,
+          currency: rec.currency || rec.account?.currency || 'IDR',
+          type: rec.type === 'income' ? 'income' : 'expense',
+          icon: rec.category?.icon || 'Repeat',
+          href: `/recurring/${rec.id}`,
+        })
+      })
+    }
+
+    if (filterSource === 'all' || filterSource === 'debt') {
+      debts.forEach((debt) => {
+        if (debt.status !== 'active' || !debt.due_date) return
+        const due = parseISO(debt.due_date)
+        if (Number.isNaN(due.getTime()) || due > horizon) return
+        if (!matchesSearch(debt.counterparty_name)) return
+        if (!matchesUrgency(due)) return
+        addItem(format(due, 'yyyy-MM-dd'), {
+          kind: 'debt',
+          id: debt.id,
+          name: `${debt.type === 'debt' ? t.dueCenter.payDebt : t.dueCenter.collectLoan}: ${debt.counterparty_name}`,
+          amount: Number(debt.remaining_amount) || 0,
+          currency: debt.currency,
+          type: debt.type === 'debt' ? 'expense' : 'income',
+          icon: 'Scale',
+          href: `/debts/${debt.id}`,
+          debtId: debt.id,
+        })
+      })
+    }
+
+    if (filterSource === 'all' || filterSource === 'goal') {
+      goals.forEach((goal) => {
+        if (goal.status !== 'in_progress' || !goal.target_date) return
+        const due = parseISO(goal.target_date)
+        if (Number.isNaN(due.getTime()) || due > horizon) return
+        if (!matchesSearch(goal.name)) return
+        if (!matchesUrgency(due)) return
+        addItem(format(due, 'yyyy-MM-dd'), {
+          kind: 'goal',
+          id: goal.id,
+          name: goal.name,
+          amount: Math.max(0, Number(goal.target_amount) - Number(goal.current_amount)),
+          currency: goal.currency,
+          type: 'goal',
+          icon: goal.icon || 'Target',
+          href: `/goals/${goal.id}`,
+        })
+      })
+    }
+
+    const days = Array.from(byDate.values()).sort((a, b) =>
+      a.dateKey.localeCompare(b.dateKey),
+    )
+    const expenseTotals = new Map<string, number>()
+    const incomeTotals = new Map<string, number>()
+    days.forEach((day) => {
+      day.expenseByCur.forEach((total, cur) => {
+        expenseTotals.set(cur, (expenseTotals.get(cur) || 0) + total)
+      })
+      day.incomeByCur.forEach((total, cur) => {
+        incomeTotals.set(cur, (incomeTotals.get(cur) || 0) + total)
+      })
+    })
+
+    return { days, byDate, expenseTotals, incomeTotals }
+  }, [
+    recurringTimeline,
+    debts,
+    goals,
+    filterSource,
+    t.dueCenter.payDebt,
+    t.dueCenter.collectLoan,
+    searchQuery,
+    filterUrgency,
+    recurringTransactions,
+  ])
+
+  const effectiveSelectedDate = selectedCalendarDate ?? todayKey
+  const selectedDay = calendarDays.byDate.get(effectiveSelectedDate)
+
+  // Month strip: one calendar month visible at a time, swipe/scroll sideways.
+  // Desktop wheels translate to horizontal scroll while the strip can move
+  // that way (page scroll takes over at either end); mouse drag works too.
+  const stripRef = useRef<HTMLDivElement>(null)
+  const isStripSingleMonth = timelineMonths.length <= 1
+
+  useEffect(() => {
+    if (isStripSingleMonth) return
+    const el = stripRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      const maxScroll = el.scrollWidth - el.clientWidth
+      if (maxScroll <= 0) return
+      const primary =
+        Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+      if (!primary) return
+      const unit =
+        e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1
+      const amount = primary * unit
+      if (
+        (amount > 0 && el.scrollLeft < maxScroll) ||
+        (amount < 0 && el.scrollLeft > 0)
+      ) {
+        e.preventDefault()
+        el.scrollLeft += amount
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [isStripSingleMonth])
+
   // Direct Pay Recurring handler
   const handleQuickPayRecurring = async (recurringId: string) => {
     setProcessingId(recurringId)
@@ -207,6 +512,32 @@ export function DueCenterView({
       setProcessingId(null)
     }
   }
+
+  // Per-currency totals as pills: native amounts only, never summed across
+  // currencies. Expense = destructive tint, income = success tint.
+  const totalChips = (
+    expenseByCur: Map<string, number>,
+    incomeByCur: Map<string, number>,
+  ) => (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {Array.from(expenseByCur.entries()).map(([cur, total]) => (
+        <span
+          key={`exp-${cur}`}
+          className="inline-flex items-center rounded-md border border-destructive/20 bg-destructive-muted px-1.5 py-0.5 font-mono text-[10px] font-bold tnum text-destructive"
+        >
+          -{maskCurrency(formatCurrency(total, cur), isPrivate)}
+        </span>
+      ))}
+      {Array.from(incomeByCur.entries()).map(([cur, total]) => (
+        <span
+          key={`inc-${cur}`}
+          className="inline-flex items-center rounded-md border border-success/20 bg-success-muted px-1.5 py-0.5 font-mono text-[10px] font-bold tnum text-success"
+        >
+          +{maskCurrency(formatCurrency(total, cur), isPrivate)}
+        </span>
+      ))}
+    </span>
+  )
 
   return (
     <div className="flex flex-col gap-6">
@@ -297,12 +628,187 @@ export function DueCenterView({
         </div>
       </div>
 
-      {ratesAsOf && filteredItems.some((item) => item.currency !== displayCurrency) && (
-        <FxAsOfNote asOf={ratesAsOf} />
+      {/* Next 30 Days Calendar — the page's main surface. One month is
+          visible at a time (swipe/scroll sideways); the selected day's
+          items and actions flow in the panel beneath the grid. */}
+      {calendarDays.days.length > 0 && (
+        <section className="p-5 glass rounded-xl flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center text-foreground shrink-0">
+                <CalendarDays className="w-3.5 h-3.5" />
+              </div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                {t.dueCenter.next30DaysTitle}
+              </h2>
+            </div>
+            {(calendarDays.expenseTotals.size > 0 ||
+              calendarDays.incomeTotals.size > 0) &&
+              totalChips(calendarDays.expenseTotals, calendarDays.incomeTotals)}
+          </div>
+
+          {calendarDays.days.length > 0 && (
+            <>
+          <div
+            ref={stripRef}
+            className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory touch-pan-x touch-pan-y"
+          >
+            {timelineMonths.map((monthStart) => {
+              const monthKey = format(monthStart, 'yyyy-MM')
+              const padding = startOfMonth(monthStart).getDay()
+              const dayCount = getDaysInMonth(monthStart)
+              return (
+                <div key={monthKey} className="w-full shrink-0 snap-start">
+                  <div className="mx-auto w-full max-w-[640px] px-1">
+                    <h3 className="text-xs font-bold text-foreground">
+                      {format(monthStart, 'MMMM yyyy', { locale: dateFnsLocale })}
+                    </h3>
+                    <div className="grid grid-cols-7 gap-1 mt-2 text-center text-[9px] font-bold uppercase text-foreground-secondary">
+                      {weekdayLabels.map((label, i) => (
+                        <span key={i}>{label}</span>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-7 gap-1 mt-1">
+                      {Array.from({ length: padding }).map((_, i) => (
+                        <div key={`pad-${i}`} className="h-9 sm:h-10" />
+                      ))}
+                      {Array.from({ length: dayCount }, (_, i) => {
+                        const day = i + 1
+                        const dateKey = `${monthKey}-${String(day).padStart(2, '0')}`
+                        const entry = calendarDays.byDate.get(dateKey)
+                        const isSelected = dateKey === effectiveSelectedDate
+                        return (
+                          <button
+                            key={dateKey}
+                            type="button"
+                            onClick={() => setSelectedCalendarDate(dateKey)}
+                            title={format(parseISO(dateKey), 'd MMM yyyy', {
+                              locale: dateFnsLocale,
+                            })}
+                            className={cn(
+                              'h-9 sm:h-10 rounded-md p-1 flex items-start justify-start text-[10px] font-bold tnum leading-none transition-colors',
+                              entry
+                                ? 'cursor-pointer text-foreground'
+                                : 'bg-muted/40 text-foreground-secondary cursor-pointer',
+                              dateKey === todayKey &&
+                                !isSelected &&
+                                'ring-1 ring-inset ring-foreground/40',
+                              isSelected && 'ring-2 ring-inset ring-foreground/60',
+                            )}
+                            style={
+                              entry
+                                ? {
+                                    // Not a heatmap: one flat tint marks days
+                                    // that have any filtered schedule.
+                                    backgroundColor:
+                                      'color-mix(in srgb, var(--token-chart-2) 38%, transparent)',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {day}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="border-t border-border pt-3 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground">
+                {format(parseISO(effectiveSelectedDate), 'EEEE, d MMMM', {
+                  locale: dateFnsLocale,
+                })}
+              </span>
+              {selectedDay &&
+                totalChips(selectedDay.expenseByCur, selectedDay.incomeByCur)}
+            </div>
+            {selectedDay ? (
+              selectedDay.items.map((item, idx) =>
+                item.kind === 'debt' ? (
+                  <div
+                    key={`${item.kind}-${item.id}-${idx}`}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <DynamicIcon name={item.icon} className="w-3.5 h-3.5 shrink-0" />
+                      <Link href={item.href} className="truncate hover:text-primary">
+                        {item.name}
+                      </Link>
+                    </span>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      <MoneyValue
+                        amount={item.amount}
+                        currency={item.currency}
+                        className="font-mono font-bold tnum"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => item.debtId && setPaymentDebtId(item.debtId)}
+                        className="px-2 py-1 rounded-md glass text-[10px] font-bold cursor-pointer hover:glass-strong"
+                      >
+                        {t.dueCenter.payInstallment}
+                      </button>
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    key={`${item.kind}-${item.id}-${idx}`}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
+                    <Link
+                      href={item.href}
+                      className="flex items-center gap-2 min-w-0 hover:text-primary"
+                    >
+                      <DynamicIcon name={item.icon} className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{item.name}</span>
+                    </Link>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      <MoneyValue
+                        amount={item.amount}
+                        currency={item.currency}
+                        className={cn(
+                          'font-mono font-bold tnum',
+                          item.type === 'income'
+                            ? 'text-success'
+                            : item.kind === 'goal'
+                              ? 'text-foreground-secondary'
+                              : 'text-foreground',
+                        )}
+                      />
+                      {item.kind === 'recurring' && (
+                        <button
+                          type="button"
+                          disabled={processingId === item.id}
+                          onClick={() => handleQuickPayRecurring(item.id)}
+                          className="px-2 py-1 rounded-md glass text-[10px] font-bold cursor-pointer hover:glass-strong disabled:opacity-50"
+                        >
+                          {processingId === item.id
+                            ? t.dueCenter.processing
+                            : t.dueCenter.payBill}
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                ),
+              )
+            ) : (
+              <p className="text-[11px] text-foreground-secondary py-1">
+                {t.dueCenter.noScheduleThisDay}
+              </p>
+            )}
+          </div>
+            </>
+          )}
+
+        </section>
       )}
 
-      {/* Main Schedule List */}
-      {filteredItems.length === 0 ? (
+      {calendarDays.days.length === 0 && (
         <div className="p-10 rounded-2xl glass-soft text-center flex flex-col items-center justify-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-success-muted text-success border border-success/20 flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />
@@ -315,136 +821,6 @@ export function DueCenterView({
               {t.dueCenter.noMatches}
             </p>
           </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
-          {filteredItems.map((item) => {
-            const isOverdue = item.daysDiff < 0
-            const isToday = item.daysDiff === 0
-            const isUrgent = item.daysDiff <= 7
-
-            return (
-              <div
-                key={item.id}
-                className={cn(
-                  'p-4 rounded-2xl glass transition-all flex flex-col justify-between gap-3',
-                  isOverdue
-                    ? 'ring-1 ring-destructive/30'
-                    : isToday
-                    ? 'ring-1 ring-warning/30'
-                    : ''
-                )}
-              >
-                {/* Header row */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={cn(
-                        'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs',
-                        item.color ? 'on-color-surface' : 'glass-soft text-foreground-secondary'
-                      )}
-                      style={item.color ? { backgroundColor: item.color } : undefined}
-                    >
-                      <DynamicIcon name={item.icon} className="w-5 h-5" />
-                    </div>
-
-                    <div className="flex flex-col min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-foreground truncate">
-                          {item.title}
-                        </span>
-                      </div>
-                      <span className="text-[11px] text-foreground-secondary truncate mt-0.5">
-                        {item.subtitle}
-                        {item.accountName && ` • ${item.accountName}`}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Status Badge */}
-                  <span
-                    className={cn(
-                      'px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0 flex items-center gap-1',
-                      isOverdue
-                        ? 'bg-destructive text-destructive-foreground'
-                        : isToday
-                        ? 'bg-warning text-warning-foreground'
-                        : isUrgent
-                        ? 'bg-info-muted text-info border border-info/20'
-                        : 'glass-soft text-foreground-secondary'
-                    )}
-                  >
-                    {isOverdue && <AlertTriangle className="w-3 h-3" />}
-                    {isToday && <Clock className="w-3 h-3" />}
-                    <span>
-                      {isOverdue
-                        ? t.dueCenter.overdueAlert.replace('{days}', String(Math.abs(item.daysDiff)))
-                        : isToday
-                        ? t.dueCenter.todayAlert
-                        : t.dueCenter.daysLeft.replace('{days}', String(item.daysDiff))}
-                    </span>
-                  </span>
-                </div>
-
-                {/* Amount & Action Row */}
-                <div className="pt-3 border-t border-border flex flex-col gap-3">
-                  <div>
-                    <span className="text-[9px] uppercase font-bold text-foreground-secondary block leading-none">
-                      {t.dueCenter.amountDue}
-                    </span>
-                    <MoneyWithConversion
-                      amount={item.amount}
-                      currency={item.currency}
-                      displayCurrency={displayCurrency}
-                      rates={rates}
-                      className="mt-0.5"
-                      amountClassName="font-black text-sm sm:text-base text-foreground"
-                      approxClassName="text-[10px]"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 w-full">
-                    <Link
-                      href={item.link}
-                      className="px-3.5 py-2 rounded-xl glass-soft text-foreground text-xs font-bold active:scale-95 transition-all cursor-pointer inline-flex flex-1 items-center justify-center gap-1 min-w-0"
-                    >
-                      <span className="truncate">{item.ctaText}</span>
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                    </Link>
-
-                    {item.source === 'debt' && (
-                      <button
-                        type="button"
-                        onClick={() => setPaymentDebtId(item.rawId)}
-                        className="px-3.5 py-2 rounded-xl gloss-strong hover:opacity-90 text-xs font-bold active:scale-95 transition-all cursor-pointer inline-flex flex-1 items-center justify-center gap-1.5 min-w-0"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{t.dueCenter.payInstallment}</span>
-                      </button>
-                    )}
-
-                    {item.source === 'recurring' && (
-                      <button
-                        type="button"
-                        disabled={processingId === item.rawId}
-                        onClick={() => handleQuickPayRecurring(item.rawId)}
-                        className="px-3.5 py-2 rounded-xl gloss-strong hover:opacity-90 text-xs font-bold active:scale-95 transition-all cursor-pointer inline-flex flex-1 items-center justify-center gap-1.5 min-w-0"
-                      >
-                        {processingId === item.rawId ? (
-                          <span className="truncate">{t.dueCenter.processing}</span>
-                        ) : (
-                          <>
-                            <Check className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">{t.dueCenter.payBill}</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )
-          })}
         </div>
       )}
 

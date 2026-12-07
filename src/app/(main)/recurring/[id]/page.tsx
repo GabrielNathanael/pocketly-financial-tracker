@@ -1,6 +1,8 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
-import { getRecurringTransactions } from '@/actions/recurring'
+import { getRecurringTransactions, getRecurringPaymentHistory } from '@/actions/recurring'
+import { normalizeCurrencyCode } from '@/lib/constants/currencies'
+import type { EnrichedTransaction } from '@/types/database'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { getLatestForexRatesWithMeta } from '@/actions/exchange-rate'
@@ -28,9 +30,28 @@ export default async function RecurringDetailPage({
   const recurring = recurrings.find((item) => item.id === id)
   if (!recurring) notFound()
 
+  // Latest actual amount in the template's currency, for the nominal-drift flag.
+  const history = (await getRecurringPaymentHistory(
+    recurring.name,
+    recurring.category_id || undefined,
+    recurring.account_id,
+  )) as EnrichedTransaction[]
+  const recurringCurrency = normalizeCurrencyCode(
+    recurring.currency || recurring.account?.currency,
+  )
+  const latestWithCurrency = history.find(
+    (tx) =>
+      normalizeCurrencyCode(tx.currency || tx.account?.currency) ===
+      recurringCurrency,
+  )
+  const latestActualAmount = latestWithCurrency
+    ? Number(latestWithCurrency.amount) || 0
+    : null
+
   return (
     <RecurringDetailView
       recurring={recurring}
+      latestActualAmount={latestActualAmount}
       accounts={accounts}
       categories={categories}
       rates={ratesMeta.rates}

@@ -25,35 +25,59 @@ export default function DueCenterLoading() {
         </div>
       </div>
 
-      {/* Due Items Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
-        {[1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className="p-4 rounded-2xl glass flex flex-col justify-between gap-3"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <Skeleton className="w-10 h-10 rounded-xl shrink-0" />
-                <div className="flex flex-col gap-1.5 min-w-0">
-                  <Skeleton className="h-4 w-32 rounded-md" />
-                  <Skeleton className="h-3 w-24 rounded-md" />
-                </div>
+      {/* Calendar card: one month per view, selected-day panel below the grid */}
+      <div className="p-5 glass rounded-xl flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Skeleton className="w-6 h-6 rounded-md shrink-0" />
+            <Skeleton className="h-3 w-36 rounded-md" />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Skeleton className="h-[22px] w-24 rounded-md" />
+            <Skeleton className="h-[22px] w-20 rounded-md" />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto pb-2">
+          <div className="w-full shrink-0">
+            <div className="mx-auto w-full max-w-[640px] px-1">
+              <Skeleton className="h-3 w-24 rounded-md" />
+              <div className="grid grid-cols-7 gap-1 mt-2">
+                {Array.from({ length: 7 }).map((_, i) => (
+                  <Skeleton key={i} className="h-2 rounded" />
+                ))}
               </div>
-              <Skeleton className="h-6 w-20 rounded-lg shrink-0" />
-            </div>
-            <div className="pt-3 border-t border-border flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <Skeleton className="h-2.5 w-16 rounded-md" />
-                <Skeleton className="h-5 w-28 rounded-md" />
-              </div>
-              <div className="flex items-center gap-2 w-full">
-                <Skeleton className="h-9 flex-1 rounded-xl" />
-                <Skeleton className="h-9 flex-1 rounded-xl" />
+              <div className="grid grid-cols-7 gap-1 mt-1">
+                {Array.from({ length: 35 }).map((_, i) => (
+                  <Skeleton key={i} className="h-9 sm:h-10 rounded-md" />
+                ))}
               </div>
             </div>
           </div>
-        ))}
+        </div>
+
+        {/* Selected day panel */}
+        <div className="border-t border-border pt-3 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Skeleton className="h-3.5 w-40 rounded-md" />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Skeleton className="h-[22px] w-20 rounded-md" />
+              <Skeleton className="h-[22px] w-16 rounded-md" />
+            </div>
+          </div>
+          {[1, 2].map((i) => (
+            <div key={i} className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Skeleton className="w-3.5 h-3.5 rounded shrink-0" />
+                <Skeleton className="h-3 w-32 rounded-md" />
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Skeleton className="h-3 w-20 rounded-md" />
+                <Skeleton className="h-6 w-16 rounded-md" />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   )

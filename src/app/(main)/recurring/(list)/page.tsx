@@ -1,5 +1,6 @@
 import React from 'react'
 import { getRecurringTransactions } from '@/actions/recurring'
+import { getTransactions } from '@/actions/transactions'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { getLatestForexRatesWithMeta } from '@/actions/exchange-rate'
@@ -8,16 +9,20 @@ import { RecurringManager } from '@/components/recurring/recurring-manager'
 export const dynamic = 'force-dynamic'
 
 export default async function RecurringPage() {
-  const [recurringTransactions, accounts, categories, ratesMeta] = await Promise.all([
-    getRecurringTransactions(),
-    getAccounts(),
-    getCategories(),
-    getLatestForexRatesWithMeta(),
-  ])
+  const [recurringTransactions, accounts, categories, ratesMeta, transactions] =
+    await Promise.all([
+      getRecurringTransactions(),
+      getAccounts(),
+      getCategories(),
+      getLatestForexRatesWithMeta(),
+      // Recent transactions feed the recurring-detection suggestions.
+      getTransactions({ limit: 500 }),
+    ])
 
   return (
     <RecurringManager
       recurringTransactions={recurringTransactions}
+      transactions={transactions}
       accounts={accounts}
       categories={categories}
       rates={ratesMeta.rates}

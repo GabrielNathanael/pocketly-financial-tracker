@@ -93,7 +93,7 @@ pocketly/
 │  ├─ types/                     # DB and domain types
 │  └─ proxy.ts                   # Request proxy -> session/auth middleware helper
 ├─ supabase/
-│  ├─ migrations/                # Ordered SQL migrations (001..030)
+│  ├─ migrations/                # Ordered SQL migrations (001..035)
 │  └─ functions/                 # Edge Functions (e.g. fetch-exchange-rate)
 ├─ architecture.md               # Architecture overview
 ├─ agents.md                     # Repository/agent contributor guidance
@@ -143,7 +143,7 @@ CRON_SECRET=your-cron-secret
 ### 3. Apply database migrations
 Run the SQL files in `supabase/migrations/` **in numeric order** against your Supabase/Postgres database.
 
-Current migration range: **`001_initial_schema.sql` through `030_tag_rules.sql`**.
+Current migration range: **`001_initial_schema.sql` through `035_security_uuid_hardening.sql`**.
 
 Key milestones include:
 - `001`–`005`: core schema, multi-currency/budget updates, audit triggers/fixes

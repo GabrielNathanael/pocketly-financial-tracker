@@ -797,7 +797,7 @@ export interface Database {
         };
         Insert: {
           id?: string;
-          user_id?: string;
+          user_id: string;
           name: string;
           account_id: string;
           category_id: string;
@@ -1048,9 +1048,111 @@ export interface Database {
           updated_at?: string;
         };
       };
+      currencies: {
+        Relationships: [];
+        Row: {
+          code: string;
+          name: string;
+          symbol: string;
+          minor_unit: number;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          code: string;
+          name: string;
+          symbol: string;
+          minor_unit?: number;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          code?: string;
+          name?: string;
+          symbol?: string;
+          minor_unit?: number;
+          is_active?: boolean;
+          created_at?: string;
+        };
+      };
+      account_balance_events: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          account_id: string;
+          source_type:
+            | "stock_trade"
+            | "crypto_trade"
+            | "transfer"
+            | "transaction"
+            | "adjustment";
+          source_id: string | null;
+          direction: "credit" | "debit";
+          amount: number;
+          balance_before: number;
+          balance_after: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          account_id: string;
+          source_type:
+            | "stock_trade"
+            | "crypto_trade"
+            | "transfer"
+            | "transaction"
+            | "adjustment";
+          source_id?: string | null;
+          direction: "credit" | "debit";
+          amount: number;
+          balance_before: number;
+          balance_after: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          account_id?: string;
+          source_type?:
+            | "stock_trade"
+            | "crypto_trade"
+            | "transfer"
+            | "transaction"
+            | "adjustment";
+          source_id?: string | null;
+          direction?: "credit" | "debit";
+          amount?: number;
+          balance_before?: number;
+          balance_after?: number;
+          created_at?: string;
+        };
+      };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      cleanup_old_audit_logs: {
+        Args: { retention_months?: number };
+        Returns: number;
+      };
+      recompute_account_balance: {
+        Args: { p_account_id: string };
+        Returns: number;
+      };
+      normalize_currency_code: {
+        Args: { code: string };
+        Returns: string;
+      };
+      round_money: {
+        Args: { amount: number; currency_code: string };
+        Returns: number;
+      };
+      get_user_timezone: {
+        Args: { uid: string };
+        Returns: string;
+      };
+    };
   };
 }
 
@@ -1110,6 +1212,8 @@ export type TagRule = Tables<"tag_rules">;
 export type NetWorthSnapshot = Tables<"net_worth_snapshots">;
 export type AssetPrice = Tables<"asset_prices">;
 export type UserSettings = Tables<"user_settings">;
+export type Currency = Tables<"currencies">;
+export type AccountBalanceEvent = Tables<"account_balance_events">;
 
 // Joined / enriched view types
 export interface EnrichedTransaction extends Transaction {

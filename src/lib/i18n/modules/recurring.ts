@@ -29,6 +29,18 @@ export const recurring = {
       emptyTitle: "Belum Ada Transaksi Rutin",
       emptyDesc:
         "Atur transaksi rutin seperti Gaji Pokok, Netflix, Wi-Fi, Listrik, atau Kost agar terpantau otomatis.",
+      emptySearchTitle: "Tidak ada hasil pencarian",
+      emptySearchDesc:
+        "Tidak ada jadwal yang cocok dengan pencarian. Coba kata kunci lain atau ubah tab filter.",
+      emptyExpenseTitle: "Belum ada jadwal pengeluaran",
+      emptyExpenseDesc:
+        "Langganan dan tagihan rutin bertipe pengeluaran akan muncul di sini.",
+      emptyIncomeTitle: "Belum ada jadwal pemasukan",
+      emptyIncomeDesc:
+        "Gaji, bunga, atau pendapatan rutin lainnya akan muncul di sini.",
+      emptyPausedTitle: "Tidak ada jadwal yang dijeda",
+      emptyPausedDesc:
+        "Semua jadwal sedang aktif. Jadwal yang kamu jeda sementara akan muncul di sini.",
       modalAddTitle: "Tambah Transaksi Rutin",
       modalEditTitle: "Ubah Transaksi Rutin",
       nameLabel: "Nama Transaksi Rutin",
@@ -67,6 +79,9 @@ export const recurring = {
       modalDescription: "Rincian Jadwal Tagihan & Riwayat Pembayaran",
       paymentAccount: "Rekening Sumber",
       annualProjection: "Estimasi Pengeluaran / Thn",
+      latestActualLabel: "Aktual terakhir",
+      amountDiffFromTemplate: "dari template",
+      suggestionsTitle: "Terdeteksi dari histori transaksi",
       paymentHistory: "Riwayat Pembayaran",
       historyCount: "{count} transaksi",
       loadingHistory: "Memuat riwayat...",
@@ -109,6 +124,18 @@ export const recurring = {
       emptyTitle: "No Recurring Transactions Yet",
       emptyDesc:
         "Set up regular income like Salary or periodic expenses like Bills & Subscriptions for automated tracking.",
+      emptySearchTitle: "No search results",
+      emptySearchDesc:
+        "No schedules match your search. Try another keyword or change the filter tab.",
+      emptyExpenseTitle: "No expense schedules yet",
+      emptyExpenseDesc:
+        "Recurring expense-type subscriptions and bills will appear here.",
+      emptyIncomeTitle: "No income schedules yet",
+      emptyIncomeDesc:
+        "Salary, interest, or other recurring income will appear here.",
+      emptyPausedTitle: "No paused schedules",
+      emptyPausedDesc:
+        "Every schedule is currently active. Schedules you pause will appear here.",
       modalAddTitle: "New Recurring Transaction",
       modalEditTitle: "Edit Recurring Transaction",
       nameLabel: "Transaction / Subscription Name",
@@ -147,6 +174,9 @@ export const recurring = {
       modalDescription: "Recurring Schedule & Payment History",
       paymentAccount: "Payment Account",
       annualProjection: "Annual Projection",
+      latestActualLabel: "Latest actual",
+      amountDiffFromTemplate: "vs template",
+      suggestionsTitle: "Detected from transaction history",
       paymentHistory: "Payment History",
       historyCount: "{count} transactions",
       loadingHistory: "Loading history...",

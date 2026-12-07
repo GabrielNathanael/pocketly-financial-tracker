@@ -1,0 +1,390 @@
+"use client";
+
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Calculator,
+  Camera,
+  Check,
+  Delete,
+  Loader2,
+  Pin,
+  Star,
+} from "lucide-react";
+import { MoneyValue, MoneyWithConversion } from "@/components/ui/money-display";
+import type { ForexRatesMap } from "@/lib/utils/currency";
+import type { PinnedTemplate } from "@/lib/storage/pinned-templates";
+import type { TransactionType } from "@/types/database";
+import { useLanguage } from "@/lib/i18n/language-context";
+import { cn } from "@/lib/utils/cn";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+
+interface QuickAddPinnedTemplatesProps {
+  templates: PinnedTemplate[];
+  isNumpadOpen: boolean;
+  rates: ForexRatesMap | null;
+  onApplyTemplate: (tpl: PinnedTemplate) => void;
+}
+
+export function QuickAddPinnedTemplates({
+  templates,
+  isNumpadOpen,
+  rates,
+  onApplyTemplate,
+}: QuickAddPinnedTemplatesProps) {
+  return (
+    <>
+      {templates.length > 0 && !isNumpadOpen && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 no-scrollbar scroll-smooth">
+          <Star className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
+          {templates.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              onClick={() => onApplyTemplate(tpl)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold glass hover:glass-strong text-foreground shrink-0 cursor-pointer active:scale-95 transition-all"
+            >
+              <span className="whitespace-nowrap font-medium">{tpl.name}</span>
+              <MoneyWithConversion
+                amount={tpl.amount}
+                currency={tpl.currency}
+                rates={rates}
+                approxMode="inline"
+                amountClassName="font-mono font-bold text-[11px] tnum opacity-90"
+                approxClassName="text-[10px] opacity-80"
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+interface QuickAddTypeSwitcherProps {
+  type: TransactionType;
+  isNumpadOpen: boolean;
+  onTypeChange: (newType: TransactionType) => void;
+}
+
+export function QuickAddTypeSwitcher({
+  type,
+  isNumpadOpen,
+  onTypeChange,
+}: QuickAddTypeSwitcherProps) {
+  const { t } = useLanguage();
+
+  return (
+    <SegmentedSwitch
+      ariaLabel="Transaction type"
+      layout="grid"
+      paddingPx={2}
+      gapPx={0}
+      containerClassName={cn(
+        "glass rounded-lg w-full transition-[transform,opacity]",
+        isNumpadOpen && "scale-[0.97] opacity-90",
+      )}
+      buttonClassName={cn("rounded-md text-xs", isNumpadOpen ? "py-1" : "py-1.5")}
+      options={[
+        {
+          value: "expense",
+          label: (
+            <>
+              <ArrowDownRight className="w-3.5 h-3.5" />
+              <span>{t.quickAdd.expense}</span>
+            </>
+          ),
+          ariaLabel: t.quickAdd.expense,
+          title: t.quickAdd.expense,
+          indicatorStyle: { backgroundColor: "var(--token-destructive)" },
+          indicatorClassName: "rounded-md shadow-2xs",
+          activeClassName: "text-destructive-foreground",
+        },
+        {
+          value: "income",
+          label: (
+            <>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+              <span>{t.quickAdd.income}</span>
+            </>
+          ),
+          ariaLabel: t.quickAdd.income,
+          title: t.quickAdd.income,
+          indicatorStyle: { backgroundColor: "var(--token-success)" },
+          indicatorClassName: "rounded-md shadow-2xs",
+          activeClassName: "text-success-foreground",
+        },
+      ]}
+      value={type}
+      onChange={(value) => onTypeChange(value as TransactionType)}
+    />
+  );
+}
+
+interface QuickAddAmountCardProps {
+  isNumpadOpen: boolean;
+  isAmountShaking: boolean;
+  highlightScan: boolean;
+  amountStr: string;
+  numericAmount: number;
+  currentCurrency: string;
+  isPinned: boolean;
+  isScanning: boolean;
+  onToggleNumpad: () => void;
+  onTogglePinned: () => void;
+  onOpenScan: () => void;
+}
+
+export function QuickAddAmountCard({
+  isNumpadOpen,
+  isAmountShaking,
+  highlightScan,
+  amountStr,
+  numericAmount,
+  currentCurrency,
+  isPinned,
+  isScanning,
+  onToggleNumpad,
+  onTogglePinned,
+  onOpenScan,
+}: QuickAddAmountCardProps) {
+  const { t } = useLanguage();
+
+  return (
+    <div className="relative">
+      <div
+        className={cn(
+          "relative rounded-xl glass overflow-hidden transition-all group hover:glass-strong",
+          isAmountShaking
+            ? "!border-destructive/30 ring-2 ring-destructive/20 animate-[shake_0.3s_ease-in-out]"
+            : highlightScan
+              ? "!border-info/30 ring-2 ring-info/30"
+              : isNumpadOpen
+                ? "!border-border-strong ring-2 ring-ring/10"
+                : "",
+        )}
+      >
+        <div
+          onClick={onToggleNumpad}
+          className={cn(
+            "w-full flex flex-col text-left cursor-pointer transition-all",
+            isNumpadOpen ? "p-4 gap-1.5" : "p-3 gap-1",
+          )}
+        >
+          <div className="flex items-center justify-between pr-8">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.quickAdd.nominal}
+            </span>
+
+            <Calculator
+              className={cn(
+                "w-4 h-4 transition-colors",
+                isNumpadOpen
+                  ? "text-foreground"
+                  : "text-foreground-secondary group-hover:text-info",
+              )}
+            />
+          </div>
+
+          {isNumpadOpen && (
+            <div
+              className="overflow-x-auto whitespace-nowrap text-right text-xs font-mono font-semibold tracking-wide text-foreground-secondary no-scrollbar"
+              aria-label={`Input nominal: ${amountStr}`}
+            >
+              {amountStr}
+            </div>
+          )}
+
+          <div
+            className={cn(
+              "flex items-baseline gap-2",
+              isNumpadOpen ? "pt-1" : "pt-0.5",
+            )}
+          >
+            <span
+              className={cn(
+                "font-bold text-foreground",
+                isNumpadOpen ? "text-2xl" : "text-xl",
+              )}
+            >
+              {currentCurrency}
+            </span>
+            <span
+              className={cn(
+                "flex-1 min-w-0 font-mono font-bold tracking-tight truncate",
+                isNumpadOpen
+                  ? "text-4xl sm:text-5xl"
+                  : "text-2xl sm:text-3xl",
+                numericAmount > 0
+                  ? "text-foreground"
+                  : "text-foreground-secondary",
+              )}
+            >
+              <MoneyValue amount={numericAmount} currency={currentCurrency} className="text-inherit" />
+            </span>
+          </div>
+        </div>
+
+        {/* Pin Toggle Button */}
+        <div className="absolute right-2 top-2 z-10">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onTogglePinned();
+            }}
+            title={isPinned ? t.common.pinActive : t.common.pinInactive}
+            className={cn(
+              "p-1.5 rounded-lg transition-colors cursor-pointer",
+              isPinned
+                ? "bg-primary/10 text-primary"
+                : "text-foreground-secondary hover:text-foreground",
+            )}
+          >
+            <Pin className={cn("w-3.5 h-3.5", isPinned && "fill-current")} />
+          </button>
+        </div>
+      </div>
+      {/* Scan receipt — beside Calculator, OUTSIDE the overflow-hidden card
+        so the button isn't clipped at the card edge (like edit form).
+        Opens the full-screen camera view directly. */}
+      <div className="absolute right-18 top-2 z-20">
+        <button
+          type="button"
+          disabled={isScanning}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenScan();
+          }}
+          title={t.quickAdd.scanReceiptBtn}
+          aria-label={t.quickAdd.scanReceiptBtn}
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground disabled:opacity-60"
+        >
+          {isScanning ? (
+            <Loader2 className="h-4 w-4 animate-spin text-info" />
+          ) : (
+            <Camera className="h-4 w-4 text-info" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface QuickAddNumpadViewProps {
+  isNumpadOpen: boolean;
+  onKeypadPress: (val: string) => void;
+  onKeypadBackspace: () => void;
+  onClearAmount: () => void;
+  onConfirm: () => void;
+}
+
+export function QuickAddNumpadView({
+  isNumpadOpen,
+  onKeypadPress,
+  onKeypadBackspace,
+  onClearAmount,
+  onConfirm,
+}: QuickAddNumpadViewProps) {
+  const { t } = useLanguage();
+
+  return (
+    <div
+      className={cn(
+        "col-start-1 row-start-1 flex flex-col gap-2 transition-opacity duration-150",
+        isNumpadOpen ? "opacity-100" : "opacity-0 pointer-events-none",
+      )}
+      aria-hidden={!isNumpadOpen}
+    >
+      <div className="grid grid-cols-4 gap-2">
+        {["1", "2", "3"].map((n) => (
+          <button
+            key={n}
+            type="button"
+            tabIndex={isNumpadOpen ? 0 : -1}
+            onClick={() => onKeypadPress(n)}
+            className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-2xl sm:text-3xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+          >
+            {n}
+          </button>
+        ))}
+        <button
+          type="button"
+          tabIndex={isNumpadOpen ? 0 : -1}
+          onClick={onKeypadBackspace}
+          className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft flex items-center justify-center text-foreground-secondary hover:text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none"
+        >
+          <Delete className="w-6 h-6" />
+        </button>
+
+        {["4", "5", "6"].map((n) => (
+          <button
+            key={n}
+            type="button"
+            tabIndex={isNumpadOpen ? 0 : -1}
+            onClick={() => onKeypadPress(n)}
+            className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-2xl sm:text-3xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+          >
+            {n}
+          </button>
+        ))}
+        <button
+          type="button"
+          tabIndex={isNumpadOpen ? 0 : -1}
+          onClick={() => onKeypadPress("000")}
+          className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-base sm:text-lg text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+        >
+          .000
+        </button>
+
+        {["7", "8", "9"].map((n) => (
+          <button
+            key={n}
+            type="button"
+            tabIndex={isNumpadOpen ? 0 : -1}
+            onClick={() => onKeypadPress(n)}
+            className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-2xl sm:text-3xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+          >
+            {n}
+          </button>
+        ))}
+        <button
+          type="button"
+          tabIndex={isNumpadOpen ? 0 : -1}
+          onClick={onClearAmount}
+          className="h-full min-h-16 sm:min-h-19 rounded-xl bg-destructive-muted text-destructive font-mono font-bold text-lg sm:text-xl hover:opacity-90 border border-destructive/20 active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+        >
+          C
+        </button>
+
+        <button
+          type="button"
+          tabIndex={isNumpadOpen ? 0 : -1}
+          onClick={() => onKeypadPress("00")}
+          className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-lg sm:text-xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+        >
+          00
+        </button>
+        <button
+          type="button"
+          tabIndex={isNumpadOpen ? 0 : -1}
+          onClick={() => onKeypadPress("0")}
+          className="h-full min-h-16 sm:min-h-19 rounded-xl glass-soft font-mono font-bold text-2xl sm:text-3xl text-foreground hover:glass active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+        >
+          0
+        </button>
+      </div>
+
+      {/* Confirm button: its own full-width row (not squeezed into the grid) */}
+      <button
+        type="button"
+        tabIndex={isNumpadOpen ? 0 : -1}
+        onClick={onConfirm}
+        className="w-full min-h-14 rounded-xl gloss-strong font-bold text-sm sm:text-base flex items-center justify-center gap-1.5 hover:brightness-105 active:scale-95 shadow-md transition-all cursor-pointer select-none"
+      >
+        <Check className="w-5 h-5 stroke-3" />
+        <span>{t.quickAdd.done}</span>
+      </button>
+    </div>
+  );
+}

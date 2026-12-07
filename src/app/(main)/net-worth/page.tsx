@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react'
-import { getNetWorthData, getNetWorthSnapshots } from '@/actions/exchange-rate'
+import { getNetWorthData, getNetWorthSnapshots } from '@/actions/net-worth'
 import { NetWorthView } from '@/components/net-worth/net-worth-view'
 import { NetWorthSkeleton } from '@/components/net-worth/net-worth-skeleton'
 

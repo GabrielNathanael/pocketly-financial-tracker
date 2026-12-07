@@ -1,8 +1,10 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useSyncExternalStore } from 'react'
 import Link from 'next/link'
-import { Account, Category, EnrichedRecurringTransaction } from '@/types/database'
+import { Account, Category, EnrichedRecurringTransaction, EnrichedTransaction } from '@/types/database'
+import { getCleanDescription } from '@/lib/utils/description'
+import { clearFormDraft } from '@/lib/storage/form-draft'
 import { convertAmountSafe, ForexRatesMap } from '@/lib/utils/currency'
 import { DEFAULT_CURRENCY } from '@/lib/constants/currencies'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
@@ -10,13 +12,14 @@ import { useLanguage } from '@/lib/i18n/language-context'
 import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { processRecurringPayment, toggleRecurringActive, deleteRecurringTransaction, updateRecurringTransaction } from '@/actions/recurring'
 import { RecurringFormModal } from '@/components/recurring/recurring-form-modal'
+import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/ui/empty-state'
 import { cn } from '@/lib/utils/cn'
-import { parseISO, differenceInCalendarDays, format } from 'date-fns'
+import { addDays, addMonths, parseISO, differenceInCalendarDays, format } from 'date-fns'
 import { id as idLocale, enUS } from 'date-fns/locale'
 import { toast } from 'sonner'
 import {
@@ -38,10 +41,43 @@ import {
   Scale,
   Sparkles,
   Loader2,
+  X,
 } from 'lucide-react'
+
+const DISMISSED_STORAGE_KEY = 'pocketly-recurring-suggestions-dismissed-v1'
+
+function subscribeDismissedStorage(callback: () => void) {
+  window.addEventListener('storage', callback)
+  return () => window.removeEventListener('storage', callback)
+}
+
+function getDismissedSnapshot() {
+  try {
+    return localStorage.getItem(DISMISSED_STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function getDismissedServerSnapshot() {
+  return ''
+}
+
+function parseDismissedSnapshot(raw: string): string[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? parsed.filter((v) => typeof v === 'string')
+      : []
+  } catch {
+    return []
+  }
+}
 
 interface RecurringManagerProps {
   recurringTransactions: EnrichedRecurringTransaction[]
+  transactions?: EnrichedTransaction[]
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
@@ -52,6 +88,7 @@ type TabType = 'all' | 'expense' | 'income' | 'paused'
 
 export function RecurringManager({
   recurringTransactions,
+  transactions = [],
   accounts,
   categories,
   rates,
@@ -70,6 +107,18 @@ export function RecurringManager({
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [togglingAutoId, setTogglingAutoId] = useState<string | null>(null)
+  const [suggestionPrefill, setSuggestionPrefill] =
+    useState<Partial<EnrichedRecurringTransaction> | null>(null)
+  // Dismissed detection suggestions persist per device (localStorage),
+  // read via useSyncExternalStore so SSR/hydration stays consistent.
+  const [dismissedOverride, setDismissedOverride] = useState<string[] | null>(null)
+  const dismissedSnapshot = useSyncExternalStore(
+    subscribeDismissedStorage,
+    getDismissedSnapshot,
+    getDismissedServerSnapshot,
+  )
+  const dismissedSuggestions =
+    dismissedOverride ?? parseDismissedSnapshot(dismissedSnapshot)
 
   const today = new Date()
   const hasConversion =
@@ -152,6 +201,243 @@ export function RecurringManager({
       return true
     })
   }, [recurringTransactions, activeTab, searchQuery])
+
+  // Detected recurring candidates from recent transaction history:
+  // same cleaned description + account + currency, amounts within 10% of
+  // their median, at weekly or monthly cadence, not already templated.
+  const detectedSuggestions = useMemo(() => {
+    const isSavingsTransferTx = (tx: EnrichedTransaction) => {
+      const catName = (tx.category?.name || '').toLowerCase()
+      const desc = tx.description || ''
+      return (
+        catName === 'savings' ||
+        catName === 'tabungan' ||
+        catName === 'alokasi tabungan' ||
+        desc.includes('[Ref:goal-') ||
+        desc.startsWith('Alokasi Tabungan:') ||
+        desc.startsWith('Penarikan Tabungan:')
+      )
+    }
+    const medianOf = (nums: number[]): number => {
+      if (nums.length === 0) return 0
+      const sorted = [...nums].sort((a, b) => a - b)
+      const mid = Math.floor(sorted.length / 2)
+      return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+    }
+
+    type Group = {
+      type: 'expense' | 'income'
+      accountId: string
+      currency: string
+      normalizedDesc: string
+      txs: EnrichedTransaction[]
+    }
+    const groups = new Map<string, Group>()
+    transactions.forEach((tx) => {
+      if (tx.type !== 'expense' && tx.type !== 'income') return
+      if (isSavingsTransferTx(tx)) return
+      const clean = getCleanDescription(tx.description) || tx.category?.name || ''
+      const normalizedDesc = clean.trim().toLowerCase()
+      if (normalizedDesc.length < 3) return
+      const currency = tx.currency || tx.account?.currency || DEFAULT_CURRENCY
+      const key = `${tx.type}|${tx.account_id}|${currency}|${normalizedDesc}`
+      const group =
+        groups.get(key) ||
+        ({
+          type: tx.type,
+          accountId: tx.account_id,
+          currency,
+          normalizedDesc,
+          txs: [],
+        } as Group)
+      group.txs.push(tx)
+      groups.set(key, group)
+    })
+
+    const modeOf = (values: string[]): string | null => {
+      const counts = new Map<string, number>()
+      values.forEach((v) => counts.set(v, (counts.get(v) || 0) + 1))
+      return (
+        Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || null
+      )
+    }
+
+    const results: {
+      signature: string
+      name: string
+      type: 'expense' | 'income'
+      amount: number
+      currency: string
+      accountId: string
+      categoryId: string | null
+      frequency: 'weekly' | 'monthly'
+      occurrences: number
+      lastDateKey: string
+      firstDateKey: string
+      nextDueDate: string
+    }[] = []
+
+    groups.forEach((group) => {
+      const amounts = group.txs
+        .map((tx) => Number(tx.amount) || 0)
+        .filter((v) => v > 0)
+      if (amounts.length < 3) return
+      const median = medianOf(amounts)
+      if (!(median > 0)) return
+
+      const kept = group.txs.filter((tx) => {
+        const amt = Number(tx.amount) || 0
+        return amt > 0 && Math.abs(amt - median) <= median * 0.1
+      })
+      if (kept.length < 3) return
+
+      const dates = kept
+        .map((tx) => parseISO(tx.transaction_date))
+        .filter((d) => !Number.isNaN(d.getTime()))
+        .sort((a, b) => a.getTime() - b.getTime())
+      if (dates.length < 3) return
+
+      const intervals: number[] = []
+      for (let i = 1; i < dates.length; i++) {
+        intervals.push(differenceInCalendarDays(dates[i], dates[i - 1]))
+      }
+      const medInterval = medianOf(intervals)
+      const frequency =
+        medInterval >= 20 && medInterval <= 40
+          ? ('monthly' as const)
+          : medInterval >= 5 && medInterval <= 9
+            ? ('weekly' as const)
+            : null
+      if (!frequency) return
+
+      const alreadyTemplated = recurringTransactions.some((rec) => {
+        if (rec.type !== group.type || rec.account_id !== group.accountId) return false
+        if ((rec.currency || rec.account?.currency || DEFAULT_CURRENCY) !== group.currency) return false
+        const existingName = (getCleanDescription(rec.name) || rec.name)
+          .trim()
+          .toLowerCase()
+        return (
+          existingName.length >= 3 &&
+          (group.normalizedDesc === existingName ||
+            group.normalizedDesc.includes(existingName) ||
+            existingName.includes(group.normalizedDesc))
+        )
+      })
+      if (alreadyTemplated) return
+
+      const signature = `${group.type}|${group.accountId}|${group.currency}|${group.normalizedDesc}|${Math.round(median)}`
+      if (dismissedSuggestions.includes(signature)) return
+
+      const lastDate = dates[dates.length - 1]
+      const nextDue =
+        frequency === 'monthly' ? addMonths(lastDate, 1) : addDays(lastDate, 7)
+
+      results.push({
+        signature,
+        name:
+          modeOf(
+            kept.map(
+              (tx) =>
+                getCleanDescription(tx.description) ||
+                tx.category?.name ||
+                group.normalizedDesc,
+            ),
+          ) || group.normalizedDesc,
+        type: group.type,
+        amount: Math.round(median * 100) / 100,
+        currency: group.currency,
+        accountId: group.accountId,
+        categoryId: modeOf(
+          kept.map((tx) => tx.category_id || '').filter(Boolean),
+        ),
+        frequency,
+        occurrences: kept.length,
+        lastDateKey: format(lastDate, 'yyyy-MM-dd'),
+        firstDateKey: format(dates[0], 'yyyy-MM-dd'),
+        nextDueDate: format(nextDue, 'yyyy-MM-dd'),
+      })
+    })
+
+    results.sort(
+      (a, b) =>
+        b.occurrences - a.occurrences ||
+        b.lastDateKey.localeCompare(a.lastDateKey),
+    )
+    return results.slice(0, 3)
+  }, [transactions, recurringTransactions, dismissedSuggestions])
+
+  const dismissSuggestion = (signature: string) => {
+    const next = [...dismissedSuggestions, signature]
+    setDismissedOverride(next)
+    try {
+      localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(next))
+    } catch {
+      // Storage unavailable — dismissal lasts for this session only.
+    }
+  }
+
+  const createFromSuggestion = (
+    s: (typeof detectedSuggestions)[number],
+  ) => {
+    clearFormDraft('recurring:new')
+    setEditingItem(null)
+    setSuggestionPrefill({
+      name: s.name,
+      type: s.type,
+      amount: s.amount,
+      account_id: s.accountId,
+      category_id: s.categoryId || undefined,
+      currency: s.currency,
+      frequency: s.frequency,
+      interval_count: 1,
+      start_date: s.firstDateKey,
+      next_due_date: s.nextDueDate,
+      auto_process: false,
+    } as Partial<EnrichedRecurringTransaction>)
+    setModalOpen(true)
+  }
+
+  // Empty state copy differs per tab (and for search): a paused tab being
+  // empty is good news, not an invitation to create a schedule.
+  const recurringEmptyState: {
+    icon: string
+    title: string
+    description: string
+    action: boolean
+  } = searchQuery.trim()
+    ? {
+        icon: 'Search',
+        title: t.recurring.emptySearchTitle,
+        description: t.recurring.emptySearchDesc,
+        action: false,
+      }
+    : activeTab === 'expense'
+      ? {
+          icon: 'TrendingDown',
+          title: t.recurring.emptyExpenseTitle,
+          description: t.recurring.emptyExpenseDesc,
+          action: true,
+        }
+      : activeTab === 'income'
+        ? {
+            icon: 'TrendingUp',
+            title: t.recurring.emptyIncomeTitle,
+            description: t.recurring.emptyIncomeDesc,
+            action: true,
+          }
+        : activeTab === 'paused'
+          ? {
+              icon: 'PauseCircle',
+              title: t.recurring.emptyPausedTitle,
+              description: t.recurring.emptyPausedDesc,
+              action: false,
+            }
+          : {
+              icon: 'RefreshCw',
+              title: t.recurring.emptyTitle,
+              description: t.recurring.emptyDesc,
+              action: true,
+            }
 
   // Handle Process / Pay Now Action
   const handleProcess = async (item: EnrichedRecurringTransaction) => {
@@ -372,59 +658,82 @@ export function RecurringManager({
           </div>
         </div>
       </div>
+      {/* Detected recurring suggestions from recent transaction history */}
+      {detectedSuggestions.length > 0 && (
+        <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-2.5">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-warning shrink-0" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
+              {t.recurring.suggestionsTitle}
+            </h2>
+          </div>
+          {detectedSuggestions.map((s) => (
+            <div
+              key={s.signature}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg glass p-2.5"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-foreground truncate">
+                  {s.name}
+                </div>
+                <div className="text-[11px] text-foreground-secondary font-mono tnum">
+                  {s.frequency === 'monthly'
+                    ? t.recurring.frequencyMonthly
+                    : t.recurring.frequencyWeekly}
+                  {' • '}
+                  {s.occurrences}× •{' '}
+                  {format(parseISO(s.lastDateKey), 'd MMM yyyy', {
+                    locale: dateFnsLocale,
+                  })}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <MoneyValue
+                  amount={s.amount}
+                  currency={s.currency}
+                  className="font-mono font-bold text-xs tnum mr-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => dismissSuggestion(s.signature)}
+                  aria-label={t.common.close}
+                  title={t.common.close}
+                  className="p-1.5 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => createFromSuggestion(s)}
+                  className="px-2.5 py-1.5 rounded-lg glass text-[11px] font-bold cursor-pointer hover:glass-strong"
+                >
+                  {t.recurring.addBtn}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Filter Tabs & Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Segmented Tabs without truncation */}
-        <div className="flex items-center gap-1 p-1 glass-soft rounded-xl overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('all')}
-            className={cn(
-              'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
-              activeTab === 'all'
-                ? 'glass text-foreground'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.recurring.tabAll}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('expense')}
-            className={cn(
-              'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
-              activeTab === 'expense'
-                ? 'glass text-foreground'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.recurring.tabExpenses}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('income')}
-            className={cn(
-              'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
-              activeTab === 'income'
-                ? 'glass text-foreground'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.recurring.tabIncome}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('paused')}
-            className={cn(
-              'px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
-              activeTab === 'paused'
-                ? 'glass text-foreground'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.recurring.tabPaused}
-          </button>
-        </div>
+        <SegmentedSwitch
+          ariaLabel="Filter"
+          layout="grid"
+          paddingPx={4}
+          gapPx={4}
+          containerClassName="glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]"
+          buttonClassName="px-3 py-1.5 text-xs whitespace-nowrap min-w-0 overflow-hidden"
+          options={[
+            { value: 'all', label: t.recurring.tabAll },
+            { value: 'expense', label: t.recurring.tabExpenses },
+            { value: 'income', label: t.recurring.tabIncome },
+            { value: 'paused', label: t.recurring.tabPaused },
+          ]}
+          value={activeTab}
+          onChange={(value) => setActiveTab(value as TabType)}
+        />
 
         {/* Search Bar */}
         <div className="relative w-full sm:w-64">
@@ -441,14 +750,20 @@ export function RecurringManager({
       {/* Recurring Items List */}
       {filteredItems.length === 0 ? (
         <EmptyState
-          icon="RefreshCw"
-          title={t.recurring.emptyTitle}
-          description={t.recurring.emptyDesc}
-          actionLabel={t.recurring.addBtn}
-          onAction={() => {
-            setEditingItem(null)
-            setModalOpen(true)
-          }}
+          icon={recurringEmptyState.icon}
+          title={recurringEmptyState.title}
+          description={recurringEmptyState.description}
+          actionLabel={
+            recurringEmptyState.action ? t.recurring.addBtn : undefined
+          }
+          onAction={
+            recurringEmptyState.action
+              ? () => {
+                  setEditingItem(null)
+                  setModalOpen(true)
+                }
+              : undefined
+          }
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -685,10 +1000,12 @@ export function RecurringManager({
         onClose={() => {
           setModalOpen(false)
           setEditingItem(null)
+          setSuggestionPrefill(null)
         }}
         accounts={accounts}
         categories={categories}
         editItem={editingItem}
+        initialData={!editingItem ? suggestionPrefill : null}
         onSuccess={() => {
           toast.success(t.recurring.saveSuccess)
         }}

@@ -151,7 +151,7 @@ export async function seedDemoData(): Promise<ActionResult> {
     await wipeDemoData(supabase, user.id);
 
     // Ensure default categories exist after wipe.
-    await seedUserDefaultCategories(user.id);
+    await seedUserDefaultCategories();
 
     const { data: categories } = await supabase
       .from("categories")
@@ -756,7 +756,7 @@ export async function seedDemoData(): Promise<ActionResult> {
         balance += trade.type === "sell" ? Number(trade.net_amount) : -Number(trade.net_amount);
       }
 
-      await supabase.from("accounts").update({ current_balance: balance }).eq("id", acc.id);
+      await supabase.from("accounts").update({ current_balance: balance }).eq("id", acc.id).eq("user_id", user.id);
     }
 
     revalidateDemoPaths();

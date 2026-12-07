@@ -44,6 +44,8 @@ interface RecurringFormModalProps {
   accounts: Account[];
   categories: Category[];
   editItem?: EnrichedRecurringTransaction | null;
+  /** Prefill for a brand-new schedule (e.g. from a detected suggestion). */
+  initialData?: Partial<EnrichedRecurringTransaction> | null;
   onSuccess?: () => void;
 }
 
@@ -53,6 +55,7 @@ export function RecurringFormModal({
   accounts,
   categories,
   editItem,
+  initialData,
   onSuccess,
 }: RecurringFormModalProps) {
   const { t } = useLanguage();
@@ -127,7 +130,9 @@ export function RecurringFormModal({
   // Initialize or reset form values. Only apply a default when that field has
   // no restored draft, so a remount/reload never clobbers in-progress input.
   useEffect(() => {
-    const initKey = `${isOpen ? "1" : "0"}:${editItem?.id ?? "new"}`;
+    const initKey = `${isOpen ? "1" : "0"}:${
+      editItem?.id ?? initialData?.name ?? "new"
+    }`;
     const isNewInit = initKeyRef.current !== initKey;
     if (isNewInit) initKeyRef.current = initKey;
     const needsDefault = (field: string) => !hasFormDraft(formKey, field);
@@ -157,21 +162,39 @@ export function RecurringFormModal({
         if (needsDefault("notes")) setNotes(editItem.notes || "");
         if (needsDefault("showMemo")) setShowMemo(!!editItem.notes);
       } else {
-        if (needsDefault("name")) setName("");
-        if (needsDefault("type")) setType("expense");
-        if (needsDefault("amount")) setAmount("");
+        if (needsDefault("name")) setName(initialData?.name || "");
+        if (needsDefault("type")) setType(initialData?.type || "expense");
+        if (needsDefault("amount"))
+          setAmount(initialData?.amount ? String(initialData.amount) : "");
         const defaultAcc = accounts.find((a) => a.is_default) || accounts[0];
-        if (needsDefault("accountId")) setAccountId(defaultAcc?.id || "");
+        if (needsDefault("accountId"))
+          setAccountId(initialData?.account_id || defaultAcc?.id || "");
         const defaultCat = categories.find((c) => c.type === "expense");
         if (needsDefault("categoryId"))
-          setCategoryId(defaultCat?.id || "none");
-        if (needsDefault("frequency")) setFrequency("monthly");
-        if (needsDefault("intervalCount")) setIntervalCount(1);
+          setCategoryId(initialData?.category_id || defaultCat?.id || "none");
+        if (needsDefault("frequency"))
+          setFrequency(initialData?.frequency || "monthly");
+        if (needsDefault("intervalCount"))
+          setIntervalCount(initialData?.interval_count || 1);
         const today = format(new Date(), "yyyy-MM-dd");
-        if (needsDefault("startDate")) setStartDate(today);
-        if (needsDefault("nextDueDate")) setNextDueDate(today);
-        if (needsDefault("endDate")) setEndDate("");
-        if (needsDefault("autoProcess")) setAutoProcess(false);
+        if (needsDefault("startDate"))
+          setStartDate(
+            initialData?.start_date
+              ? initialData.start_date.split("T")[0]
+              : today,
+          );
+        if (needsDefault("nextDueDate"))
+          setNextDueDate(
+            initialData?.next_due_date
+              ? initialData.next_due_date.split("T")[0]
+              : today,
+          );
+        if (needsDefault("endDate"))
+          setEndDate(
+            initialData?.end_date ? initialData.end_date.split("T")[0] : "",
+          );
+        if (needsDefault("autoProcess"))
+          setAutoProcess(initialData?.auto_process || false);
         if (needsDefault("notes")) setNotes("");
         if (needsDefault("showMemo")) setShowMemo(false);
       }
@@ -180,6 +203,7 @@ export function RecurringFormModal({
   }, [
     formKey,
     editItem,
+    initialData,
     isOpen,
     accounts,
     categories,

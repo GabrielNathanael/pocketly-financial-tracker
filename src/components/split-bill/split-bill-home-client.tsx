@@ -10,8 +10,19 @@ import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 
 import type { SplitBill } from "@/types/split-bill";
+import { getStorageScopeUserId } from "@/lib/storage/form-draft";
 
-const MANUAL_DRAFT_ATTEMPT_KEY = "split-bill:manual-draft-attempt-key";
+const MANUAL_DRAFT_ATTEMPT_KEY_PREFIX = "split-bill:manual-draft-attempt-key";
+
+function getManualDraftAttemptStorageKey(): string {
+  let scope = "anon";
+  try {
+    scope = getStorageScopeUserId() ?? "anon";
+  } catch {
+    scope = "anon";
+  }
+  return `${MANUAL_DRAFT_ATTEMPT_KEY_PREFIX}:${scope}`;
+}
 
 /** Tanggal singkat untuk "terakhir dibuka". */
 function formatRecentDate(iso: string, language: "id" | "en"): string {
@@ -46,7 +57,7 @@ export function SplitBillHomeClient({
     setIsStartingManual(true);
     // New intentional start: clear any stale attempt key so this creates a fresh draft.
     try {
-      window.sessionStorage.removeItem(MANUAL_DRAFT_ATTEMPT_KEY);
+      window.sessionStorage.removeItem(getManualDraftAttemptStorageKey());
     } catch {
       // ignore storage errors
     }

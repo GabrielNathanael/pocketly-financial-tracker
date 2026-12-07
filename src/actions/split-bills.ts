@@ -288,6 +288,19 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
     };
 
     if (billId) {
+      // Verifikasi kepemilikan bill SEBELUM menghapus/mengubah child apa pun.
+      // Tanpa ini, billId milik user lain / tidak ada akan lolos: update header
+      // 0 baris tanpa error, lalu child ter-insert dengan split_bill_id tsb.
+      const { data: ownedBill } = await sb
+        .from("split_bills")
+        .select("id")
+        .eq("id", billId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (!ownedBill) {
+        return { error: "Patungan tidak ditemukan" };
+      }
+
       // Snapshot old children for best-effort restore if replace fails mid-way.
       const [pRes, iRes, cRes, aRes, bRes, contactRes] = await Promise.all([
         sb.from("split_bill_participants").select("*").eq("split_bill_id", billId).eq("user_id", user.id),
@@ -312,7 +325,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
 
       // Update header + hapus children bisa bareng (beda tabel) -> hemat 1 round-trip.
       const [updateRes] = await Promise.all([
-        sb.from("split_bills").update(billPayload).eq("id", billId).eq("user_id", user.id),
+        sb.from("split_bills").update(billPayload).eq("id", billId).eq("user_id", user.id).select("id"),
         sb.from("split_bill_item_assignments").delete().eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bill_items").delete().eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bill_charges").delete().eq("split_bill_id", billId).eq("user_id", user.id),
@@ -320,6 +333,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
         sb.from("split_bills").update({ my_participant_id: null }).eq("id", billId).eq("user_id", user.id),
       ]);
       if (updateRes.error) throw new Error(updateRes.error.message);
+      if (!updateRes.data || updateRes.data.length === 0) throw new Error("Patungan tidak ditemukan");
     } else {
       const { data, error } = await sb.from("split_bills").insert(billPayload).select("id").single();
       if (error || !data) throw new Error(error?.message || "Gagal membuat split bill");
@@ -753,6 +767,15 @@ export async function uploadSplitBillImage(formData: FormData): Promise<{ image?
     const billId = String(formData.get("splitBillId") || "");
     const file = formData.get("file");
     if (!billId || !(file instanceof Blob)) return { error: "Data tidak valid" };
+
+    // Verifikasi kepemilikan bill sebelum hitung/insert/upload apa pun.
+    const { data: ownedBill } = await sb
+      .from("split_bills")
+      .select("id")
+      .eq("id", billId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (!ownedBill) return { error: "Patungan tidak ditemukan" };
 
     const { count } = await sb
       .from("split_bill_images")

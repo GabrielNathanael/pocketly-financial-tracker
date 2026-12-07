@@ -48,7 +48,7 @@ src/
   types/          # Database and domain types (e.g. split-bill)
   proxy.ts        # Request entry -> session/auth middleware helper
 supabase/
-  migrations/     # Ordered SQL migrations (001..030)
+  migrations/     # Ordered SQL migrations (001..035)
   functions/      # Edge Functions (e.g. fetch-exchange-rate)
 public/           # Static assets
 ```

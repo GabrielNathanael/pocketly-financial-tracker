@@ -10,6 +10,7 @@ import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { ViewportAnimation } from '@/components/ui/viewport-animation'
 import { BarChart3, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
+import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import {
   startOfWeek,
   endOfWeek,
@@ -145,6 +146,12 @@ export function CashflowChartWidget({
   const primaryCurrency = currencies[0] || preferredCurrency
   const primaryTotals = currencyTotals.find((c) => c.currency === primaryCurrency) || { currency: primaryCurrency, income: 0, expense: 0, net: 0 }
 
+  const periodOptions = [
+    { id: 'this_week', label: t.dashboard.periodThisWeek },
+    { id: 'this_month', label: t.dashboard.periodThisMonth },
+    { id: 'last_month', label: t.dashboard.periodLastMonth },
+  ]
+
   return (
     <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-4">
       {/* Header with Period Switcher */}
@@ -163,28 +170,22 @@ export function CashflowChartWidget({
           </div>
         </div>
 
-        {/* Period Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar w-full sm:w-auto">
-          {[
-            { id: 'this_week', label: t.dashboard.periodThisWeek },
-            { id: 'this_month', label: t.dashboard.periodThisMonth },
-            { id: 'last_month', label: t.dashboard.periodLastMonth },
-          ].map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setPeriod(p.id as PeriodFilter)}
-              className={cn(
-                'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors flex-1 sm:flex-none whitespace-nowrap cursor-pointer border text-center',
-                period === p.id
-                  ? 'bg-surface-inverse text-foreground-inverse border-transparent'
-                  : 'glass-soft text-foreground-secondary hover:glass'
-              )}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+        {/* Period Chips (shared SegmentedSwitch, portfolio sliding-indicator pattern) */}
+        <SegmentedSwitch
+          ariaLabel="Period"
+          layout="grid"
+          paddingPx={4}
+          gapPx={4}
+          containerClassName="glass-soft rounded-xl w-full sm:w-[320px]"
+          buttonClassName="px-2 py-1.5 min-w-0"
+          options={periodOptions.map((p) => ({
+            value: p.id,
+            label: p.label,
+            title: p.label,
+          }))}
+          value={period}
+          onChange={(value) => setPeriod(value as PeriodFilter)}
+        />
       </div>
 
       {/* Metric Cards Banner - per-currency (no latest-FX mixing for historical txs) */}
@@ -245,32 +246,30 @@ export function CashflowChartWidget({
 
       {/* Sub-view Switcher Tabs */}
       <div className="flex items-center justify-between pt-1 border-t border-border">
-        <div className="grid grid-cols-2 w-full sm:w-auto p-0.5 glass-soft rounded-lg">
-          <button
-            type="button"
-            onClick={() => setActiveTab('cashflow')}
-            className={cn(
-              'px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer text-center whitespace-nowrap',
-              activeTab === 'cashflow'
-                ? 'glass text-foreground'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.dashboard.cashflowCompareTab}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('categories')}
-            className={cn(
-              'px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer text-center whitespace-nowrap',
-              activeTab === 'categories'
-                ? 'glass text-foreground'
-                : 'text-foreground-secondary hover:text-foreground'
-            )}
-          >
-            {t.dashboard.categoryDistTab} ({categoryDistributionByCurrency.length})
-          </button>
-        </div>
+        <SegmentedSwitch
+          ariaLabel="View"
+          layout="grid"
+          paddingPx={2}
+          gapPx={0}
+          containerClassName="glass-soft rounded-lg w-full sm:w-auto"
+          buttonClassName="px-3 py-1.5 text-xs whitespace-nowrap min-w-0"
+          options={[
+            {
+              value: 'cashflow',
+              label: t.dashboard.cashflowCompareTab,
+              ariaLabel: t.dashboard.cashflowCompareTab,
+              title: t.dashboard.cashflowCompareTab,
+            },
+            {
+              value: 'categories',
+              label: `${t.dashboard.categoryDistTab} (${categoryDistributionByCurrency.length})`,
+              ariaLabel: t.dashboard.categoryDistTab,
+              title: t.dashboard.categoryDistTab,
+            },
+          ]}
+          value={activeTab}
+          onChange={(value) => setActiveTab(value as typeof activeTab)}
+        />
       </div>
 
       {/* View 1: Comparative Cashflow Bars */}

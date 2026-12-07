@@ -66,13 +66,13 @@ export default function GoalsLoading() {
         </ScoreCard>
       </div>
 
-      {/* Filter tabs + search */}
+      {/* Filter tabs (segmented grid) + search */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 glass-soft rounded-xl overflow-x-auto">
-          <Skeleton className="h-7 w-12 shrink-0 rounded-lg glass" />
-          <Skeleton className="h-7 w-20 shrink-0 rounded-lg glass" />
-          <Skeleton className="h-7 w-16 shrink-0 rounded-lg glass" />
-          <Skeleton className="h-7 w-14 shrink-0 rounded-lg glass" />
+        <div className="grid grid-cols-4 gap-1 p-1 glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]">
+          <Skeleton className="h-7 rounded-lg glass" />
+          <Skeleton className="h-7 rounded-lg glass" />
+          <Skeleton className="h-7 rounded-lg glass" />
+          <Skeleton className="h-7 rounded-lg glass" />
         </div>
         <Skeleton className="h-9 w-full sm:w-64 rounded-lg border border-border" />
       </div>

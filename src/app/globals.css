@@ -656,13 +656,8 @@ path:focus-visible {
   nav,
   aside,
   button,
-  [data-print-hidden="true"],
-  .screen-only {
+  [data-print-hidden="true"] {
     display: none !important;
-  }
-
-  .print-only {
-    display: block !important;
   }
 
   main {
@@ -670,12 +665,6 @@ path:focus-visible {
     margin: 0 !important;
     max-width: 100% !important;
     width: 100% !important;
-  }
-
-  .print-section {
-    break-inside: avoid;
-    page-break-inside: avoid;
-    margin-bottom: 1.25rem;
   }
 
   table {

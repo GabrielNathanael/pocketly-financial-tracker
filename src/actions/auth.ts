@@ -74,7 +74,9 @@ export async function register(_input: FormData | { email: string; password: str
   if (data.user?.id) {
     try {
       const { seedUserDefaultCategories } = await import('@/actions/categories')
-      await seedUserDefaultCategories(data.user.id)
+      // Signature baru tanpa parameter: user diturunkan dari sesi getUser().
+      // Catatan: setelah signUp, sesi mungkin belum ada bila konfirmasi email aktif.
+      await seedUserDefaultCategories()
     } catch {
       // Ignored if handled by SQL trigger
     }

@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
     if (authHeader !== `Bearer ${cronSecret}`) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-  } else if (process.env.NODE_ENV === "production") {
+  } else {
     return NextResponse.json(
       { error: "CRON_SECRET belum diatur di environment" },
       { status: 500 },

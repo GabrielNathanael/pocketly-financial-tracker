@@ -17,7 +17,6 @@ import {
   ArrowUpRight,
   BarChart3,
   Calendar,
-  Coins,
   Edit2,
   History,
   Layers,
@@ -100,6 +99,14 @@ import {
   Line,
   CartesianGrid,
 } from "recharts";
+import { getStorageScopeUserId } from "@/lib/storage/form-draft";
+import { CryptoCard, EtfCard, StockCard } from "@/components/investments/portfolio-cards";
+import {
+  AssetLogo,
+  PercentageSlider,
+  Summary,
+  formatCryptoQuantity,
+} from "@/components/investments/portfolio-widgets";
 
 // Each celestial hue blends into the next for the iridescent chart series.
 const CELESTIAL_NEXT_HUE: Record<string, string> = {
@@ -109,6 +116,18 @@ const CELESTIAL_NEXT_HUE: Record<string, string> = {
   "var(--token-chart-4)": "var(--token-chart-5)",
   "var(--token-chart-5)": "var(--token-chart-1)",
 };
+
+const INVESTMENT_LAST_ACCOUNT_KEY = "investment_last_account_id";
+
+function getInvestmentLastAccountStorageKey(): string {
+  let scope = "anon";
+  try {
+    scope = getStorageScopeUserId() ?? "anon";
+  } catch {
+    scope = "anon";
+  }
+  return `${INVESTMENT_LAST_ACCOUNT_KEY}:${scope}`;
+}
 
 type AssetKind = "stock" | "crypto" | "etf";
 type Activity = EnrichedStockTrade | EnrichedCryptoTrade | EnrichedEtfTrade;
@@ -250,7 +269,33 @@ export function PortfolioInvestmentView({
   const [assetKind, setAssetKind] = useState<AssetKind>("crypto");
   const [accountId, setAccountId] = useState(() => {
     if (typeof window === "undefined") return investmentAccounts[0]?.id || "";
-    const saved = localStorage.getItem("investment_last_account_id");
+    const scopedKey = getInvestmentLastAccountStorageKey();
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(scopedKey);
+      if (!saved) {
+        // One-time migration from the legacy unscoped key (validated below
+        // against this user's accounts before it is ever used).
+        const legacy = localStorage.getItem(INVESTMENT_LAST_ACCOUNT_KEY);
+        if (legacy) {
+          if (investmentAccounts.some((a) => a.id === legacy)) {
+            saved = legacy;
+            try {
+              localStorage.setItem(scopedKey, legacy);
+            } catch {
+              // Ignore storage errors.
+            }
+          }
+          try {
+            localStorage.removeItem(INVESTMENT_LAST_ACCOUNT_KEY);
+          } catch {
+            // Ignore storage errors.
+          }
+        }
+      }
+    } catch {
+      saved = null;
+    }
     const isValid = investmentAccounts.some((a) => a.id === saved);
     return isValid ? saved : investmentAccounts[0]?.id || "";
   });
@@ -811,7 +856,12 @@ export function PortfolioInvestmentView({
   const handleAccountChange = (id: string) => {
     setAccountId(id);
     if (typeof window !== "undefined") {
-      localStorage.setItem("investment_last_account_id", id);
+      try {
+        localStorage.setItem(getInvestmentLastAccountStorageKey(), id);
+        localStorage.removeItem(INVESTMENT_LAST_ACCOUNT_KEY);
+      } catch {
+        // Ignore storage errors.
+      }
     }
   };
 
@@ -3286,699 +3336,6 @@ export function PortfolioInvestmentView({
             : "Catatan ini akan dihapus dan saldo serta kepemilikan terkait akan dihitung ulang. Lanjutkan?"
         }
       />
-    </div>
-  );
-}
-
-/**
- * Clean Horizontal Slider powered by Radix UI with 25% Interval Dots and Thumb-locked Floating Tooltip
- */
-function PercentageSlider({
-  value,
-  onChange,
-  disabled = false,
-  hint,
-}: {
-  value: number;
-  onChange: (val: number) => void;
-  disabled?: boolean;
-  hint?: string;
-}) {
-  const dots = [0, 25, 50, 75, 100];
-  const safeValue = Math.min(100, Math.max(0, value));
-
-  return (
-    <div
-      className={cn(
-        "w-full pt-6 pb-1",
-        disabled && "opacity-40 pointer-events-none",
-      )}
-    >
-      <div className="relative w-full">
-        {/* Floating tooltip above thumb */}
-        <div
-          className="pointer-events-none absolute -top-7 whitespace-nowrap rounded-md bg-surface-inverse px-1.5 py-0.5 font-mono text-[10px] font-black text-foreground-inverse shadow-xs"
-          style={{
-            left: `${safeValue}%`,
-            transform: `translateX(${safeValue === 0 ? "0%" : safeValue === 100 ? "-100%" : "-50%"})`,
-          }}
-        >
-          {safeValue}%
-        </div>
-
-        {/* Track background */}
-        <div className="relative h-1.5 w-full rounded-full bg-border">
-          {/* Filled range */}
-          <div
-            className="absolute h-full rounded-full bg-success"
-            style={{ width: `${safeValue}%` }}
-          />
-        </div>
-
-        {/* Dot markers (decorative, clickable) */}
-        {dots.map((dot) => (
-          <button
-            key={dot}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onChange(dot);
-            }}
-            className={cn(
-              "absolute top-0 -translate-y-1/4 h-2.5 w-2.5 rounded-full border-2 transition-all cursor-pointer z-10",
-              safeValue >= dot
-                ? "border-success bg-surface"
-                : "glass-soft",
-            )}
-            style={{
-              left: `calc(${dot}% - ${dot === 0 ? "0px" : dot === 100 ? "10px" : "5px"})`,
-            }}
-            title={`${dot}%`}
-          />
-        ))}
-
-        {/* Native range input — sits on top, invisible, handles drag */}
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={1}
-          value={safeValue}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="absolute inset-0 w-full opacity-0 cursor-grab active:cursor-grabbing z-20 h-full"
-          style={{ margin: 0 }}
-        />
-
-        <div
-          className="absolute top-0 -translate-y-1/4 z-10 h-4 w-4 rounded-full border-2 border-surface bg-success shadow-md pointer-events-none"
-          style={{
-            left: `calc(${safeValue}% - ${safeValue === 0 ? "0px" : safeValue === 100 ? "16px" : "8px"})`,
-          }}
-        />
-      </div>
-
-      {/* Label row */}
-      <div className="relative mt-2 h-4 text-[9px] font-bold text-foreground-secondary">
-        {disabled && hint ? (
-          <span className="italic">{hint}</span>
-        ) : (
-          dots.map((dot) => (
-            <button
-              key={dot}
-              type="button"
-              onClick={() => onChange(dot)}
-              className="absolute cursor-pointer transition-colors hover:text-foreground"
-              style={{
-                left: `${dot}%`,
-                transform: `translateX(${dot === 0 ? "0%" : dot === 100 ? "-100%" : "-50%"})`,
-              }}
-            >
-              {dot}%
-            </button>
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-function formatCryptoQuantity(value: number | string): string {
-  const numericValue = Number(value);
-  if (!Number.isFinite(numericValue)) return "—";
-  return numericValue.toFixed(8).replace(/\.?0+$/, "");
-}
-
-function Summary({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: React.ReactNode;
-  tone?: "neutral" | "positive" | "negative";
-}) {
-  return (
-    <div className="glass min-w-0 overflow-hidden rounded-2xl p-3 sm:p-4">
-      <p className="truncate text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-        {label}
-      </p>
-      <div
-        className={cn(
-          "mt-1 truncate font-mono text-xs font-black leading-tight tabular-nums sm:text-base",
-          tone === "positive"
-            ? "text-success"
-            : tone === "negative"
-              ? "text-destructive"
-              : "text-foreground",
-        )}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function EtfCard({
-  holding,
-  quote,
-  marketValue: marketVal,
-  costIdr,
-  rates,
-  isRefreshing,
-  onBuy,
-  onSell,
-}: {
-  holding: EnrichedEtfHolding;
-  quote?: { price: number; currency: string; fetchedAt: string };
-  marketValue?: number | null;
-  costIdr: number | null;
-  rates?: ForexRatesMap;
-  isRefreshing?: boolean;
-  onBuy: () => void;
-  onSell: () => void;
-}) {
-  const { t, language } = useLanguage();
-  const i18n = t.investments;
-  const isEn = language === "en";
-  const displayCurrency = usePreferredCurrency();
-  const settlementCurrency = holding.currency || holding.account?.currency || "IDR";
-  const cost = Number(holding.total_cost) || 0;
-  const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
-  const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
-  // Replace legacy convertAmount->0 with convertAmountSafe.
-  // null = FX rate missing -> render rateUnavailable instead of silent-0.
-  const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
-  const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
-  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
-  const marketDate = quote?.fetchedAt
-    ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: isEn,
-      })
-    : "";
-  return (
-    <div className="overflow-hidden glass rounded-2xl">
-      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <AssetLogo kind="etf" symbol={holding.ticker} />
-          <div className="min-w-0">
-            <p className="font-black text-sm text-foreground">{holding.ticker}</p>
-            <p className="truncate text-[10px] text-foreground-secondary">{isEn ? "US ETF" : "ETF AS"}</p>
-          </div>
-        </div>
-        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
-          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "Broker"} ({settlementCurrency})</span>
-          {marketNative != null ? (
-            <>
-              <MoneyWithConversion
-                amount={marketNative}
-                currency={settlementCurrency}
-                displayCurrency={displayCurrency}
-                rates={rates}
-                className="items-end text-right"
-                amountClassName="text-sm font-black text-foreground"
-                approxClassName="text-[10px]"
-              />
-              {pnlPct !== null ? (
-                <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
-                  {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-                </span>
-              ) : (
-                <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
-              )}
-            </>
-          ) : marketVal !== undefined ? (
-            <span className="text-[10px] text-foreground-secondary font-normal">{rateUnavailableLabel}</span>
-          ) : null}
-        </div>
-      </div>
-      <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
-          <span className="font-mono text-xs font-bold tnum">{holding.quantity} shares</span>
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <MoneyWithConversion
-            amount={cost}
-            currency={settlementCurrency}
-            displayCurrency={displayCurrency}
-            rates={rates}
-            className="items-end text-right"
-            amountClassName="text-xs font-bold"
-            approxClassName="text-[10px]"
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Unit"}</span>
-          {Number(holding.avg_buy_price) > 0 ? (
-            <MoneyWithConversion
-              amount={Number(holding.avg_buy_price)}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              className="items-end text-right"
-              amountClassName="text-xs font-bold"
-              approxClassName="text-[10px]"
-            />
-          ) : (
-            <span className="font-mono text-xs font-bold tnum">—</span>
-          )}
-        </div>
-        {pnlNative != null && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
-            <MoneyWithConversion
-              amount={pnlNative}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              showSign
-              className="items-end text-right"
-              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
-              approxClassName="text-[10px]"
-            />
-          </div>
-        )}
-        {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">
-              {isEn ? "Market price" : "Harga pasar"}
-              {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
-            </span>
-            {isRefreshing ? (
-              <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
-            ) : (
-              quote && (
-                <MoneyWithConversion
-                  amount={quote.price}
-                  currency={quote.currency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-xs font-bold"
-                  approxClassName="text-[10px]"
-                />
-              )
-            )}
-          </div>
-        )}
-      </div>
-      <div className="px-4 pb-4">
-        <AssetActions onBuy={onBuy} onSell={onSell} />
-      </div>
-    </div>
-  );
-}
-
-function StockCard({
-  holding,
-  quote,
-  marketValue: marketVal,
-  costIdr,
-  rates,
-  isRefreshing,
-  onBuy,
-  onSell,
-}: {
-  holding: EnrichedStockHolding;
-  quote?: { price: number; currency: string; fetchedAt: string };
-  marketValue?: number | null;
-  costIdr: number | null;
-  rates?: ForexRatesMap;
-  isRefreshing?: boolean;
-  onBuy: () => void;
-  onSell: () => void;
-}) {
-  const { t, language } = useLanguage();
-  const i18n = t.investments;
-  const isEn = language === "en";
-  const displayCurrency = usePreferredCurrency();
-  const settlementCurrency = holding.currency || holding.account?.currency || "IDR";
-  const lots = Number(holding.lots) || Number(holding.total_shares) / 100;
-  const cost = Number(holding.total_cost) || 0;
-  const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
-  const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
-  const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
-  const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
-  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
-  const marketDate = quote?.fetchedAt
-    ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: isEn,
-      })
-    : "";
-
-  return (
-    <div className="overflow-hidden glass rounded-2xl">
-      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <AssetLogo kind="stock" symbol={holding.ticker} />
-          <div className="min-w-0">
-            <p className="font-black text-sm text-foreground">{holding.ticker}</p>
-            <p className="truncate text-[10px] text-foreground-secondary">{isEn ? "IDX Stocks" : "Saham IDX"}</p>
-          </div>
-        </div>
-        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
-          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "RDN"} ({settlementCurrency})</span>
-          {isRefreshing ? (
-            <div className="flex flex-col items-end gap-1">
-              <span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" />
-              <span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" />
-            </div>
-          ) : (
-            marketNative != null && (
-              <>
-                <MoneyWithConversion
-                  amount={marketNative}
-                  currency={settlementCurrency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-sm font-black text-foreground"
-                  approxClassName="text-[10px]"
-                />
-                {pnlPct !== null ? (
-                  <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
-                    {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-                  </span>
-                ) : (
-                  <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
-                )}
-              </>
-            )
-          )}
-        </div>
-      </div>
-      <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
-          <span className="font-mono text-xs font-bold tnum">{lots} lot</span>
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <MoneyWithConversion
-            amount={cost}
-            currency={settlementCurrency}
-            displayCurrency={displayCurrency}
-            rates={rates}
-            className="items-end text-right"
-            amountClassName="text-xs font-bold"
-            approxClassName="text-[10px]"
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Lembar"}</span>
-          {Number(holding.avg_buy_price) > 0 ? (
-            <MoneyWithConversion
-              amount={Number(holding.avg_buy_price)}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              className="items-end text-right"
-              amountClassName="text-xs font-bold"
-              approxClassName="text-[10px]"
-            />
-          ) : (
-            <span className="font-mono text-xs font-bold tnum">—</span>
-          )}
-        </div>
-        {pnlNative != null && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
-            <MoneyWithConversion
-              amount={pnlNative}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              showSign
-              className="items-end text-right"
-              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
-              approxClassName="text-[10px]"
-            />
-          </div>
-        )}
-        {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">
-              {isEn ? "Market price" : "Harga pasar"}
-              {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
-            </span>
-            {isRefreshing ? (
-              <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
-            ) : (
-              quote && (
-                <MoneyWithConversion
-                  amount={quote.price}
-                  currency={quote.currency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-xs font-bold"
-                  approxClassName="text-[10px]"
-                />
-              )
-            )}
-          </div>
-        )}
-      </div>
-      <div className="px-4 pb-4">
-        <AssetActions onBuy={onBuy} onSell={onSell} />
-      </div>
-    </div>
-  );
-}
-function CryptoCard({
-  holding,
-  quote,
-  marketValue: marketVal,
-  costIdr,
-  rates,
-  isRefreshing,
-  onBuy,
-  onSell,
-}: {
-  holding: EnrichedCryptoHolding;
-  quote?: { price: number; currency: string; fetchedAt: string };
-  marketValue?: number | null;
-  costIdr: number | null;
-  rates?: ForexRatesMap;
-  isRefreshing?: boolean;
-  onBuy: () => void;
-  onSell: () => void;
-}) {
-  const { t, language } = useLanguage();
-  const i18n = t.investments;
-  const isEn = language === "en";
-  const displayCurrency = usePreferredCurrency();
-  const settlementCurrency = holding.price_currency || "IDR";
-  const cost = Number(holding.cost_basis) || 0;
-  const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
-  const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
-  const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
-  const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
-  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
-  const marketDate = quote?.fetchedAt
-    ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: isEn,
-      })
-    : "";
-
-  return (
-    <div className="overflow-hidden glass rounded-2xl">
-      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <AssetLogo kind="crypto" symbol={holding.symbol} />
-          <div className="min-w-0">
-            <p className="font-black text-sm text-foreground">{holding.symbol}</p>
-            <p className="truncate text-[10px] text-foreground-secondary">{i18n.cryptoAsset}</p>
-          </div>
-        </div>
-        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
-          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || i18n.accountFallback} ({settlementCurrency})</span>
-          {isRefreshing ? (
-            <div className="flex flex-col items-end gap-1">
-              <span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" />
-              <span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" />
-            </div>
-          ) : (
-            marketNative != null && (
-              <>
-                <MoneyWithConversion
-                  amount={marketNative}
-                  currency={settlementCurrency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-sm font-black text-foreground"
-                  approxClassName="text-[10px]"
-                />
-                {pnlPct !== null ? (
-                  <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
-                    {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-                  </span>
-                ) : (
-                  <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
-                )}
-              </>
-            )
-          )}
-        </div>
-      </div>
-      <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
-          <span className="font-mono text-xs font-bold tnum break-all">{formatCryptoQuantity(holding.quantity)} {holding.symbol}</span>
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <MoneyWithConversion
-            amount={cost}
-            currency={settlementCurrency}
-            displayCurrency={displayCurrency}
-            rates={rates}
-            className="items-end text-right"
-            amountClassName="text-xs font-bold"
-            approxClassName="text-[10px]"
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{isEn ? `Avg Buy Price / ${holding.symbol}` : `Harga Rata-rata / ${holding.symbol}`}</span>
-          {Number(holding.average_buy_price) > 0 ? (
-            <MoneyWithConversion
-              amount={Number(holding.average_buy_price)}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              className="items-end text-right"
-              amountClassName="text-xs font-bold"
-              approxClassName="text-[10px]"
-            />
-          ) : (
-            <span className="font-mono text-xs font-bold tnum">—</span>
-          )}
-        </div>
-        {pnlNative != null && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
-            <MoneyWithConversion
-              amount={pnlNative}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              showSign
-              className="items-end text-right"
-              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
-              approxClassName="text-[10px]"
-            />
-          </div>
-        )}
-        {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">
-              {isEn ? "Market price" : "Harga pasar"}
-              {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
-            </span>
-            {isRefreshing ? (
-              <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
-            ) : (
-              quote && (
-                <MoneyWithConversion
-                  amount={quote.price}
-                  currency={quote.currency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-xs font-bold"
-                  approxClassName="text-[10px]"
-                />
-              )
-            )}
-          </div>
-        )}
-      </div>
-      <div className="px-4 pb-4">
-        <AssetActions onBuy={onBuy} onSell={onSell} />
-      </div>
-    </div>
-  );
-}
-function AssetLogo({
-  kind,
-  symbol,
-}: {
-  kind: "stock" | "crypto" | "etf";
-  symbol: string;
-}) {
-  const [hasError, setHasError] = useState(false);
-  const normalizedSymbol = symbol.trim().toLowerCase();
-  const publishableKey = process.env.NEXT_PUBLIC_LOGO_DEV_PUBLISHABLE_KEY;
-  const identifier =
-    kind === "stock" ? `${normalizedSymbol}.jk` : normalizedSymbol;
-  const logoUrl = publishableKey
-    ? `https://img.logo.dev/${kind === "crypto" ? "crypto" : "ticker"}/${encodeURIComponent(identifier)}?token=${encodeURIComponent(publishableKey)}`
-    : null;
-
-  return (
-    <div
-      className={cn(
-        "flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full shadow-2xs border sm:h-9 sm:w-9",
-        kind === "stock"
-          ? "bg-info-muted text-info border-info/20"
-          : "bg-warning-muted text-warning border-warning/20",
-      )}
-    >
-      {!hasError && logoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={logoUrl}
-          alt=""
-          className="h-full w-full object-cover"
-          onError={() => setHasError(true)}
-        />
-      ) : (
-        <Coins className="h-4 w-4 sm:h-5 sm:w-5" />
-      )}
-    </div>
-  );
-}
-
-function AssetActions({
-  onBuy,
-  onSell,
-}: {
-  onBuy: () => void;
-  onSell: () => void;
-}) {
-  const { t } = useLanguage();
-  return (
-    <div className="mt-3.5 flex gap-2 border-t border-border pt-3 dark:border-border sm:mt-4">
-      <button
-        type="button"
-        onClick={onBuy}
-        className="glass-soft inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-foreground transition-all hover:text-primary sm:min-h-11"
-      >
-        <Plus className="h-3.5 w-3.5" />
-        {t.investments.buy}
-      </button>
-      <button
-        type="button"
-        onClick={onSell}
-        className="glass-soft inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-foreground transition-all hover:text-primary sm:min-h-11"
-      >
-        <ArrowUpRight className="h-3.5 w-3.5" />
-        {t.investments.sell}
-      </button>
     </div>
   );
 }

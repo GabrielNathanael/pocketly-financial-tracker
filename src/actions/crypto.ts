@@ -93,7 +93,8 @@ async function syncCryptoHolding(
       const { error: deleteError } = await supabase
         .from("crypto_holdings")
         .delete()
-        .eq("id", current.id);
+        .eq("id", current.id)
+        .eq("user_id", userId);
       if (deleteError) throw new Error(deleteError.message);
     }
     return;
@@ -112,7 +113,7 @@ async function syncCryptoHolding(
     updated_at: new Date().toISOString(),
   };
   const query = current
-    ? supabase.from("crypto_holdings").update(payload).eq("id", current.id)
+    ? supabase.from("crypto_holdings").update(payload).eq("id", current.id).eq("user_id", userId)
     : supabase.from("crypto_holdings").insert(payload);
   const { error: saveError } = await query;
   if (saveError) throw new Error(saveError.message);
@@ -270,6 +271,7 @@ async function recordCryptoTrade(input: {
     .from("crypto_holdings")
     .select("cost_basis, quantity")
     .eq("id", input.holdingId || "")
+    .eq("user_id", user.id)
     .maybeSingle();
   const costBasis =
     input.type === "sell" && existing
@@ -317,7 +319,8 @@ async function recordCryptoTrade(input: {
     await supabase
       .from("accounts")
       .update({ current_balance: balance })
-      .eq("id", account.id);
+      .eq("id", account.id)
+      .eq("user_id", user.id);
     return { error: tradeError.message };
   }
 
@@ -542,7 +545,7 @@ export async function updateCryptoTrade(input: {
     .eq("user_id", user.id);
   if (updateError) return { error: updateError.message };
 
-  await supabase.from("transactions").delete().eq("crypto_trade_id", input.id);
+  await supabase.from("transactions").delete().eq("crypto_trade_id", input.id).eq("user_id", user.id);
   if (feeAmount > 0) {
     const category = await getCryptoFeeCategory(supabase, user.id);
     if (category) {

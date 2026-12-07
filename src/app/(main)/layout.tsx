@@ -30,7 +30,7 @@ export default async function MainLayout({
   }
 
   // Ensure default categories seeded for new users
-  await seedUserDefaultCategories(user.id);
+  await seedUserDefaultCategories();
 
   const [accounts, categories, transactions, debts, mostUsedCategoryByAccount, allTags, rates] =
     await Promise.all([

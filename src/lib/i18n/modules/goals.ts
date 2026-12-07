@@ -43,6 +43,18 @@ export const goals = {
       emptyTitle: "Belum Ada Target Tabungan",
       emptyDesc:
         "Mulai buat celengan impian pertamamu, pantau progresnya, dan capai target tepat waktu.",
+      emptySearchTitle: "Tidak ada hasil pencarian",
+      emptySearchDesc:
+        "Tidak ada target yang cocok dengan pencarian. Coba kata kunci lain atau ubah tab filter.",
+      emptyInProgressTitle: "Belum ada target yang berjalan",
+      emptyInProgressDesc:
+        "Target yang sedang kamu usahakan akan muncul di sini.",
+      emptyCompletedTitle: "Belum ada target selesai",
+      emptyCompletedDesc:
+        "Target yang sudah tercapai penuh akan muncul di sini. Teruslah menyetor sampai target pertamamu selesai.",
+      emptyPausedTitle: "Tidak ada target yang dijeda",
+      emptyPausedDesc:
+        "Semua target sedang berjalan. Target yang kamu jeda akan muncul di sini.",
       milestonesLabel: "impian terdaftar",
       allocatedFundsLabel: "Dana dialokasikan",
       goalsReachedLabel: "Impian tercapai!",
@@ -134,6 +146,18 @@ export const goals = {
       emptyTitle: "No Savings Goals Yet",
       emptyDesc:
         "Start creating your first savings milestone, track its pace, and achieve your financial dreams.",
+      emptySearchTitle: "No search results",
+      emptySearchDesc:
+        "No goals match your search. Try another keyword or change the filter tab.",
+      emptyInProgressTitle: "No goals in progress yet",
+      emptyInProgressDesc:
+        "Goals you are currently working toward will appear here.",
+      emptyCompletedTitle: "No completed goals yet",
+      emptyCompletedDesc:
+        "Goals that are fully funded will appear here. Keep depositing until your first goal is done.",
+      emptyPausedTitle: "No paused goals",
+      emptyPausedDesc:
+        "Every goal is currently active. Goals you pause will appear here.",
       milestonesLabel: "milestones",
       allocatedFundsLabel: "Allocated funds",
       goalsReachedLabel: "Goals reached!",

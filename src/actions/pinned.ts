@@ -70,6 +70,23 @@ export async function createDbPinnedTemplate(input: {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
+  // Validasi kepemilikan akun & kategori dari client sebelum INSERT.
+  const { data: ownedAccount } = await supabase
+    .from('accounts')
+    .select('id')
+    .eq('id', input.accountId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (!ownedAccount) return { error: 'Akun tidak ditemukan' }
+
+  const { data: ownedCategory } = await supabase
+    .from('categories')
+    .select('id')
+    .eq('id', input.categoryId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (!ownedCategory) return { error: 'Kategori tidak ditemukan' }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase.from('pinned_templates') as any)
     .insert({

@@ -6,9 +6,33 @@ import {
   DEFAULT_CURRENCY,
   normalizeCurrencyCode,
 } from '@/lib/constants/currencies'
+import {
+  getStorageScopeUserId,
+  STORAGE_SCOPE_CHANGED_EVENT,
+} from './form-draft'
 
 export const PREFERRED_CURRENCY_KEY = 'pocketly_preferred_display_currency'
 export const PREFERRED_CURRENCY_EVENT = 'pocketly_preferred_currency_updated'
+
+/** Scoped key: `pocketly_preferred_display_currency:{scope}` ("anon" before login). */
+function scopedPreferredCurrencyKey(): string {
+  return `${PREFERRED_CURRENCY_KEY}:${getStorageScopeUserId() ?? 'anon'}`
+}
+
+function readPreferredCurrencyRaw(): string | null {
+  try {
+    const scoped = localStorage.getItem(scopedPreferredCurrencyKey())
+    if (scoped !== null) return scoped
+    // Pre-scope fallback: only while no user scope is known, read the
+    // legacy unscoped key written before scoping existed.
+    if (getStorageScopeUserId() === null) {
+      return localStorage.getItem(PREFERRED_CURRENCY_KEY)
+    }
+    return null
+  } catch {
+    return null
+  }
+}
 
 type SetPreferredCurrencyOptions = {
   syncServer?: boolean
@@ -35,13 +59,7 @@ export function normalizePreferredCurrency(
 
 export function getPreferredCurrency(): CurrencyCode {
   if (typeof window === 'undefined') return DEFAULT_CURRENCY
-  try {
-    const saved = localStorage.getItem(PREFERRED_CURRENCY_KEY)
-    return normalizePreferredCurrency(saved)
-  } catch {
-    // Ignored
-  }
-  return DEFAULT_CURRENCY
+  return normalizePreferredCurrency(readPreferredCurrencyRaw())
 }
 
 export function setPreferredCurrency(
@@ -51,7 +69,7 @@ export function setPreferredCurrency(
   if (typeof window === 'undefined') return
   try {
     const normalized = normalizePreferredCurrency(code)
-    localStorage.setItem(PREFERRED_CURRENCY_KEY, normalized)
+    localStorage.setItem(scopedPreferredCurrencyKey(), normalized)
     window.dispatchEvent(new Event(PREFERRED_CURRENCY_EVENT))
     if (options?.syncServer) {
       void import('@/actions/user-settings')
@@ -71,9 +89,9 @@ export function syncPreferredCurrencyFromServer(code?: string | null): void {
   if (typeof window === 'undefined' || !code) return
   try {
     const normalized = normalizePreferredCurrency(code)
-    const current = localStorage.getItem(PREFERRED_CURRENCY_KEY)
+    const current = readPreferredCurrencyRaw()
     if (current !== normalized) {
-      localStorage.setItem(PREFERRED_CURRENCY_KEY, normalized)
+      localStorage.setItem(scopedPreferredCurrencyKey(), normalized)
       window.dispatchEvent(new Event(PREFERRED_CURRENCY_EVENT))
     }
   } catch {
@@ -83,7 +101,11 @@ export function syncPreferredCurrencyFromServer(code?: string | null): void {
 
 function subscribePreferredCurrency(callback: () => void) {
   window.addEventListener(PREFERRED_CURRENCY_EVENT, callback)
-  return () => window.removeEventListener(PREFERRED_CURRENCY_EVENT, callback)
+  window.addEventListener(STORAGE_SCOPE_CHANGED_EVENT, callback)
+  return () => {
+    window.removeEventListener(PREFERRED_CURRENCY_EVENT, callback)
+    window.removeEventListener(STORAGE_SCOPE_CHANGED_EVENT, callback)
+  }
 }
 
 export function usePreferredCurrency(): CurrencyCode {

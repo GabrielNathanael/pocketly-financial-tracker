@@ -84,6 +84,19 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
   if (!Number.isFinite(targetAmount) || targetAmount <= 0) {
     return { error: 'Target amount must be greater than 0' }
   }
+
+  // Validasi kepemilikan kategori dari client sebelum INSERT.
+  if (validated.data.categoryId) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: ownedCategory } = await (supabase.from('categories') as any)
+      .select('id')
+      .eq('id', validated.data.categoryId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (!ownedCategory) {
+      return { error: 'Kategori tidak ditemukan' }
+    }
+  }
   const isCompleted = initialCurrent >= targetAmount
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -184,6 +197,19 @@ export async function updateSavingsGoal(
     if (input.targetAmount !== undefined) {
       const amountCurrency = isCurrencyChange ? normalizedCurrency! : normalizedExisting
       updateData.target_amount = roundMoney(input.targetAmount, amountCurrency)
+    }
+  }
+
+  // Validasi kepemilikan kategori dari client sebelum UPDATE.
+  if (input.categoryId !== undefined && input.categoryId) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: ownedCategory } = await (supabase.from('categories') as any)
+      .select('id')
+      .eq('id', input.categoryId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (!ownedCategory) {
+      return { error: 'Kategori tidak ditemukan' }
     }
   }
 
@@ -404,6 +430,7 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
       updated_at: new Date().toISOString(),
     })
     .eq('id', goalId)
+    .eq('user_id', user.id)
   if (goalUpdErr) {
     console.error('Error updating savings goal after deposit:', goalUpdErr)
     return { error: friendlyDbError(goalUpdErr, goalUpdErr.message) }

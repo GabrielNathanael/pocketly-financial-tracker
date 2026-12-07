@@ -40,6 +40,7 @@ export async function getBudgetsWithActuals(
   const { data: categories } = await supabase
     .from("categories")
     .select("*")
+    .eq("user_id", user.id)
     .eq("type", "expense")
     .order("name", { ascending: true });
 
@@ -60,12 +61,14 @@ export async function getBudgetsWithActuals(
   const { data: budgets } = await supabase
     .from("budgets")
     .select("*")
+    .eq("user_id", user.id)
     .eq("period_start_date", periodStartDate);
 
   // 3. Get prior active budgets for auto-carryover if current period hasn't been set
   const { data: priorBudgets } = await supabase
     .from("budgets")
     .select("*")
+    .eq("user_id", user.id)
     .lt("period_start_date", periodStartDate)
     .gt("amount", 0)
     .order("period_start_date", { ascending: false });
@@ -91,6 +94,7 @@ export async function getBudgetsWithActuals(
   const { data: txs } = await supabase
     .from("transactions")
     .select("category_id, amount, currency, type")
+    .eq("user_id", user.id)
     .eq("type", "expense")
     .gte("transaction_date", startDate)
     .lt("transaction_date", endDate);
@@ -233,6 +237,17 @@ export async function setBudget(input: {
 
   const parsed = validation.data;
   const normalizedCurrency = normalizeCurrencyCode(parsed.currency);
+
+  // Validasi kepemilikan kategori dari client sebelum INSERT/UPDATE budget.
+  const { data: ownedCategory } = await supabase
+    .from("categories")
+    .select("id")
+    .eq("id", parsed.categoryId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (!ownedCategory) {
+    return { error: "Kategori tidak ditemukan" };
+  }
 
   // Existing persisted budget update: allow currency change only with explicit confirmation.
   // Do NOT rescale amounts; numeric value stays the same and audit trigger captures old/new.
@@ -388,6 +403,7 @@ export async function getCategoryBudgetHistory(
     let { data: budget } = await supabase
       .from("budgets")
       .select("amount")
+      .eq("user_id", user.id)
       .eq("category_id", categoryId)
       .eq("currency", normalizedCurrency)
       .eq("period_start_date", m.periodStart)
@@ -398,6 +414,7 @@ export async function getCategoryBudgetHistory(
       const { data: pb } = await supabase
         .from("budgets")
         .select("amount")
+        .eq("user_id", user.id)
         .eq("category_id", categoryId)
         .eq("currency", normalizedCurrency)
         .lt("period_start_date", m.periodStart)
@@ -417,6 +434,7 @@ export async function getCategoryBudgetHistory(
     const { data: txs } = await supabase
       .from("transactions")
       .select("amount")
+      .eq("user_id", user.id)
       .eq("category_id", categoryId)
       .eq("currency", normalizedCurrency)
       .eq("type", "expense")

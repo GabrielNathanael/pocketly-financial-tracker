@@ -36,13 +36,37 @@ export default function RecurringLoading() {
         ))}
       </div>
 
-      {/* 3. Filter tabs (segmented container) + search bar */}
+      {/* 2b. Detected recurring suggestions */}
+      <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-2.5">
+        <div className="flex items-center gap-2">
+          <Skeleton className="w-4 h-4 rounded shrink-0" />
+          <Skeleton className="h-3 w-36 rounded-md" />
+        </div>
+        {[1, 2].map((i) => (
+          <div
+            key={i}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg glass p-2.5"
+          >
+            <div className="flex flex-col gap-1 min-w-0">
+              <Skeleton className="h-3 w-32 rounded-md" />
+              <Skeleton className="h-2.5 w-44 max-w-full rounded-md" />
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Skeleton className="h-3 w-20 rounded-md mr-1" />
+              <Skeleton className="w-7 h-7 rounded-md" />
+              <Skeleton className="h-7 w-16 rounded-lg" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* 3. Filter tabs (segmented grid) + search bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 glass-soft rounded-xl overflow-x-auto">
-          <Skeleton className="h-7 w-14 rounded-lg shrink-0 glass" />
-          <Skeleton className="h-7 w-16 rounded-lg shrink-0 glass" />
-          <Skeleton className="h-7 w-14 rounded-lg shrink-0 glass" />
-          <Skeleton className="h-7 w-14 rounded-lg shrink-0 glass" />
+        <div className="grid grid-cols-4 gap-1 p-1 glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]">
+          <Skeleton className="h-7 rounded-lg glass" />
+          <Skeleton className="h-7 rounded-lg glass" />
+          <Skeleton className="h-7 rounded-lg glass" />
+          <Skeleton className="h-7 rounded-lg glass" />
         </div>
         <Skeleton className="h-9 w-full sm:w-64 rounded-xl" />
       </div>

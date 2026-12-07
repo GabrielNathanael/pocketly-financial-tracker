@@ -211,6 +211,7 @@ export async function exportAllFinancialData(
     txQuery = supabase
       .from("transactions")
       .select("*, account:accounts(name), category:categories(name)")
+      .eq("user_id", user.id)
       .order("transaction_date", { ascending: false });
 
     // Rentang setengah terbuka: [rangeStart, rangeEnd).
@@ -225,6 +226,7 @@ export async function exportAllFinancialData(
         let q = supabase
           .from("stock_trades")
           .select("*, account:accounts(name)")
+          .eq("user_id", user.id)
           .order("trade_date", { ascending: false });
         if (rangeStart) q = q.gte("trade_date", rangeStart);
         if (rangeEnd) q = q.lt("trade_date", rangeEnd);
@@ -237,6 +239,7 @@ export async function exportAllFinancialData(
         let q = supabase
           .from("crypto_trades")
           .select("*, account:accounts(name)")
+          .eq("user_id", user.id)
           .order("trade_date", { ascending: false });
         if (rangeStart) q = q.gte("trade_date", rangeStart);
         if (rangeEnd) q = q.lt("trade_date", rangeEnd);
@@ -249,6 +252,7 @@ export async function exportAllFinancialData(
         let q = supabase
           .from("etf_trades")
           .select("*, account:accounts(name)")
+          .eq("user_id", user.id)
           .order("trade_date", { ascending: false });
         if (rangeStart) q = q.gte("trade_date", rangeStart);
         if (rangeEnd) q = q.lt("trade_date", rangeEnd);
@@ -263,6 +267,7 @@ export async function exportAllFinancialData(
       .select(
         "*, from_account:accounts!transfers_from_account_id_fkey(name), to_account:accounts!transfers_to_account_id_fkey(name)",
       )
+      .eq("user_id", user.id)
       .order("transfer_date", { ascending: false });
     if (rangeStart) transferQuery = transferQuery.gte("transfer_date", rangeStart);
     if (rangeEnd) transferQuery = transferQuery.lt("transfer_date", rangeEnd);
@@ -274,19 +279,21 @@ export async function exportAllFinancialData(
       ? supabase
           .from("accounts")
           .select("*")
+          .eq("user_id", user.id)
           .order("created_at", { ascending: true })
       : skipped,
     sections.includes("debts")
       ? supabase
           .from("debts")
           .select("*, payments:debt_payments(*)")
+          .eq("user_id", user.id)
           .order("created_at", { ascending: false })
       : skipped,
     sections.includes("budgets")
-      ? supabase.from("budgets").select("*, category:categories(name)")
+      ? supabase.from("budgets").select("*, category:categories(name)").eq("user_id", user.id)
       : skipped,
     sections.includes("categories")
-      ? supabase.from("categories").select("*")
+      ? supabase.from("categories").select("*").eq("user_id", user.id)
       : skipped,
   ]);
 
@@ -304,6 +311,7 @@ export async function exportAllFinancialData(
       ? supabase
           .from("stock_holdings")
           .select("*, account:accounts(name, currency)")
+          .eq("user_id", user.id)
           .order("ticker", { ascending: true })
       : skipped,
     stockTradesQuery ?? skipped,
@@ -311,6 +319,7 @@ export async function exportAllFinancialData(
       ? supabase
           .from("crypto_holdings")
           .select("*, account:accounts(name)")
+          .eq("user_id", user.id)
           .order("symbol", { ascending: true })
       : skipped,
     cryptoTradesQuery ?? skipped,
@@ -318,6 +327,7 @@ export async function exportAllFinancialData(
       ? supabase
           .from("etf_holdings")
           .select("*, account:accounts(name, currency)")
+          .eq("user_id", user.id)
           .order("ticker", { ascending: true })
       : skipped,
     etfTradesQuery ?? skipped,

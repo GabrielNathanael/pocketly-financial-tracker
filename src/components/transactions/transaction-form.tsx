@@ -15,15 +15,14 @@ import {
 } from "@/actions/transactions";
 import { TagInput } from "@/components/tags/tag-input";
 import { createTagRule } from "@/actions/tag-rules";
-import { HASHTAG_REGEX, normalizeTag } from "@/lib/tags/tag-utils";
 import { DatePicker } from "@/components/ui/date-picker";
 import { NumberInput } from "@/components/ui/number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { formatCurrency, getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { MoneyValue } from "@/components/ui/money-display";
-import { findBracketTag } from "@/lib/utils/bracket-tags";
 import { normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import {
   formatItemsSummary,
@@ -31,9 +30,12 @@ import {
   getItemMyTotal,
   getItemTotal,
   hasItemDiscount as hasSharedItemDiscount,
-  parseItemsSummary,
   normalizeStoredItems,
 } from "@/lib/utils/transaction-items";
+import {
+  parseTransactionDescription,
+  type ItemRow,
+} from "@/components/transactions/transaction-form-helpers";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import {
@@ -68,15 +70,6 @@ import {
 
 import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
 
-interface ItemRow {
-  name: string;
-  quantity: string;
-  price: string;
-  subtotal?: string;
-  shareCount?: string;
-  mySubtotal?: string;
-}
-
 interface TransactionFormProps {
   initialData?: EnrichedTransaction | null;
   accounts: Account[];
@@ -90,57 +83,6 @@ interface TransactionFormProps {
    * tanpa disadari user.
    */
   mostUsedCategoryByAccount?: Record<string, string>;
-}
-
-function parseTransactionDescription(
-  rawDesc?: string | null,
-  rawTags?: string[],
-) {
-  if (!rawDesc && (!rawTags || rawTags.length === 0)) {
-    return { baseDescription: "", items: [], memo: "", tags: [] };
-  }
-
-  let text = rawDesc || "";
-  const items: ItemRow[] = [];
-  let memo = "";
-  const tagsSet = new Set<string>();
-  (rawTags || []).forEach((tag) => {
-    const clean = normalizeTag(tag);
-    if (clean) tagsSet.add(clean);
-  });
-
-  // Extract [Items: ...] — balanced parser handles nested split metadata
-  // like `[÷3, mine Rp 8.334]`, plus qty suffix and legacy item formats.
-  const itemsTag = findBracketTag(text, "Items");
-  if (itemsTag) {
-    items.push(...parseItemsSummary(itemsTag.inner));
-    text = (text.slice(0, itemsTag.start) + text.slice(itemsTag.end)).trim();
-  }
-
-  // Extract [Memo: ...] (balanced, like the items tag)
-  const memoTag = findBracketTag(text, "Memo");
-  if (memoTag) {
-    memo = memoTag.inner.trim();
-    text = (text.slice(0, memoTag.start) + text.slice(memoTag.end)).trim();
-  }
-
-  // Extract inline hashtags #tag (sama dengan regex di server & audit)
-  const hashtagPattern = new RegExp(HASHTAG_REGEX.source, "g");
-  const inlineTags = text.match(hashtagPattern);
-  if (inlineTags) {
-    inlineTags.forEach((t) => {
-      const clean = normalizeTag(t);
-      if (clean) tagsSet.add(clean);
-    });
-    text = text.replace(hashtagPattern, "").trim();
-  }
-
-  return {
-    baseDescription: text.replace(/\s+/g, " ").trim(),
-    items,
-    memo,
-    tags: Array.from(tagsSet),
-  };
 }
 
 export function TransactionForm({
@@ -910,35 +852,46 @@ export function TransactionForm({
       )}
 
       {/* 1. Transaction Type Toggle */}
-      <div className="glass-soft grid grid-cols-2 gap-2 p-1 rounded-xl">
-        <button
-          type="button"
-          onClick={() => handleTypeChange("expense")}
-          className={cn(
-            "flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer",
-            type === "expense"
-              ? "bg-destructive text-destructive-foreground shadow-xs"
-              : "text-foreground-secondary hover:text-foreground",
-          )}
-        >
-          <ArrowDownRight className="w-4 h-4" />
-          <span>{t.quickAdd.expense}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleTypeChange("income")}
-          className={cn(
-            "flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer",
-            type === "income"
-              ? "bg-success text-success-foreground shadow-xs"
-              : "text-foreground-secondary hover:text-foreground",
-          )}
-        >
-          <ArrowUpRight className="w-4 h-4" />
-          <span>{t.quickAdd.income}</span>
-        </button>
-      </div>
+      <SegmentedSwitch
+        ariaLabel="Transaction type"
+        layout="grid"
+        paddingPx={4}
+        gapPx={8}
+        containerClassName="glass-soft rounded-xl"
+        buttonClassName="py-2 text-xs"
+        options={[
+          {
+            value: "expense",
+            label: (
+              <>
+                <ArrowDownRight className="w-4 h-4" />
+                <span>{t.quickAdd.expense}</span>
+              </>
+            ),
+            ariaLabel: t.quickAdd.expense,
+            title: t.quickAdd.expense,
+            indicatorStyle: { backgroundColor: "var(--token-destructive)" },
+            indicatorClassName: "rounded-lg shadow-xs",
+            activeClassName: "text-destructive-foreground",
+          },
+          {
+            value: "income",
+            label: (
+              <>
+                <ArrowUpRight className="w-4 h-4" />
+                <span>{t.quickAdd.income}</span>
+              </>
+            ),
+            ariaLabel: t.quickAdd.income,
+            title: t.quickAdd.income,
+            indicatorStyle: { backgroundColor: "var(--token-success)" },
+            indicatorClassName: "rounded-lg shadow-xs",
+            activeClassName: "text-success-foreground",
+          },
+        ]}
+        value={type}
+        onChange={(value) => handleTypeChange(value as typeof type)}
+      />
 
       {/* 2. Amount Input & Pin Shortcut (Click to Open Numpad) */}
       <div className="relative">
@@ -1138,7 +1091,7 @@ export function TransactionForm({
             type="button"
             onClick={() => setShowItemsBreakdown(!showItemsBreakdown)}
             className={cn(
-              "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
+              "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
               showItemsBreakdown
                 ? "gloss-strong border border-primary/20 shadow-xs"
                 : "glass-soft text-foreground-secondary hover:text-foreground",
@@ -1158,7 +1111,7 @@ export function TransactionForm({
             type="button"
             onClick={() => setShowFreeMemo(!showFreeMemo)}
             className={cn(
-              "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
+              "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
               showFreeMemo
                 ? "gloss-strong border border-primary/20 shadow-xs"
                 : "glass-soft text-foreground-secondary hover:text-foreground",
@@ -1173,7 +1126,7 @@ export function TransactionForm({
             type="button"
             onClick={() => setShowTags(!showTags)}
             className={cn(
-              "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer select-none",
+              "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
               showTags
                 ? "gloss-strong border border-primary/20 shadow-xs"
                 : "glass-soft text-foreground-secondary hover:text-foreground",
@@ -1526,32 +1479,27 @@ export function TransactionForm({
                   {openDiscountIndex === idx && (
                     <div className="flex flex-col gap-1.5 rounded-lg glass px-2 py-1.5">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <div className="flex shrink-0 rounded-md border border-border p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => handleDiscountModeChange("%")}
-                            className={cn(
-                              "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-                              discountMode === "%"
-                                ? "gloss-strong"
-                                : "text-foreground-secondary",
-                            )}
-                          >
-                            %
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDiscountModeChange("amount")}
-                            className={cn(
-                              "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-                              discountMode === "amount"
-                                ? "gloss-strong"
-                                : "text-foreground-secondary",
-                            )}
-                          >
-                            {t.quickAdd.discountNominal}
-                          </button>
-                        </div>
+                        <SegmentedSwitch
+                          ariaLabel={t.quickAdd.discountTitle}
+                          layout="grid"
+                          paddingPx={2}
+                          gapPx={0}
+                          containerClassName="shrink-0 w-[170px] rounded-md border border-border"
+                          indicatorClassName="gloss-strong"
+                          buttonClassName="rounded px-2 py-1"
+                          options={[
+                            { value: "%", label: "%", title: "%" },
+                            {
+                              value: "amount",
+                              label: t.quickAdd.discountNominal,
+                              title: t.quickAdd.discountNominal,
+                            },
+                          ]}
+                          value={discountMode}
+                          onChange={(value) =>
+                            handleDiscountModeChange(value as typeof discountMode)
+                          }
+                        />
 
                         <span className="ml-auto flex shrink-0 items-baseline justify-end gap-1 text-[10px] text-foreground-secondary text-right whitespace-nowrap">
                           <span>{t.quickAdd.discountPreview}</span>

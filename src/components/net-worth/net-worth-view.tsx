@@ -8,7 +8,7 @@ import {
   convertAmountSafe,
   type ForexRatesMap,
 } from "@/lib/utils/currency";
-import type { NetWorthSnapshotPoint, NetWorthSummary } from "@/actions/exchange-rate";
+import type { NetWorthSnapshotPoint, NetWorthSummary } from "@/actions/net-worth";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { DataAsOfNote, FxAsOfNote, MoneyValue } from "@/components/ui/money-display";

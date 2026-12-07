@@ -26,10 +26,35 @@ import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/components/ui/number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
-import { CameraLiveView } from "@/components/ui/camera-live-view";
-import { ReceiptScanOverlay } from "@/components/ui/receipt-scan-overlay";
 import { DiceAvatar } from "@/components/ui/dice-avatar";
 import { AvatarPicker } from "@/components/split-bill/avatar-picker";
+import {
+  AUTOSAVE_DEBOUNCE_MS,
+  AUTOSAVE_MIN_GAP_MS,
+  buildInitialMyPortionDescription,
+  buildMyPortionDescription,
+  compressImage,
+  formatQty,
+  normalizeCurrency,
+  payloadSignature,
+  toNum,
+  uid,
+} from "@/components/split-bill/split-bill-detail-helpers";
+import type {
+  LocalAssignment,
+  LocalCharge,
+  LocalItem,
+  LocalParticipant,
+} from "@/components/split-bill/split-bill-detail-helpers";
+import {
+  MyPortionBlock,
+  ReceiptPhotos,
+} from "@/components/split-bill/split-bill-detail-blocks";
+import {
+  SplitBillScanSheet,
+  type SplitBillScanImageEntry as ScanImageEntry,
+} from "@/components/split-bill/split-bill-scan-sheet";
+import { SplitBillResultView } from "@/components/split-bill/split-bill-result-view";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { defaultAvatarFor, type AvatarRef } from "@/lib/utils/avatar";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -44,10 +69,6 @@ import {
   Trash2,
   ArrowLeft,
   Camera,
-  ImagePlus,
-  ScanLine,
-  Share2,
-  Copy,
   Check,
   UserPlus,
   X,
@@ -55,7 +76,6 @@ import {
   BookmarkPlus,
   PenLine,
   ChevronRight,
-  ArrowUp,
   Loader2,
 } from "lucide-react";
 import type { Account, Category } from "@/types/database";
@@ -82,58 +102,6 @@ import {
 import { scanSplitBillReceipt } from "@/lib/ocr/split-bill-scan-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
 import { getLocalDateString, localDateToISO } from "@/lib/utils/date";
-
-type LocalParticipant = {
-  key: string;
-  name: string;
-  is_me: boolean;
-  contact_id?: string | null;
-  avatar_style?: string | null;
-  avatar_seed?: string | null;
-};
-type LocalItem = {
-  key: string;
-  name: string;
-  quantity: number;
-  unit_price: number;
-  line_subtotal: number;
-  item_discount: number;
-  item_discount_mode?: "percent" | "fixed";
-};
-type LocalCharge = {
-  key: string;
-  name: string;
-  kind: "tax" | "service" | "discount" | "other";
-  amount_mode: "percent" | "fixed";
-  amount_value: number;
-};
-type LocalAssignment = {
-  item_key: string;
-  participant_key: string;
-  share_quantity: number;
-};
-
-/** Delay autosave setelah perubahan terakhir (ms). */
-const AUTOSAVE_DEBOUNCE_MS = 2000;
-/** Jeda minimum antar autosave (ms) — biar tidak spam server. */
-const AUTOSAVE_MIN_GAP_MS = 5000;
-function normalizeCurrency(v?: string | null): string {
-  return normalizeCurrencyCodeStrict(v) || DEFAULT_CURRENCY;
-}
-
-function uid(prefix: string) {
-  return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function toNum(v: unknown, fallback = 0) {
-  const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function formatQty(v: number): string {
-  const n = Number(v) || 0;
-  return Number.isInteger(n) ? String(n) : n.toFixed(4).replace(/\.?0+$/, "");
-}
 
 export function SplitBillDetailClient({
   bill,
@@ -290,14 +258,6 @@ export function SplitBillDetailClient({
   const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const [isScanning, setIsScanning] = useState(false);
   const [scanSheetOpen, setScanSheetOpen] = useState(false);
-  type ScanImageEntry = {
-    id: string;
-    file: File;
-    previewUrl: string;
-    status: "ready" | "scanning" | "done" | "error";
-    result?: Awaited<ReturnType<typeof scanSplitBillReceipt>>;
-    error?: string;
-  };
   const [scanImages, setScanImages] = useState<ScanImageEntry[]>([]);
   const [scanSelectedId, setScanSelectedId] = useState<string | null>(null);
   const [scanProgress, setScanProgress] = useState(0);
@@ -1613,50 +1573,6 @@ export function SplitBillDetailClient({
     }
   };
 
-  /** Strip foto struk + tombol hapus (dipakai di Step 1, Step 4 & di tampilan hasil). */
-  const renderReceiptPhotos = () => (
-    <div className="flex flex-col gap-2">
-      <span className="text-xs font-semibold text-foreground-secondary">
-        {language === "id" ? "Foto struk" : "Receipt photos"} ({images.length}
-        /3)
-      </span>
-      <div className="flex items-center gap-2 overflow-x-auto scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden pb-1">
-        {images.map((img) => (
-          <div
-            key={img.id}
-            className="glass-soft relative w-16 h-16 rounded-lg overflow-hidden shrink-0 group"
-          >
-            {img.signed_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={img.signed_url}
-                alt=""
-                className="w-full h-full object-cover cursor-pointer"
-                onClick={() => window.open(img.signed_url, "_blank")}
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-[10px] text-foreground-secondary">
-                ...
-              </div>
-            )}
-            {/* Hapus foto (patungan tetap ada, hanya gambarnya yang dibuang) */}
-            {billId && (
-              <button
-                type="button"
-                onClick={() => setImageToDelete(img)}
-                className="absolute top-0 right-0 w-5 h-5 rounded-bl-lg bg-camera-scrim/65 text-camera-ink flex items-center justify-center hover:bg-destructive-muted hover:text-destructive transition-colors"
-                title={language === "id" ? "Hapus foto" : "Delete photo"}
-                aria-label={language === "id" ? "Hapus foto" : "Delete photo"}
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
   const buildMyPortionRecordItems = useCallback((): TransactionItem[] => {
     if (!meParticipantKey) return [];
     const myLines =
@@ -2072,354 +1988,31 @@ export function SplitBillDetailClient({
     }
   };
 
-  const renderScanSheet = () => {
-    if (!scanSheetOpen) return null;
-    const canAddMore = scanImages.length < 3;
-    const capturedCount = scanImages.length;
-    const totalSlots = 3;
-
-    const onPreviewScroll = () => {
-      const el = previewScrollRef.current;
-      if (!el || !el.clientWidth) return;
-      const idx = Math.round(el.scrollLeft / el.clientWidth);
-      const img = scanImages[idx];
-      if (img && img.id !== scanSelectedId) {
-        previewScrollSyncRef.current = true;
-        setScanSelectedId(img.id);
-      }
-    };
-
-    // Live camera (full screen, iOS-camera style floating controls)
-    if (cameraActive) {
-      return (
-        <CameraLiveView
-          isOpen
-          onClose={() => {
-            if (capturedCount > 0) {
-              setCameraActive(false);
-              setScanSelectedId((cur) => cur || scanImages[0]?.id || null);
-            } else {
-              closeScanSheet();
-            }
-          }}
-          onCapture={handleCameraCapture}
-          onPickImage={() => scanInputRef.current?.click()}
-          error={cameraError}
-          onError={setCameraError}
-          onRetry={() => startCamera()}
-        >
-          {/* Captured thumbnails (top-left, under the close button) */}
-          {capturedCount > 0 && (
-            <div className="absolute left-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.75rem)] flex flex-col gap-1.5">
-              {scanImages.map((img) => (
-                <button
-                  key={img.id}
-                  type="button"
-                  onClick={() => {
-                    setScanSelectedId(img.id);
-                    setCameraActive(false);
-                  }}
-                  className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-camera-ink/70 bg-camera-scrim/40"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={img.previewUrl}
-                    alt=""
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Primary action (above the shutter) */}
-          {capturedCount > 0 && (
-            <div className="absolute left-1/2 -translate-x-1/2 bottom-[calc(max(1.5rem,env(safe-area-inset-bottom))+6.5rem)] w-[min(92%,24rem)]">
-              <button
-                type="button"
-                onClick={requestScanAndMergeImages}
-                disabled={isScanning}
-                className="w-full h-12 rounded-full bg-camera-ink text-camera-void text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform disabled:opacity-60"
-              >
-                <ScanLine className="w-4 h-4" />
-                {language === "id"
-                  ? `Pindai ${capturedCount} foto`
-                  : `Scan ${capturedCount} photo${capturedCount > 1 ? "s" : ""}`}
-              </button>
-            </div>
-          )}
-
-          {/* hidden input for uploading multiple photos */}
-          <input
-            ref={scanInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              const files = Array.from(e.target.files || []);
-              if (e.target) e.target.value = "";
-              if (files.length) {
-                addScanFiles(files);
-                setCameraActive(false);
-              }
-            }}
-          />
-        </CameraLiveView>
-      );
-    }
-
-    // Preview / fallback (camera not running yet)
-    return (
-      <div className="fixed inset-0 z-70 flex flex-col bg-camera-scrim border-camera-void">
-        {/* Top bar */}
-        <div className="flex items-center justify-between gap-2 px-3 py-2 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-camera-ink/10">
-          <button
-            type="button"
-            onClick={closeScanSheet}
-            className="w-10 h-10 rounded-full border border-camera-ink/20 flex items-center justify-center text-camera-ink hover:bg-camera-ink/10 hover:text-camera-ink transition-colors"
-            aria-label={language === "id" ? "Tutup" : "Close"}
-          >
-            <X className="w-5 h-5" />
-          </button>
-          <div className="text-center min-w-0">
-            <p className="text-sm font-bold text-camera-ink">
-              {language === "id" ? "Foto Struk" : "Receipt Photos"}
-            </p>
-            <p className="text-[11px] text-camera-ink">
-              {capturedCount}/{totalSlots}
-            </p>
-          </div>
-          <div className="w-10" />
-        </div>
-
-        {/* Preview (swipeable) */}
-        <div className="flex-1 min-h-0 bg-camera-scrim">
-          {capturedCount > 0 ? (
-            isScanning ? (
-              /* Scan happens in place: same preview layout, only the scan effect is added */
-              <div className="relative w-full h-full">
-                <ReceiptScanOverlay
-                  contained
-                  backdrop={false}
-                  padding="p-4"
-                  imageClassName="rounded-xl"
-                  showStatus={false}
-                  imageUrl={
-                    (
-                      scanImages.find((i) => i.status === "scanning") ||
-                      scanImages.find((i) => i.id === scanSelectedId) ||
-                      scanImages[0]
-                    )?.previewUrl
-                  }
-                  scanning
-                />
-              </div>
-            ) : (
-              <div
-                ref={previewScrollRef}
-                onScroll={onPreviewScroll}
-                className="flex h-full w-full overflow-x-auto snap-x snap-mandatory scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-              >
-                {scanImages.map((img) => (
-                  <div
-                    key={img.id}
-                    className="relative w-full h-full shrink-0 snap-center flex items-center justify-center p-4"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={img.previewUrl}
-                      alt=""
-                      className="max-h-full max-w-full object-contain rounded-xl"
-                    />
-                    {img.status === "error" && (
-                      <div className="absolute top-6 right-6 bg-destructive text-destructive-foreground text-[10px] font-bold px-2 py-1 rounded-full">
-                        !
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )
-          ) : (
-            <div className="h-full flex items-center justify-center p-4">
-              <div className="w-full h-full max-h-[70vh] rounded-2xl border border-dashed border-camera-ink/20 bg-camera-ink/5 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                <div className="w-16 h-16 rounded-full border-2 border-camera-ink/15 flex items-center justify-center">
-                  <Camera className="w-7 h-7 text-camera-ink" />
-                </div>
-                <p className="text-sm font-semibold text-camera-ink">
-                  {language === "id"
-                    ? "Ambil atau upload foto struk"
-                    : "Take or upload receipt photos"}
-                </p>
-                <p className="text-xs text-camera-ink">
-                  {cameraError ||
-                    (language === "id"
-                      ? "Bisa foto berkali-kali & upload beberapa gambar (maks 3), lalu pindai."
-                      : "Take multiple photos or upload images (max 3), then scan.")}
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Thumbnails */}
-        {capturedCount > 0 && (
-          <div className="px-3 pb-2">
-            <div className="flex items-center gap-2 overflow-x-auto scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-              {scanImages.map((img) => (
-                <div
-                  key={img.id}
-                  className={cn(
-                    "relative w-14 h-14 rounded-lg overflow-hidden border-2 shrink-0",
-                    scanSelectedId === img.id
-                      ? "border-camera-ink"
-                      : "border-camera-ink/20",
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setScanSelectedId(img.id);
-                      const i = scanImages.findIndex((x) => x.id === img.id);
-                      const el = previewScrollRef.current;
-                      if (i >= 0 && el) {
-                        previewScrollSyncRef.current = true;
-                        el.scrollTo({
-                          left: i * el.clientWidth,
-                          behavior: "smooth",
-                        });
-                      }
-                    }}
-                    className="w-full h-full"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={img.previewUrl}
-                      alt=""
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                  {img.status === "scanning" && (
-                    <div className="absolute inset-0 bg-camera-scrim/40 flex items-center justify-center">
-                      <span className="w-4 h-4 border-2 border-camera-ink/80 border-t-transparent rounded-full animate-spin" />
-                    </div>
-                  )}
-                  {!isScanning && (
-                    <button
-                      type="button"
-                      onClick={() => removeScanImageEntry(img.id)}
-                      className="absolute top-0 right-0 bg-camera-scrim/70 text-camera-ink rounded-bl-md p-0.5 hover:bg-destructive-muted hover:text-destructive transition-colors"
-                      aria-label={
-                        language === "id" ? "Hapus foto" : "Remove photo"
-                      }
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Bottom controls */}
-        <div className="px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-camera-ink/10 flex flex-col gap-2">
-          {isScanning && (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 text-xs text-camera-ink">
-                <span className="truncate">
-                  {scanStatusText ||
-                    (language === "id" ? "Memindai..." : "Scanning...")}
-                </span>
-                <span className="font-mono shrink-0">
-                  {Math.round(scanProgress)}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-camera-ink/15 overflow-hidden">
-                <div
-                  className="h-full bg-camera-ink transition-all duration-300"
-                  style={{ width: `${Math.max(5, Math.round(scanProgress))}%` }}
-                />
-              </div>
-            </div>
-          )}
-          {!isScanning && scanImages.some((x) => x.status === "error") && (
-            <p className="text-[11px] text-warning">
-              {language === "id"
-                ? "Ada foto gagal dipindai. Hapus lalu pindai ulang."
-                : "Some photos failed. Remove and scan again."}
-            </p>
-          )}
-
-          <div className="flex items-center gap-2">
-            {!isScanning && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => startCamera()}
-                  className="h-11 w-11 shrink-0 rounded-xl border border-camera-ink/20 bg-camera-ink/10 text-camera-ink flex items-center justify-center hover:bg-camera-ink/15 transition-colors"
-                  aria-label={language === "id" ? "Buka kamera" : "Open camera"}
-                  title={language === "id" ? "Buka kamera" : "Open camera"}
-                >
-                  <Camera className="w-5 h-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scanInputRef.current?.click()}
-                  disabled={!canAddMore}
-                  className="relative h-11 w-11 shrink-0 rounded-xl border border-camera-ink/20 bg-camera-ink/10 text-camera-ink flex items-center justify-center hover:bg-camera-ink/15 transition-colors disabled:opacity-40"
-                  aria-label={
-                    language === "id" ? "Upload foto" : "Upload photos"
-                  }
-                  title={language === "id" ? "Upload foto" : "Upload photos"}
-                >
-                  <ImagePlus className="w-5 h-5" />
-                  {capturedCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full bg-camera-ink text-camera-void text-[10px] font-bold flex items-center justify-center">
-                      {capturedCount}
-                    </span>
-                  )}
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={requestScanAndMergeImages}
-              disabled={isScanning || capturedCount === 0}
-              className="h-11 flex-1 rounded-xl bg-camera-ink text-camera-void text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 transition-opacity"
-            >
-              <ScanLine className="w-4 h-4" />
-              {capturedCount > 0
-                ? language === "id"
-                  ? `Pindai ${capturedCount} foto`
-                  : `Scan ${capturedCount} photo${capturedCount > 1 ? "s" : ""}`
-                : language === "id"
-                  ? "Pindai foto"
-                  : "Scan photos"}
-            </button>
-          </div>
-
-          {/* hidden input for uploading multiple photos */}
-          <input
-            ref={scanInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              const files = Array.from(e.target.files || []);
-              if (e.target) e.target.value = "";
-              if (files.length) {
-                addScanFiles(files);
-                setCameraActive(false);
-              }
-            }}
-          />
-        </div>
-      </div>
-    );
-  };
+  const renderScanSheet = () => (
+    <SplitBillScanSheet
+      scanSheetOpen={scanSheetOpen}
+      scanImages={scanImages}
+      scanSelectedId={scanSelectedId}
+      setScanSelectedId={setScanSelectedId}
+      cameraActive={cameraActive}
+      setCameraActive={setCameraActive}
+      cameraError={cameraError}
+      setCameraError={setCameraError}
+      isScanning={isScanning}
+      scanProgress={scanProgress}
+      scanStatusText={scanStatusText}
+      language={language}
+      previewScrollRef={previewScrollRef}
+      previewScrollSyncRef={previewScrollSyncRef}
+      scanInputRef={scanInputRef}
+      closeScanSheet={closeScanSheet}
+      handleCameraCapture={handleCameraCapture}
+      startCamera={startCamera}
+      addScanFiles={addScanFiles}
+      removeScanImageEntry={removeScanImageEntry}
+      requestScanAndMergeImages={requestScanAndMergeImages}
+    />
+  );
 
   // Gesture: geser ke atas pada kartu hasil = catat porsi saya (mobile)
   const resultTouchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -2585,22 +2178,6 @@ export function SplitBillDetailClient({
     );
   }
 
-  // Record / sync porsi saya (dipakai di tampilan hasil & Step 4)
-  const renderMyPortionBlock = () => {
-    // Belum ada peserta "Saya" -> kasih petunjuk cara menandainya.
-    if (!meParticipant) {
-      return (
-        <p className="text-[10px] text-foreground-secondary">
-          {language === "id"
-            ? "Tandai salah satu peserta sebagai 'Saya' (tahan avatar / klik 2×) untuk mencatat porsi kamu ke transaksi."
-            : "Mark a participant as 'You' (long-press the avatar / double-click) to record your portion as a transaction."}
-        </p>
-      );
-    }
-
-    return null;
-  };
-
   /**
    * Tampilan HASIL — inilah "ringkasan" yang jadi hasil akhir.
    * Satu kartu bersih: angka struk (subtotal → biaya → total) lalu rincian per orang.
@@ -2609,275 +2186,33 @@ export function SplitBillDetailClient({
     showShare?: boolean;
     enableRecordSwipe?: boolean;
   }) => (
-    <div
-      className="flex flex-col gap-4"
-      onTouchStart={
-        opts?.enableRecordSwipe ? handleResultTouchStart : undefined
-      }
-      onTouchEnd={opts?.enableRecordSwipe ? handleResultTouchEnd : undefined}
-    >
-      <div className="glass rounded-2xl border border-border p-4 sm:p-5 flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-lg font-bold text-foreground">
-              {title || t.splitBill.title}
-            </p>
-            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-              <p className="text-xs text-foreground-secondary">
-                {formatBillDate(billDate)}
-              </p>
-              <span className="inline-flex items-center rounded-md border border-border/70 bg-surface-subtle/60 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-foreground-secondary">
-                {currency}
-              </span>
-            </div>
-          </div>
-          {splitMode === "equal" && (
-            <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary">
-              {t.splitBill.equalSplit}
-            </span>
-          )}
-        </div>
-        {/* Angka struk */}
-        <div className="flex flex-col gap-1.5">
-          <div className="grid grid-cols-[1fr_auto] gap-3 text-sm items-start">
-            <span className="text-foreground-secondary min-w-0">
-              {t.splitBill.subtotal}
-            </span>
-            <span className="font-mono font-semibold text-right min-w-0 break-words [overflow-wrap:anywhere]">
-              {fmtMoney(calc.items_subtotal, currency)}
-            </span>
-          </div>
-          {chargeSummaryRows.map((c) => (
-            <div
-              key={c.key}
-              className="grid grid-cols-[1fr_auto] gap-3 text-sm items-start"
-            >
-              <span className="flex items-center gap-2 flex-wrap min-w-0 text-foreground-secondary">
-                <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                  {c.label}
-                </span>
-                {c.rate !== null && (
-                  <span className="shrink-0 inline-flex items-center rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold leading-none text-primary">
-                    {c.rate}%
-                  </span>
-                )}
-              </span>
-              <span
-                className={cn(
-                  "font-mono font-semibold text-right min-w-0 break-words [overflow-wrap:anywhere]",
-                  c.kind === "discount" && "text-destructive",
-                )}
-              >
-                {fmtMoney(c.amount, currency)}
-              </span>
-            </div>
-          ))}
-          {hasTargetMismatch && (
-            <div className="grid grid-cols-[1fr_auto] gap-3 text-sm items-start">
-              <span className="text-foreground-secondary min-w-0">
-                {t.splitBill.computedTotal}
-              </span>
-              <span className="font-mono font-semibold text-warning text-right min-w-0 break-words [overflow-wrap:anywhere]">
-                {fmtMoney(calc.computed_grand_total, currency)}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Total akhir */}
-        <div className="py-3 flex flex-col gap-1">
-          <div className="grid grid-cols-[1fr_auto] gap-3 items-end">
-            <span className="text-sm font-semibold text-primary min-w-0">
-              {t.splitBill.billTotalLabel}
-            </span>
-            <span className="text-xl font-bold font-mono text-primary text-right min-w-0 break-words [overflow-wrap:anywhere]">
-              {fmtMoney(targetGrand, currency)}
-            </span>
-          </div>
-        </div>
-
-        {hasTargetMismatch && (
-          <div className="text-[11px] text-warning bg-warning-muted border border-warning/30 rounded-lg px-2 py-1.5 -mt-2">
-            {t.splitBill.targetMismatch.replace(
-              "{diff}",
-              fmtMoney(computedVsTargetDiff, currency),
-            )}
-          </div>
-        )}
-
-        {!canMarkBalanced && (
-          <div className="text-xs font-semibold text-warning -mt-2">
-            {calc.unassigned_item_ids.length > 0 && (
-              <p>{`${t.splitBill.unassigned}: ${calc.unassigned_item_ids.length} item.`}</p>
-            )}
-            {Math.abs(
-              targetGrand - calc.per_person.reduce((s, p) => s + p.total, 0),
-            ) >= 0.01 && (
-              <p>{`${t.splitBill.notBalanced} (${t.splitBill.difference} ${fmtMoney(targetGrand - calc.per_person.reduce((s, p) => s + p.total, 0), currency)})`}</p>
-            )}
-          </div>
-        )}
-
-        {/* Rincian per orang */}
-        <div className="flex flex-col gap-3">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-foreground-secondary">
-            {language === "id" ? "Per Orang" : "Per Person"}
-          </p>
-          {calc.per_person.length === 0 ? (
-            <p className="text-xs text-foreground-secondary">
-              {language === "id" ? "Belum ada pembagian." : "No split yet."}
-            </p>
-          ) : (
-            calc.per_person.map((p) => (
-              <div
-                key={p.participant_id}
-                className="glass-soft rounded-lg border border-border/70 p-2.5 flex flex-col gap-1.5"
-              >
-                <div className="grid grid-cols-[1fr_auto] gap-3 items-start">
-                  <span className="flex items-center gap-2 min-w-0">
-                    <DiceAvatar
-                      name={p.name}
-                      style={
-                        participants.find((x) => x.key === p.participant_id)
-                          ?.avatar_style
-                      }
-                      seed={
-                        participants.find((x) => x.key === p.participant_id)
-                          ?.avatar_seed
-                      }
-                      size="xs"
-                    />
-                    <span className="text-sm font-bold truncate">
-                      {personLabel({ name: p.name, is_me: p.is_me })}
-                    </span>
-                  </span>
-                  <span className="flex items-center justify-end gap-2 min-w-0">
-                    <span className="text-sm font-bold font-mono text-primary text-right break-words [overflow-wrap:anywhere]">
-                      {fmtMoney(p.total, currency)}
-                    </span>
-                    {/* Aksi catat porsi: tombol kecil (desktop saja) & gesture swipe up (mobile) */}
-                    {p.is_me && !myRecordedTxId && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          canMarkBalanced
-                            ? openRecord()
-                            : toast.error(t.splitBill.mustBalance)
-                        }
-                        className="glass-soft hidden sm:flex w-5 h-5 rounded-full text-foreground-secondary items-center justify-center hover:text-primary transition-colors shrink-0"
-                        title={t.splitBill.recordMyPortion}
-                        aria-label={t.splitBill.recordMyPortion}
-                      >
-                        <ArrowUp className="w-2.5 h-2.5" />
-                      </button>
-                    )}
-                  </span>
-                </div>
-                <div className="pl-1 flex flex-col gap-1">
-                  {p.item_lines.map((l, idx) => (
-                    <div
-                      key={`${l.item_id}-${idx}`}
-                      className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start"
-                    >
-                      <span className="truncate min-w-0">
-                        {l.name}
-                        {splitMode !== "equal" &&
-                          ` × ${formatQty(l.share_quantity)}`}
-                      </span>
-                      <span className="font-mono min-w-0 flex items-center justify-end gap-1.5 flex-wrap text-right break-words [overflow-wrap:anywhere]">
-                        {Math.abs(l.discount_amount || 0) > 0.004 && (
-                          <>
-                            <span className="line-through opacity-60">
-                              {fmtMoney(l.gross_amount, currency)}
-                            </span>
-                            <span className="font-semibold text-success">
-                              {fmtMoney(l.amount, currency)}
-                            </span>
-                          </>
-                        )}
-                        {Math.abs(l.discount_amount || 0) <= 0.004 &&
-                          fmtMoney(l.amount, currency)}
-                      </span>
-                    </div>
-                  ))}
-                  {p.charges_breakdown.tax !== 0 && (
-                    <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
-                      <span className="truncate min-w-0">
-                        {chargeLabelsByKind.tax}
-                      </span>
-                      <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">
-                        {fmtMoney(p.charges_breakdown.tax, currency)}
-                      </span>
-                    </div>
-                  )}
-                  {p.charges_breakdown.service !== 0 && (
-                    <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
-                      <span className="truncate min-w-0">
-                        {chargeLabelsByKind.service}
-                      </span>
-                      <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">
-                        {fmtMoney(p.charges_breakdown.service, currency)}
-                      </span>
-                    </div>
-                  )}
-                  {p.charges_breakdown.other !== 0 && (
-                    <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
-                      <span className="truncate min-w-0">
-                        {chargeLabelsByKind.other}
-                      </span>
-                      <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">
-                        {fmtMoney(p.charges_breakdown.other, currency)}
-                      </span>
-                    </div>
-                  )}
-                  {p.charges_breakdown.discount !== 0 && (
-                    <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-destructive items-start">
-                      <span className="truncate min-w-0">
-                        {chargeLabelsByKind.discount}
-                      </span>
-                      <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">
-                        {fmtMoney(p.charges_breakdown.discount, currency)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        <div className="pt-1 flex items-center justify-center gap-1.5 text-[10px] text-foreground-secondary">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/favicon/favicon-32x32.png?v=2"
-            alt=""
-            className="w-3.5 h-3.5 rounded object-contain"
-          />
-          <span>
-            {language === "id"
-              ? "Dihitung dengan Pocketly"
-              : "Calculated with Pocketly"}
-          </span>
-        </div>
-      </div>
-
-      {opts?.showShare !== false && (
-        <div className="flex gap-2">
-          <Button onClick={shareSummary} className="flex-1 h-11">
-            <Share2 className="w-4 h-4 mr-2" />
-            {t.splitBill.share}
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={copySummary}
-            className="flex-1 h-11"
-          >
-            <Copy className="w-4 h-4 mr-2" />
-            {t.splitBill.copy}
-          </Button>
-        </div>
-      )}
-    </div>
+    <SplitBillResultView
+      showShare={opts?.showShare}
+      enableRecordSwipe={opts?.enableRecordSwipe}
+      title={title}
+      billDate={billDate}
+      currency={currency}
+      splitMode={splitMode}
+      t={t}
+      language={language}
+      fmtMoney={fmtMoney}
+      formatBillDate={formatBillDate}
+      personLabel={personLabel}
+      calc={calc}
+      chargeSummaryRows={chargeSummaryRows}
+      chargeLabelsByKind={chargeLabelsByKind}
+      participants={participants}
+      targetGrand={targetGrand}
+      computedVsTargetDiff={computedVsTargetDiff}
+      hasTargetMismatch={hasTargetMismatch}
+      canMarkBalanced={canMarkBalanced}
+      myRecordedTxId={myRecordedTxId}
+      openRecord={openRecord}
+      shareSummary={shareSummary}
+      copySummary={copySummary}
+      handleResultTouchStart={handleResultTouchStart}
+      handleResultTouchEnd={handleResultTouchEnd}
+    />
   );
 
   return (
@@ -2937,7 +2272,12 @@ export function SplitBillDetailClient({
           <div className="flex flex-col gap-4 overflow-y-auto">
             {images.length > 0 && (
               <div className="glass rounded-2xl p-4">
-                {renderReceiptPhotos()}
+                <ReceiptPhotos
+                  language={language}
+                  images={images}
+                  billId={billId}
+                  onDelete={setImageToDelete}
+                />
               </div>
             )}
             <div
@@ -2946,7 +2286,10 @@ export function SplitBillDetailClient({
               onTouchCancel={handleResultTouchCancel}
             >
               {renderResultView({ enableRecordSwipe: false })}
-              {renderMyPortionBlock()}
+              <MyPortionBlock
+                language={language}
+                meParticipant={meParticipant}
+              />
             </div>
           </div>
         </>
@@ -3107,7 +2450,14 @@ export function SplitBillDetailClient({
             {step === 1 && (
               <div className="glass rounded-xl p-4 flex flex-col gap-4">
                 {/* Receipt photos - hanya muncul kalau patungan ini punya foto */}
-                {images.length > 0 && renderReceiptPhotos()}
+                {images.length > 0 && (
+                  <ReceiptPhotos
+                    language={language}
+                    images={images}
+                    billId={billId}
+                    onDelete={setImageToDelete}
+                  />
+                )}
 
                 {editingDetails ? (
                   <div className="flex flex-col gap-3">
@@ -4304,7 +3654,12 @@ export function SplitBillDetailClient({
               <div className="flex flex-col gap-4">
                 {images.length > 0 && (
                   <div className="glass rounded-2xl p-4">
-                    {renderReceiptPhotos()}
+                    <ReceiptPhotos
+                      language={language}
+                      images={images}
+                      billId={billId}
+                      onDelete={setImageToDelete}
+                    />
                   </div>
                 )}
                 <div
@@ -4313,7 +3668,10 @@ export function SplitBillDetailClient({
                   onTouchCancel={handleResultTouchCancel}
                 >
                   {renderResultView({ enableRecordSwipe: false })}
-                  {renderMyPortionBlock()}
+                  <MyPortionBlock
+                    language={language}
+                    meParticipant={meParticipant}
+                  />
                 </div>
               </div>
             )}
@@ -4823,142 +4181,3 @@ export function SplitBillDetailClient({
   );
 }
 
-async function compressImage(file: File): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    const img = new window.Image();
-    const objectUrl = URL.createObjectURL(file);
-    img.src = objectUrl;
-    img.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-      const maxDim = 1600;
-      let w = img.width;
-      let h = img.height;
-      if (w > maxDim || h > maxDim) {
-        const s = maxDim / Math.max(w, h);
-        w = Math.round(w * s);
-        h = Math.round(h * s);
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        reject(new Error("no canvas"));
-        return;
-      }
-      ctx.drawImage(img, 0, 0, w, h);
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("compress failed"))),
-        "image/jpeg",
-        0.72,
-      );
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error("read failed"));
-    };
-  });
-}
-
-function buildMyPortionDescription(
-  title: string,
-  _items?: LocalItem[],
-  _assignments?: LocalAssignment[],
-  _myKey?: string,
-  language: "id" | "en" = "id",
-): string {
-  const prefix = language === "id" ? "Patungan" : "Split Bill";
-  return `${prefix} - ${title || (language === "id" ? "Patungan" : "Split Bill")}`.slice(
-    0,
-    2000,
-  );
-}
-
-function buildInitialMyPortionDescription(
-  bill: SplitBillFull,
-  _myId?: string,
-  language: "id" | "en" = "id",
-): string {
-  const prefix = language === "id" ? "Patungan" : "Split Bill";
-  return `${prefix} - ${bill.title || (language === "id" ? "Patungan" : "Split Bill")}`.slice(
-    0,
-    2000,
-  );
-}
-
-/**
- * Signature dari seluruh data yang disimpan ke DB.
- * Dipakai untuk mendeteksi perubahan (autosave) tanpa membandingkan object.
- */
-function payloadSignature(p: {
-  id?: string;
-  title: string;
-  bill_date: string;
-  currency: string;
-  subtotal_amount: number;
-  grand_total_amount: number;
-  participants: Array<{
-    id?: string;
-    name: string;
-    is_me?: boolean;
-    avatar_style?: string | null;
-    avatar_seed?: string | null;
-  }>;
-  items: Array<{
-    id?: string;
-    name: string;
-    quantity: number;
-    unit_price: number;
-    line_subtotal: number;
-    item_discount?: number;
-    item_discount_mode?: "percent" | "fixed";
-  }>;
-  charges: Array<{
-    id?: string;
-    name: string;
-    kind: string;
-    amount_mode: string;
-    amount_value: number;
-  }>;
-  assignments: Array<{
-    item_key: string;
-    participant_key: string;
-    share_quantity: number;
-  }>;
-}): string {
-  return JSON.stringify({
-    t: p.title,
-    d: p.bill_date,
-    c: p.currency,
-    s: p.subtotal_amount,
-    g: p.grand_total_amount,
-    p: p.participants.map((x) => [
-      x.id,
-      x.name,
-      !!x.is_me,
-      x.avatar_style ?? "",
-      x.avatar_seed ?? "",
-    ]),
-    i: p.items.map((x) => [
-      x.id,
-      x.name,
-      x.quantity,
-      x.unit_price,
-      x.line_subtotal,
-      x.item_discount ?? 0,
-      x.item_discount_mode ?? "fixed",
-    ]),
-    ch: p.charges.map((x) => [
-      x.id,
-      x.name,
-      x.kind,
-      x.amount_mode,
-      x.amount_value,
-    ]),
-    a: p.assignments.map((x) => [
-      x.item_key,
-      x.participant_key,
-      x.share_quantity,
-    ]),
-  });
-}

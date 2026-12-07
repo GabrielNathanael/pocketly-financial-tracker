@@ -75,11 +75,12 @@ async function insertEtfFee(supabase: any, args: {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteEtfFee(supabase: any, tradeId: string) {
+async function deleteEtfFee(supabase: any, tradeId: string, userId: string) {
   const { error } = await supabase
     .from("transactions")
     .delete()
-    .eq("etf_trade_id", tradeId);
+    .eq("etf_trade_id", tradeId)
+    .eq("user_id", userId);
   return { error: error ?? null };
 }
 
@@ -126,7 +127,7 @@ async function syncEtfHolding(supabase: any, userId: string, accountId: string, 
     .ilike("ticker", clean)
     .maybeSingle();
   if (quantity <= EPS) {
-    if (current) await supabase.from("etf_holdings").delete().eq("id", current.id);
+    if (current) await supabase.from("etf_holdings").delete().eq("id", current.id).eq("user_id", userId);
     return;
   }
   const payload = {
@@ -142,7 +143,7 @@ async function syncEtfHolding(supabase: any, userId: string, accountId: string, 
     updated_at: new Date().toISOString(),
   };
   const q = current
-    ? supabase.from("etf_holdings").update(payload).eq("id", current.id)
+    ? supabase.from("etf_holdings").update(payload).eq("id", current.id).eq("user_id", userId)
     : supabase.from("etf_holdings").insert(payload);
   const { error: se } = await q;
   if (se) throw new Error(se.message);
@@ -298,7 +299,8 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
     await supabase
       .from("accounts")
       .update({ current_balance: balance })
-      .eq("id", account.id);
+      .eq("id", account.id)
+      .eq("user_id", user.id);
     return { error: te?.message || "Gagal mencatat transaksi ETF" };
   }
 
@@ -315,11 +317,12 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
       tradeDate,
     });
     if (fe) {
-      await supabase.from("etf_trades").delete().eq("id", trade.id);
+      await supabase.from("etf_trades").delete().eq("id", trade.id).eq("user_id", user.id);
       await supabase
         .from("accounts")
         .update({ current_balance: balance })
-        .eq("id", account.id);
+        .eq("id", account.id)
+        .eq("user_id", user.id);
       return { error: "Gagal mencatat biaya broker ETF; transaksi dibatalkan" };
     }
   }
@@ -573,7 +576,8 @@ export async function updateEtfTrade(input: {
     const { error: rollbackError } = await supabase
       .from("accounts")
       .update({ current_balance: balance })
-      .eq("id", account.id);
+      .eq("id", account.id)
+      .eq("user_id", user.id);
     return {
       error: rollbackError
         ? `${updErr.message}; saldo akun juga gagal dipulihkan: ${rollbackError.message}`
@@ -715,7 +719,7 @@ export async function deleteEtfTrade(id: string) {
 
   // Delete the expense explicitly so its balance trigger reverses the fee.
   // Deleting the fee expense tx also triggers balance reversal for the fee.
-  const { error: feeDeleteError } = await deleteEtfFee(supabase, id);
+  const { error: feeDeleteError } = await deleteEtfFee(supabase, id, user.id);
   if (feeDeleteError) {
     let restoreBalanceError: string | null = null;
     if (account) {

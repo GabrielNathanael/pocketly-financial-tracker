@@ -1,16 +1,40 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
+import {
+  getStorageScopeUserId,
+  STORAGE_SCOPE_CHANGED_EVENT,
+} from './form-draft'
 
 const STORAGE_KEY = 'pocketly_privacy_mode'
 const PRIVACY_EVENT = 'pocketly_privacy_mode_changed'
+
+/** Scoped key: `pocketly_privacy_mode:{scope}` ("anon" before login). */
+function scopedPrivacyKey(): string {
+  return `${STORAGE_KEY}:${getStorageScopeUserId() ?? 'anon'}`
+}
+
+function readPrivacyRaw(): string | null {
+  try {
+    const scoped = localStorage.getItem(scopedPrivacyKey())
+    if (scoped !== null) return scoped
+    // Pre-scope fallback: only while no user scope is known, read the
+    // legacy unscoped key written before scoping existed.
+    if (getStorageScopeUserId() === null) {
+      return localStorage.getItem(STORAGE_KEY)
+    }
+    return null
+  } catch {
+    return null
+  }
+}
 
 let cachedState: boolean | null = null
 
 function getPrivacySnapshot(): boolean {
   if (typeof window === 'undefined') return false
   if (cachedState !== null) return cachedState
-  const val = localStorage.getItem(STORAGE_KEY)
+  const val = readPrivacyRaw()
   // Default OFF: masking only when the user explicitly enables it via the
   // eye/masking button.
   cachedState = val === 'true'
@@ -23,9 +47,11 @@ function subscribePrivacy(callback: () => void) {
     callback()
   }
   window.addEventListener(PRIVACY_EVENT, handler)
+  window.addEventListener(STORAGE_SCOPE_CHANGED_EVENT, handler)
   window.addEventListener('storage', handler)
   return () => {
     window.removeEventListener(PRIVACY_EVENT, handler)
+    window.removeEventListener(STORAGE_SCOPE_CHANGED_EVENT, handler)
     window.removeEventListener('storage', handler)
   }
 }
@@ -43,7 +69,7 @@ export function togglePrivacyMode(): boolean {
   if (typeof window === 'undefined') return false
   const current = getPrivacySnapshot()
   const next = !current
-  localStorage.setItem(STORAGE_KEY, String(next))
+  localStorage.setItem(scopedPrivacyKey(), String(next))
   cachedState = next
   window.dispatchEvent(new Event(PRIVACY_EVENT))
   return next
@@ -51,7 +77,7 @@ export function togglePrivacyMode(): boolean {
 
 export function setPrivacyMode(val: boolean): void {
   if (typeof window === 'undefined') return
-  localStorage.setItem(STORAGE_KEY, String(val))
+  localStorage.setItem(scopedPrivacyKey(), String(val))
   cachedState = val
   window.dispatchEvent(new Event(PRIVACY_EVENT))
 }

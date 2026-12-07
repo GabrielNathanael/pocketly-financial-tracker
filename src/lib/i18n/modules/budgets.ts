@@ -6,6 +6,9 @@ export const budgets = {
         "Batas pengeluaran per kategori multi-valas dan pantauan realisasi bulanan",
       consumed: "terpakai",
       totalLimit: "Total Batas",
+      periodSummary: "Ringkasan Periode",
+      suggestedAverage: "Rata-rata 3 bulan terakhir",
+      useSuggestion: "Pakai",
       emptyTitle: "Belum ada kategori pengeluaran",
       emptyDesc:
         "Buat kategori pengeluaran terlebih dahulu di menu Kategori untuk mulai mengatur anggaran.",
@@ -36,6 +39,9 @@ export const budgets = {
         "Multi-currency category expenditure limits and monthly consumption tracking",
       consumed: "consumed",
       totalLimit: "Total Limit",
+      periodSummary: "Period Summary",
+      suggestedAverage: "Average of the last 3 months",
+      useSuggestion: "Use",
       emptyTitle: "No expense categories",
       emptyDesc:
         "Create expense categories in Manage Categories to configure budget limits.",

@@ -13,9 +13,14 @@ import { getUserTimeZone } from "@/lib/utils/timezone-server";
 
 export async function getAccounts(): Promise<Account[]> {
   const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
   const { data, error } = await supabase
     .from("accounts")
     .select("*")
+    .eq("user_id", user.id)
     .order("created_at", { ascending: true });
 
   if (error) {
@@ -28,10 +33,15 @@ export async function getAccounts(): Promise<Account[]> {
 
 export async function getAccountById(id: string): Promise<Account | null> {
   const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
   const { data, error } = await supabase
     .from("accounts")
     .select("*")
     .eq("id", id)
+    .eq("user_id", user.id)
     .single();
 
   if (error) return null;
@@ -113,6 +123,12 @@ export async function updateAccount(
   }
 
   const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "Unauthorized" };
+  }
   const parsed = validation.data;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase.from("accounts") as any)
@@ -124,7 +140,8 @@ export async function updateAccount(
       color: parsed.color,
       is_active: input.isActive ?? true,
     })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("user_id", user.id);
 
   if (error) {
     return { error: mapAccountCurrencyError(error.message) };
@@ -167,11 +184,16 @@ export async function setDefaultAccount(accountId: string | null) {
 
 export async function deleteAccount(id: string) {
   const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Unauthorized" };
 
   const { count: txCount } = await supabase
     .from("transactions")
     .select("*", { count: "exact", head: true })
-    .eq("account_id", id);
+    .eq("account_id", id)
+    .eq("user_id", user.id);
 
   if (txCount && txCount > 0) {
     return {
@@ -184,7 +206,8 @@ export async function deleteAccount(id: string) {
   const { count: pinCount } = await supabase
     .from("pinned_templates")
     .select("*", { count: "exact", head: true })
-    .eq("account_id", id);
+    .eq("account_id", id)
+    .eq("user_id", user.id);
 
   if (pinCount && pinCount > 0) {
     return {
@@ -192,7 +215,7 @@ export async function deleteAccount(id: string) {
     };
   }
 
-  const { error } = await supabase.from("accounts").delete().eq("id", id);
+  const { error } = await supabase.from("accounts").delete().eq("id", id).eq("user_id", user.id);
 
   if (error) {
     return { error: error.message };
@@ -237,6 +260,7 @@ export async function adjustAccountBalance(input: {
     .from("accounts")
     .select("id, name, currency, current_balance")
     .eq("id", input.accountId)
+    .eq("user_id", user.id)
     .single();
 
   if (accErr || !account) {
@@ -351,6 +375,10 @@ export async function getAccountMutations(
   } = {},
 ): Promise<{ mutations: AccountMutation[]; total: number }> {
   const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { mutations: [], total: 0 };
   const limit = options.limit ?? 50;
   const offset = options.offset ?? 0;
   // Over-fetch per source table: the merged top (offset+limit) items
@@ -378,6 +406,7 @@ export async function getAccountMutations(
       { count: "exact" },
     )
     .eq("account_id", accountId)
+    .eq("user_id", user.id)
     .order("transaction_date", { ascending: false })
     .limit(fetchLimit);
   if (startUtc) txQuery = txQuery.gte("transaction_date", startUtc);
@@ -390,6 +419,7 @@ export async function getAccountMutations(
       { count: "exact" },
     )
     .eq("from_account_id", accountId)
+    .eq("user_id", user.id)
     .order("transfer_date", { ascending: false })
     .limit(fetchLimit);
   if (startUtc) outQuery = outQuery.gte("transfer_date", startUtc);
@@ -402,6 +432,7 @@ export async function getAccountMutations(
       { count: "exact" },
     )
     .eq("to_account_id", accountId)
+    .eq("user_id", user.id)
     .order("transfer_date", { ascending: false })
     .limit(fetchLimit);
   if (startUtc) inQuery = inQuery.gte("transfer_date", startUtc);

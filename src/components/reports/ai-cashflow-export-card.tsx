@@ -9,7 +9,7 @@ import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { exportAiCashflowData, type AiExportPreset } from "@/actions/ai-export";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { Bot, CalendarDays, Check, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { Bot, CalendarDays, Check, Loader2 } from "lucide-react";
 
 type DatePreset = "all" | "thisMonth" | "lastMonth" | "thisYear" | "custom";
 
@@ -37,10 +37,15 @@ function base64ToBlob(base64: string, mime: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-export function AiCashflowExportCard() {
+export function AiCashflowExportCard({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { t, language } = useLanguage();
   const baseCurrency = usePreferredCurrency();
-  const [isOpen, setIsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [preset, setPreset] = useState<DatePreset>("thisMonth");
   const [customFrom, setCustomFrom] = useState("");
@@ -111,7 +116,7 @@ export function AiCashflowExportCard() {
       }
 
       toast.success(t.reports.aiExportSuccess || "Export ready");
-      setIsOpen(false);
+      onOpenChange(false);
     } catch (error) {
       console.error("AI export failed:", error);
       toast.error(t.reports.aiExportError || "Export failed");
@@ -130,6 +135,8 @@ export function AiCashflowExportCard() {
     { key: "topTransactions", label: t.reports.aiExportMetricTop || "Top transactions & highlights" },
   ];
 
+  if (!open) return null;
+
   return (
     <div className="glass p-3 sm:p-5 rounded-xl flex flex-col gap-3 sm:gap-4">
       <div className="flex items-start justify-between gap-2 sm:gap-3">
@@ -147,20 +154,9 @@ export function AiCashflowExportCard() {
             </p>
           </div>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setIsOpen((v) => !v)}
-          className="shrink-0 h-8 px-2.5 sm:px-3 gap-1 sm:gap-1.5"
-          aria-expanded={isOpen}
-          aria-label={isOpen ? (t.reports.aiExportClose || "Close") : (t.reports.aiExportOpen || "Open")}
-        >
-          {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          <span className="hidden sm:inline">{isOpen ? (t.reports.aiExportClose || "Close") : (t.reports.aiExportOpen || "Open")}</span>
-        </Button>
       </div>
 
-      {isOpen && (
+      {open && (
         <div className="flex flex-col gap-3 sm:gap-4 pt-3 border-t border-border">
           {/* Period */}
           <div className="flex flex-col gap-2">
@@ -177,7 +173,7 @@ export function AiCashflowExportCard() {
                   type="button"
                   onClick={() => setPreset(key)}
                   className={cn(
-                    "px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all cursor-pointer whitespace-nowrap",
+                    "px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
                     preset === key
                       ? "bg-primary text-primary-foreground font-bold"
                       : "glass-soft text-foreground-secondary hover:text-foreground",
