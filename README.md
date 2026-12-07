@@ -39,6 +39,7 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 - **Categories:** default/system categories, category management, and canonicalization/dedupe logic
 - **Budgets:** monthly/category budgets with actuals, carryover behavior, and budget history
 - **Reports & analytics:** cashflow and breakdown views with charts, filters, and export/report outputs
+- **Tools:** need-based spending analysis (saved user-defined transaction groups with per-transaction/item exclusions) and purchase-interval analysis (keyword-based item purchase gaps with autocomplete)
 - **Global audit log:** filterable activity trail across modules plus transaction-level audit views
 
 ### Debts, goals, and recurring obligations

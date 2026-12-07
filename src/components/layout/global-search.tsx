@@ -104,6 +104,9 @@ function GlobalSearchContent({
       { name: t.nav.guide, href: '/guide', icon: 'BookOpen' },
       { name: t.nav.settings, href: '/settings', icon: 'Settings' },
       { name: t.nav.auditTrail, href: '/audit-log', icon: 'History' },
+      { name: t.nav.utilities, href: '/utilities', icon: 'Wrench' },
+      { name: t.utilities.needTitle, href: '/utilities/need-analysis', icon: 'ShoppingBasket' },
+      { name: t.utilities.intervalTitle, href: '/utilities/purchase-interval', icon: 'Repeat' },
     ],
     [t]
   )

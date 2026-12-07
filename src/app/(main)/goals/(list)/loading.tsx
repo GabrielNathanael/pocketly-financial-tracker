@@ -19,8 +19,8 @@ export default function GoalsLoading() {
       {/* Header: title + subtitle, add button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <Skeleton className="h-6 w-36 rounded-md" />
-          <Skeleton className="h-3 w-52 rounded-md" />
+          <Skeleton className="h-8 w-44 rounded-md sm:h-9" />
+          <Skeleton className="h-4 w-60 rounded-md" />
         </div>
         <Skeleton className="h-8 w-32 rounded-lg self-start sm:self-auto" />
       </div>

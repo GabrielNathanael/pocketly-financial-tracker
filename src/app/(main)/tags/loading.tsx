@@ -9,7 +9,7 @@ export default function TagsLoading() {
       aria-live="polite"
     >
       <div>
-        <Skeleton className="h-7 w-24 rounded-md" />
+        <Skeleton className="h-9 w-32 rounded-md sm:w-36" />
         <Skeleton className="mt-1 h-4 w-full max-w-72 rounded-md" />
       </div>
 

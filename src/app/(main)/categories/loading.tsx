@@ -6,8 +6,8 @@ export default function CategoriesLoading() {
     <div className="flex flex-col gap-4 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
       {/* Header */}
       <div className="flex flex-col gap-1.5">
-        <Skeleton className="h-6 w-36 rounded-md" />
-        <Skeleton className="h-3.5 w-56 rounded-md" />
+        <Skeleton className="h-8 w-44 rounded-md sm:h-9" />
+        <Skeleton className="h-4 w-64 rounded-md" />
       </div>
 
       {/* Tab Switcher & Add Button */}

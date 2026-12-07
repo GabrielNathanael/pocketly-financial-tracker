@@ -521,12 +521,12 @@ export function RecurringManager({
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
             {t.recurring.title}
           </h1>
-          <p className="text-xs text-foreground-secondary font-mono leading-relaxed mt-0.5">
+          <p className="text-sm text-foreground-secondary mt-1">
             {t.recurring.subtitle}
           </p>
           {hasConversion && ratesAsOf && (
@@ -540,7 +540,7 @@ export function RecurringManager({
             setModalOpen(true)
           }}
           size="sm"
-          className="gap-1.5 cursor-pointer text-xs font-bold !gloss-strong self-start sm:self-auto shrink-0 whitespace-nowrap"
+          className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !gloss-strong shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span>{t.recurring.addBtn}</span>

@@ -60,8 +60,8 @@ export default function SettingsLoading() {
       aria-live="polite"
     >
       <div className="flex flex-col gap-1.5">
-        <Skeleton className="h-7 w-40 rounded-md" />
-        <Skeleton className="h-3.5 w-64 max-w-full rounded-md" />
+        <Skeleton className="h-8 w-48 rounded-md sm:h-10" />
+        <Skeleton className="h-4 w-72 max-w-full rounded-md" />
       </div>
 
       <div className="rounded-2xl glass p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

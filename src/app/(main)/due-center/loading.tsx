@@ -6,7 +6,7 @@ export default function DueCenterLoading() {
     <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
       {/* Header Skeleton */}
       <div>
-        <Skeleton className="h-7 sm:h-8 w-44 rounded-md" />
+        <Skeleton className="h-8 w-52 rounded-md sm:h-10" />
         <Skeleton className="h-4 w-72 max-w-full rounded-md mt-1" />
       </div>
 

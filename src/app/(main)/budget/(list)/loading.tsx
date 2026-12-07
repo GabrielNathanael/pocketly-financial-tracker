@@ -6,8 +6,8 @@ export default function BudgetLoading() {
     <div className="flex flex-col gap-4 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
       {/* 1. Header */}
       <div className="flex flex-col gap-1.5">
-        <Skeleton className="h-6 w-32 rounded-md" />
-        <Skeleton className="h-3.5 w-48 rounded-md" />
+        <Skeleton className="h-8 w-40 rounded-md sm:h-9" />
+        <Skeleton className="h-4 w-56 rounded-md" />
       </div>
 
       {/* 2. Month Navigator Bar & Add Button */}

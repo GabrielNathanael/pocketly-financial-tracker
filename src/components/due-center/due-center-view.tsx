@@ -542,11 +542,11 @@ export function DueCenterView({
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
-      <div>
-        <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
+      <div className="min-w-0">
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
           {t.nav.dueDatesBills}
         </h1>
-        <p className="text-xs sm:text-sm text-foreground-secondary mt-1">
+        <p className="text-sm text-foreground-secondary mt-1">
           {t.dueCenter.subtitle}
         </p>
       </div>

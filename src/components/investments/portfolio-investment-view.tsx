@@ -1182,10 +1182,10 @@ export function PortfolioInvestmentView({
               <TrendingUp className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-black tracking-tight text-foreground sm:text-lg">
+              <h1 className="truncate text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
                 {i18n.title}
               </h1>
-              <p className="truncate text-[10px] text-foreground-secondary sm:text-[11px]">
+              <p className="mt-1 truncate text-sm text-foreground-secondary">
                 {i18n.subtitle}
               </p>
             </div>
@@ -1215,7 +1215,7 @@ export function PortfolioInvestmentView({
                 }
               }}
               title={isEn ? "Refresh Prices" : "Refresh Harga"}
-              className="h-9 w-9 rounded-xl p-0"
+              className="h-11 w-11 rounded-full p-0"
             >
               <RefreshCw className={cn("h-4 w-4 shrink-0", isRefreshingPrices && "animate-spin")} />
             </Button>
@@ -1223,7 +1223,7 @@ export function PortfolioInvestmentView({
               variant="outline"
               onClick={() => openBuy("crypto")}
               title={i18n.addTradeBtn}
-              className="h-9 gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-xs"
+              className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold shadow-xs"
             >
               <Plus className="h-4 w-4 shrink-0" />
               <span className="truncate hidden sm:inline">{i18n.addTradeBtn}</span>

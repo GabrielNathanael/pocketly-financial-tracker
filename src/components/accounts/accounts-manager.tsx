@@ -58,11 +58,11 @@ export function AccountsManager({ accounts, exchangeRate, rates, ratesAsOf }: Ac
   return (
     <div className="flex flex-col gap-5">
       {/* Dynamic Bilingual Header */}
-      <div>
-        <h1 className="text-xl font-bold tracking-tight text-foreground">
+      <div className="min-w-0">
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
           {t.nav.accounts}
         </h1>
-        <p className="text-xs text-foreground-secondary font-mono">
+        <p className="text-sm text-foreground-secondary mt-1">
           {t.accounts.subtitle}
         </p>
       </div>

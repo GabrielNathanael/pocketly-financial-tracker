@@ -20,6 +20,7 @@ import {
   Target,
   TrendingUp,
   Wallet,
+  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -62,20 +63,36 @@ export function MobileMoreSheet({
 }: MobileMoreSheetProps) {
   const { t } = useLanguage();
 
+  // Mosaic bento (grid-flow-dense fills every cell):
+  // r1-2: hero 2x2 + due/recurring stacked | r3: debts 3 + investments 1
+  // r4-5: budget tall tile + goals/tags, then net-worth/accounts
+  // r6: categories + audit | r7: utilities 2 + guide/settings tiles
+  // Hierarchy-driven bento (grid-flow-dense): size follows how often and how
+  // urgently each destination is used, not decoration.
+  // r1-2: Due Center hero (time-sensitive, daily) + Budget/Recurring stack
+  // r3: Goals wide + Investments/Debts tiles (periodic)
+  // r4: Split Bill wide (event-based) + Net Worth tile
+  // r5: Accounts/Categories/Tags management row
+  // r6-7: Utilities/Audit, then Guide/Settings (rarest, bottom)
+  // Hierarchy-driven bento: card size follows usage priority AND label
+  // length — long labels (Utang & Piutang, Kelola Kategori) always get wide
+  // cells so nothing truncates; short labels may take 1-col tiles.
+  // r1-2: Due Center hero + Budget/Recurring stack
+  // r3: Goals + Debts | r4: Split Bill + Net Worth
+  // r5: Categories + Accounts/Tags | r6: Utilities/Audit/Investments
+  // r7: Guide + Settings
   const bentoItems: BentoItem[] = [
-    // Row 1-2: 2x2 Hero + two stacked 2x1 wide cards
-    {
-      label: t.nav.splitBill,
-      desc: t.nav.splitBillSpotlightDesc,
-      href: "/split-bill",
-      icon: Split,
-      variant: "hero",
-      spanClass: "col-span-2 row-span-2",
-    },
     {
       label: t.nav.dueDatesBills,
       href: "/due-center",
       icon: CalendarClock,
+      variant: "hero",
+      spanClass: "col-span-2 row-span-2",
+    },
+    {
+      label: t.nav.budget,
+      href: "/budget",
+      icon: PieChart,
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -86,20 +103,12 @@ export function MobileMoreSheet({
       variant: "wide",
       spanClass: "col-span-2",
     },
-    // Row 3: 1 + 1 + 2
     {
-      label: t.nav.budget,
-      href: "/budget",
-      icon: PieChart,
-      variant: "tile",
-      spanClass: "col-span-1",
-    },
-    {
-      label: t.nav.investmentsShort,
-      href: "/investments",
-      icon: TrendingUp,
-      variant: "tile",
-      spanClass: "col-span-1",
+      label: t.nav.goals,
+      href: "/goals",
+      icon: Target,
+      variant: "wide",
+      spanClass: "col-span-2",
     },
     {
       label: t.nav.debts,
@@ -108,11 +117,10 @@ export function MobileMoreSheet({
       variant: "wide",
       spanClass: "col-span-2",
     },
-    // Row 4: 2 + 2
     {
-      label: t.nav.goals,
-      href: "/goals",
-      icon: Target,
+      label: t.nav.splitBill,
+      href: "/split-bill",
+      icon: Split,
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -123,7 +131,13 @@ export function MobileMoreSheet({
       variant: "wide",
       spanClass: "col-span-2",
     },
-    // Row 5: 1 + 1 + 2
+    {
+      label: t.nav.categories,
+      href: "/categories",
+      icon: Tags,
+      variant: "wide",
+      spanClass: "col-span-2",
+    },
     {
       label: t.nav.accounts,
       href: "/accounts",
@@ -139,13 +153,12 @@ export function MobileMoreSheet({
       spanClass: "col-span-1",
     },
     {
-      label: t.nav.categories,
-      href: "/categories",
-      icon: Tags,
-      variant: "wide",
-      spanClass: "col-span-2",
+      label: t.nav.utilities,
+      href: "/utilities",
+      icon: Wrench,
+      variant: "tile",
+      spanClass: "col-span-1",
     },
-    // Row 6: 2 + 1 + 1
     {
       label: t.nav.auditTrail,
       href: "/audit-log",
@@ -154,18 +167,25 @@ export function MobileMoreSheet({
       spanClass: "col-span-2",
     },
     {
+      label: t.nav.investmentsShort,
+      href: "/investments",
+      icon: TrendingUp,
+      variant: "tile",
+      spanClass: "col-span-1",
+    },
+    {
       label: t.nav.guideShort,
       href: "/guide",
       icon: BookOpen,
-      variant: "tile",
-      spanClass: "col-span-1",
+      variant: "wide",
+      spanClass: "col-span-2",
     },
     {
       label: t.nav.settingsShort,
       href: "/settings",
       icon: Settings,
-      variant: "tile",
-      spanClass: "col-span-1",
+      variant: "wide",
+      spanClass: "col-span-2",
     },
   ];
 
@@ -206,7 +226,7 @@ export function MobileMoreSheet({
       )}
     >
       {/* Interlocking Bento Grid */}
-      <div className="grid grid-cols-4 gap-2 mb-4">
+      <div className="grid grid-cols-4 grid-flow-dense gap-2 mb-4">
         {bentoItems.map((item) => {
           const active = isRouteActive(item.href);
           const surfaceClass = active

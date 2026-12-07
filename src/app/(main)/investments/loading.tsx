@@ -14,13 +14,13 @@ export default function InvestmentsLoading() {
           <div className="flex min-w-0 items-center gap-2.5">
             <Skeleton className="h-9 w-9 shrink-0 rounded-xl glass" />
             <div className="flex min-w-0 flex-col gap-1.5">
-              <Skeleton className="h-4 w-28 max-w-full rounded-md sm:h-5 sm:w-44 glass" />
-              <Skeleton className="h-2.5 w-36 max-w-full rounded-md sm:h-3 sm:w-60 glass" />
+              <Skeleton className="h-6 w-36 max-w-full rounded-md sm:h-8 sm:w-52 glass" />
+              <Skeleton className="h-3.5 w-48 max-w-full rounded-md sm:h-4 sm:w-64 glass" />
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <Skeleton className="h-9 w-9 rounded-xl glass" />
-            <Skeleton className="h-9 w-9 rounded-full sm:w-32 glass" />
+            <Skeleton className="h-11 w-11 rounded-full glass" />
+            <Skeleton className="h-11 w-11 rounded-full sm:w-36 glass" />
           </div>
         </div>
 

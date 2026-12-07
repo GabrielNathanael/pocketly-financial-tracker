@@ -11,8 +11,8 @@ export default function RecurringLoading() {
       {/* 1. Header with title, subtitle & Add button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-col gap-1.5">
-          <Skeleton className="h-6 w-44 rounded-md" />
-          <Skeleton className="h-3.5 w-56 rounded-md" />
+          <Skeleton className="h-8 w-52 rounded-md sm:h-9" />
+          <Skeleton className="h-4 w-64 rounded-md" />
         </div>
         <Skeleton className="h-9 w-32 rounded-xl self-start sm:self-auto" />
       </div>

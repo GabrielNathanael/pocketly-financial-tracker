@@ -111,7 +111,7 @@ export function DateRangePicker({
     setOpen(false)
   }
 
-  const applyPreset = (preset: 'today' | 'this_month' | 'last_month' | 'this_year') => {
+  const applyPreset = (preset: 'today' | 'this_month' | 'last_month' | 'this_year' | 'all') => {
     const now = new Date()
     let start = now
     let end = now
@@ -129,6 +129,9 @@ export function DateRangePicker({
     } else if (preset === 'this_year') {
       start = startOfYear(now)
       end = endOfYear(now)
+    } else if (preset === 'all') {
+      start = new Date(2000, 0, 1)
+      end = now
     }
 
     onChange(format(start, 'yyyy-MM-dd'), format(end, 'yyyy-MM-dd'))
@@ -222,6 +225,13 @@ export function DateRangePicker({
               className="px-2 py-1 glass-soft rounded-md text-[11px] font-semibold text-foreground transition-colors cursor-pointer text-center hover:glass"
             >
               {t.dashboard.periodThisYear}
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('all')}
+              className="col-span-2 px-2 py-1 glass-soft rounded-md text-[11px] font-semibold text-foreground transition-colors cursor-pointer text-center hover:glass"
+            >
+              {language === 'en' ? 'All' : 'Semua'}
             </button>
           </div>
 

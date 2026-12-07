@@ -26,6 +26,7 @@ import {
   TrendingUp,
   Split,
   Hash,
+  Wrench,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { QuickAddSheet } from "@/components/layout/quick-add-sheet";
@@ -128,6 +129,7 @@ export function BottomNav({
         pathname.startsWith("/tags") ||
         pathname.startsWith("/net-worth") ||
         pathname.startsWith("/audit-log") ||
+        pathname.startsWith("/utilities") ||
         pathname.startsWith("/guide") ||
         pathname.startsWith("/settings"),
     },
@@ -231,6 +233,12 @@ export function BottomNav({
           href: "/tags",
           icon: Hash,
           isActive: pathname.startsWith("/tags"),
+        },
+        {
+          label: t.nav.utilities,
+          href: "/utilities",
+          icon: Wrench,
+          isActive: pathname.startsWith("/utilities"),
         },
         {
           label: t.nav.auditTrail,

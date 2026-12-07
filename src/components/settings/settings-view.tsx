@@ -217,11 +217,11 @@ export function SettingsView({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+      <div className="min-w-0">
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
           {t.settings.title}
         </h1>
-        <p className="text-sm text-foreground-secondary leading-relaxed">
+        <p className="text-sm text-foreground-secondary mt-1">
           {t.settings.subtitle}
         </p>
       </div>

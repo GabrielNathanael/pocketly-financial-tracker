@@ -10,8 +10,8 @@ export default function DebtsLoading() {
     >
       {/* Bilingual header: title + subtitle */}
       <div className="flex flex-col gap-1.5">
-        <Skeleton className="h-6 w-36 rounded-md" />
-        <Skeleton className="h-3.5 w-52 rounded-md" />
+        <Skeleton className="h-8 w-44 rounded-md sm:h-9" />
+        <Skeleton className="h-4 w-60 rounded-md" />
       </div>
 
       {/* Overview stats: grid 1 / sm:2 with icon + stacked label/amount */}

@@ -49,6 +49,8 @@ export const nav = {
         "Kelola Saham Indonesia, Kripto, ETF AS, Saldo Platform, dan Performa",
       dueDatesDesc: "Pantau tagihan jatuh tempo & komitmen keuangan",
       budgetDesc: "Batas pengeluaran per kategori & pagu bulanan",
+      utilities: "Utilitas",
+      utilitiesDesc: "Alat analisis pola belanja & pembelian",
   },
   en: {
       home: "Home",
@@ -100,5 +102,7 @@ export const nav = {
         "Track Indonesian Stocks, Crypto, US ETFs, platform balances, and P&L",
       dueDatesDesc: "Track upcoming bills, dues, and milestones",
       budgetDesc: "Set monthly category limits and budget caps",
+      utilities: "Utilities",
+      utilitiesDesc: "Spending & purchasing pattern analysis tools",
   },
 };

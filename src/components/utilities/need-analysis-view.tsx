@@ -1,0 +1,1416 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import {
+  addDays,
+  differenceInCalendarDays,
+  format,
+  parseISO,
+  startOfMonth,
+} from "date-fns";
+import { id as idLocale, enUS } from "date-fns/locale";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Category, EnrichedTransaction } from "@/types/database";
+import { formatCurrency } from "@/lib/utils/currency";
+import { formatCategoryName } from "@/lib/utils/category-i18n";
+import { useLanguage } from "@/lib/i18n/language-context";
+import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { getCleanDescription } from "@/lib/utils/description";
+import {
+  getItemTotal,
+  normalizeStoredItems,
+  parseItemsFromDescription,
+  type TransactionItem,
+} from "@/lib/utils/transaction-items";
+import { cn } from "@/lib/utils/cn";
+import { DateRangePicker } from "@/components/ui/date-range-picker";
+import { Skeleton } from "@/components/ui/skeleton";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { getTransactions } from "@/actions/transactions";
+import { getTransactionsByIds } from "@/actions/utilities";
+import {
+  createSpendingNeed,
+  deleteSpendingNeed,
+  updateSpendingNeed,
+  type ManualTxMeta,
+  type SpendingNeed,
+} from "@/actions/utilities-needs";
+
+interface NeedAnalysisViewProps {
+  categories: Category[];
+  initialNeeds: SpendingNeed[];
+  initialGroupId?: string;
+  initialNew?: boolean;
+}
+
+interface NeedDefinition {
+  name: string;
+  categoryIds: string[];
+  keywords: string[];
+  manualIds: string[];
+  manualMeta: Record<string, ManualTxMeta>;
+  excludedIds: string[];
+  excludedItems: Record<string, string[]>;
+}
+
+const EMPTY_NEED: NeedDefinition = {
+  name: "",
+  categoryIds: [],
+  keywords: [],
+  manualIds: [],
+  manualMeta: {},
+  excludedIds: [],
+  excludedItems: {},
+};
+
+function defFromNeed(need: SpendingNeed): NeedDefinition {
+  return {
+    name: need.name,
+    categoryIds: [...need.categoryIds],
+    keywords: [...need.keywords],
+    manualIds: [...need.manualIds],
+    manualMeta: { ...need.manualMeta },
+    excludedIds: [...need.excludedIds],
+    excludedItems: JSON.parse(
+      JSON.stringify(need.excludedItems),
+    ) as Record<string, string[]>,
+  };
+}
+
+function cloneDef(def: NeedDefinition): NeedDefinition {
+  return JSON.parse(JSON.stringify(def)) as NeedDefinition;
+}
+
+function dateKeyOf(tx: EnrichedTransaction): string {
+  return tx.transaction_date.slice(0, 10);
+}
+
+function linesOf(tx: EnrichedTransaction): TransactionItem[] {
+  const stored = normalizeStoredItems(tx.items);
+  return stored.length > 0 ? stored : parseItemsFromDescription(tx.description);
+}
+
+function lineKey(index: number, item: TransactionItem): string {
+  return `${index}:${item.name}`;
+}
+
+interface AnalysisSnapshot {
+  def: NeedDefinition;
+  range: { start: string; end: string };
+  txs: EnrichedTransaction[];
+  elapsedDays: number;
+}
+
+type PeriodKey = "this_month" | "last30" | "last90" | "all" | "custom";
+
+function presetRange(key: PeriodKey, current: { start: string; end: string }) {
+  const today = new Date();
+  const end = format(today, "yyyy-MM-dd");
+  switch (key) {
+    case "last30":
+      return { start: format(addDays(today, -29), "yyyy-MM-dd"), end };
+    case "last90":
+      return { start: format(addDays(today, -89), "yyyy-MM-dd"), end };
+    case "all":
+      return { start: "2000-01-01", end };
+    case "custom":
+      return current;
+    default:
+      return { start: format(startOfMonth(today), "yyyy-MM-dd"), end };
+  }
+}
+
+const labelClassName =
+  "text-[10px] font-bold uppercase tracking-wider text-foreground-secondary";
+
+const inputClassName =
+  "glass-soft w-full px-3.5 py-2.5 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors";
+
+// Spending by Group — pocket cards first. Tapping a card opens its analysis
+// detail directly; definitions are edited in a sheet/drawer (Save or
+// Save & Analyze in its sticky footer). Analyze itself never writes.
+export function NeedAnalysisView({
+  categories,
+  initialNeeds,
+  initialGroupId,
+  initialNew,
+}: NeedAnalysisViewProps) {
+  const { t, language } = useLanguage();
+  const isPrivate = usePrivacyMode();
+  const dateFnsLocale = language === "id" ? idLocale : enUS;
+
+  const [screen, setScreen] = useState<"pockets" | "detail">("pockets");
+  const [needsList, setNeedsList] = useState<SpendingNeed[]>(initialNeeds);
+  const [selectedId, setSelectedId] = useState("");
+  const [draft, setDraft] = useState<NeedDefinition>(cloneDef(EMPTY_NEED));
+  const [savedDraft, setSavedDraft] = useState<NeedDefinition>(cloneDef(EMPTY_NEED));
+  const [formOpen, setFormOpen] = useState(
+    () => Boolean(initialNew) && !initialGroupId,
+  );
+  const [keywordDraft, setKeywordDraft] = useState("");
+  const [catQuery, setCatQuery] = useState("");
+  const [manualQuery, setManualQuery] = useState("");
+  const [manualResults, setManualResults] = useState<EnrichedTransaction[]>([]);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [periodKey, setPeriodKey] = useState<PeriodKey>("this_month");
+  const [range, setRange] = useState(() => presetRange("this_month", { start: "", end: "" }));
+  const [applied, setApplied] = useState<AnalysisSnapshot | null>(null);
+  const [detailTab, setDetailTab] = useState<"included" | "excluded">("included");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<SpendingNeed | null>(null);
+
+  const fmt = (value: number, cur: string) =>
+    maskCurrency(formatCurrency(value, cur), isPrivate);
+
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(savedDraft);
+  const hasRules =
+    draft.categoryIds.length > 0 ||
+    draft.keywords.length > 0 ||
+    draft.manualIds.length > 0;
+  const nameValid = draft.name.trim().length > 0;
+
+  useEffect(() => {
+    const q = manualQuery.trim();
+    if (q.length < 2) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setManualLoading(true);
+      void getTransactions({
+        type: "expense",
+        search: q,
+        sort: "date_desc",
+        limit: 12,
+      })
+        .then((data) => {
+          if (!cancelled) setManualResults(data);
+        })
+        .finally(() => {
+          if (!cancelled) setManualLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [manualQuery]);
+
+  const analysisCacheRef = useRef<
+    Map<string, { txs: EnrichedTransaction[]; elapsedDays: number }>
+  >(new Map());
+
+  const analyzeWith = async (def: NeedDefinition, rangeToUse: { start: string; end: string }) => {
+    const cacheKey = JSON.stringify({
+      c: [...def.categoryIds].sort(),
+      k: def.keywords.map((x) => x.toLowerCase()).sort(),
+      m: [...def.manualIds].sort(),
+      s: rangeToUse.start,
+      e: rangeToUse.end,
+    });
+    const cached = analysisCacheRef.current.get(cacheKey);
+    if (cached) {
+      setApplied({
+        def: cloneDef(def),
+        range: { ...rangeToUse },
+        txs: cached.txs,
+        elapsedDays: cached.elapsedDays,
+      });
+      setExpandedIds([]);
+      setDetailTab("included");
+      setScreen("detail");
+      return;
+    }
+    setIsAnalyzing(true);
+    try {
+      const fetches: Promise<EnrichedTransaction[]>[] = [];
+      if (def.categoryIds.length > 0) {
+        fetches.push(
+          getTransactions({
+            type: "expense",
+            categories: def.categoryIds,
+            startDate: rangeToUse.start,
+            endDate: rangeToUse.end,
+            sort: "date_desc",
+            limit: 2000,
+          }),
+        );
+      }
+      def.keywords.forEach((kw) => {
+        fetches.push(
+          getTransactions({
+            type: "expense",
+            search: kw,
+            startDate: rangeToUse.start,
+            endDate: rangeToUse.end,
+            sort: "date_desc",
+            limit: 2000,
+          }),
+        );
+      });
+      if (def.manualIds.length > 0) {
+        fetches.push(
+          getTransactionsByIds(def.manualIds, rangeToUse.start, rangeToUse.end),
+        );
+      }
+      const groups = await Promise.all(fetches);
+      const byId = new Map<string, EnrichedTransaction>();
+      groups.forEach((group) =>
+        group.forEach((tx) => {
+          if (!byId.has(tx.id)) byId.set(tx.id, tx);
+        }),
+      );
+      const todayKey = format(new Date(), "yyyy-MM-dd");
+      const effectiveEnd = rangeToUse.end > todayKey ? todayKey : rangeToUse.end;
+      const txDates = Array.from(byId.values()).map(dateKeyOf).sort();
+      const elapsedStart =
+        rangeToUse.start === "2000-01-01"
+          ? (txDates[0] ?? todayKey)
+          : rangeToUse.start;
+      const elapsedDays = Math.max(
+        1,
+        differenceInCalendarDays(parseISO(effectiveEnd), parseISO(elapsedStart)) + 1,
+      );
+      const txs = Array.from(byId.values());
+      analysisCacheRef.current.set(cacheKey, { txs, elapsedDays });
+      setApplied({
+        def: cloneDef(def),
+        range: { ...rangeToUse },
+        txs,
+        elapsedDays,
+      });
+      setExpandedIds([]);
+      setDetailTab("included");
+      setScreen("detail");
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  const openDetail = (need: SpendingNeed) => {
+    const def = defFromNeed(need);
+    setSelectedId(need.id);
+    setDraft(cloneDef(def));
+    setSavedDraft(cloneDef(def));
+    setFormOpen(false);
+    setOpenMenuId(null);
+    const r = presetRange("this_month", range);
+    setPeriodKey("this_month");
+    setRange(r);
+    setScreen("detail");
+    void analyzeWith(def, r);
+  };
+
+  const openEditor = (need: SpendingNeed | null) => {
+    setOpenMenuId(null);
+    if (need) {
+      setSelectedId(need.id);
+      setDraft(defFromNeed(need));
+      setSavedDraft(defFromNeed(need));
+    } else {
+      setSelectedId("");
+      setDraft(cloneDef(EMPTY_NEED));
+      setSavedDraft(cloneDef(EMPTY_NEED));
+    }
+    setManualOpen(false);
+    setExpandedIds([]);
+    setFormOpen(true);
+  };
+
+  // Deep links from the Tools home: ?group=<id> opens that group's analysis,
+  // ?new=1 opens the editor for a fresh group.
+  useEffect(() => {
+    if (!initialGroupId) return;
+    const timer = window.setTimeout(() => {
+      const need = initialNeeds.find((n) => n.id === initialGroupId);
+      if (need) openDetail(need);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const persistDraft = async (def: NeedDefinition): Promise<SpendingNeed | null> => {
+    const saved = selectedId
+      ? await updateSpendingNeed(selectedId, def)
+      : await createSpendingNeed(def);
+    if (!saved) return null;
+    setNeedsList((prev) => {
+      const exists = prev.some((n) => n.id === saved.id);
+      return exists
+        ? prev.map((n) => (n.id === saved.id ? saved : n))
+        : [saved, ...prev];
+    });
+    setSelectedId(saved.id);
+    const savedDef = defFromNeed(saved);
+    setDraft(cloneDef(savedDef));
+    setSavedDraft(cloneDef(savedDef));
+    return saved;
+  };
+
+  const handleSave = async (thenAnalyze: boolean) => {
+    if (isSaving) return;
+    if (!nameValid) {
+      toast.error(t.utilities.nameRequired);
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const saved = await persistDraft(draft);
+      if (!saved) {
+        toast.error(t.utilities.saveFailed);
+        return;
+      }
+      toast.success(t.utilities.groupSavedToast);
+      setFormOpen(false);
+      if (thenAnalyze) {
+        void analyzeWith(defFromNeed(saved), range);
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const applyPeriod = (key: PeriodKey) => {
+    setPeriodKey(key);
+    if (key === "custom") return;
+    const r = presetRange(key, range);
+    setRange(r);
+    void analyzeWith(draft, r);
+  };
+
+  const goToPockets = () => {
+    if (isDirty) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    setScreen("pockets");
+    setApplied(null);
+  };
+
+  const removeTarget = async () => {
+    if (!deleteTarget) return;
+    const ok = await deleteSpendingNeed(deleteTarget.id);
+    setDeleteTarget(null);
+    setOpenMenuId(null);
+    if (!ok) {
+      toast.error(t.utilities.saveFailed);
+      return;
+    }
+    setNeedsList((prev) => prev.filter((n) => n.id !== deleteTarget.id));
+    if (selectedId === deleteTarget.id) {
+      setSelectedId("");
+      setDraft(cloneDef(EMPTY_NEED));
+      setSavedDraft(cloneDef(EMPTY_NEED));
+      setApplied(null);
+      setFormOpen(false);
+      setScreen("pockets");
+    }
+  };
+
+  const resultRows = useMemo(() => {
+    if (!applied) return [];
+    return applied.txs
+      .filter((tx) => tx.type === "expense" && !draft.excludedIds.includes(tx.id))
+      .map((tx) => {
+        const lines = linesOf(tx);
+        const excludedKeys = draft.excludedItems[tx.id] ?? [];
+        const excludedSum = lines.reduce((sum, item, i) => {
+          return excludedKeys.includes(lineKey(i, item))
+            ? sum + getItemTotal(item, tx.currency)
+            : sum;
+        }, 0);
+        const effective = Math.max(0, (Number(tx.amount) || 0) - excludedSum);
+        return { tx, lines, excludedKeys, effective };
+      })
+      .sort((a, b) => b.tx.transaction_date.localeCompare(a.tx.transaction_date));
+  }, [applied, draft.excludedIds, draft.excludedItems]);
+
+  const statsByCurrency = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        total: number;
+        count: number;
+        dates: Set<string>;
+        byCategory: Map<string, number>;
+      }
+    >();
+    resultRows.forEach((row) => {
+      if (row.effective <= 0) return;
+      const entry =
+        map.get(row.tx.currency) ?? {
+          total: 0,
+          count: 0,
+          dates: new Set<string>(),
+          byCategory: new Map<string, number>(),
+        };
+      entry.total += row.effective;
+      entry.count += 1;
+      entry.dates.add(dateKeyOf(row.tx));
+      const catName = row.tx.category?.name || t.reports.uncategorized;
+      entry.byCategory.set(catName, (entry.byCategory.get(catName) ?? 0) + row.effective);
+      map.set(row.tx.currency, entry);
+    });
+    return map;
+  }, [resultRows, t.reports.uncategorized]);
+
+  const excludedTxs = useMemo(() => {
+    if (!applied) return [];
+    return applied.txs
+      .filter((tx) => draft.excludedIds.includes(tx.id))
+      .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date));
+  }, [applied, draft.excludedIds]);
+
+  const toggleCategory = (id: string) => {
+    setDraft({
+      ...draft,
+      categoryIds: draft.categoryIds.includes(id)
+        ? draft.categoryIds.filter((c) => c !== id)
+        : [...draft.categoryIds, id],
+    });
+  };
+
+  const addKeyword = () => {
+    const kw = keywordDraft.trim();
+    if (!kw) return;
+    if (!draft.keywords.some((k) => k.toLowerCase() === kw.toLowerCase())) {
+      setDraft({ ...draft, keywords: [...draft.keywords, kw] });
+    }
+    setKeywordDraft("");
+  };
+
+  const addManual = (tx: EnrichedTransaction) => {
+    setDraft({
+      ...draft,
+      manualIds: draft.manualIds.includes(tx.id)
+        ? draft.manualIds
+        : [...draft.manualIds, tx.id],
+      manualMeta: {
+        ...draft.manualMeta,
+        [tx.id]: {
+          description:
+            getCleanDescription(tx.description) || tx.category?.name || "",
+          dateKey: dateKeyOf(tx),
+          currency: tx.currency,
+          amount: Number(tx.amount) || 0,
+          categoryName: tx.category?.name,
+        },
+      },
+      excludedIds: draft.excludedIds.filter((x) => x !== tx.id),
+    });
+  };
+
+  const toggleItemExcluded = (
+    txId: string,
+    key: string,
+    excluded: boolean,
+  ) => {
+    const current = draft.excludedItems[txId] ?? [];
+    setDraft({
+      ...draft,
+      excludedItems: {
+        ...draft.excludedItems,
+        [txId]: excluded
+          ? current.filter((k) => k !== key)
+          : [...current, key],
+      },
+    });
+  };
+
+  const toggleExpanded = (id: string) =>
+    setExpandedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+
+  const renderRow = (
+    tx: EnrichedTransaction,
+    lines: TransactionItem[],
+    excludedKeys: string[],
+    effectiveAmount: number,
+    action: { title: string; onClick: () => void; icon: ReactNode },
+  ) => {
+    const expanded = expandedIds.includes(tx.id);
+    const fullAmount = Number(tx.amount) || 0;
+    return (
+      <div key={tx.id} className="py-2">
+        <div
+          className="flex items-center justify-between gap-2 cursor-pointer"
+          onClick={() => lines.length > 0 && toggleExpanded(tx.id)}
+        >
+          <div className="min-w-0">
+            <Link
+              href={`/transactions/${tx.id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="block truncate text-xs font-bold text-foreground hover:text-primary"
+            >
+              {getCleanDescription(tx.description) ||
+                tx.category?.name ||
+                t.reports.uncategorized}
+            </Link>
+            <div className="text-[10px] font-mono text-foreground-secondary truncate">
+              {format(parseISO(dateKeyOf(tx)), "d MMM yyyy", {
+                locale: dateFnsLocale,
+              })}
+              {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}
+            </div>
+          </div>
+          <span className="flex items-center gap-1.5 shrink-0">
+            <span className="text-right">
+              <span className="block font-mono text-xs font-bold tnum text-foreground">
+                -{fmt(effectiveAmount, tx.currency)}
+              </span>
+              {effectiveAmount !== fullAmount && (
+                <span className="block font-mono text-[9px] tnum text-foreground-secondary line-through">
+                  -{fmt(fullAmount, tx.currency)}
+                </span>
+              )}
+            </span>
+            {lines.length > 0 && (
+              <ChevronDown
+                className={cn(
+                  "w-4 h-4 text-foreground-secondary shrink-0 transition-transform",
+                  expanded && "rotate-180",
+                )}
+              />
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                action.onClick();
+              }}
+              title={action.title}
+              aria-label={action.title}
+              className="p-2 rounded-md glass-soft text-foreground-secondary hover:text-destructive cursor-pointer"
+            >
+              {action.icon}
+            </button>
+          </span>
+        </div>
+
+        {expanded && lines.length > 0 && (
+          <div className="mt-1.5 ml-1 pl-3 border-l border-border flex flex-col gap-1">
+            {lines.map((item, i) => {
+              const key = lineKey(i, item);
+              const excluded = excludedKeys.includes(key);
+              return (
+                <div
+                  key={key}
+                  className={cn(
+                    "flex items-center justify-between gap-2 py-1",
+                    excluded && "opacity-50",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "truncate text-[11px] font-bold text-foreground min-w-0",
+                      excluded && "line-through",
+                    )}
+                  >
+                    {item.name}
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono text-[10px] tnum text-foreground-secondary">
+                      {fmt(getItemTotal(item, tx.currency), tx.currency)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => toggleItemExcluded(tx.id, key, excluded)}
+                      title={
+                        excluded
+                          ? t.utilities.restoreItem
+                          : t.utilities.excludeItem
+                      }
+                      aria-label={
+                        excluded
+                          ? t.utilities.restoreItem
+                          : t.utilities.excludeItem
+                      }
+                      className="p-1.5 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer"
+                    >
+                      {excluded ? (
+                        <RotateCcw className="w-3 h-3" />
+                      ) : (
+                        <X className="w-3 h-3" />
+                      )}
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const filteredCategories = useMemo(() => {
+    const q = catQuery.trim().toLowerCase();
+    const list = q
+      ? categories.filter((c) =>
+          formatCategoryName(c.name, language).toLowerCase().includes(q),
+        )
+      : categories;
+    return list;
+  }, [categories, catQuery, language]);
+
+  const periodChips: { key: PeriodKey; label: string }[] = [
+    { key: "this_month", label: t.utilities.periodThisMonth },
+    { key: "last30", label: t.utilities.period30h },
+    { key: "last90", label: t.utilities.period90h },
+    { key: "all", label: t.utilities.periodAll },
+    { key: "custom", label: t.utilities.periodCustom },
+  ];
+
+  const formSheet = (
+    <BottomSheet
+      isOpen={formOpen}
+      onClose={() => setFormOpen(false)}
+      title={
+        selectedId
+          ? t.utilities.editingGroup.replace(
+              "{name}",
+              draft.name || t.utilities.needTitle,
+            )
+          : t.utilities.newGroupUnsaved
+      }
+      className="!bg-surface !bg-none"
+    >
+      {formOpen ? (
+        <div className="flex flex-col gap-5 min-w-0">
+          <div className="flex flex-col gap-1">
+            <label className={labelClassName}>
+              {t.utilities.needNameLabel}
+            </label>
+            <input
+              type="text"
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              placeholder={t.utilities.needNamePlaceholder}
+              className={inputClassName}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className={labelClassName}>
+              {t.utilities.categoriesLabel}
+            </label>
+            <div className="relative">
+              <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
+              <input
+                type="text"
+                value={catQuery}
+                onChange={(e) => setCatQuery(e.target.value)}
+                placeholder={t.quickAdd.searchCategory}
+                className="glass-soft w-full pl-9 pr-3.5 py-2 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5 mt-1">
+              {filteredCategories.map((c) => {
+                const active = draft.categoryIds.includes(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => toggleCategory(c.id)}
+                    aria-pressed={active}
+                    className={cn(
+                      "px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors",
+                      active
+                        ? "bg-surface border border-border border border-border-strong text-foreground"
+                        : "glass-soft text-foreground-secondary hover:text-foreground",
+                    )}
+                  >
+                    {formatCategoryName(c.name, language)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className={labelClassName}>
+              {t.utilities.keywordsLabel}
+            </label>
+            {draft.keywords.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-1.5">
+                {draft.keywords.map((kw) => (
+                  <span
+                    key={kw}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface border border-border border border-border-strong text-[11px] font-bold text-foreground"
+                  >
+                    {kw}
+                    <button
+                      type="button"
+                      aria-label={kw}
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          keywords: draft.keywords.filter((k) => k !== kw),
+                        })
+                      }
+                      className="cursor-pointer text-foreground-secondary hover:text-destructive"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={keywordDraft}
+                onChange={(e) => setKeywordDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addKeyword();
+                  }
+                }}
+                placeholder={t.utilities.keywordPlaceholder}
+                className="glass-soft flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+              />
+              <button
+                type="button"
+                onClick={addKeyword}
+                className="px-3 py-2.5 rounded-xl glass text-xs font-bold cursor-pointer hover:bg-surface border border-border shrink-0"
+              >
+                {t.utilities.addKeyword}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => setManualOpen((v) => !v)}
+              aria-expanded={manualOpen}
+              className="flex items-center justify-between gap-2 cursor-pointer py-0.5"
+            >
+              <span className={labelClassName}>
+                {t.utilities.manualLabel}
+                {draft.manualIds.length > 0 && (
+                  <span className="ml-1.5 inline-flex items-center rounded-md glass-soft px-1.5 py-0.5 text-[10px] font-bold normal-case tracking-normal text-foreground">
+                    {draft.manualIds.length}
+                  </span>
+                )}
+              </span>
+              <ChevronDown
+                className={cn(
+                  "w-4 h-4 text-foreground-secondary transition-transform",
+                  manualOpen && "rotate-180",
+                )}
+              />
+            </button>
+            {manualOpen && (
+              <>
+                <div className="relative mt-1">
+                  <Search className="z-10 w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
+                  <input
+                    type="text"
+                    value={manualQuery}
+                    onChange={(e) => setManualQuery(e.target.value)}
+                    placeholder={t.utilities.manualSearchPlaceholder}
+                    className="glass-soft w-full pl-9 pr-3.5 py-2.5 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+                  />
+                </div>
+                {manualQuery.trim().length >= 2 && (
+                  <div className="flex flex-col divide-y divide-border max-h-56 overflow-y-auto pr-1">
+                    {manualLoading ? (
+                      <div className="flex flex-col gap-1.5 py-1.5 px-1">
+                        {[1, 2, 3].map((i) => (
+                          <Skeleton key={i} className="h-11 w-full rounded-lg" />
+                        ))}
+                      </div>
+                    ) : manualResults.length === 0 ? (
+                      <p className="text-[11px] text-foreground-secondary py-1.5 px-1">
+                        {t.utilities.noManualResults}
+                      </p>
+                    ) : (
+                      manualResults.map((tx) => {
+                        const added = draft.manualIds.includes(tx.id);
+                        return (
+                          <div
+                            key={tx.id}
+                            className="flex items-center justify-between gap-2 py-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-foreground">
+                                {getCleanDescription(tx.description) ||
+                                  tx.category?.name ||
+                                  t.reports.uncategorized}
+                              </div>
+                              <div className="text-[10px] font-mono text-foreground-secondary truncate">
+                                {format(parseISO(dateKeyOf(tx)), "d MMM yyyy", {
+                                  locale: dateFnsLocale,
+                                })}
+                                {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}
+                              </div>
+                            </div>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-mono text-xs font-bold tnum text-foreground">
+                                -{fmt(Number(tx.amount) || 0, tx.currency)}
+                              </span>
+                              {added ? (
+                                <span className="text-success px-1.5 py-1">
+                                  <Check className="w-3.5 h-3.5" />
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => addManual(tx)}
+                                  aria-label={t.utilities.addKeyword}
+                                  className="p-1.5 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+                {draft.manualIds.length > 0 && (
+                  <div className="flex flex-col gap-1 mt-1">
+                    {draft.manualIds.map((id) => {
+                      const meta = draft.manualMeta[id];
+                      if (!meta) return null;
+                      return (
+                        <div
+                          key={id}
+                          className="flex items-center justify-between gap-2 text-[11px] font-bold text-foreground-secondary px-1"
+                        >
+                          <span className="truncate">
+                            {meta.description || meta.categoryName || id}
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono tnum">
+                              -{fmt(meta.amount, meta.currency)}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={t.utilities.excludeTx}
+                              onClick={() =>
+                                setDraft({
+                                  ...draft,
+                                  manualIds: draft.manualIds.filter(
+                                    (x) => x !== id,
+                                  ),
+                                })
+                              }
+                              className="cursor-pointer hover:text-destructive"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+        <div className="border-t border-border pt-4 flex gap-2">
+          <button
+            type="button"
+            onClick={() => void handleSave(false)}
+            disabled={!nameValid || isSaving}
+            className="flex-1 px-4 py-2.5 rounded-xl glass text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {isSaving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Check className="w-4 h-4" />
+            )}
+            {t.utilities.saveChanges}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSave(true)}
+            disabled={!nameValid || !hasRules || isSaving}
+            className="flex-1 px-4 py-2.5 rounded-xl bg-foreground text-foreground-inverse text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {isSaving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Search className="w-4 h-4" />
+            )}
+            {t.utilities.saveAndAnalyze}
+          </button>
+        </div>
+        </div>
+      ) : null}
+    </BottomSheet>
+  );
+
+  if (screen === "detail" && applied) {
+    const breakdownColors = [
+      "bg-chart-1",
+      "bg-chart-2",
+      "bg-chart-3",
+      "bg-chart-4",
+      "bg-chart-5",
+    ];
+    return (
+      <div className="w-full max-w-3xl mx-auto flex flex-col gap-5">
+        <div className="bg-surface border border-border rounded-2xl px-4 py-3 flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={goToPockets}
+            aria-label={t.utilities.backToUtilities}
+            title={t.utilities.backToUtilities}
+            className="w-9 h-9 rounded-full bg-surface-subtle text-foreground-secondary hover:text-foreground cursor-pointer shrink-0 inline-flex items-center justify-center"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div className="flex-1 min-w-0">
+            <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+              {applied.def.name || t.utilities.needTitle}
+            </h1>
+            <p className="text-[11px] text-foreground-secondary truncate">
+              {t.utilities.includedCount.replace(
+                "{count}",
+                String(resultRows.length),
+              )}{" "}
+              {format(parseISO(applied.range.start), "d MMM yyyy", {
+                locale: dateFnsLocale,
+              })}{" "}
+              –{" "}
+              {format(parseISO(applied.range.end), "d MMM yyyy", {
+                locale: dateFnsLocale,
+              })}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFormOpen(true)}
+            className="px-3.5 py-2 rounded-full bg-foreground text-foreground-inverse text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            {t.utilities.manageGroup}
+          </button>
+        </div>
+
+        <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+          {periodChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => applyPeriod(chip.key)}
+              disabled={isAnalyzing}
+              aria-pressed={periodKey === chip.key}
+              className={cn(
+                "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer shrink-0 transition-colors",
+                periodKey === chip.key
+                  ? "bg-foreground text-foreground-inverse border border-border-strong"
+                  : "glass-soft text-foreground-secondary hover:text-foreground",
+              )}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+        {periodKey === "custom" && (
+          <DateRangePicker
+            startDate={range.start}
+            endDate={range.end}
+            onChange={(start, end) => {
+              const next = { start, end };
+              setRange(next);
+              void analyzeWith(draft, next);
+            }}
+            className="w-full"
+          />
+        )}
+
+        {resultRows.length === 0 && excludedTxs.length === 0 ? (
+          <p className="text-[11px] text-foreground-secondary px-1">
+            {t.utilities.needNoData}
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-col gap-3">
+              {Array.from(statsByCurrency.entries()).map(([cur, s]) => {
+                const topCats = Array.from(s.byCategory.entries())
+                  .sort((a, b) => b[1] - a[1])
+                  .slice(0, 3);
+                return (
+                  <div key={cur} className="bg-surface border border-border rounded-2xl p-4 flex flex-col gap-3 min-w-0">
+                    <div className="flex flex-col gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                          {t.utilities.totalLabel} {cur}
+                        </div>
+                        <div className="font-mono text-2xl font-bold tnum text-foreground mt-0.5">
+                          -{fmt(s.total, cur)}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                        <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
+                          <div className="font-mono text-xs font-bold tnum text-foreground truncate">
+                            -{fmt(s.total / applied.elapsedDays, cur)}
+                          </div>
+                          <div className="text-[10px] font-bold text-foreground-secondary mt-0.5">
+                            {t.utilities.avgPerDayLabel}
+                          </div>
+                        </div>
+                        <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
+                          <div className="font-mono text-xs font-bold tnum text-foreground truncate">
+                            -{fmt(s.dates.size > 0 ? s.total / s.dates.size : 0, cur)}
+                          </div>
+                          <div className="text-[10px] font-bold text-foreground-secondary mt-0.5">
+                            {t.utilities.avgPerPurchaseDayLabel}
+                          </div>
+                        </div>
+                        <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
+                          <div className="font-mono text-xs font-bold tnum text-foreground">
+                            {s.count}
+                          </div>
+                          <div className="text-[10px] font-bold text-foreground-secondary mt-0.5">
+                            {t.reports.transactionCount}
+                          </div>
+                        </div>
+                        <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
+                          <div className="font-mono text-xs font-bold tnum text-foreground">
+                            {s.dates.size}
+                          </div>
+                          <div className="text-[10px] font-bold text-foreground-secondary mt-0.5">
+                            {t.utilities.purchaseDaysLabel}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    {topCats.length > 1 && (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex h-2 rounded-full overflow-hidden bg-muted">
+                          {topCats.map(([cat, amount], i) => (
+                            <div
+                              key={cat}
+                              className={breakdownColors[i % breakdownColors.length]}
+                              style={{
+                                width: `${s.total > 0 ? Math.max(2, (amount / s.total) * 100) : 0}%`,
+                              }}
+                            />
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-foreground-secondary">
+                          {topCats.map(([cat, amount], i) => (
+                            <span key={cat} className="inline-flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  "w-2 h-2 rounded-full shrink-0",
+                                  breakdownColors[i % breakdownColors.length],
+                                )}
+                              />
+                              <span className="truncate max-w-[140px]">{cat}</span>
+                              <span className="font-mono tnum">
+                                {fmt(amount, cur)}
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDetailTab("included")}
+                aria-pressed={detailTab === "included"}
+                className={cn(
+                  "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors",
+                  detailTab === "included"
+                    ? "bg-foreground text-foreground-inverse border border-border-strong"
+                    : "glass-soft text-foreground-secondary hover:text-foreground",
+                )}
+              >
+                {t.utilities.tabIncluded.replace(
+                  "{count}",
+                  String(resultRows.length),
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailTab("excluded")}
+                aria-pressed={detailTab === "excluded"}
+                className={cn(
+                  "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors",
+                  detailTab === "excluded"
+                    ? "bg-foreground text-foreground-inverse border border-border-strong"
+                    : "glass-soft text-foreground-secondary hover:text-foreground",
+                )}
+              >
+                {t.utilities.tabExcluded.replace(
+                  "{count}",
+                  String(excludedTxs.length),
+                )}
+              </button>
+            </div>
+
+            <div className="flex flex-col divide-y divide-border">
+              {detailTab === "included"
+                ? resultRows.map((row) =>
+                    renderRow(row.tx, row.lines, row.excludedKeys, row.effective, {
+                      title: t.utilities.excludeTx,
+                      onClick: () =>
+                        setDraft({
+                          ...draft,
+                          excludedIds: [...draft.excludedIds, row.tx.id],
+                        }),
+                      icon: <X className="w-4 h-4" />,
+                    }),
+                  )
+                : excludedTxs.map((tx) =>
+                    renderRow(
+                      tx,
+                      linesOf(tx),
+                      draft.excludedItems[tx.id] ?? [],
+                      Number(tx.amount) || 0,
+                      {
+                        title: t.utilities.restoreTx,
+                        onClick: () =>
+                          setDraft({
+                            ...draft,
+                            excludedIds: draft.excludedIds.filter(
+                              (x) => x !== tx.id,
+                            ),
+                          }),
+                        icon: <RotateCcw className="w-4 h-4" />,
+                      },
+                    ),
+                  )}
+            </div>
+          </>
+        )}
+
+        {isDirty && (
+          <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] sm:bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-[380px] z-40 bg-surface border border-border rounded-2xl p-2 flex gap-2 shadow-xl">
+            <button
+              type="button"
+              onClick={() => setDraft(cloneDef(savedDraft))}
+              className="flex-1 px-4 py-2.5 rounded-xl glass text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-2"
+            >
+              <RotateCcw className="w-4 h-4" />
+              {t.common.cancel}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSave(false)}
+              disabled={!nameValid || isSaving}
+              className="flex-1 px-4 py-2.5 rounded-xl bg-foreground text-foreground-inverse text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Check className="w-4 h-4" />
+              )}
+              {t.utilities.saveCuration}
+            </button>
+          </div>
+        )}
+
+        {formSheet}
+        {showDiscardConfirm && (
+          <ConfirmDialog
+            isOpen
+            onClose={() => setShowDiscardConfirm(false)}
+            onConfirm={() => {
+              setDraft(cloneDef(savedDraft));
+              setShowDiscardConfirm(false);
+              setApplied(null);
+              setScreen("pockets");
+            }}
+            title={t.utilities.discardTitle}
+            message={t.utilities.discardMessage}
+            confirmText={t.utilities.discardAndSwitch}
+            cancelText={t.utilities.keepEditing}
+            variant="primary"
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (screen === "detail" && !applied) {
+    return (
+      <div className="w-full max-w-3xl mx-auto flex flex-col gap-3">
+        <Skeleton className="h-24 w-full rounded-2xl" />
+        <Skeleton className="h-9 w-56 rounded-full" />
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-11 w-full rounded-lg" />
+        ))}
+      </div>
+    );
+  }
+
+  // ---- Screen: pockets ----
+  return (
+    <div className="w-full max-w-5xl mx-auto flex flex-col gap-6">
+      <div className="bg-surface border border-border rounded-2xl px-4 py-3 flex items-center gap-3 min-w-0">
+        <Link
+          href="/utilities"
+          aria-label={t.utilities.backToUtilities}
+          title={t.utilities.backToUtilities}
+          className="w-9 h-9 rounded-full bg-surface-subtle text-foreground-secondary hover:text-foreground cursor-pointer shrink-0 inline-flex items-center justify-center"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </Link>
+        <div className="flex-1 min-w-0">
+          <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+            {t.utilities.needTitle}
+          </h1>
+          <p className="text-[11px] text-foreground-secondary truncate">
+            {t.utilities.needPageSubtitle}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => openEditor(null)}
+          className="px-3.5 py-2 rounded-full bg-foreground text-foreground-inverse text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          {t.utilities.newGroup}
+        </button>
+      </div>
+
+      {needsList.length === 0 ? (
+        <p className="text-[11px] text-foreground-secondary px-1">
+          {t.utilities.selectGroupHint}
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {needsList.map((need) => (
+            <div
+              key={need.id}
+              className="relative bg-surface border border-border rounded-2xl p-4 flex flex-col gap-3 min-w-0"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => openDetail(need)}
+                  className="flex-1 min-w-0 text-left cursor-pointer"
+                >
+                  <span className="block truncate text-sm font-bold text-foreground">
+                    {need.name}
+                  </span>
+                </button>
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenMenuId((prev) => (prev === need.id ? null : need.id))
+                    }
+                    aria-label={t.utilities.editRules}
+                    className="p-1.5 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer"
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+                  {openMenuId === need.id && (
+                    <div className="absolute right-0 top-full mt-1 z-30 bg-surface border border-border rounded-xl p-1 w-44 flex flex-col shadow-xl">
+                      <button
+                        type="button"
+                        onClick={() => openEditor(need)}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs font-bold text-foreground hover:glass cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        {t.utilities.editRules}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          setDeleteTarget(need);
+                        }}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs font-bold text-destructive hover:glass cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {t.utilities.deleteNeed}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => openDetail(need)}
+                className="flex flex-col gap-3 text-left cursor-pointer min-w-0"
+              >
+                <div className="flex flex-wrap gap-1.5">
+                  {need.categoryIds.length > 0 && (
+                    <span className="inline-flex items-center rounded-full glass-soft px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                      {need.categoryIds.length} {t.utilities.categoriesLabel}
+                    </span>
+                  )}
+                  {need.keywords.length > 0 && (
+                    <span className="inline-flex items-center rounded-full glass-soft px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                      {need.keywords.length} {t.utilities.keywordsLabel}
+                    </span>
+                  )}
+                  {need.manualIds.length > 0 && (
+                    <span className="inline-flex items-center rounded-full glass-soft px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                      {need.manualIds.length} {t.utilities.manualLabel}
+                    </span>
+                  )}
+                </div>
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono text-foreground-secondary">
+                    {format(parseISO(need.updatedAt), "d MMM yyyy", {
+                      locale: dateFnsLocale,
+                    })}
+                  </span>
+                  <span className="text-[10px] font-bold text-primary">
+                    {t.utilities.tapToAnalyze}
+                  </span>
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {formSheet}
+      {deleteTarget && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => void removeTarget()}
+          title={t.utilities.deleteGroupTitle}
+          message={t.utilities.deleteGroupMessage.replace(
+            "{name}",
+            deleteTarget.name,
+          )}
+          confirmText={t.utilities.deleteNeed}
+          variant="danger"
+        />
+      )}
+    </div>
+  );
+}

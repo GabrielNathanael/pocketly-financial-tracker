@@ -81,11 +81,11 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
   return (
     <div className="flex flex-col gap-5">
       {/* Dynamic Bilingual Header */}
-      <div>
-        <h1 className="text-xl font-bold tracking-tight text-foreground">
+      <div className="min-w-0">
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
           {t.debts.title}
         </h1>
-        <p className="text-xs text-foreground-secondary font-mono">
+        <p className="text-sm text-foreground-secondary mt-1">
           {t.debts.subtitle}
         </p>
         {ratesAsOf && (

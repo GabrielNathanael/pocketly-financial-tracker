@@ -8,8 +8,8 @@ export default function ReportsLoading() {
         {/* 1. Header with Title & Action Buttons (AI export + PDF) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-col gap-1.5 min-w-0">
-            <Skeleton className="h-6 w-36 rounded-md" />
-            <Skeleton className="h-3.5 w-56 max-w-full rounded-md" />
+            <Skeleton className="h-8 w-44 rounded-md sm:h-9" />
+            <Skeleton className="h-4 w-64 max-w-full rounded-md" />
           </div>
           <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
             <Skeleton className="h-8 w-28 rounded-xl" />

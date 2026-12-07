@@ -96,6 +96,7 @@ public/           # Static assets
   - `/goals`, `/goals/[id]`, `/goals/[id]/history`
   - `/recurring`, `/recurring/[id]`, `/recurring/[id]/history` (detail and history on separate pages)
   - `/reports`
+  - `/utilities`, `/utilities/need-analysis`, `/utilities/purchase-interval` (Tools launcher + need-based spending & purchase-interval utilities; need definitions & interval dismissals synced in DB tables `spending_needs`/`purchase_interval_dismissals` (migration 036), transactions fetched on demand)
   - `/tags` (`?tag=...` opens per-tag analytics; tabs for analytics, auto rules, management, bulk)
   - `/investments`
   - `/net-worth`

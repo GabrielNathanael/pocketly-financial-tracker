@@ -40,11 +40,11 @@ export function CategoriesManager({ categories }: CategoriesManagerProps) {
   return (
     <div className="flex flex-col gap-4">
       {/* Dynamic Bilingual Header */}
-      <div>
-        <h1 className="text-xl font-bold tracking-tight text-foreground">
+      <div className="min-w-0">
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
           {t.categories.title}
         </h1>
-        <p className="text-xs text-foreground-secondary font-mono">
+        <p className="text-sm text-foreground-secondary mt-1">
           {t.categories.subtitle}
         </p>
       </div>

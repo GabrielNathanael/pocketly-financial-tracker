@@ -15,7 +15,7 @@ This file provides practical guidance for AI coding agents and contributors work
 ## 1. Project snapshot
 - **App:** Pocketly (multi-currency personal finance tracker)
 - **Stack:** Next.js 16 App Router, React 19, TypeScript (strict), Tailwind CSS 4, Supabase (Postgres/Auth/Storage/RLS/triggers), Zod 4
-- **Key domains:** accounts, transactions, transfers, categories, budgets, debts, goals, recurring, investments (stock/crypto/ETF), net worth, reports/export, audit, split bill, OCR receipt scanning, smart tags (analytics/rules/bulk/management)
+- **Key domains:** accounts, transactions, transfers, categories, budgets, debts, goals, recurring, investments (stock/crypto/ETF), net worth, reports/export, utilities (need-based spending + purchase-interval analysis; needs/dismissals synced in DB, migration 036), audit, split bill, OCR receipt scanning, smart tags (analytics/rules/bulk/management)
 
 ## 2. Where things live
 - `src/app/`: routes/layouts/loading UI (route groups `(auth)` and `(main)`), API cron routes
@@ -35,6 +35,7 @@ This file provides practical guidance for AI coding agents and contributors work
 - **DB invariants matter:** RLS, triggers, and balance/audit behavior are part of correctness—do not bypass or duplicate logic carelessly.
 - **i18n:** user-facing strings should go through `src/lib/i18n/modules/*` and `translations.ts`/language context where applicable (ID/EN).
 - **Styling/UI:** follow existing Tailwind/mobile-first patterns, shared `ui/*` primitives, skeleton/loading conventions, and dark-mode-aware classes.
+- **Page headers:** top-level/list page titles follow the Split Bill home header style (large `text-2xl sm:text-3xl font-extrabold` title + `text-sm` subtitle). Only the header block changes — actions/buttons that originally live in hero cards, toolbars, or filter bars stay exactly where they were; buttons that were already in the header row only get size/alignment adjustments. Detail/subpages (`[id]`, history, audit, utilities subpages, exchange rates) keep their back-button + entity-card headers untouched. Dashboard/Net Worth/Guide/Audit Log also keep their existing hero headers.
 
 ## 4. Financial/domain correctness (important)
 When changing money flows, preserve:

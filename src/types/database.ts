@@ -958,6 +958,78 @@ export interface Database {
           updated_at?: string;
         };
       };
+      spending_needs: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          category_ids: string[];
+          keywords: string[];
+          manual_ids: string[];
+          manual_meta: Json;
+          excluded_ids: string[];
+          excluded_items: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          category_ids?: string[];
+          keywords?: string[];
+          manual_ids?: string[];
+          manual_meta?: Json;
+          excluded_ids?: string[];
+          excluded_items?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          category_ids?: string[];
+          keywords?: string[];
+          manual_ids?: string[];
+          manual_meta?: Json;
+          excluded_ids?: string[];
+          excluded_items?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      purchase_interval_dismissals: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          keyword: string;
+          transaction_ids: string[];
+          item_exclusions: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          keyword: string;
+          transaction_ids?: string[];
+          item_exclusions?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          keyword?: string;
+          transaction_ids?: string[];
+          item_exclusions?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
       net_worth_snapshots: {
         Relationships: [];
         Row: {
