@@ -3,9 +3,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { EnrichedRecurringTransaction, EnrichedSavingsGoal, Account } from '@/types/database'
-import { EnrichedDebtWithPayments } from '@/actions/debts'
-import { processRecurringPayment } from '@/actions/recurring'
+import { Account } from '@/types/database'
+import type { DebtListItem } from '@/actions/debts'
+import { installmentRemaining } from '@/lib/debts/debt-schedule'
+import { processRecurringPayment, type DueCenterRecurringItem } from '@/actions/recurring'
+import type { DueCenterGoal } from '@/actions/goals'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { formatCurrency } from '@/lib/utils/currency'
@@ -20,6 +22,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
+  AlertTriangle,
   CheckCircle2,
   Search,
   CalendarDays,
@@ -42,9 +45,9 @@ import { id as idLocale, enUS } from 'date-fns/locale'
 import { toast } from 'sonner'
 
 interface DueCenterViewProps {
-  recurringTransactions: EnrichedRecurringTransaction[]
-  debts: EnrichedDebtWithPayments[]
-  goals: EnrichedSavingsGoal[]
+  recurringTransactions: DueCenterRecurringItem[]
+  debts: DebtListItem[]
+  goals: DueCenterGoal[]
   accounts: Account[]
 }
 
@@ -67,10 +70,10 @@ interface DueItem {
 }
 
 export function DueCenterView({
-  recurringTransactions,
+  recurringTransactions: recurringTransactionsProp,
   debts,
   goals,
-  accounts,
+  accounts: accountsProp,
 }: DueCenterViewProps) {
   const { t, language } = useLanguage()
   const router = useRouter()
@@ -82,6 +85,23 @@ export function DueCenterView({
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [paymentDebtId, setPaymentDebtId] = useState<string | null>(null)
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null)
+
+  // Local copies so a quick-pay can patch the schedule (next due date +
+  // account balance) immediately instead of a full route refresh.
+  // Reset whenever fresh server props arrive.
+  const [recurringTransactions, setRecurringTransactions] = useState(recurringTransactionsProp)
+  const [prevRecurringProp, setPrevRecurringProp] = useState(recurringTransactionsProp)
+  if (recurringTransactionsProp !== prevRecurringProp) {
+    setPrevRecurringProp(recurringTransactionsProp)
+    setRecurringTransactions(recurringTransactionsProp)
+  }
+  const [accountsState, setAccountsState] = useState(accountsProp)
+  const [prevAccountsProp, setPrevAccountsProp] = useState(accountsProp)
+  if (accountsProp !== prevAccountsProp) {
+    setPrevAccountsProp(accountsProp)
+    setAccountsState(accountsProp)
+  }
+  const accounts = accountsState
 
   const paymentDebt = paymentDebtId ? debts.find((d) => d.id === paymentDebtId) ?? null : null
 
@@ -112,22 +132,28 @@ export function DueCenterView({
     })
   })
 
-  // 2. Process Debts
+  // 2. Process Debts — next unpaid installment (not the whole remaining balance)
   debts.forEach((debt) => {
-    if (debt.status !== 'active' || !debt.due_date) return
-    const dueDate = parseISO(debt.due_date)
+    if (debt.status !== 'active') return
+    const summary = debt.summary
+    const nextDue = summary.nextDueDate ?? debt.due_date
+    if (!nextDue) return
+    const dueDate = parseISO(nextDue)
     const daysDiff = differenceInCalendarDays(dueDate, today)
-    const remainingAmount = Number(debt.remaining_amount)
+    const remainingAmount = summary.nextDueAmount > 0 ? summary.nextDueAmount : Number(debt.remaining_amount)
 
     items.push({
       id: `debt-${debt.id}`,
       rawId: debt.id,
       source: 'debt',
       title: `${debt.type === 'debt' ? t.dueCenter.payDebt : t.dueCenter.collectLoan}: ${debt.counterparty_name}`,
-      subtitle: debt.notes || t.dueCenter.debtDue,
+      subtitle:
+        summary.installmentCount > 1 && summary.nextSequence !== null
+          ? t.debts.installmentOf.replace('{n}', String(summary.nextSequence)).replace('{m}', String(summary.installmentCount))
+          : debt.notes || t.dueCenter.debtDue,
       amount: remainingAmount,
       currency: debt.currency,
-      dueDate: debt.due_date,
+      dueDate: nextDue,
       daysDiff,
       icon: 'Scale',
       link: `/debts/${debt.id}`,
@@ -279,7 +305,8 @@ export function DueCenterView({
   const weekdayLabels = Array.from({ length: 7 }, (_, i) =>
     format(addDays(new Date(2023, 0, 1), i), 'EEE', { locale: dateFnsLocale }),
   )
-  const todayKey = format(new Date(), 'yyyy-MM-dd')
+  const todayStart = startOfDay(new Date())
+  const todayKey = format(todayStart, 'yyyy-MM-dd')
 
   // Unified 30-day calendar entries: recurring occurrences plus debt due
   // dates and goal deadlines inside the horizon, honoring the source filter.
@@ -310,6 +337,7 @@ export function DueCenterView({
     }
 
     const byDate = new Map<string, CalDay>()
+    let calendarOverdueCount = 0
     const addItem = (dateKey: string, item: CalItem) => {
       const day =
         byDate.get(dateKey) ||
@@ -377,6 +405,7 @@ export function DueCenterView({
         const due = parseISO(rec.next_due_date)
         if (Number.isNaN(due.getTime()) || due >= todayStart) return
         if (!matchesSearch(rec.name)) return
+        calendarOverdueCount += 1
         if (!matchesUrgency(due)) return
         addItem(format(due, 'yyyy-MM-dd'), {
           kind: 'recurring',
@@ -393,21 +422,27 @@ export function DueCenterView({
 
     if (filterSource === 'all' || filterSource === 'debt') {
       debts.forEach((debt) => {
-        if (debt.status !== 'active' || !debt.due_date) return
-        const due = parseISO(debt.due_date)
-        if (Number.isNaN(due.getTime()) || due > horizon) return
+        if (debt.status !== 'active') return
         if (!matchesSearch(debt.counterparty_name)) return
-        if (!matchesUrgency(due)) return
-        addItem(format(due, 'yyyy-MM-dd'), {
-          kind: 'debt',
-          id: debt.id,
-          name: `${debt.type === 'debt' ? t.dueCenter.payDebt : t.dueCenter.collectLoan}: ${debt.counterparty_name}`,
-          amount: Number(debt.remaining_amount) || 0,
-          currency: debt.currency,
-          type: debt.type === 'debt' ? 'expense' : 'income',
-          icon: 'Scale',
-          href: `/debts/${debt.id}`,
-          debtId: debt.id,
+        debt.installments.forEach((inst) => {
+          if (!inst.due_date) return
+          const rem = installmentRemaining(inst)
+          if (rem.total <= 0) return
+          const due = parseISO(inst.due_date)
+          if (Number.isNaN(due.getTime()) || due > horizon) return
+          if (differenceInCalendarDays(due, todayStart) < 0) calendarOverdueCount += 1
+          if (!matchesUrgency(due)) return
+          addItem(format(due, 'yyyy-MM-dd'), {
+            kind: 'debt',
+            id: `${debt.id}-${inst.sequence}`,
+            name: `${debt.type === 'debt' ? t.dueCenter.payDebt : t.dueCenter.collectLoan}: ${debt.counterparty_name}`,
+            amount: rem.total,
+            currency: debt.currency,
+            type: debt.type === 'debt' ? 'expense' : 'income',
+            icon: 'Scale',
+            href: `/debts/${debt.id}`,
+            debtId: debt.id,
+          })
         })
       })
     }
@@ -418,6 +453,7 @@ export function DueCenterView({
         const due = parseISO(goal.target_date)
         if (Number.isNaN(due.getTime()) || due > horizon) return
         if (!matchesSearch(goal.name)) return
+        if (differenceInCalendarDays(due, todayStart) < 0) calendarOverdueCount += 1
         if (!matchesUrgency(due)) return
         addItem(format(due, 'yyyy-MM-dd'), {
           kind: 'goal',
@@ -446,7 +482,7 @@ export function DueCenterView({
       })
     })
 
-    return { days, byDate, expenseTotals, incomeTotals }
+    return { days, byDate, expenseTotals, incomeTotals, overdueCount: calendarOverdueCount }
   }, [
     recurringTimeline,
     debts,
@@ -461,6 +497,10 @@ export function DueCenterView({
 
   const effectiveSelectedDate = selectedCalendarDate ?? todayKey
   const selectedDay = calendarDays.byDate.get(effectiveSelectedDate)
+  const selectedOverdueDays =
+    selectedDay && effectiveSelectedDate < todayKey
+      ? Math.abs(differenceInCalendarDays(parseISO(effectiveSelectedDate), todayStart))
+      : 0
 
   // Month strip: one calendar month visible at a time, swipe/scroll sideways.
   // Desktop wheels translate to horizontal scroll while the strip can move
@@ -502,7 +542,33 @@ export function DueCenterView({
         toast.error('Gagal Memproses Tagihan', { description: res.error })
       } else {
         toast.success(t.dueCenter.billPaymentSuccess)
-        router.refresh()
+        const nextDueDate = "nextDueDate" in res ? res.nextDueDate : undefined
+        if (nextDueDate) {
+          // Patch locally (next schedule + affected account balance)
+          // instead of a full route refresh per payment.
+          const recItem = recurringTransactions.find((r) => r.id === recurringId)
+          const shouldDeactivate = "shouldDeactivate" in res ? res.shouldDeactivate : false
+          setRecurringTransactions((prev) =>
+            prev.map((rec) =>
+              rec.id === recurringId
+                ? { ...rec, next_due_date: nextDueDate, is_active: shouldDeactivate ? false : rec.is_active }
+                : rec,
+            ),
+          )
+          const amount = Number(recItem?.amount) || 0
+          if (recItem?.account_id && amount > 0) {
+            const delta = recItem.type === 'income' ? amount : -amount
+            setAccountsState((prev) =>
+              prev.map((acc) =>
+                acc.id === recItem.account_id
+                  ? { ...acc, current_balance: Number(acc.current_balance) + delta }
+                  : acc,
+              ),
+            )
+          }
+        } else {
+          router.refresh()
+        }
       }
     } catch (err: unknown) {
       toast.error('Terjadi Kesalahan', {
@@ -631,7 +697,7 @@ export function DueCenterView({
       {/* Next 30 Days Calendar — the page's main surface. One month is
           visible at a time (swipe/scroll sideways); the selected day's
           items and actions flow in the panel beneath the grid. */}
-      {calendarDays.days.length > 0 && (
+      {(calendarDays.days.length > 0 || calendarDays.overdueCount > 0) && (
         <section className="p-5 glass rounded-xl flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -642,9 +708,30 @@ export function DueCenterView({
                 {t.dueCenter.next30DaysTitle}
               </h2>
             </div>
-            {(calendarDays.expenseTotals.size > 0 ||
-              calendarDays.incomeTotals.size > 0) &&
-              totalChips(calendarDays.expenseTotals, calendarDays.incomeTotals)}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {calendarDays.overdueCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilterUrgency('overdue')}
+                  aria-pressed={filterUrgency === 'overdue'}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md border border-destructive/20 bg-destructive-muted px-2 py-1 text-[10px] font-bold text-destructive transition-colors hover:bg-destructive-muted hover:border-destructive/30',
+                    filterUrgency === 'overdue' && 'ring-1 ring-destructive/30',
+                  )}
+                >
+                  <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    {t.dueCenter.overdueFilter.replace(
+                      '{count}',
+                      String(calendarDays.overdueCount),
+                    )}
+                  </span>
+                </button>
+              )}
+              {(calendarDays.expenseTotals.size > 0 ||
+                calendarDays.incomeTotals.size > 0) &&
+                totalChips(calendarDays.expenseTotals, calendarDays.incomeTotals)}
+            </div>
           </div>
 
           {calendarDays.days.length > 0 && (
@@ -677,19 +764,33 @@ export function DueCenterView({
                         const dateKey = `${monthKey}-${String(day).padStart(2, '0')}`
                         const entry = calendarDays.byDate.get(dateKey)
                         const isSelected = dateKey === effectiveSelectedDate
+                        const isOverdueDay = Boolean(entry) && dateKey < todayKey
+                        const overdueDays = isOverdueDay
+                          ? Math.abs(differenceInCalendarDays(parseISO(dateKey), todayStart))
+                          : 0
+                        const dayDateLabel = format(parseISO(dateKey), 'd MMM yyyy', {
+                          locale: dateFnsLocale,
+                        })
+                        const overdueLabel = isOverdueDay
+                          ? t.dueCenter.overdueAlert.replace(
+                              '{days}',
+                              String(overdueDays),
+                            )
+                          : null
                         return (
                           <button
                             key={dateKey}
                             type="button"
                             onClick={() => setSelectedCalendarDate(dateKey)}
-                            title={format(parseISO(dateKey), 'd MMM yyyy', {
-                              locale: dateFnsLocale,
-                            })}
+                            title={overdueLabel ? `${dayDateLabel} · ${overdueLabel}` : dayDateLabel}
+                            aria-label={overdueLabel ? `${dayDateLabel}, ${overdueLabel}` : dayDateLabel}
                             className={cn(
-                              'h-9 sm:h-10 rounded-md p-1 flex items-start justify-start text-[10px] font-bold tnum leading-none transition-colors',
+                              'relative h-9 sm:h-10 rounded-md p-1 flex items-start justify-start text-[10px] font-bold tnum leading-none transition-colors',
                               entry
                                 ? 'cursor-pointer text-foreground'
                                 : 'bg-muted/40 text-foreground-secondary cursor-pointer',
+                              isOverdueDay &&
+                                'border border-destructive/30 text-destructive',
                               dateKey === todayKey &&
                                 !isSelected &&
                                 'ring-1 ring-inset ring-foreground/40',
@@ -699,14 +800,22 @@ export function DueCenterView({
                               entry
                                 ? {
                                     // Not a heatmap: one flat tint marks days
-                                    // that have any filtered schedule.
-                                    backgroundColor:
-                                      'color-mix(in srgb, var(--token-chart-2) 38%, transparent)',
+                                    // that have any filtered schedule; overdue
+                                    // days use the destructive tint.
+                                    backgroundColor: isOverdueDay
+                                      ? 'var(--color-destructive-muted)'
+                                      : 'color-mix(in srgb, var(--token-chart-2) 38%, transparent)',
                                   }
                                 : undefined
                             }
                           >
                             {day}
+                            {isOverdueDay && (
+                              <AlertTriangle
+                                aria-hidden="true"
+                                className="absolute right-1 top-1 w-2.5 h-2.5 text-destructive"
+                              />
+                            )}
                           </button>
                         )
                       })}
@@ -724,8 +833,19 @@ export function DueCenterView({
                   locale: dateFnsLocale,
                 })}
               </span>
-              {selectedDay &&
-                totalChips(selectedDay.expenseByCur, selectedDay.incomeByCur)}
+              <span className="flex flex-wrap items-center justify-end gap-1.5">
+                {selectedOverdueDays > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-destructive/20 bg-destructive-muted px-1.5 py-0.5 text-[10px] font-bold text-destructive">
+                    <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    {t.dueCenter.overdueAlert.replace(
+                      '{days}',
+                      String(selectedOverdueDays),
+                    )}
+                  </span>
+                )}
+                {selectedDay &&
+                  totalChips(selectedDay.expenseByCur, selectedDay.incomeByCur)}
+              </span>
             </div>
             {selectedDay ? (
               selectedDay.items.map((item, idx) =>
@@ -808,7 +928,7 @@ export function DueCenterView({
         </section>
       )}
 
-      {calendarDays.days.length === 0 && (
+      {calendarDays.days.length === 0 && calendarDays.overdueCount === 0 && (
         <div className="p-10 rounded-2xl glass-soft text-center flex flex-col items-center justify-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-success-muted text-success border border-success/20 flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />

@@ -45,6 +45,7 @@ interface TransactionDetailViewProps {
   transaction: EnrichedTransaction;
   accounts: Account[];
   categories: Category[];
+  availableTags?: string[];
   initialEditing?: boolean;
 }
 
@@ -52,21 +53,23 @@ export function TransactionDetailView({
   transaction,
   accounts,
   categories,
+  availableTags,
   initialEditing = false,
 }: TransactionDetailViewProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
   const { queueDelete } = useUndo();
   const [isEditing, setIsEditing] = useState(initialEditing);
-  const [isDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
 
   useEffect(() => {
     if (initialEditing) {
-      router.replace(`/transactions/${transaction.id}`, { scroll: false });
+      // Clean ?edit=1 from the address bar without a router navigation:
+      // router.replace re-ran the whole server page for a URL-only change.
+      window.history.replaceState(null, "", `/transactions/${transaction.id}`);
     }
-  }, [initialEditing, router, transaction.id]);
+  }, [initialEditing, transaction.id]);
 
   const account =
     accounts.find((a) => a.id === transaction.account_id) ||
@@ -151,8 +154,9 @@ export function TransactionDetailView({
         }
       },
       onUndo: () => {
+        // Delete never executed server-side; the list re-shows the row
+        // when the pending flag clears. No refresh needed.
         toast.success(t.undo.transactionRestored);
-        router.refresh();
       },
     });
   };
@@ -188,6 +192,7 @@ export function TransactionDetailView({
             initialData={{ ...transaction, tags: allTags }}
             accounts={accounts}
             categories={categories}
+            initialTagSuggestions={availableTags}
             onSuccess={() => {
               setIsEditing(false);
               router.refresh();
@@ -513,7 +518,6 @@ export function TransactionDetailView({
         onConfirm={handleDelete}
         title={t.transactions.deleteConfirmTitle}
         message={t.transactions.deleteConfirmMsg}
-        isLoading={isDeleting}
       />
     </div>
   );

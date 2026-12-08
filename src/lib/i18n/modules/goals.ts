@@ -2,7 +2,7 @@
 export const goals = {
   id: {
       title: "Target Tabungan & Celengan Impian",
-      subtitle: "Rencanakan dan alokasikan dana menuju impian finansial Anda",
+      subtitle: "Uang untuk impianmu, dipantau sampai tercapai.",
       addBtn: "Tambah Target",
       totalTarget: "Total Target Impian",
       totalSaved: "Total Dana Terkumpul",
@@ -105,7 +105,7 @@ export const goals = {
   en: {
       title: "Savings Goals & Wishlist",
       subtitle:
-        "Plan, allocate funds, and track progress toward your dream milestones",
+        "Money for your dreams, tracked until reached.",
       addBtn: "New Goal",
       totalTarget: "Total Target Capital",
       totalSaved: "Total Saved so Far",

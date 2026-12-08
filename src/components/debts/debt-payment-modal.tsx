@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { Modal } from "@/components/ui/modal";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Debt, Account } from "@/types/database";
+import { summarizeDebt, type InstallmentLike } from "@/lib/debts/debt-schedule";
+import type { DebtListSummary } from "@/actions/debts";
 import { addDebtPayment } from "@/actions/debts";
 import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
 import { formatCurrency } from "@/lib/utils/currency";
@@ -20,16 +22,22 @@ import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 
-import { Wallet, AlertTriangle } from "lucide-react";
+import { Wallet, AlertTriangle, CalendarClock, CheckCircle2, Target } from "lucide-react";
+import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
 import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
 
 interface DebtPaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  debt: Debt | null;
+  debt: (Debt & {
+    installments?: InstallmentLike[];
+    payments?: Array<{ amount: number }>;
+    summary?: DebtListSummary;
+  }) | null;
   accounts: Account[];
   onSuccess?: () => void;
+  presetAmount?: number;
 }
 
 export function DebtPaymentModal({
@@ -38,6 +46,7 @@ export function DebtPaymentModal({
   debt,
   accounts,
   onSuccess,
+  presetAmount,
 }: DebtPaymentModalProps) {
   const { t } = useLanguage();
   const isPrivate = usePrivacyMode();
@@ -66,15 +75,44 @@ export function DebtPaymentModal({
       } else {
         setSelectedAccountId("");
       }
-      setAmount("");
+      setAmount(presetAmount && presetAmount > 0 ? String(presetAmount) : "");
       setPaymentDate(getLocalDateString());
       setError(null);
     });
-  }, [isOpen, debt?.id, matchingAccounts]);
+  }, [isOpen, debt?.id, matchingAccounts, presetAmount]);
 
   const selectedAccount = matchingAccounts.find(
     (a) => a.id === selectedAccountId,
   );
+
+  const summary = debt ? (debt.summary ?? summarizeDebt(debt)) : null;
+  const presetOptions = ((): Array<{ label: string; value: number; icon: typeof CalendarClock; order: number }> => {
+    if (!summary) return [];
+    const candidates: Array<{ label: string; value: number; icon: typeof CalendarClock; order: number }> = [];
+    if (summary.nextDueAmount > 0) {
+      candidates.push({ label: t.debts.presetNextInstallment, value: summary.nextDueAmount, icon: CalendarClock, order: 0 });
+    }
+    const planned = debt?.planned_payment_amount ? Number(debt.planned_payment_amount) : 0;
+    if (planned > 0) {
+      candidates.push({ label: t.debts.presetPlanned, value: planned, icon: Target, order: 1 });
+    }
+    if (summary.totalRemaining > 0) {
+      candidates.push({ label: t.debts.presetFull, value: summary.totalRemaining, icon: CheckCircle2, order: 2 });
+    }
+    // Dedupe equal amounts, preferring the later (more specific) label —
+    // e.g. when the next installment already settles everything, keep
+    // only "Pay in Full" instead of two identical chips.
+    const byValue = new Map<string, (typeof candidates)[number]>();
+    for (const c of candidates) {
+      const key = c.value.toFixed(2);
+      const existing = byValue.get(key);
+      if (!existing || c.order > existing.order) byValue.set(key, c);
+    }
+    return [...byValue.values()].sort((a, b) => a.order - b.order);
+  })();
+  const parsedPresetAmount = parseFloat(amount);
+  const selectedPresetValue =
+    Number.isFinite(parsedPresetAmount) && parsedPresetAmount > 0 ? parsedPresetAmount : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,11 +188,11 @@ export function DebtPaymentModal({
   };
 
   return (
-    <Modal
+    <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
       title={`${t.debts.paymentModalTitle}: ${debt?.counterparty_name || ""}`}
-      maxWidth="sm"
+      className="max-w-sm"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         <div className="p-3 rounded-lg glass-strong flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs font-mono">
@@ -162,11 +200,53 @@ export function DebtPaymentModal({
             {t.debts.remainingTagihan}:
           </span>
           <MoneyValue
-            amount={debt?.remaining_amount}
+            amount={summary?.totalRemaining ?? debt?.remaining_amount}
             currency={debt?.currency || "IDR"}
             className="font-bold text-foreground break-words [overflow-wrap:anywhere]"
           />
         </div>
+
+        {presetOptions.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.debts.presetSectionLabel}
+            </span>
+            <div className={cn("grid gap-2", presetOptions.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+              {presetOptions.map((opt) => {
+                const Icon = opt.icon;
+                const isSelected =
+                  selectedPresetValue !== null && Math.abs(selectedPresetValue - opt.value) < 0.005;
+                return (
+                  <button
+                    key={`${opt.label}-${opt.value}`}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setAmount(String(opt.value))}
+                    className={cn(
+                      "rounded-xl border px-3 py-2.5 flex flex-col items-start gap-1 min-w-0 text-left cursor-pointer transition-all",
+                      isSelected
+                        ? "gloss-strong border-primary/40 text-foreground"
+                        : "glass-soft border-border text-foreground-secondary hover:text-foreground",
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide min-w-0">
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{opt.label}</span>
+                    </span>
+                    <MoneyValue
+                      amount={opt.value}
+                      currency={debt?.currency || "IDR"}
+                      className={cn(
+                        "font-mono text-xs font-bold break-words [overflow-wrap:anywhere]",
+                        isSelected ? "text-primary" : "text-foreground",
+                      )}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <Input
           label={t.debts.paymentAmount}
@@ -304,6 +384,6 @@ export function DebtPaymentModal({
           </Button>
         </div>
       </form>
-    </Modal>
+    </BottomSheet>
   );
 }

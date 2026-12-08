@@ -1,7 +1,7 @@
 export const tags = {
   id: {
     title: "Tag",
-    subtitle: "Kelompokkan transaksi lintas kategori, lalu lihat totalnya.",
+    subtitle: "Kelompokkan transaksi lintas kategori, cek totalnya.",
     tabAnalytics: "Analisis",
     tabRules: "Aturan Otomatis",
     tabManage: "Kelola Tag",
@@ -127,7 +127,7 @@ export const tags = {
   },
   en: {
     title: "Tags",
-    subtitle: "Group transactions across categories, then see the totals.",
+    subtitle: "Group transactions across categories, view totals.",
     tabAnalytics: "Analytics",
     tabRules: "Auto Rules",
     tabManage: "Manage Tags",

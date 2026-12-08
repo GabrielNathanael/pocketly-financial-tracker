@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react'
-import { getTransactions, getAllUserTags, TransactionFilterParams } from '@/actions/transactions'
+import { getTransactions, getTransactionsCount, getAllUserTags, TransactionFilterParams } from '@/actions/transactions'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { TransactionsView } from '@/components/transactions/transactions-view'
@@ -24,7 +24,8 @@ interface TransactionsPageProps {
   }>
 }
 
-async function TransactionsContent({ params }: { params: Awaited<TransactionsPageProps['searchParams']> }) {
+async function TransactionsContent({ searchParams }: { searchParams: TransactionsPageProps['searchParams'] }) {
+  const params = await searchParams
   const sort =
     params.sort === 'date_desc' ||
     params.sort === 'date_asc' ||
@@ -47,8 +48,13 @@ async function TransactionsContent({ params }: { params: Awaited<TransactionsPag
     sort,
   }
 
-  const [transactions, accounts, categories, availableTags] = await Promise.all([
-    getTransactions(filterParams),
+  // Server pagination: first page only (50) + exact filtered count for
+  // the header/footer. Previously every matching row was transferred so
+  // the client could slice locally — payload grew with total history.
+  // "Load more" fetches subsequent pages via getTransactionsPage.
+  const [transactions, totalCount, accounts, categories, availableTags] = await Promise.all([
+    getTransactions({ ...filterParams, limit: 50 }),
+    getTransactionsCount(filterParams),
     getAccounts(),
     getCategories(),
     getAllUserTags(),
@@ -57,6 +63,7 @@ async function TransactionsContent({ params }: { params: Awaited<TransactionsPag
   return (
     <TransactionsView
       transactions={transactions}
+      totalCount={totalCount}
       accounts={accounts}
       categories={categories}
       availableTags={availableTags}
@@ -67,11 +74,15 @@ async function TransactionsContent({ params }: { params: Awaited<TransactionsPag
   )
 }
 
-export default async function TransactionsPage({ searchParams }: TransactionsPageProps) {
-  const params = await searchParams
+// Sync shell on purpose: awaiting searchParams here would suspend the
+// segment ABOVE this Suspense boundary, flashing the root app/loading.tsx
+// shell skeleton before this page's own skeleton (perceived duplicate).
+// The promise is awaited inside TransactionsContent instead; the segment
+// loading.tsx renders the same skeleton while the RSC payload is in flight.
+export default function TransactionsPage({ searchParams }: TransactionsPageProps) {
   return (
     <Suspense fallback={<TransactionsSkeleton />}>
-      <TransactionsContent params={params} />
+      <TransactionsContent searchParams={searchParams} />
     </Suspense>
   )
 }

@@ -1,6 +1,6 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
-import { getTransactionById } from '@/actions/transactions'
+import { transactionExists } from '@/actions/transactions'
 import { getTransactionAuditLogs } from '@/actions/audit-logs'
 import { SingleTransactionAuditView } from '@/components/transactions/single-transaction-audit-view'
 
@@ -12,12 +12,13 @@ interface AuditLogPageProps {
 
 export default async function TransactionAuditLogPage({ params }: AuditLogPageProps) {
   const { id } = await params
-  const [transaction, logs] = await Promise.all([
-    getTransactionById(id),
+  // Existence only — the full enriched join was fetched and discarded.
+  const [exists, logs] = await Promise.all([
+    transactionExists(id),
     getTransactionAuditLogs(id),
   ])
 
-  if (!transaction) {
+  if (!exists) {
     notFound()
   }
 

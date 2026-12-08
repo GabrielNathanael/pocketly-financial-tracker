@@ -1,6 +1,19 @@
 import { z } from 'zod'
 import { defaultedCurrencyCodeSchema } from '@/lib/validations/currency'
 
+const optionalAmount = (max = 1_000_000_000_000) =>
+  z.number().positive().max(max).optional().nullable()
+
+export const debtScheduleSchema = z.object({
+  mode: z.enum(['once', 'installments']).optional(),
+  installmentCount: z.number().int().min(1).max(600).optional().nullable(),
+  frequency: z.enum(['monthly', 'weekly', 'biweekly']).optional(),
+  annualRatePercent: z.number().min(0).max(1000).optional().nullable(),
+  upfrontFeeAmount: z.number().min(0).max(1_000_000_000_000).optional().nullable(),
+  plannedPaymentAmount: optionalAmount(),
+  firstDueDate: z.string().optional().nullable(),
+})
+
 export const debtSchema = z.object({
   type: z.enum(['debt', 'receivable']),
   counterpartyName: z.string().min(1, 'Person / party name is required').max(100),
@@ -10,6 +23,9 @@ export const debtSchema = z.object({
   notes: z.string().max(255).optional().nullable(),
   accountId: z.string().uuid().optional().nullable(),
   recordTransaction: z.boolean().optional(),
+  promiseDate: z.string().optional().nullable(),
+  startDate: z.string().optional().nullable(),
+  schedule: debtScheduleSchema.optional(),
 })
 
 export const debtPaymentSchema = z.object({
@@ -19,5 +35,18 @@ export const debtPaymentSchema = z.object({
   accountId: z.string().uuid().optional().nullable(),
 })
 
+export const debtWriteOffSchema = z.object({
+  debtId: z.string().uuid('Invalid debt ID'),
+  amount: z.number().positive('Write-off amount must be greater than 0'),
+})
+
+export const debtRescheduleSchema = z.object({
+  installmentId: z.string().uuid('Invalid installment ID'),
+  newDueDate: z.string().min(1, 'New due date is required'),
+})
+
 export type DebtInput = z.infer<typeof debtSchema>
 export type DebtPaymentInput = z.infer<typeof debtPaymentSchema>
+export type DebtWriteOffInput = z.infer<typeof debtWriteOffSchema>
+export type DebtRescheduleInput = z.infer<typeof debtRescheduleSchema>
+export type DebtScheduleInput = z.infer<typeof debtScheduleSchema>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Modal } from "@/components/ui/modal";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -47,11 +47,11 @@ export function DebtPaymentEditModal({
   }
 
   return (
-    <Modal
+    <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
       title={t.debts.editPaymentModalTitle || "Ubah Cicilan"}
-      maxWidth="sm"
+      className="max-w-sm"
     >
       <DebtPaymentEditForm
         key={payment.id}
@@ -61,7 +61,7 @@ export function DebtPaymentEditModal({
         onClose={onClose}
         onSuccess={onSuccess}
       />
-    </Modal>
+    </BottomSheet>
   );
 }
 

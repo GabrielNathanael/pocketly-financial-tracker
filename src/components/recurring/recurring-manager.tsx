@@ -2,7 +2,9 @@
 
 import React, { useState, useMemo, useSyncExternalStore } from 'react'
 import Link from 'next/link'
-import { Account, Category, EnrichedRecurringTransaction, EnrichedTransaction } from '@/types/database'
+import { useRouter } from 'next/navigation'
+import { Account, Category } from '@/types/database'
+import type { RecurringSuggestionTx } from '@/actions/transactions'
 import { getCleanDescription } from '@/lib/utils/description'
 import { clearFormDraft } from '@/lib/storage/form-draft'
 import { convertAmountSafe, ForexRatesMap } from '@/lib/utils/currency'
@@ -10,7 +12,7 @@ import { DEFAULT_CURRENCY } from '@/lib/constants/currencies'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
-import { processRecurringPayment, toggleRecurringActive, deleteRecurringTransaction, updateRecurringTransaction } from '@/actions/recurring'
+import { processRecurringPayment, toggleRecurringActive, deleteRecurringTransaction, updateRecurringTransaction, type RecurringListItem } from '@/actions/recurring'
 import { RecurringFormModal } from '@/components/recurring/recurring-form-modal'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -76,8 +78,8 @@ function parseDismissedSnapshot(raw: string): string[] {
 }
 
 interface RecurringManagerProps {
-  recurringTransactions: EnrichedRecurringTransaction[]
-  transactions?: EnrichedTransaction[]
+  recurringTransactions: RecurringListItem[]
+  transactions?: RecurringSuggestionTx[]
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
@@ -87,13 +89,14 @@ interface RecurringManagerProps {
 type TabType = 'all' | 'expense' | 'income' | 'paused'
 
 export function RecurringManager({
-  recurringTransactions,
+  recurringTransactions: recurringTransactionsProp,
   transactions = [],
-  accounts,
+  accounts: accountsProp,
   categories,
   rates,
   ratesAsOf,
 }: RecurringManagerProps) {
+  const router = useRouter()
   const { t, language } = useLanguage()
   const displayCurrency = usePreferredCurrency()
   const dateFnsLocale = language === 'id' ? idLocale : enUS
@@ -101,14 +104,31 @@ export function RecurringManager({
   const [activeTab, setActiveTab] = useState<TabType>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
-  const [editingItem, setEditingItem] = useState<EnrichedRecurringTransaction | null>(null)
+  const [editingItem, setEditingItem] = useState<RecurringListItem | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [togglingAutoId, setTogglingAutoId] = useState<string | null>(null)
+
+  // Local copies so process/toggle/edit/delete can patch from action
+  // results instead of waiting for a route refresh. Reset on fresh props.
+  const [recurringState, setRecurringState] = useState(recurringTransactionsProp)
+  const [prevRecurringProp, setPrevRecurringProp] = useState(recurringTransactionsProp)
+  if (recurringTransactionsProp !== prevRecurringProp) {
+    setPrevRecurringProp(recurringTransactionsProp)
+    setRecurringState(recurringTransactionsProp)
+  }
+  const recurringTransactions = recurringState
+  const [accountsState, setAccountsState] = useState(accountsProp)
+  const [prevAccountsProp, setPrevAccountsProp] = useState(accountsProp)
+  if (accountsProp !== prevAccountsProp) {
+    setPrevAccountsProp(accountsProp)
+    setAccountsState(accountsProp)
+  }
+  const accounts = accountsState
   const [suggestionPrefill, setSuggestionPrefill] =
-    useState<Partial<EnrichedRecurringTransaction> | null>(null)
+    useState<Partial<RecurringListItem> | null>(null)
   // Dismissed detection suggestions persist per device (localStorage),
   // read via useSyncExternalStore so SSR/hydration stays consistent.
   const [dismissedOverride, setDismissedOverride] = useState<string[] | null>(null)
@@ -206,7 +226,7 @@ export function RecurringManager({
   // same cleaned description + account + currency, amounts within 10% of
   // their median, at weekly or monthly cadence, not already templated.
   const detectedSuggestions = useMemo(() => {
-    const isSavingsTransferTx = (tx: EnrichedTransaction) => {
+    const isSavingsTransferTx = (tx: RecurringSuggestionTx) => {
       const catName = (tx.category?.name || '').toLowerCase()
       const desc = tx.description || ''
       return (
@@ -230,7 +250,7 @@ export function RecurringManager({
       accountId: string
       currency: string
       normalizedDesc: string
-      txs: EnrichedTransaction[]
+      txs: RecurringSuggestionTx[]
     }
     const groups = new Map<string, Group>()
     transactions.forEach((tx) => {
@@ -393,7 +413,7 @@ export function RecurringManager({
       start_date: s.firstDateKey,
       next_due_date: s.nextDueDate,
       auto_process: false,
-    } as Partial<EnrichedRecurringTransaction>)
+    } as Partial<RecurringListItem>)
     setModalOpen(true)
   }
 
@@ -439,8 +459,9 @@ export function RecurringManager({
               action: true,
             }
 
-  // Handle Process / Pay Now Action
-  const handleProcess = async (item: EnrichedRecurringTransaction) => {
+  // Handle Process / Pay Now Action — patches the schedule's next due
+  // date (and the source account's balance) locally from the result.
+  const handleProcess = async (item: RecurringListItem) => {
     setProcessingId(item.id)
     try {
       const res = await processRecurringPayment(item.id)
@@ -448,6 +469,30 @@ export function RecurringManager({
         toast.error(res.error)
       } else {
         toast.success(t.recurring.processSuccess)
+        if ("nextDueDate" in res && res.nextDueDate) {
+          const nextDueDate = res.nextDueDate
+          const shouldDeactivate = "shouldDeactivate" in res ? res.shouldDeactivate : false
+          setRecurringState((prev) =>
+            prev.map((rec) =>
+              rec.id === item.id
+                ? { ...rec, next_due_date: nextDueDate, is_active: shouldDeactivate ? false : rec.is_active }
+                : rec,
+            ),
+          )
+          const amount = Number(item.amount) || 0
+          if (item.account_id && amount > 0) {
+            const delta = item.type === 'income' ? amount : -amount
+            setAccountsState((prev) =>
+              prev.map((acc) =>
+                acc.id === item.account_id
+                  ? { ...acc, current_balance: Number(acc.current_balance) + delta }
+                  : acc,
+              ),
+            )
+          }
+        } else {
+          router.refresh()
+        }
       }
     } catch {
       toast.error(t.recurring.processFailed)
@@ -457,13 +502,16 @@ export function RecurringManager({
   }
 
   // Handle Toggle Active/Pause
-  const handleToggleActive = async (item: EnrichedRecurringTransaction) => {
+  const handleToggleActive = async (item: RecurringListItem) => {
     setTogglingId(item.id)
     try {
       const res = await toggleRecurringActive(item.id, !item.is_active)
       if (res.error) {
         toast.error(res.error)
       } else {
+        setRecurringState((prev) =>
+          prev.map((rec) => (rec.id === item.id ? { ...rec, is_active: !item.is_active } : rec)),
+        )
         toast.success(
           !item.is_active
             ? t.recurring.scheduleResumed
@@ -478,7 +526,7 @@ export function RecurringManager({
   }
 
   // Handle Auto-process toggle (cron will log the transaction automatically)
-  const handleToggleAutoProcess = async (item: EnrichedRecurringTransaction) => {
+  const handleToggleAutoProcess = async (item: RecurringListItem) => {
     setTogglingAutoId(item.id)
     try {
       const nextValue = !item.auto_process
@@ -486,6 +534,9 @@ export function RecurringManager({
       if (res.error) {
         toast.error(res.error)
       } else {
+        setRecurringState((prev) =>
+          prev.map((rec) => (rec.id === item.id ? { ...rec, auto_process: nextValue } : rec)),
+        )
         toast.success(
           nextValue
             ? t.recurring.autoProcessEnabled
@@ -508,6 +559,7 @@ export function RecurringManager({
       if (res.error) {
         toast.error(res.error)
       } else {
+        setRecurringState((prev) => prev.filter((rec) => rec.id !== deletingId))
         toast.success(t.recurring.deleteSuccess)
       }
     } catch {
@@ -540,10 +592,12 @@ export function RecurringManager({
             setModalOpen(true)
           }}
           size="sm"
+          aria-label={t.recurring.addBtn}
+          title={t.recurring.addBtn}
           className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !gloss-strong shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
-          <span>{t.recurring.addBtn}</span>
+          <span className="hidden sm:inline">{t.recurring.addBtn}</span>
         </Button>
       </div>
 
@@ -717,19 +771,42 @@ export function RecurringManager({
 
       {/* Filter Tabs & Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Segmented Tabs without truncation */}
+        {/* Segmented Tabs: 2x2 grid on mobile so the long ID/EN labels
+            ("Pengeluaran & Tagihan", "Pemasukan Rutin") are never truncated;
+            single row of 4 from sm up, as before. */}
         <SegmentedSwitch
           ariaLabel="Filter"
           layout="grid"
+          gridColumnsClassName="grid-cols-2 sm:grid-cols-4"
           paddingPx={4}
           gapPx={4}
           containerClassName="glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]"
-          buttonClassName="px-3 py-1.5 text-xs whitespace-nowrap min-w-0 overflow-hidden"
+          buttonClassName="px-2 sm:px-3 py-1.5 text-xs min-w-0 leading-tight sm:whitespace-nowrap sm:overflow-hidden"
           options={[
-            { value: 'all', label: t.recurring.tabAll },
-            { value: 'expense', label: t.recurring.tabExpenses },
-            { value: 'income', label: t.recurring.tabIncome },
-            { value: 'paused', label: t.recurring.tabPaused },
+            {
+              value: 'all',
+              label: t.recurring.tabAll,
+              ariaLabel: t.recurring.tabAll,
+              title: t.recurring.tabAll,
+            },
+            {
+              value: 'expense',
+              label: t.recurring.tabExpenses,
+              ariaLabel: t.recurring.tabExpenses,
+              title: t.recurring.tabExpenses,
+            },
+            {
+              value: 'income',
+              label: t.recurring.tabIncome,
+              ariaLabel: t.recurring.tabIncome,
+              title: t.recurring.tabIncome,
+            },
+            {
+              value: 'paused',
+              label: t.recurring.tabPaused,
+              ariaLabel: t.recurring.tabPaused,
+              title: t.recurring.tabPaused,
+            },
           ]}
           value={activeTab}
           onChange={(value) => setActiveTab(value as TabType)}
@@ -1006,8 +1083,26 @@ export function RecurringManager({
         categories={categories}
         editItem={editingItem}
         initialData={!editingItem ? suggestionPrefill : null}
-        onSuccess={() => {
+        onSuccess={(saved) => {
           toast.success(t.recurring.saveSuccess)
+          if (saved) {
+            const category = categories.find((c) => c.id === saved.category_id)
+            const account = accounts.find((a) => a.id === saved.account_id)
+            const item: RecurringListItem = {
+              ...saved,
+              category: category ? { name: category.name, icon: category.icon ?? null } : null,
+              account: account ? { name: account.name, currency: account.currency } : null,
+            }
+            setRecurringState((prev) => {
+              const exists = prev.some((r) => r.id === saved.id)
+              const next = exists
+                ? prev.map((r) => (r.id === saved.id ? item : r))
+                : [...prev, item]
+              return next.sort((a, b) => a.next_due_date.localeCompare(b.next_due_date))
+            })
+          } else {
+            router.refresh()
+          }
         }}
       />
 

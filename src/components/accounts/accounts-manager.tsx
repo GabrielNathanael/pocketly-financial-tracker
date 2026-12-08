@@ -5,9 +5,8 @@ import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { AccountCard } from '@/components/accounts/account-card'
 import { AccountForm } from '@/components/accounts/account-form'
-import { clearDraftOnClose } from '@/lib/storage/form-draft'
 import { TransferModal } from '@/components/accounts/transfer-modal'
-import { Modal } from '@/components/ui/modal'
+import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Button } from '@/components/ui/button'
 import { formatCurrency, convertAmountSafe, roundMoney, type ForexRatesMap } from '@/lib/utils/currency'
@@ -24,7 +23,7 @@ interface AccountsManagerProps {
   ratesAsOf?: string | null
 }
 
-export function AccountsManager({ accounts, exchangeRate, rates, ratesAsOf }: AccountsManagerProps) {
+export function AccountsManager({ accounts: accountsProp, exchangeRate, rates, ratesAsOf }: AccountsManagerProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
   const isPrivate = usePrivacyMode()
@@ -32,6 +31,31 @@ export function AccountsManager({ accounts, exchangeRate, rates, ratesAsOf }: Ac
   const fx = rates ?? exchangeRate
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [isTransferOpen, setIsTransferOpen] = useState(false)
+
+  // Local list so creating an account can patch from the action's
+  // returned row instead of a full route refresh. Reset on fresh props.
+  const [accountsState, setAccountsState] = useState(accountsProp)
+  const [prevAccountsProp, setPrevAccountsProp] = useState(accountsProp)
+  if (accountsProp !== prevAccountsProp) {
+    setPrevAccountsProp(accountsProp)
+    setAccountsState(accountsProp)
+  }
+  const accounts = accountsState
+
+  const handleAccountSaved = (saved?: Account | null) => {
+    setIsAddOpen(false)
+    if (!saved) {
+      router.refresh()
+      return
+    }
+    setAccountsState((current) => {
+      const exists = current.some((a) => a.id === saved.id)
+      const next = exists
+        ? current.map((a) => (a.id === saved.id ? saved : a))
+        : [...current, saved]
+      return next.sort((a, b) => a.created_at.localeCompare(b.created_at))
+    })
+  }
 
   let totalBalance = 0
   let convertibleActiveCount = 0
@@ -127,20 +151,15 @@ export function AccountsManager({ accounts, exchangeRate, rates, ratesAsOf }: Ac
         </div>
       )}
 
-      {/* Create Account Modal */}
-      <Modal
+      {/* Create Account Sheet */}
+      <BottomSheet
         isOpen={isAddOpen}
-        onClose={clearDraftOnClose('account:new', () => setIsAddOpen(false))}
+        onClose={() => setIsAddOpen(false)}
         title={t.accounts.modalTitle}
-        maxWidth="md"
+        className="max-w-md"
       >
-        <AccountForm
-          onSuccess={() => {
-            setIsAddOpen(false)
-            router.refresh()
-          }}
-        />
-      </Modal>
+        <AccountForm onSuccess={handleAccountSaved} />
+      </BottomSheet>
 
       {/* Transfer Modal */}
       {accounts.length >= 2 && (
@@ -148,7 +167,8 @@ export function AccountsManager({ accounts, exchangeRate, rates, ratesAsOf }: Ac
           isOpen={isTransferOpen}
           onClose={() => setIsTransferOpen(false)}
           accounts={accounts}
-          defaultExchangeRate={exchangeRate}
+          initialRates={rates}
+          initialRatesAsOf={ratesAsOf}
           onSuccess={() => router.refresh()}
         />
       )}

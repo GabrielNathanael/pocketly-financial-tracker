@@ -24,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Category, EnrichedTransaction } from "@/types/database";
+import { Category } from "@/types/database";
 import { formatCurrency } from "@/lib/utils/currency";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { useLanguage } from "@/lib/i18n/language-context";
@@ -41,8 +41,10 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { getTransactions } from "@/actions/transactions";
-import { getTransactionsByIds } from "@/actions/utilities";
+import {
+  getUtilityExpenseTransactions,
+  type UtilityExpenseTransaction,
+} from "@/actions/transactions";
 import {
   createSpendingNeed,
   deleteSpendingNeed,
@@ -96,11 +98,11 @@ function cloneDef(def: NeedDefinition): NeedDefinition {
   return JSON.parse(JSON.stringify(def)) as NeedDefinition;
 }
 
-function dateKeyOf(tx: EnrichedTransaction): string {
+function dateKeyOf(tx: UtilityExpenseTransaction): string {
   return tx.transaction_date.slice(0, 10);
 }
 
-function linesOf(tx: EnrichedTransaction): TransactionItem[] {
+function linesOf(tx: UtilityExpenseTransaction): TransactionItem[] {
   const stored = normalizeStoredItems(tx.items);
   return stored.length > 0 ? stored : parseItemsFromDescription(tx.description);
 }
@@ -112,7 +114,7 @@ function lineKey(index: number, item: TransactionItem): string {
 interface AnalysisSnapshot {
   def: NeedDefinition;
   range: { start: string; end: string };
-  txs: EnrichedTransaction[];
+  txs: UtilityExpenseTransaction[];
   elapsedDays: number;
 }
 
@@ -139,7 +141,7 @@ const labelClassName =
   "text-[10px] font-bold uppercase tracking-wider text-foreground-secondary";
 
 const inputClassName =
-  "glass-soft w-full px-3.5 py-2.5 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors";
+  "glass-soft w-full px-4 py-2.5 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors";
 
 // Spending by Group — pocket cards first. Tapping a card opens its analysis
 // detail directly; definitions are edited in a sheet/drawer (Save or
@@ -154,18 +156,27 @@ export function NeedAnalysisView({
   const isPrivate = usePrivacyMode();
   const dateFnsLocale = language === "id" ? idLocale : enUS;
 
-  const [screen, setScreen] = useState<"pockets" | "detail">("pockets");
+  const initialNeed = initialGroupId
+    ? initialNeeds.find((n) => n.id === initialGroupId)
+    : undefined;
+  const [screen, setScreen] = useState<"pockets" | "detail">(
+    initialNeed ? "detail" : "pockets",
+  );
   const [needsList, setNeedsList] = useState<SpendingNeed[]>(initialNeeds);
-  const [selectedId, setSelectedId] = useState("");
-  const [draft, setDraft] = useState<NeedDefinition>(cloneDef(EMPTY_NEED));
-  const [savedDraft, setSavedDraft] = useState<NeedDefinition>(cloneDef(EMPTY_NEED));
+  const [selectedId, setSelectedId] = useState(initialNeed?.id ?? "");
+  const [draft, setDraft] = useState<NeedDefinition>(() =>
+    initialNeed ? defFromNeed(initialNeed) : cloneDef(EMPTY_NEED),
+  );
+  const [savedDraft, setSavedDraft] = useState<NeedDefinition>(() =>
+    initialNeed ? defFromNeed(initialNeed) : cloneDef(EMPTY_NEED),
+  );
   const [formOpen, setFormOpen] = useState(
     () => Boolean(initialNew) && !initialGroupId,
   );
   const [keywordDraft, setKeywordDraft] = useState("");
   const [catQuery, setCatQuery] = useState("");
   const [manualQuery, setManualQuery] = useState("");
-  const [manualResults, setManualResults] = useState<EnrichedTransaction[]>([]);
+  const [manualResults, setManualResults] = useState<UtilityExpenseTransaction[]>([]);
   const [manualLoading, setManualLoading] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [periodKey, setPeriodKey] = useState<PeriodKey>("this_month");
@@ -195,8 +206,7 @@ export function NeedAnalysisView({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setManualLoading(true);
-      void getTransactions({
-        type: "expense",
+      void getUtilityExpenseTransactions({
         search: q,
         sort: "date_desc",
         limit: 12,
@@ -215,7 +225,7 @@ export function NeedAnalysisView({
   }, [manualQuery]);
 
   const analysisCacheRef = useRef<
-    Map<string, { txs: EnrichedTransaction[]; elapsedDays: number }>
+    Map<string, { txs: UtilityExpenseTransaction[]; elapsedDays: number }>
   >(new Map());
 
   const analyzeWith = async (def: NeedDefinition, rangeToUse: { start: string; end: string }) => {
@@ -241,46 +251,20 @@ export function NeedAnalysisView({
     }
     setIsAnalyzing(true);
     try {
-      const fetches: Promise<EnrichedTransaction[]>[] = [];
-      if (def.categoryIds.length > 0) {
-        fetches.push(
-          getTransactions({
-            type: "expense",
-            categories: def.categoryIds,
-            startDate: rangeToUse.start,
-            endDate: rangeToUse.end,
-            sort: "date_desc",
-            limit: 2000,
-          }),
-        );
-      }
-      def.keywords.forEach((kw) => {
-        fetches.push(
-          getTransactions({
-            type: "expense",
-            search: kw,
-            startDate: rangeToUse.start,
-            endDate: rangeToUse.end,
-            sort: "date_desc",
-            limit: 2000,
-          }),
-        );
+      // One slim union query (categories ∪ keywords ∪ manual ids)
+      // replaces the old per-branch fan-out of up-to-2000 enriched rows.
+      const txs = await getUtilityExpenseTransactions({
+        categories: def.categoryIds.length > 0 ? def.categoryIds : undefined,
+        searches: def.keywords.length > 0 ? def.keywords : undefined,
+        ids: def.manualIds.length > 0 ? def.manualIds : undefined,
+        startDate: rangeToUse.start,
+        endDate: rangeToUse.end,
+        sort: "date_desc",
+        limit: 5000,
       });
-      if (def.manualIds.length > 0) {
-        fetches.push(
-          getTransactionsByIds(def.manualIds, rangeToUse.start, rangeToUse.end),
-        );
-      }
-      const groups = await Promise.all(fetches);
-      const byId = new Map<string, EnrichedTransaction>();
-      groups.forEach((group) =>
-        group.forEach((tx) => {
-          if (!byId.has(tx.id)) byId.set(tx.id, tx);
-        }),
-      );
       const todayKey = format(new Date(), "yyyy-MM-dd");
       const effectiveEnd = rangeToUse.end > todayKey ? todayKey : rangeToUse.end;
-      const txDates = Array.from(byId.values()).map(dateKeyOf).sort();
+      const txDates = txs.map(dateKeyOf).sort();
       const elapsedStart =
         rangeToUse.start === "2000-01-01"
           ? (txDates[0] ?? todayKey)
@@ -289,7 +273,6 @@ export function NeedAnalysisView({
         1,
         differenceInCalendarDays(parseISO(effectiveEnd), parseISO(elapsedStart)) + 1,
       );
-      const txs = Array.from(byId.values());
       analysisCacheRef.current.set(cacheKey, { txs, elapsedDays });
       setApplied({
         def: cloneDef(def),
@@ -497,7 +480,7 @@ export function NeedAnalysisView({
     setKeywordDraft("");
   };
 
-  const addManual = (tx: EnrichedTransaction) => {
+  const addManual = (tx: UtilityExpenseTransaction) => {
     setDraft({
       ...draft,
       manualIds: draft.manualIds.includes(tx.id)
@@ -541,7 +524,7 @@ export function NeedAnalysisView({
     );
 
   const renderRow = (
-    tx: EnrichedTransaction,
+    tx: UtilityExpenseTransaction,
     lines: TransactionItem[],
     excludedKeys: string[],
     effectiveAmount: number,
@@ -550,7 +533,7 @@ export function NeedAnalysisView({
     const expanded = expandedIds.includes(tx.id);
     const fullAmount = Number(tx.amount) || 0;
     return (
-      <div key={tx.id} className="py-2">
+      <div key={tx.id} className="py-2.5">
         <div
           className="flex items-center justify-between gap-2 cursor-pointer"
           onClick={() => lines.length > 0 && toggleExpanded(tx.id)}
@@ -599,7 +582,7 @@ export function NeedAnalysisView({
               }}
               title={action.title}
               aria-label={action.title}
-              className="p-2 rounded-md glass-soft text-foreground-secondary hover:text-destructive cursor-pointer"
+              className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-destructive cursor-pointer shrink-0"
             >
               {action.icon}
             </button>
@@ -607,7 +590,7 @@ export function NeedAnalysisView({
         </div>
 
         {expanded && lines.length > 0 && (
-          <div className="mt-1.5 ml-1 pl-3 border-l border-border flex flex-col gap-1">
+          <div className="mt-2 pl-4 flex flex-col gap-1.5">
             {lines.map((item, i) => {
               const key = lineKey(i, item);
               const excluded = excludedKeys.includes(key);
@@ -644,7 +627,7 @@ export function NeedAnalysisView({
                           ? t.utilities.restoreItem
                           : t.utilities.excludeItem
                       }
-                      className="p-1.5 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer"
+                      className="w-7 h-7 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
                     >
                       {excluded ? (
                         <RotateCcw className="w-3 h-3" />
@@ -720,7 +703,7 @@ export function NeedAnalysisView({
                 value={catQuery}
                 onChange={(e) => setCatQuery(e.target.value)}
                 placeholder={t.quickAdd.searchCategory}
-                className="glass-soft w-full pl-9 pr-3.5 py-2 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+                className="glass-soft w-full pl-9 pr-4 py-2 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
               />
             </div>
             <div className="flex flex-wrap gap-1.5 mt-1">
@@ -733,9 +716,9 @@ export function NeedAnalysisView({
                     onClick={() => toggleCategory(c.id)}
                     aria-pressed={active}
                     className={cn(
-                      "px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors",
+                      "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors",
                       active
-                        ? "bg-surface border border-border border border-border-strong text-foreground"
+                        ? "bg-surface border border-border-strong text-foreground"
                         : "glass-soft text-foreground-secondary hover:text-foreground",
                     )}
                   >
@@ -755,7 +738,7 @@ export function NeedAnalysisView({
                 {draft.keywords.map((kw) => (
                   <span
                     key={kw}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface border border-border border border-border-strong text-[11px] font-bold text-foreground"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface border border-border-strong text-[11px] font-bold text-foreground"
                   >
                     {kw}
                     <button
@@ -787,12 +770,12 @@ export function NeedAnalysisView({
                   }
                 }}
                 placeholder={t.utilities.keywordPlaceholder}
-                className="glass-soft flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+                className="glass-soft flex-1 min-w-0 px-4 py-2.5 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
               />
               <button
                 type="button"
                 onClick={addKeyword}
-                className="px-3 py-2.5 rounded-xl glass text-xs font-bold cursor-pointer hover:bg-surface border border-border shrink-0"
+                className="px-4 py-2.5 rounded-full glass text-xs font-bold cursor-pointer hover:bg-surface border border-border shrink-0"
               >
                 {t.utilities.addKeyword}
               </button>
@@ -809,7 +792,7 @@ export function NeedAnalysisView({
               <span className={labelClassName}>
                 {t.utilities.manualLabel}
                 {draft.manualIds.length > 0 && (
-                  <span className="ml-1.5 inline-flex items-center rounded-md glass-soft px-1.5 py-0.5 text-[10px] font-bold normal-case tracking-normal text-foreground">
+                  <span className="ml-1.5 inline-flex items-center rounded-full glass-soft px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-foreground">
                     {draft.manualIds.length}
                   </span>
                 )}
@@ -830,19 +813,19 @@ export function NeedAnalysisView({
                     value={manualQuery}
                     onChange={(e) => setManualQuery(e.target.value)}
                     placeholder={t.utilities.manualSearchPlaceholder}
-                    className="glass-soft w-full pl-9 pr-3.5 py-2.5 rounded-xl text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+                    className="glass-soft w-full pl-9 pr-4 py-2.5 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
                   />
                 </div>
                 {manualQuery.trim().length >= 2 && (
-                  <div className="flex flex-col divide-y divide-border max-h-56 overflow-y-auto pr-1">
+                  <div className="rounded-2xl bg-surface-subtle px-3 py-1.5 flex flex-col max-h-56 overflow-y-auto">
                     {manualLoading ? (
-                      <div className="flex flex-col gap-1.5 py-1.5 px-1">
+                      <div className="flex flex-col gap-1.5 py-2">
                         {[1, 2, 3].map((i) => (
-                          <Skeleton key={i} className="h-11 w-full rounded-lg" />
+                          <Skeleton key={i} className="h-11 w-full rounded-full" />
                         ))}
                       </div>
                     ) : manualResults.length === 0 ? (
-                      <p className="text-[11px] text-foreground-secondary py-1.5 px-1">
+                      <p className="text-[11px] text-foreground-secondary py-2 px-1">
                         {t.utilities.noManualResults}
                       </p>
                     ) : (
@@ -879,7 +862,7 @@ export function NeedAnalysisView({
                                   type="button"
                                   onClick={() => addManual(tx)}
                                   aria-label={t.utilities.addKeyword}
-                                  className="p-1.5 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer"
+                                  className="w-7 h-7 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
                                 >
                                   <Plus className="w-3.5 h-3.5" />
                                 </button>
@@ -892,14 +875,14 @@ export function NeedAnalysisView({
                   </div>
                 )}
                 {draft.manualIds.length > 0 && (
-                  <div className="flex flex-col gap-1 mt-1">
+                  <div className="rounded-2xl bg-surface-subtle px-3 py-1.5 mt-2 flex flex-col">
                     {draft.manualIds.map((id) => {
                       const meta = draft.manualMeta[id];
                       if (!meta) return null;
                       return (
                         <div
                           key={id}
-                          className="flex items-center justify-between gap-2 text-[11px] font-bold text-foreground-secondary px-1"
+                          className="flex items-center justify-between gap-2 text-[11px] font-bold text-foreground-secondary py-2"
                         >
                           <span className="truncate">
                             {meta.description || meta.categoryName || id}
@@ -933,7 +916,7 @@ export function NeedAnalysisView({
             )}
           </div>
 
-        <div className="border-t border-border pt-4 flex gap-2">
+        <div className="pt-4 flex gap-2">
           <button
             type="button"
             onClick={() => void handleSave(false)}
@@ -975,8 +958,9 @@ export function NeedAnalysisView({
       "bg-chart-5",
     ];
     return (
-      <div className="w-full max-w-3xl mx-auto flex flex-col gap-5">
-        <div className="bg-surface border border-border rounded-2xl px-4 py-3 flex items-center gap-3 min-w-0">
+      <div className={`w-full max-w-3xl mx-auto flex flex-col ${isDirty ? "pb-28" : ""}`}>
+        <div className="rounded-2xl bg-surface border border-border flex flex-col overflow-hidden">
+        <div className="px-4 py-4 flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={goToPockets}
@@ -990,7 +974,7 @@ export function NeedAnalysisView({
             <h1 className="text-base font-bold tracking-tight text-foreground truncate">
               {applied.def.name || t.utilities.needTitle}
             </h1>
-            <p className="text-[11px] text-foreground-secondary truncate">
+            <p className="text-[11px] text-foreground-secondary line-clamp-2">
               {t.utilities.includedCount.replace(
                 "{count}",
                 String(resultRows.length),
@@ -1007,14 +991,17 @@ export function NeedAnalysisView({
           <button
             type="button"
             onClick={() => setFormOpen(true)}
+            aria-label={t.utilities.manageGroup}
+            title={t.utilities.manageGroup}
             className="px-3.5 py-2 rounded-full bg-foreground text-foreground-inverse text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shrink-0"
           >
             <Pencil className="w-3.5 h-3.5" />
-            {t.utilities.manageGroup}
+            <span className="hidden sm:inline">{t.utilities.manageGroup}</span>
           </button>
         </div>
 
-        <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+        <div className="px-4 py-4 flex flex-col gap-3">
+          <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
           {periodChips.map((chip) => (
             <button
               key={chip.key}
@@ -1033,33 +1020,34 @@ export function NeedAnalysisView({
             </button>
           ))}
         </div>
-        {periodKey === "custom" && (
-          <DateRangePicker
-            startDate={range.start}
-            endDate={range.end}
-            onChange={(start, end) => {
-              const next = { start, end };
-              setRange(next);
-              void analyzeWith(draft, next);
-            }}
-            className="w-full"
-          />
-        )}
+          {periodKey === "custom" && (
+            <DateRangePicker
+              startDate={range.start}
+              endDate={range.end}
+              onChange={(start, end) => {
+                const next = { start, end };
+                setRange(next);
+                void analyzeWith(draft, next);
+              }}
+              className="w-full"
+            />
+          )}
+        </div>
 
         {resultRows.length === 0 && excludedTxs.length === 0 ? (
-          <p className="text-[11px] text-foreground-secondary px-1">
+          <p className="text-[11px] text-foreground-secondary px-4 py-4">
             {t.utilities.needNoData}
           </p>
         ) : (
           <>
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col">
               {Array.from(statsByCurrency.entries()).map(([cur, s]) => {
                 const topCats = Array.from(s.byCategory.entries())
                   .sort((a, b) => b[1] - a[1])
                   .slice(0, 3);
                 return (
-                  <div key={cur} className="bg-surface border border-border rounded-2xl p-4 flex flex-col gap-3 min-w-0">
-                    <div className="flex flex-col gap-2">
+                  <div key={cur} className="px-4 py-4 flex flex-col gap-3 min-w-0">
+                    <div className="flex flex-col gap-3">
                       <div className="min-w-0">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                           {t.utilities.totalLabel} {cur}
@@ -1068,37 +1056,37 @@ export function NeedAnalysisView({
                           -{fmt(s.total, cur)}
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                        <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
-                          <div className="font-mono text-xs font-bold tnum text-foreground truncate">
-                            -{fmt(s.total / applied.elapsedDays, cur)}
-                          </div>
-                          <div className="text-[10px] font-bold text-foreground-secondary mt-0.5">
+                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-2 gap-y-2.5">
+                        <div className="min-w-0 px-1">
+                          <div className="text-[10px] font-bold leading-tight text-foreground-secondary">
                             {t.utilities.avgPerDayLabel}
                           </div>
-                        </div>
-                        <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
-                          <div className="font-mono text-xs font-bold tnum text-foreground truncate">
-                            -{fmt(s.dates.size > 0 ? s.total / s.dates.size : 0, cur)}
+                          <div className="font-mono text-xs font-bold tnum text-foreground truncate mt-0.5">
+                            -{fmt(s.total / applied.elapsedDays, cur)}
                           </div>
-                          <div className="text-[10px] font-bold text-foreground-secondary mt-0.5">
+                        </div>
+                        <div className="min-w-0 px-1">
+                          <div className="text-[10px] font-bold leading-tight text-foreground-secondary">
                             {t.utilities.avgPerPurchaseDayLabel}
                           </div>
-                        </div>
-                        <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
-                          <div className="font-mono text-xs font-bold tnum text-foreground">
-                            {s.count}
+                          <div className="font-mono text-xs font-bold tnum text-foreground truncate mt-0.5">
+                            -{fmt(s.dates.size > 0 ? s.total / s.dates.size : 0, cur)}
                           </div>
-                          <div className="text-[10px] font-bold text-foreground-secondary mt-0.5">
+                        </div>
+                        <div className="min-w-0 px-1">
+                          <div className="text-[10px] font-bold leading-tight text-foreground-secondary">
                             {t.reports.transactionCount}
                           </div>
-                        </div>
-                        <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
-                          <div className="font-mono text-xs font-bold tnum text-foreground">
-                            {s.dates.size}
+                          <div className="font-mono text-xs font-bold tnum text-foreground mt-0.5">
+                            {s.count}
                           </div>
-                          <div className="text-[10px] font-bold text-foreground-secondary mt-0.5">
+                        </div>
+                        <div className="min-w-0 px-1">
+                          <div className="text-[10px] font-bold leading-tight text-foreground-secondary">
                             {t.utilities.purchaseDaysLabel}
+                          </div>
+                          <div className="font-mono text-xs font-bold tnum text-foreground mt-0.5">
+                            {s.dates.size}
                           </div>
                         </div>
                       </div>
@@ -1139,7 +1127,7 @@ export function NeedAnalysisView({
               })}
             </div>
 
-            <div className="flex gap-1.5">
+            <div className="px-4 py-4 flex gap-1.5">
               <button
                 type="button"
                 onClick={() => setDetailTab("included")}
@@ -1174,7 +1162,7 @@ export function NeedAnalysisView({
               </button>
             </div>
 
-            <div className="flex flex-col divide-y divide-border">
+            <div className="px-4 py-3 flex flex-col">
               {detailTab === "included"
                 ? resultRows.map((row) =>
                     renderRow(row.tx, row.lines, row.excludedKeys, row.effective, {
@@ -1209,9 +1197,10 @@ export function NeedAnalysisView({
             </div>
           </>
         )}
+        </div>
 
         {isDirty && (
-          <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] sm:bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-[380px] z-40 bg-surface border border-border rounded-2xl p-2 flex gap-2 shadow-xl">
+          <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] md:bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-[380px] z-40 bg-surface border border-border rounded-2xl p-2 flex gap-2 shadow-xl">
             <button
               type="button"
               onClick={() => setDraft(cloneDef(savedDraft))}
@@ -1259,21 +1248,127 @@ export function NeedAnalysisView({
   }
 
   if (screen === "detail" && !applied) {
+    // Header & filter come from props/state already in hand (selected need +
+    // chosen range); only the analysis body is fetched, so only it skeletonizes.
     return (
-      <div className="w-full max-w-3xl mx-auto flex flex-col gap-3">
-        <Skeleton className="h-24 w-full rounded-2xl" />
-        <Skeleton className="h-9 w-56 rounded-full" />
-        {[1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-11 w-full rounded-lg" />
-        ))}
+      <div className="w-full max-w-3xl mx-auto flex flex-col">
+        <div className="rounded-2xl bg-surface border border-border flex flex-col overflow-hidden">
+          <div className="px-4 py-4 flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={goToPockets}
+              aria-label={t.utilities.backToUtilities}
+              title={t.utilities.backToUtilities}
+              className="w-9 h-9 rounded-full bg-surface-subtle text-foreground-secondary hover:text-foreground cursor-pointer shrink-0 inline-flex items-center justify-center"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="flex-1 min-w-0">
+              <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+                {draft.name || t.utilities.needTitle}
+              </h1>
+              <p className="text-[11px] text-foreground-secondary line-clamp-2">
+                {format(parseISO(range.start), "d MMM yyyy", {
+                  locale: dateFnsLocale,
+                })}{" "}
+                –{" "}
+                {format(parseISO(range.end), "d MMM yyyy", {
+                  locale: dateFnsLocale,
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFormOpen(true)}
+              aria-label={t.utilities.manageGroup}
+              title={t.utilities.manageGroup}
+              className="px-3.5 py-2 rounded-full bg-foreground text-foreground-inverse text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t.utilities.manageGroup}</span>
+            </button>
+          </div>
+
+          <div className="px-4 py-4 flex flex-col gap-3">
+            <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+              {periodChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => applyPeriod(chip.key)}
+                  disabled={isAnalyzing}
+                  aria-pressed={periodKey === chip.key}
+                  className={cn(
+                    "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer shrink-0 transition-colors",
+                    periodKey === chip.key
+                      ? "bg-foreground text-foreground-inverse border border-border-strong"
+                      : "glass-soft text-foreground-secondary hover:text-foreground",
+                  )}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+            {periodKey === "custom" && (
+              <DateRangePicker
+                startDate={range.start}
+                endDate={range.end}
+                onChange={(start, end) => {
+                  const next = { start, end };
+                  setRange(next);
+                  void analyzeWith(draft, next);
+                }}
+                className="w-full"
+              />
+            )}
+          </div>
+
+          <div className="px-4 py-4 flex flex-col gap-3">
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-3 w-24 rounded-full" />
+              <Skeleton className="h-8 w-56 max-w-full rounded-lg" />
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-2 gap-y-2.5">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="flex flex-col gap-1.5 px-1">
+                  <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+                  <Skeleton className="h-3.5 w-16 max-w-full rounded-full" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="px-4 py-4 flex gap-1.5">
+            <Skeleton className="h-7 w-36 rounded-full" />
+            <Skeleton className="h-7 w-32 rounded-full" />
+          </div>
+
+          <div className="px-4 py-3 flex flex-col gap-5">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-3">
+                <div className="flex flex-col gap-2 min-w-0">
+                  <Skeleton className="h-3 w-44 max-w-[40vw] rounded-full" />
+                  <Skeleton className="h-2.5 w-28 max-w-full rounded-full" />
+                </div>
+                <span className="flex items-center gap-2 shrink-0">
+                  <Skeleton className="h-3.5 w-20 rounded-full" />
+                  <Skeleton className="w-8 h-8 rounded-full" />
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {formSheet}
       </div>
     );
   }
 
   // ---- Screen: pockets ----
   return (
-    <div className="w-full max-w-5xl mx-auto flex flex-col gap-6">
-      <div className="bg-surface border border-border rounded-2xl px-4 py-3 flex items-center gap-3 min-w-0">
+    <div className="w-full max-w-5xl mx-auto flex flex-col">
+      <div className="rounded-2xl bg-surface border border-border flex flex-col">
+      <div className="px-4 py-4 flex items-center gap-3 min-w-0">
         <Link
           href="/utilities"
           aria-label={t.utilities.backToUtilities}
@@ -1286,30 +1381,32 @@ export function NeedAnalysisView({
           <h1 className="text-base font-bold tracking-tight text-foreground truncate">
             {t.utilities.needTitle}
           </h1>
-          <p className="text-[11px] text-foreground-secondary truncate">
+          <p className="text-[11px] text-foreground-secondary line-clamp-2">
             {t.utilities.needPageSubtitle}
           </p>
         </div>
         <button
           type="button"
           onClick={() => openEditor(null)}
+          aria-label={t.utilities.newGroup}
+          title={t.utilities.newGroup}
           className="px-3.5 py-2 rounded-full bg-foreground text-foreground-inverse text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shrink-0"
         >
           <Plus className="w-4 h-4" />
-          {t.utilities.newGroup}
+          <span className="hidden sm:inline">{t.utilities.newGroup}</span>
         </button>
       </div>
 
       {needsList.length === 0 ? (
-        <p className="text-[11px] text-foreground-secondary px-1">
+        <p className="text-[11px] text-foreground-secondary px-4 py-3.5">
           {t.utilities.selectGroupHint}
         </p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="px-4 py-3 flex flex-col">
           {needsList.map((need) => (
             <div
               key={need.id}
-              className="relative bg-surface border border-border rounded-2xl p-4 flex flex-col gap-3 min-w-0"
+              className="relative py-3.5 flex flex-col gap-2 min-w-0"
             >
               <div className="flex items-start justify-between gap-2">
                 <button
@@ -1328,16 +1425,16 @@ export function NeedAnalysisView({
                       setOpenMenuId((prev) => (prev === need.id ? null : need.id))
                     }
                     aria-label={t.utilities.editRules}
-                    className="p-1.5 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer"
+                    className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer"
                   >
                     <MoreHorizontal className="w-4 h-4" />
                   </button>
                   {openMenuId === need.id && (
-                    <div className="absolute right-0 top-full mt-1 z-30 bg-surface border border-border rounded-xl p-1 w-44 flex flex-col shadow-xl">
+                    <div className="absolute right-0 top-full mt-1 z-30 bg-surface border border-border rounded-xl p-1.5 w-44 flex flex-col shadow-xl">
                       <button
                         type="button"
                         onClick={() => openEditor(need)}
-                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs font-bold text-foreground hover:glass cursor-pointer"
+                        className="flex items-center gap-2 px-3 py-2 rounded-xl text-left text-xs font-bold text-foreground hover:glass cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         {t.utilities.editRules}
@@ -1348,7 +1445,7 @@ export function NeedAnalysisView({
                           setOpenMenuId(null);
                           setDeleteTarget(need);
                         }}
-                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs font-bold text-destructive hover:glass cursor-pointer"
+                        className="flex items-center gap-2 px-3 py-2 rounded-xl text-left text-xs font-bold text-destructive hover:glass cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         {t.utilities.deleteNeed}
@@ -1361,7 +1458,7 @@ export function NeedAnalysisView({
               <button
                 type="button"
                 onClick={() => openDetail(need)}
-                className="flex flex-col gap-3 text-left cursor-pointer min-w-0"
+                className="flex flex-col gap-2 text-left cursor-pointer min-w-0"
               >
                 <div className="flex flex-wrap gap-1.5">
                   {need.categoryIds.length > 0 && (
@@ -1395,6 +1492,7 @@ export function NeedAnalysisView({
           ))}
         </div>
       )}
+      </div>
 
       {formSheet}
       {deleteTarget && (

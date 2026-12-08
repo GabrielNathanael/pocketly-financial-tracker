@@ -2,7 +2,7 @@
 export const utilities = {
   id: {
       title: "Utilitas",
-      subtitle: "Alat analisis belanja & pembelian.",
+      subtitle: "Kumpulan alat bantu keuanganmu.",
       needTitle: "Belanja per Kelompok",
       needCardDesc: "Kelompokkan transaksi, lalu lihat rata-ratanya.",
       intervalTitle: "Siklus Beli",
@@ -109,7 +109,7 @@ export const utilities = {
   en: {
       title: "Utilities",
 
-      subtitle: "Spending & purchasing analysis tools.",
+      subtitle: "A collection of financial tools.",
       needTitle: "Spending by Group",
       needCardDesc: "Group your transactions, then see the averages.",
       intervalTitle: "Buying Cycle",

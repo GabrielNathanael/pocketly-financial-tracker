@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Hash, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
@@ -50,6 +50,17 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
   const [txSearch, setTxSearch] = useState("");
   const [monthCurrencyFilter, setMonthCurrencyFilter] = useState("all");
   const [expandedMonths, setExpandedMonths] = useState<Set<string>>(new Set());
+  // Per-tag analytics cache for this panel session: re-selecting a tag
+  // previously re-ran the server aggregation every time. Seeded with the
+  // server-provided initial analytics; mutations happen in other tabs
+  // (which remount this panel with fresh server props), so no explicit
+  // invalidation is needed here.
+  const [analyticsCache] = useState(() => {
+    const cache = new Map<string, TagAnalytics>();
+    if (initialAnalytics) cache.set(initialAnalytics.tag, initialAnalytics);
+    return cache;
+  });
+  const selectRequestRef = useRef(0);
 
   const resetExclusions = () => {
     setExcludedCategoryNames([]);
@@ -67,8 +78,17 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
       setAnalytics(null);
       return;
     }
+    const cached = analyticsCache.get(value);
+    if (cached) {
+      setAnalytics(cached);
+      setIsLoading(false);
+      return;
+    }
+    const requestId = ++selectRequestRef.current;
     setIsLoading(true);
     const result = await getTagAnalytics(value);
+    if (result) analyticsCache.set(value, result);
+    if (selectRequestRef.current !== requestId) return;
     setIsLoading(false);
     setAnalytics(result);
   };
@@ -133,6 +153,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
   }, [analytics, categorySearch]);
 
   const display = filtered ?? analytics;
+  const displayRecent = filtered?.recent ?? [];
   const hasExclusions = excludedCategoryNames.length > 0 || excludedTransactionIds.length > 0;
   const totalExclusionCount = excludedCategoryNames.length + excludedTransactionIds.length;
   const currencyEntries = display
@@ -612,7 +633,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
           <Card className="p-4">
             <h3 className="text-sm font-bold text-foreground">{t.tags.analyticsRecent}</h3>
             <div className="mt-3 flex flex-col divide-y divide-border">
-              {display.recent.map((tx) => (
+              {displayRecent.map((tx) => (
                 <div key={tx.id} className="flex items-center justify-between gap-3 py-2 text-xs">
                   <Link href={`/transactions/${tx.id}`} className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-foreground">

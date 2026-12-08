@@ -296,6 +296,8 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
         onClose={() => setIsTransferModalOpen(false)}
         accounts={accounts}
         defaultFromAccountId={account.id}
+        initialRates={rates && typeof rates === "object" ? rates : undefined}
+        initialRatesAsOf={ratesAsOf}
         onSuccess={() => {
           router.refresh()
         }}

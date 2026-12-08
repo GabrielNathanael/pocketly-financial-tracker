@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { Modal } from "@/components/ui/modal";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -14,10 +14,10 @@ import {
 } from "@/components/ui/select";
 import {
   Account,
-  EnrichedSavingsGoal,
   GoalDepositType,
+  GoalStatus,
 } from "@/types/database";
-import { recordGoalDeposit } from "@/actions/goals";
+import { recordGoalDeposit, type GoalListItem } from "@/actions/goals";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { formatCurrency } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
@@ -36,9 +36,9 @@ import {
 interface GoalDepositModalProps {
   isOpen: boolean;
   onClose: () => void;
-  goal: EnrichedSavingsGoal | null;
+  goal: GoalListItem | null;
   accounts: Account[];
-  onSuccess?: () => void;
+  onSuccess?: (result?: { newAmount: number; status: GoalStatus }) => void;
 }
 
 export function GoalDepositModal({
@@ -132,7 +132,11 @@ export function GoalDepositModal({
       toast.success(
         type === "deposit" ? t.goals.depositSuccess : t.goals.withdrawSuccess,
       );
-      onSuccess?.();
+      onSuccess?.(
+        "newAmount" in res && typeof res.newAmount === "number" && res.status
+          ? { newAmount: res.newAmount, status: res.status }
+          : undefined,
+      );
       onClose();
     } catch {
       setErrorMsg(t.goals.errorUnexpected);
@@ -142,11 +146,11 @@ export function GoalDepositModal({
   };
 
   return (
-    <Modal
+    <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
       title={`${t.goals.depositModalTitle}: ${goal.name}`}
-      maxWidth="sm"
+      className="max-w-sm"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         {/* Error Alert Banner */}
@@ -336,6 +340,6 @@ export function GoalDepositModal({
           </Button>
         </div>
       </form>
-    </Modal>
+    </BottomSheet>
   );
 }

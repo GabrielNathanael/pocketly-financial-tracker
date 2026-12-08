@@ -2,7 +2,7 @@
 export const splitBill = {
   id: {
     title: "Patungan",
-    subtitle: "Scan struk, hitung pajak & biaya layanan, lalu bagi per orang.",
+    subtitle: "Biaya bersama dibagi per orang yang ikut.",
     newBill: "Patungan Baru",
     history: "Riwayat",
     contacts: "Kontak",
@@ -146,7 +146,7 @@ export const splitBill = {
   },
   en: {
     title: "Split Bill",
-    subtitle: "Scan receipts, calculate tax & service, then split by person.",
+    subtitle: "Shared costs divided among participants.",
     newBill: "New Split",
     history: "History",
     contacts: "Contacts",

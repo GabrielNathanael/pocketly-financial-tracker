@@ -1,5 +1,5 @@
 import { computeNetWorthForUser } from "@/lib/net-worth/compute";
-import { getAssetPrices } from "@/lib/net-worth/prices";
+import { getAssetPrices, getHeldAssetSymbols } from "@/lib/net-worth/prices";
 import type { ForexRatesMap } from "@/lib/utils/currency";
 
 type QueryChain = {
@@ -22,9 +22,12 @@ export async function snapshotNetWorthForUser(
   snapshotDate: string,
   rates: ForexRatesMap,
 ): Promise<{ ok: boolean; error?: string }> {
-  const prices = await getAssetPrices(
-    supabase as unknown as Parameters<typeof getAssetPrices>[0],
-  );
+  // Filtered to this user's held symbols — the cron loop snapshots every
+  // user, so transferring the whole price cache (≤1000 rows) per user
+  // added up fast.
+  const pricesClient = supabase as unknown as Parameters<typeof getAssetPrices>[0];
+  const heldSymbols = await getHeldAssetSymbols(pricesClient, userId);
+  const prices = await getAssetPrices(pricesClient, heldSymbols);
   const computed = await computeNetWorthForUser(
     supabase as unknown as Parameters<typeof computeNetWorthForUser>[0],
     userId,

@@ -29,6 +29,7 @@ import {
   getItemBaseTotal as getSharedItemBaseTotal,
   getItemMyTotal,
   getItemTotal,
+  getShareAmount,
   hasItemDiscount as hasSharedItemDiscount,
   normalizeStoredItems,
 } from "@/lib/utils/transaction-items";
@@ -83,6 +84,12 @@ interface TransactionFormProps {
    * tanpa disadari user.
    */
   mostUsedCategoryByAccount?: Record<string, string>;
+  /**
+   * Tag suggestions fetched by the parent page (server-side, deduped with
+   * the layout's per-request cache). When provided, the form does not
+   * fetch them again on mount.
+   */
+  initialTagSuggestions?: string[];
 }
 
 export function TransactionForm({
@@ -91,6 +98,7 @@ export function TransactionForm({
   categories,
   onSuccess,
   mostUsedCategoryByAccount = {},
+  initialTagSuggestions,
 }: TransactionFormProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
@@ -275,8 +283,10 @@ export function TransactionForm({
   );
   // Transient tag input — not part of the persisted draft.
   const [tagInput, setTagInput] = useState<string>("");
-  const [tagSuggestions, setTagSuggestions] = useState<string[]>([]);
+  const [tagSuggestions, setTagSuggestions] = useState<string[]>(initialTagSuggestions ?? []);
+  // Fallback only when the parent did not provide suggestions (undefined).
   React.useEffect(() => {
+    if (initialTagSuggestions !== undefined) return;
     let cancelled = false;
     getAllUserTags().then((tags) => {
       if (!cancelled) setTagSuggestions(tags);
@@ -284,7 +294,12 @@ export function TransactionForm({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialTagSuggestions]);
+  // Tags already on this form belong in its own suggestions.
+  const mergedTagSuggestions = React.useMemo(
+    () => Array.from(new Set([...tagSuggestions, ...tags])).sort(),
+    [tagSuggestions, tags],
+  );
 
   // OCR Scan State
   const [isScanning, setIsScanning] = useState(false);
@@ -526,8 +541,7 @@ export function TransactionForm({
         const shares = parseFloat(value);
         const full = getItemTotal(current, currentCurrency);
         if (!isNaN(shares) && shares >= 2 && full > 0) {
-          const factor = 10 ** getCurrencyMinorUnit(currentCurrency);
-          current.mySubtotal = String(Math.ceil((full / shares) * factor) / factor);
+          current.mySubtotal = String(getShareAmount(full, shares, currentCurrency));
         } else if (value.trim() === "" || isNaN(shares) || shares < 2) {
           current.mySubtotal = undefined;
         }
@@ -1707,7 +1721,7 @@ export function TransactionForm({
           <TagInput
             value={tags}
             onChange={setTags}
-            suggestions={tagSuggestions}
+            suggestions={mergedTagSuggestions}
             inputValue={tagInput}
             onInputChange={setTagInput}
             placeholder={

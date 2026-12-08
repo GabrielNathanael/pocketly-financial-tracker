@@ -9,6 +9,7 @@ import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
 import {
   getItemMyTotal,
+  getShareAmount,
   formatItemsSummary,
 } from "@/lib/utils/transaction-items";
 import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
@@ -70,6 +71,14 @@ interface QuickAddSheetProps {
    * dipakai untuk auto-suggest default kategori di form ini.
    */
   mostUsedCategoryByAccount?: Record<string, string>;
+  /**
+   * Tag suggestions + kurs awal dari layout (sudah di-fetch server sekali
+   * untuk BottomNav). Bila diberikan, sheet tidak fetch ulang tiap dibuka;
+   * kurs hanya di-refresh bila timestamp-nya basi (>24 jam).
+   */
+  initialAllTags?: string[];
+  initialRates?: ForexRatesMap | null;
+  initialRatesAsOf?: string | null;
 }
 
 interface QuickAddSheetContentProps {
@@ -78,6 +87,9 @@ interface QuickAddSheetContentProps {
   onClose: () => void;
   onSuccess?: () => void;
   mostUsedCategoryByAccount?: Record<string, string>;
+  initialAllTags?: string[];
+  initialRates?: ForexRatesMap | null;
+  initialRatesAsOf?: string | null;
 }
 
 export function QuickAddSheet({
@@ -87,6 +99,9 @@ export function QuickAddSheet({
   categories,
   onSuccess,
   mostUsedCategoryByAccount,
+  initialAllTags,
+  initialRates,
+  initialRatesAsOf,
 }: QuickAddSheetProps) {
   const { t } = useLanguage();
 
@@ -104,6 +119,9 @@ export function QuickAddSheet({
           onClose={onClose}
           onSuccess={onSuccess}
           mostUsedCategoryByAccount={mostUsedCategoryByAccount}
+          initialAllTags={initialAllTags}
+          initialRates={initialRates}
+          initialRatesAsOf={initialRatesAsOf}
         />
       ) : null}
     </BottomSheet>
@@ -116,11 +134,14 @@ function QuickAddSheetContent({
   categories,
   onSuccess,
   mostUsedCategoryByAccount = {},
+  initialAllTags,
+  initialRates,
+  initialRatesAsOf,
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
   const isPrivate = usePrivacyMode();
-  const [rates, setRates] = useState<ForexRatesMap | null>(null);
+  const [rates, setRates] = useState<ForexRatesMap | null>(initialRates ?? null);
   const [type, setType] = useDraftState<TransactionType>(
     "quick-add",
     "type",
@@ -253,8 +274,12 @@ function QuickAddSheetContent({
     "tagInput",
     "",
   );
-  const [tagSuggestions, setTagSuggestions] = useState<string[]>([]);
+  const [tagSuggestions, setTagSuggestions] = useState<string[]>(initialAllTags ?? []);
+  // Fallback only for usages without layout-provided tags (undefined);
+  // BottomNav always passes its array (possibly empty), so opening this
+  // sheet (which remounts per open) no longer re-scans every transaction.
   React.useEffect(() => {
+    if (initialAllTags !== undefined) return;
     let cancelled = false;
     getAllUserTags().then((tags) => {
       if (!cancelled) setTagSuggestions(tags);
@@ -262,9 +287,26 @@ function QuickAddSheetContent({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialAllTags]);
 
+  // Tags typed/used in this session join the suggestions immediately, so
+  // a tag created by the previous submit is suggested on the next open
+  // even before the layout props refresh.
+  const mergedTagSuggestions = React.useMemo(
+    () => Array.from(new Set([...tagSuggestions, ...tags])).sort(),
+    [tagSuggestions, tags],
+  );
+
+  // Rates come from the layout fetch; refresh on open only when absent or
+  // stale (>24h — the rate source updates roughly daily, and conversion
+  // here is display-only). This replaces a fetch on every open.
   React.useEffect(() => {
+    const asOfMs = initialRatesAsOf ? Date.parse(initialRatesAsOf) : NaN;
+    const isFresh =
+      Boolean(initialRates) &&
+      Number.isFinite(asOfMs) &&
+      Date.now() - asOfMs < 24 * 60 * 60 * 1000;
+    if (isFresh) return;
     let cancelled = false;
     getLatestForexRatesMeta()
       .then((meta) => {
@@ -274,6 +316,8 @@ function QuickAddSheetContent({
     return () => {
       cancelled = true;
     };
+    // Mount-only by design: this content remounts on every sheet open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [isLoading, setIsLoading] = useState(false);
@@ -524,8 +568,7 @@ function QuickAddSheetContent({
         const shares = parseFloat(value);
         const full = getItemTotal(current);
         if (!isNaN(shares) && shares >= 2 && full > 0) {
-          const factor = 10 ** getCurrencyMinorUnit(currentCurrency);
-          current.mySubtotal = String(Math.ceil((full / shares) * factor) / factor);
+          current.mySubtotal = String(getShareAmount(full, shares, currentCurrency));
         } else if (value.trim() === "" || shares < 2) {
           current.mySubtotal = undefined;
         }
@@ -1035,7 +1078,7 @@ function QuickAddSheetContent({
             showTags={showTags}
             tags={tags}
             onTagsChange={setTags}
-            tagSuggestions={tagSuggestions}
+            tagSuggestions={mergedTagSuggestions}
             tagInput={tagInput}
             onTagInputChange={setTagInput}
           />

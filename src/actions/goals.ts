@@ -2,12 +2,13 @@
 
 import { revalidatePath } from 'next/cache'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
-import { EnrichedSavingsGoal, GoalStatus } from '@/types/database'
+import { EnrichedSavingsGoal, EnrichedSavingsGoalDeposit, GoalStatus, SavingsGoal } from '@/types/database'
 import { savingsGoalSchema, goalDepositSchema, SavingsGoalInput, GoalDepositInput } from '@/lib/validations/goal'
 import { zonedDateToUtc } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
 import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
 import { formatCurrency, roundMoney } from '@/lib/utils/currency'
+import { getCachedAuthClient } from '@/lib/supabase/auth-cache'
 
 function isCurrencyFkError(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false
@@ -25,8 +26,7 @@ function friendlyDbError(error: { code?: string; message?: string } | null | und
  * Fetch all savings goals with category and deposit history
  */
 export async function getSavingsGoals(): Promise<EnrichedSavingsGoal[]> {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { supabase, user } = await getCachedAuthClient()
   if (!user) return []
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -56,6 +56,159 @@ export async function getSavingsGoals(): Promise<EnrichedSavingsGoal[]> {
   })
 
   return goals
+}
+
+/** Slim goal projection used only by the dashboard due banner. */
+export interface DashboardGoal {
+  id: string
+  status: GoalStatus
+  target_date: string | null
+  currency: string
+}
+
+/**
+ * Goals for the dashboard banner + currency discovery ONLY. The banner
+ * reads status/target_date; the dashboard page reads currency. The full
+ * getSavingsGoals() join (every deposit of every goal with its account)
+ * previously ran on every dashboard cold load for those two fields.
+ */
+export async function getGoalsForDashboard(): Promise<DashboardGoal[]> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return []
+
+  const { data, error } = await supabase
+    .from('savings_goals')
+    .select('id, status, target_date, currency')
+    .eq('user_id', user.id)
+
+  if (error) {
+    console.error('Error fetching dashboard goals:', error)
+    return []
+  }
+
+  return (data ?? []) as DashboardGoal[]
+}
+
+/** Slim goal projection used only by Due Center. */
+export interface DueCenterGoal {
+  id: string
+  name: string
+  status: GoalStatus
+  target_date: string | null
+  target_amount: number
+  current_amount: number
+  currency: string
+  icon: string | null
+  category: { name: string } | null
+}
+
+/**
+ * In-progress goals for Due Center ONLY (deadline + remaining amount +
+ * display name/icon/category). Replaces the full getSavingsGoals()
+ * join — every deposit of every goal — on every due-center load.
+ */
+export async function getGoalsForDueCenter(): Promise<DueCenterGoal[]> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return []
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.from('savings_goals') as any)
+    .select(`
+      id, name, status, target_date, target_amount, current_amount, currency, icon,
+      category:categories(name)
+    `)
+    .eq('user_id', user.id)
+    .eq('status', 'in_progress')
+
+  if (error) {
+    console.error('Error fetching due-center goals:', error)
+    return []
+  }
+
+  return (data as DueCenterGoal[]) || []
+}
+
+/**
+ * Goal row + slim category for list/detail/form consumers. Replaces
+ * getSavingsGoals() on those pages: that join also dragged every
+ * deposit (with its account) of every goal into the payload although
+ * list/detail never read deposits.
+ */
+export interface GoalListItem extends SavingsGoal {
+  category: { name: string; icon: string | null } | null
+}
+
+const GOAL_LIST_SELECT = `
+  *,
+  category:categories(name, icon)
+`
+
+export async function getGoalsForList(): Promise<GoalListItem[]> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return []
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.from('savings_goals') as any)
+    .select(GOAL_LIST_SELECT)
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('Error fetching savings goals for list:', error)
+    return []
+  }
+
+  return (data as GoalListItem[]) || []
+}
+
+export async function getGoalById(id: string): Promise<GoalListItem | null> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return null
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.from('savings_goals') as any)
+    .select(GOAL_LIST_SELECT)
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .single()
+
+  if (error || !data) return null
+  return data as GoalListItem
+}
+
+/** One page of a goal's deposits (newest first) + exact total. */
+export async function getGoalDepositsPage(
+  goalId: string,
+  offset: number,
+  limit: number,
+): Promise<{ deposits: EnrichedSavingsGoalDeposit[]; total: number }> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return { deposits: [], total: 0 }
+
+  const safeOffset = Math.max(0, Math.trunc(offset) || 0)
+  const safeLimit = Math.min(Math.max(Math.trunc(limit) || 25, 1), 100)
+
+  const [pageResult, countResult] = await Promise.all([
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from('savings_goal_deposits') as any)
+      .select('*, account:accounts(name, currency)')
+      .eq('goal_id', goalId)
+      .eq('user_id', user.id)
+      .order('deposit_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .range(safeOffset, safeOffset + safeLimit - 1),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from('savings_goal_deposits') as any)
+      .select('id', { count: 'exact', head: true })
+      .eq('goal_id', goalId)
+      .eq('user_id', user.id),
+  ])
+
+  if (pageResult.error) return { deposits: [], total: countResult.count ?? 0 }
+  return {
+    deposits: (pageResult.data ?? []) as EnrichedSavingsGoalDeposit[],
+    total: countResult.count ?? 0,
+  }
 }
 
 /**
@@ -255,20 +408,37 @@ export async function deleteSavingsGoal(id: string) {
     .eq('user_id', user.id)
     .single()
 
-  // 2. Delete linked transactions by Ref tag
+  // 2. Delete linked transactions by Ref tag. Collect matching IDs
+  // first (id-only selects, in parallel), then ONE delete by PK —
+  // previously two full DELETE scans with the same leading-wildcard
+  // patterns.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await (supabase.from('transactions') as any)
-    .delete()
+  const refSelect = (supabase.from('transactions') as any)
+    .select('id')
     .eq('user_id', user.id)
     .ilike('description', `%[Ref:goal-${id}]%`)
-
-  // Fallback: search by goal name pattern
-  if (goal) {
+  const nameSelect = goal
+    ? // Fallback: search by goal name pattern (legacy rows without Ref)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (supabase.from('transactions') as any)
+        .select('id')
+        .eq('user_id', user.id)
+        .or(`description.ilike.%Alokasi Tabungan: ${goal.name}%,description.ilike.%Penarikan Tabungan: ${goal.name}%`)
+    : null
+  const [refResult, nameResult] = await Promise.all([
+    refSelect,
+    nameSelect ?? Promise.resolve({ data: null }),
+  ])
+  const linkedTxIds = new Set<string>()
+  for (const result of [refResult, nameResult]) {
+    for (const t of (result.data ?? []) as Array<{ id: string }>) linkedTxIds.add(t.id)
+  }
+  if (linkedTxIds.size > 0) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (supabase.from('transactions') as any)
       .delete()
+      .in('id', [...linkedTxIds])
       .eq('user_id', user.id)
-      .or(`description.ilike.%Alokasi Tabungan: ${goal.name}%,description.ilike.%Penarikan Tabungan: ${goal.name}%`)
   }
 
   // 3. Delete the savings goal (savings_goal_deposits cascade-deleted)
@@ -307,25 +477,38 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
 
   const { goalId, accountId, type, amount: rawAmount, currency: rawCurrency, depositDate, notes } = validated.data
 
-  // 1. Fetch Goal
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: goal, error: goalErr } = await (supabase.from('savings_goals') as any)
-    .select('*')
-    .eq('id', goalId)
-    .eq('user_id', user.id)
-    .single()
+  // 1+2. Fetch goal, account, savings category, and timezone in parallel
+  // (all independent reads; validation order below is unchanged).
+  const txTypeForCategory = type === 'deposit' ? 'expense' : 'income'
+  const [goalResult, accountResult, savingsCatResult, timeZone] = await Promise.all([
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from('savings_goals') as any)
+      .select('*')
+      .eq('id', goalId)
+      .eq('user_id', user.id)
+      .single(),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from('accounts') as any)
+      .select('*')
+      .eq('id', accountId)
+      .eq('user_id', user.id)
+      .single(),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from('categories') as any)
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('name', 'Savings')
+      .eq('type', txTypeForCategory)
+      .limit(1)
+      .maybeSingle(),
+    getUserTimeZone(),
+  ])
+  const { data: goal, error: goalErr } = goalResult
+  const { data: account, error: accErr } = accountResult
 
   if (goalErr || !goal) {
     return { error: 'Target tabungan tidak ditemukan' }
   }
-
-  // 2. Fetch Account
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: account, error: accErr } = await (supabase.from('accounts') as any)
-    .select('*')
-    .eq('id', accountId)
-    .eq('user_id', user.id)
-    .single()
 
   if (accErr || !account) {
     return { error: 'Akun sumber/tujuan tidak ditemukan' }
@@ -443,15 +626,9 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     ? `Alokasi Tabungan: ${goal.name}`
     : `Penarikan Tabungan: ${goal.name}`
 
-  // Look up dedicated Savings system category matching txType
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let { data: savingsCat } = await (supabase.from('categories') as any)
-    .select('id')
-    .eq('user_id', user.id)
-    .eq('name', 'Savings')
-    .eq('type', txType)
-    .limit(1)
-    .maybeSingle()
+  // Dedicated Savings system category matching txType (main lookup was
+  // prefetched in parallel above; fallback below only if it missed).
+  let savingsCat = savingsCatResult.data
 
   if (!savingsCat) {
     // Fallback: look for Tabungan
@@ -478,7 +655,7 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     amount,
     currency,
     description: fullDesc,
-    transaction_date: zonedDateToUtc(depositDate, await getUserTimeZone(), 12, 0, 0),
+    transaction_date: zonedDateToUtc(depositDate, timeZone, 12, 0, 0),
   })
   if (txErr) {
     console.error('Error inserting goal transaction:', txErr)

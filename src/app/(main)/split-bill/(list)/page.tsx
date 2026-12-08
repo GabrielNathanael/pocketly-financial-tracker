@@ -1,6 +1,6 @@
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { redirect } from "next/navigation";
-import { getSplitBills } from "@/actions/split-bills";
+import { getSplitBillsForHome } from "@/actions/split-bills";
 import { getSplitBillContacts } from "@/actions/split-bills";
 import { getAccounts } from "@/actions/accounts";
 import { getCategories } from "@/actions/categories";
@@ -15,8 +15,7 @@ export default async function SplitBillPage({
 }: {
   searchParams: Promise<{ mode?: string }>;
 }) {
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { user } = await getCachedAuthClient();
   if (!user) redirect("/login");
 
   const params = await searchParams;
@@ -48,7 +47,9 @@ export default async function SplitBillPage({
     );
   }
 
-  const bills = await getSplitBills();
+  // Landing hanya butuh total + 3 bill terakhir (sebelumnya semua bill
+  // diunduh penuh hanya untuk count + 3 kartu).
+  const { total, recent } = await getSplitBillsForHome();
 
-  return <SplitBillHomeClient bills={bills} />;
+  return <SplitBillHomeClient total={total} recent={recent} />;
 }

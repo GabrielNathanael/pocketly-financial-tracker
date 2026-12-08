@@ -106,32 +106,24 @@ interface GoalRow {
   currency?: string | null;
 }
 
+export interface NetWorthRows {
+  accounts: AccountRow[];
+  stocks: StockRow[];
+  crypto: CryptoRow[];
+  etf: EtfRow[];
+  debts: DebtRow[];
+  goals: GoalRow[];
+}
+
 /**
- * Compute net worth for one user in IDR (canonical base).
- * Values in DB are stored in their own currency; conversion uses
- * the supplied rates (USD-base matrix). Works with both the
- * user-scoped client (RLS) and the service-role admin client
- * (cron) — admin callers must pass an explicit userId.
+ * Fetch every holding row the computation reads (6 parallel slim queries).
+ * Split from the pure computation so callers that need a second pass with
+ * additional FX rates (missing-currency retry) don't re-run the queries.
  */
-export async function computeNetWorthForUser(
+export async function fetchNetWorthRows(
   supabase: AnyClient,
   userId: string,
-  rates: ForexRatesMap,
-  prices?: Map<string, AssetPrice>,
-): Promise<NetWorthComputation> {
-  const missingRateCurrencies = new Set<string>();
-  const toIdr = (amount: number, currency: string) => {
-    const normalizedCurrency = currency || "IDR";
-    const converted = convertAmountSafe(amount, normalizedCurrency, "IDR", rates);
-    if (converted === null) {
-      missingRateCurrencies.add(normalizedCurrency);
-      return { value: 0, missing: true as const };
-    }
-    return { value: converted, missing: false as const };
-  };
-
-  const zeroConv = { value: 0, missing: false as const };
-
+): Promise<NetWorthRows> {
   const [accountsRes, stocksRes, cryptoRes, etfRes, debtsRes, goalsRes] =
     await Promise.all([
       supabase
@@ -167,7 +159,42 @@ export async function computeNetWorthForUser(
         .gt("current_amount", 0),
     ]);
 
-  const accountRows = (accountsRes.data || []) as unknown as AccountRow[];
+  return {
+    accounts: (accountsRes.data || []) as unknown as AccountRow[],
+    stocks: (stocksRes.data || []) as unknown as StockRow[],
+    crypto: (cryptoRes.data || []) as unknown as CryptoRow[],
+    etf: (etfRes.data || []) as unknown as EtfRow[],
+    debts: (debtsRes.data || []) as unknown as DebtRow[],
+    goals: (goalsRes.data || []) as unknown as GoalRow[],
+  };
+}
+
+/**
+ * Compute net worth for one user in IDR (canonical base).
+ * Values in DB are stored in their own currency; conversion uses
+ * the supplied rates (USD-base matrix). Works with both the
+ * user-scoped client (RLS) and the service-role admin client
+ * (cron) — admin callers must pass an explicit userId.
+ */
+export function computeNetWorthFromRows(
+  rows: NetWorthRows,
+  rates: ForexRatesMap,
+  prices?: Map<string, AssetPrice>,
+): NetWorthComputation {
+  const missingRateCurrencies = new Set<string>();
+  const toIdr = (amount: number, currency: string) => {
+    const normalizedCurrency = currency || "IDR";
+    const converted = convertAmountSafe(amount, normalizedCurrency, "IDR", rates);
+    if (converted === null) {
+      missingRateCurrencies.add(normalizedCurrency);
+      return { value: 0, missing: true as const };
+    }
+    return { value: converted, missing: false as const };
+  };
+
+  const zeroConv = { value: 0, missing: false as const };
+
+  const accountRows = rows.accounts;
   const accounts: NetWorthBreakdownItem[] = accountRows.map((a) => {
     const nativeCurrency = a.currency || "IDR";
     const nativeAmount = Number(a.current_balance) || 0;
@@ -186,7 +213,7 @@ export async function computeNetWorthForUser(
   const pnlPercentOf = (amountIdr: number, costIdr: number): number | null =>
     costIdr > 0 ? ((amountIdr - costIdr) / costIdr) * 100 : null;
 
-  const stockRows = (stocksRes.data || []) as unknown as StockRow[];
+  const stockRows = rows.stocks;
   const stocks: NetWorthBreakdownItem[] = stockRows.map((h) => {
     const holdingCurrency = h.currency || h.account?.currency || "IDR";
     const costNative = Number(h.total_cost) || 0;
@@ -212,7 +239,7 @@ export async function computeNetWorthForUser(
   const totalStockHoldingsIdr = stocks.reduce((s, x) => s + (x.rateMissing ? 0 : x.amountIdr), 0);
   const totalStockCostIdr = stocks.reduce((s, x) => s + (x.rateMissing ? 0 : (x.costIdr ?? 0)), 0);
 
-  const cryptoRows = (cryptoRes.data || []) as unknown as CryptoRow[];
+  const cryptoRows = rows.crypto;
   const crypto: NetWorthBreakdownItem[] = cryptoRows.map((h) => {
     const holdingCurrency = h.price_currency || "IDR";
     const costNative = Number(h.cost_basis) || 0;
@@ -237,7 +264,7 @@ export async function computeNetWorthForUser(
   const totalCryptoHoldingsIdr = crypto.reduce((s, x) => s + (x.rateMissing ? 0 : x.amountIdr), 0);
   const totalCryptoCostIdr = crypto.reduce((s, x) => s + (x.rateMissing ? 0 : (x.costIdr ?? 0)), 0);
 
-  const etfRows = (etfRes.data || []) as unknown as EtfRow[];
+  const etfRows = rows.etf;
   const etf: NetWorthBreakdownItem[] = etfRows.map((h) => {
     const holdingCurrency = h.currency || h.account?.currency || "IDR";
     const costNative = Number(h.total_cost) || 0;
@@ -266,7 +293,7 @@ export async function computeNetWorthForUser(
   const debts: NetWorthBreakdownItem[] = [];
   let totalReceivablesIdr = 0;
   let totalDebtsIdr = 0;
-  const debtRows = (debtsRes.data || []) as unknown as DebtRow[];
+  const debtRows = rows.debts;
   for (const d of debtRows) {
     const nativeCurrency = d.currency || "IDR";
     const nativeAmount = Number(d.remaining_amount) || 0;
@@ -288,7 +315,7 @@ export async function computeNetWorthForUser(
     }
   }
 
-  const goalRows = (goalsRes.data || []) as unknown as GoalRow[];
+  const goalRows = rows.goals;
   const goals: NetWorthBreakdownItem[] = goalRows.map((g) => {
     const nativeCurrency = g.currency || "IDR";
     const nativeAmount = Number(g.current_amount) || 0;
@@ -337,4 +364,15 @@ export async function computeNetWorthForUser(
     debts,
     goals,
   };
+}
+
+/** Fetch-then-compute convenience wrapper (original public entry point). */
+export async function computeNetWorthForUser(
+  supabase: AnyClient,
+  userId: string,
+  rates: ForexRatesMap,
+  prices?: Map<string, AssetPrice>,
+): Promise<NetWorthComputation> {
+  const rows = await fetchNetWorthRows(supabase, userId);
+  return computeNetWorthFromRows(rows, rates, prices);
 }

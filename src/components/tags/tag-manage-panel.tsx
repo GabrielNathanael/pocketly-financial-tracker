@@ -21,6 +21,9 @@ import {
 interface Props {
   stats: TagStat[];
   allTags: string[];
+  /** TagsView clears its branch cache (and refreshes/navigates for fresh
+   *  server data) after a successful rename/merge/remove. */
+  onDataChanged?: () => void;
 }
 
 type ActionKind = "rename" | "merge" | "remove" | null;
@@ -28,7 +31,7 @@ type ActionKind = "rename" | "merge" | "remove" | null;
 const inputClass =
   "glass-soft w-full rounded-xl px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30";
 
-export function TagManagePanel({ stats, allTags }: Props) {
+export function TagManagePanel({ stats, allTags, onDataChanged }: Props) {
   const router = useRouter();
   const { t } = useLanguage();
   const [search, setSearch] = useState("");
@@ -62,7 +65,11 @@ export function TagManagePanel({ stats, allTags }: Props) {
       t.tags.manageSuccess.replace("{count}", String(result.updated ?? 0)),
     );
     setAction(null);
-    router.refresh();
+    // Let TagsView invalidate its branch cache and pull fresh server
+    // data (its callback decides refresh vs. real navigation depending
+    // on whether this panel is server-backed or a cached detour).
+    if (onDataChanged) onDataChanged();
+    else router.refresh();
   };
 
   const handleConfirm = async () => {

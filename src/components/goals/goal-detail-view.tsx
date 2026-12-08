@@ -5,7 +5,8 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { deleteSavingsGoal, updateSavingsGoal } from '@/actions/goals'
-import { Account, Category, EnrichedSavingsGoal } from '@/types/database'
+import { Account, Category } from '@/types/database'
+import type { GoalListItem } from '@/actions/goals'
 import { type ForexRatesMap } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -35,14 +36,14 @@ import {
 } from 'lucide-react'
 
 interface GoalDetailViewProps {
-  goal: EnrichedSavingsGoal
+  goal: GoalListItem
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
   ratesAsOf?: string | null
 }
 
-export function GoalDetailView({ goal, accounts, categories, rates, ratesAsOf }: GoalDetailViewProps) {
+export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ratesAsOf }: GoalDetailViewProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
   const displayCurrency = usePreferredCurrency()
@@ -51,6 +52,16 @@ export function GoalDetailView({ goal, accounts, categories, rates, ratesAsOf }:
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [busy, setBusy] = useState<'pause' | 'delete' | null>(null)
+
+  // Local copy so toggle/deposit/edit patch instantly from action
+  // results; reset whenever fresh server props arrive.
+  const [goalState, setGoalState] = useState(goalProp)
+  const [prevGoalProp, setPrevGoalProp] = useState(goalProp)
+  if (goalProp !== prevGoalProp) {
+    setPrevGoalProp(goalProp)
+    setGoalState(goalProp)
+  }
+  const goal = goalState
 
   const targetAmt = Number(goal.target_amount)
   const currentAmt = Number(goal.current_amount)
@@ -84,8 +95,11 @@ export function GoalDetailView({ goal, accounts, categories, rates, ratesAsOf }:
         toast.error(res.error)
         return
       }
+      if ("data" in res && res.data) {
+        const savedStatus = res.data.status
+        setGoalState((prev) => ({ ...prev, status: savedStatus }))
+      }
       toast.success(isPaused ? t.goals.resumeSuccess : t.goals.pauseSuccess)
-      router.refresh()
     } catch {
       toast.error(t.goals.errorUpdateStatus)
     } finally {
@@ -356,7 +370,17 @@ export function GoalDetailView({ goal, accounts, categories, rates, ratesAsOf }:
         onClose={() => setDepositOpen(false)}
         goal={goal}
         accounts={accounts}
-        onSuccess={() => router.refresh()}
+        onSuccess={(result) => {
+          if (result) {
+            setGoalState((prev) => ({
+              ...prev,
+              current_amount: result.newAmount,
+              status: result.status,
+            }))
+          } else {
+            router.refresh()
+          }
+        }}
       />
 
       <GoalFormModal
@@ -364,9 +388,20 @@ export function GoalDetailView({ goal, accounts, categories, rates, ratesAsOf }:
         onClose={() => setEditOpen(false)}
         categories={categories}
         editItem={goal}
-        onSuccess={() => {
+        onSuccess={(saved) => {
           toast.success(t.goals.saveSuccess)
-          router.refresh()
+          if (saved) {
+            const category = categories.find((c) => c.id === saved.category_id)
+            setGoalState((prev) => ({
+              ...prev,
+              ...saved,
+              category: category
+                ? { name: category.name, icon: category.icon ?? null }
+                : prev.category,
+            }))
+          } else {
+            router.refresh()
+          }
         }}
       />
 

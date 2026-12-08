@@ -32,7 +32,9 @@ import { cn } from "@/lib/utils/cn";
 import { QuickAddSheet } from "@/components/layout/quick-add-sheet";
 import { GlobalSearch } from "@/components/layout/global-search";
 import { MobileMoreSheet } from "@/components/layout/mobile-more-sheet";
-import { Account, Category, EnrichedTransaction, Debt } from "@/types/database";
+import { Account, Category } from "@/types/database";
+import type { SearchTransaction } from "@/actions/transactions";
+import type { DebtSearchItem } from "@/actions/debts";
 import { logout } from "@/actions/auth";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -44,11 +46,12 @@ import type { ForexRatesMap } from "@/lib/utils/currency";
 interface BottomNavProps {
   accounts?: Account[];
   categories?: Category[];
-  transactions?: EnrichedTransaction[];
-  debts?: Debt[];
+  transactions?: SearchTransaction[];
+  debts?: DebtSearchItem[];
   mostUsedCategoryByAccount?: Record<string, string>;
   allTags?: string[];
   rates?: ForexRatesMap | null;
+  ratesAsOf?: string | null;
 }
 
 export function BottomNav({
@@ -59,6 +62,7 @@ export function BottomNav({
   mostUsedCategoryByAccount = {},
   allTags = [],
   rates = null,
+  ratesAsOf = null,
 }: BottomNavProps) {
   const pathname = usePathname();
   const { t } = useLanguage();
@@ -437,7 +441,6 @@ export function BottomNav({
         transactions={transactions}
         debts={debts}
         allTags={allTags}
-        rates={rates}
       />
 
       {/* 5. Quick Add Bottom Sheet */}
@@ -447,6 +450,9 @@ export function BottomNav({
         accounts={accounts}
         categories={categories}
         mostUsedCategoryByAccount={mostUsedCategoryByAccount}
+        initialAllTags={allTags}
+        initialRates={rates}
+        initialRatesAsOf={ratesAsOf}
       />
     </>
   );

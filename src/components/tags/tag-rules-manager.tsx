@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Hash, Pencil, Plus, Trash2, WandSparkles } from "lucide-react";
 import type { Account, Category, TagRule } from "@/types/database";
@@ -27,8 +26,11 @@ import { bulkAddTags } from "@/actions/bulk-tags";
 interface Props {
   initialRules: TagRule[];
   allTags: string[];
-  categories: Category[];
-  accounts: Account[];
+  categories: Pick<Category, "id" | "name" | "type">[];
+  accounts: Pick<Account, "id" | "name">[];
+  /** TagsView clears its branch cache after successful mutations so a
+   *  cached rules snapshot can never resurrect pre-edit state. */
+  onDataChanged?: () => void;
 }
 
 interface FormState extends TagRuleInput {
@@ -49,8 +51,7 @@ const emptyForm = (): FormState => ({
 const inputClass =
   "glass-soft w-full rounded-xl px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30";
 
-export function TagRulesManager({ initialRules, allTags, categories, accounts }: Props) {
-  const router = useRouter();
+export function TagRulesManager({ initialRules, allTags, categories, accounts, onDataChanged }: Props) {
   const { t } = useLanguage();
   const [rules, setRules] = useState(initialRules);
   const [form, setForm] = useState<FormState | null>(null);
@@ -99,6 +100,21 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
       return;
     }
 
+    // Patch the list from the action's returned row instead of a full
+    // route refresh (which re-ran the whole page data fetch).
+    if ("data" in result && result.data) {
+      const saved = result.data;
+      setRules((current) => {
+        const exists = current.some((item) => item.id === saved.id);
+        const next = exists
+          ? current.map((item) => (item.id === saved.id ? saved : item))
+          : [...current, saved];
+        return next.sort(
+          (a, b) => a.priority - b.priority || a.created_at.localeCompare(b.created_at),
+        );
+      });
+    }
+
     // Kalau user minta, aturan yang baru disimpan langsung ditandai
     // juga ke transaksi lama yang cocok (dari hasil preview).
     let applied = 0;
@@ -120,9 +136,9 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
           ? t.tags.rulesUpdated
           : t.tags.rulesCreated,
     );
+    onDataChanged?.();
     setForm(null);
     setPreview(null);
-    router.refresh();
   };
 
   const handleDelete = async (rule: TagRule) => {
@@ -133,7 +149,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
     }
     setRules((current) => current.filter((item) => item.id !== rule.id));
     toast.success(t.tags.rulesDeleted);
-    router.refresh();
+    onDataChanged?.();
   };
 
   const handleToggle = async (rule: TagRule) => {
@@ -147,7 +163,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
         item.id === rule.id ? { ...item, is_active: !rule.is_active } : item,
       ),
     );
-    router.refresh();
+    onDataChanged?.();
   };
 
   const handlePreview = async () => {
@@ -183,7 +199,7 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts }:
       }
     }
     toast.success(t.tags.rulesApplied.replace("{count}", String(updated)));
-    router.refresh();
+    onDataChanged?.();
   };
 
   return (

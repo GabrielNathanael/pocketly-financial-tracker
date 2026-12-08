@@ -43,7 +43,7 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 - **Global audit log:** filterable activity trail across modules plus transaction-level audit views
 
 ### Debts, goals, and recurring obligations
-- **Debts & receivables:** track liabilities/receivables, payments, statuses, and linked ledger effects
+- **Debts & receivables:** obligation contracts with optional installment schedules (reducing-balance interest, upfront fees, weekly/biweekly/monthly), FIFO payment allocation split into principal/interest/fee, per-counterparty balances, receivables aging + promise-to-pay, payoff simulation, write-offs, per-installment rescheduling, and linked ledger effects (due-center driven by the next unpaid installment)
 - **Savings goals:** targets, progress tracking, deposits/withdrawals, and goal-linked transactions
 - **Recurring transactions:** schedules (daily/weekly/monthly/quarterly/annual), due handling, manual processing, and payment history
 - **Due center:** consolidated view of upcoming/overdue recurring items, debts, and goal-related due items
@@ -94,7 +94,7 @@ pocketly/
 │  ├─ types/                     # DB and domain types
 │  └─ proxy.ts                   # Request proxy -> session/auth middleware helper
 ├─ supabase/
-│  ├─ migrations/                # Ordered SQL migrations (001..035)
+│  ├─ migrations/                # Ordered SQL migrations (001..037)
 │  └─ functions/                 # Edge Functions (e.g. fetch-exchange-rate)
 ├─ architecture.md               # Architecture overview
 ├─ agents.md                     # Repository/agent contributor guidance
@@ -144,7 +144,7 @@ CRON_SECRET=your-cron-secret
 ### 3. Apply database migrations
 Run the SQL files in `supabase/migrations/` **in numeric order** against your Supabase/Postgres database.
 
-Current migration range: **`001_initial_schema.sql` through `035_security_uuid_hardening.sql`**.
+Current migration range: **`001_initial_schema.sql` through `040_account_mutations.sql`** (`038` adds the `get_distinct_user_tags()` RPC used by `getAllUserTags()`; `039` adds `get_budget_actuals()` + `get_latest_prior_budgets()` DB-side aggregates for budget actuals/carryover; `040` adds the unified DB-paginated `get_account_mutations()` RPC).
 
 Key milestones include:
 - `001`–`005`: core schema, multi-currency/budget updates, audit triggers/fixes

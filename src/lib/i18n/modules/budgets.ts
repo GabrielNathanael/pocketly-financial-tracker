@@ -3,7 +3,7 @@ export const budgets = {
   id: {
       title: "Alokasi & Batas Anggaran",
       subtitle:
-        "Batas pengeluaran per kategori multi-valas dan pantauan realisasi bulanan",
+        "Batas belanja per kategori untuk tiap bulan.",
       consumed: "terpakai",
       totalLimit: "Total Batas",
       periodSummary: "Ringkasan Periode",
@@ -36,7 +36,7 @@ export const budgets = {
   en: {
       title: "Budget Allocations",
       subtitle:
-        "Multi-currency category expenditure limits and monthly consumption tracking",
+        "Monthly spending limits for each category.",
       consumed: "consumed",
       totalLimit: "Total Limit",
       periodSummary: "Period Summary",

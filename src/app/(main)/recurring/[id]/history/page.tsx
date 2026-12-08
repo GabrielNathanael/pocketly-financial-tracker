@@ -1,11 +1,10 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
 import {
-  getRecurringTransactions,
-  getRecurringPaymentHistory,
+  getRecurringById,
+  getRecurringPaymentHistoryPage,
 } from '@/actions/recurring'
 import { RecurringHistoryView } from '@/components/recurring/recurring-history-view'
-import type { EnrichedTransaction } from '@/types/database'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,21 +17,20 @@ export default async function RecurringHistoryPage({
 }: RecurringHistoryPageProps) {
   const { id } = await params
 
-  // getRecurringTransactions is already scoped to the signed-in user.
-  const recurrings = await getRecurringTransactions()
-  const recurring = recurrings.find((item) => item.id === id)
-  if (!recurring) notFound()
+  // By-id schedule + first history page only (previously all schedules
+  // plus up to 30 fully-enriched transactions, then local slicing).
+  const [recurring, firstPage] = await Promise.all([
+    getRecurringById(id),
+    getRecurringPaymentHistoryPage(id, 0, 25),
+  ])
 
-  const history = await getRecurringPaymentHistory(
-    recurring.name,
-    recurring.category_id || undefined,
-    recurring.account_id,
-  )
+  if (!recurring) notFound()
 
   return (
     <RecurringHistoryView
       recurring={recurring}
-      history={history as EnrichedTransaction[]}
+      initialHistory={firstPage.transactions}
+      totalHistory={firstPage.total}
     />
   )
 }

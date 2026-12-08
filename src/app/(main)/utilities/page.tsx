@@ -1,11 +1,11 @@
 import React from 'react'
-import { listSpendingNeeds } from '@/actions/utilities-needs'
+import { listSpendingNeedsForHome } from '@/actions/utilities-needs'
 import { UtilitiesHome } from '@/components/utilities/utilities-home'
 
 export const dynamic = 'force-dynamic'
 
 export default async function UtilitiesPage() {
-  const needs = await listSpendingNeeds()
+  const { total, recent } = await listSpendingNeedsForHome()
 
-  return <UtilitiesHome needs={needs} />
+  return <UtilitiesHome total={total} recent={recent} />
 }

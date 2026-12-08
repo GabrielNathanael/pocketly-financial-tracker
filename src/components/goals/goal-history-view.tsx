@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react'
 import Link from 'next/link'
-import { EnrichedSavingsGoal, EnrichedSavingsGoalDeposit } from '@/types/database'
+import { EnrichedSavingsGoalDeposit } from '@/types/database'
+import { getGoalDepositsPage, type GoalListItem } from '@/actions/goals'
 import { MoneyValue } from '@/components/ui/money-display'
 import { formatDate, formatDateTime } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -13,16 +14,47 @@ import { Button } from '@/components/ui/button'
 import { ArrowLeft, ArrowDownLeft, ArrowUpRight, History } from 'lucide-react'
 
 interface GoalHistoryViewProps {
-  goal: EnrichedSavingsGoal
+  goal: GoalListItem
+  initialDeposits: EnrichedSavingsGoalDeposit[]
+  totalDeposits: number
 }
 
-export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
+export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHistoryViewProps) {
   const { t, language } = useLanguage()
   const isPrivate = usePrivacyMode()
   const [selectedDeposit, setSelectedDeposit] = useState<EnrichedSavingsGoalDeposit | null>(null)
-  const [displayLimit, setDisplayLimit] = useState(25)
+  // Server-paginated deposits: first page arrives as props, load-more
+  // appends subsequent pages (previously every deposit of every goal
+  // was downloaded and sliced locally in 25s).
+  const [deposits, setDeposits] = useState(initialDeposits)
+  const [prevInitialDeposits, setPrevInitialDeposits] = useState(initialDeposits)
+  if (initialDeposits !== prevInitialDeposits) {
+    setPrevInitialDeposits(initialDeposits)
+    setDeposits(initialDeposits)
+  }
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
 
-  const deposits = goal.deposits || []
+  const handleLoadMore = async (showAll = false) => {
+    if (isLoadingMore || deposits.length >= totalDeposits) return
+    setIsLoadingMore(true)
+    try {
+      let offset = deposits.length
+      for (;;) {
+        const page = await getGoalDepositsPage(goal.id, offset, 25)
+        if (page.deposits.length === 0) break
+        setDeposits((prev) => {
+          const seen = new Set(prev.map((d) => d.id))
+          return [...prev, ...page.deposits.filter((d) => !seen.has(d.id))]
+        })
+        offset += page.deposits.length
+        if (!showAll || offset >= totalDeposits || page.deposits.length < 25) break
+      }
+    } catch {
+      // Leave the button available for a retry.
+    } finally {
+      setIsLoadingMore(false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -41,7 +73,7 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
             <span className="truncate">{t.goals.historyTitleLabel}</span>
           </h1>
           <span className="text-xs font-mono text-foreground-secondary shrink-0">
-            {deposits.length} {t.goals.historyEntriesLabel}
+            {totalDeposits} {t.goals.historyEntriesLabel}
           </span>
         </div>
         <p className="text-[11px] text-foreground-secondary truncate">{goal.name}</p>
@@ -55,7 +87,7 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
       ) : (
         <div className="flex flex-col gap-2">
           <div className="flex flex-col gap-2">
-            {deposits.slice(0, displayLimit).map((dep) => {
+            {deposits.map((dep) => {
               const isDeposit = dep.type === 'deposit'
               return (
                 <div
@@ -104,28 +136,31 @@ export function GoalHistoryView({ goal }: GoalHistoryViewProps) {
           </div>
 
           {/* Pagination controls */}
-          {displayLimit < deposits.length && (
+          {deposits.length < totalDeposits && (
             <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl glass-soft text-xs">
               <span className="text-foreground-secondary font-medium text-center sm:text-left text-[11px]">
                 {t.common.showing}{' '}
                 <span className="font-bold text-foreground">
-                  {Math.min(displayLimit, deposits.length)}
+                  {deposits.length}
                 </span>{' '}
-                / {deposits.length}
+                / {totalDeposits}
               </span>
               <div className="flex items-center gap-1.5 w-full sm:w-auto">
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setDisplayLimit((prev) => prev + 25)}
+                  onClick={() => void handleLoadMore(false)}
+                  disabled={isLoadingMore}
+                  isLoading={isLoadingMore}
                   className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer h-7 px-2.5"
                 >
-                  {t.common.loadMore} (+{Math.min(25, deposits.length - displayLimit)})
+                  {t.common.loadMore} (+{Math.min(25, totalDeposits - deposits.length)})
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => setDisplayLimit(deposits.length)}
+                  onClick={() => void handleLoadMore(true)}
+                  disabled={isLoadingMore}
                   className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer h-7 px-2"
                 >
                   {t.common.showAll}

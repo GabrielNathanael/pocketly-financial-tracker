@@ -1,12 +1,13 @@
 import React from 'react'
 import { Metadata } from 'next'
-import { redirect } from 'next/navigation'
-import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { addDays } from 'date-fns'
 import { getAccounts } from '@/actions/accounts'
-import { getRecurringTransactions } from '@/actions/recurring'
-import { getDebts } from '@/actions/debts'
-import { getSavingsGoals } from '@/actions/goals'
+import { getRecurringForDueCenter } from '@/actions/recurring'
+import { getDebtsForDueCenter } from '@/actions/debts'
+import { getGoalsForDueCenter } from '@/actions/goals'
 import { DueCenterView } from '@/components/due-center/due-center-view'
+import { getZonedDateString } from '@/lib/utils/date'
+import { getUserTimeZone } from '@/lib/utils/timezone-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,20 +17,16 @@ export const metadata: Metadata = {
 }
 
 export default async function DueCenterPage() {
-  const supabase = await createServerSupabaseClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) {
-    redirect('/login')
-  }
+  const timeZone = await getUserTimeZone()
+  // The view's calendar horizon is today + 30 days (its own filtering);
+  // installment DTOs are truncated to the same window server-side.
+  const horizonDate = getZonedDateString(addDays(new Date(), 30), timeZone)
 
   const [accounts, recurringTransactions, debts, goals] = await Promise.all([
     getAccounts(),
-    getRecurringTransactions(),
-    getDebts('all', 'all'),
-    getSavingsGoals(),
+    getRecurringForDueCenter(),
+    getDebtsForDueCenter(horizonDate),
+    getGoalsForDueCenter(),
   ])
 
   return (

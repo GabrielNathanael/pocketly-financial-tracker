@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { EnrichedTransaction } from "@/types/database";
 import { TransactionCard } from "@/components/transactions/transaction-card";
@@ -22,6 +22,13 @@ interface TransactionListProps {
   bulkMode?: boolean;
   selectedIds?: string[];
   onToggleSelect?: (id: string) => void;
+  /** Exact filtered total from the server (defaults to loaded length). */
+  totalCount?: number;
+  /** Whether more server pages exist beyond the loaded transactions. */
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
+  onShowAll?: () => void;
   openSwipeId: string | null;
   onSwipeActionsChange: (id: string | null) => void;
   onRequestDelete: (transaction: EnrichedTransaction) => void;
@@ -37,13 +44,17 @@ export function TransactionList({
   bulkMode = false,
   selectedIds = [],
   onToggleSelect,
+  totalCount,
+  hasMore = false,
+  isLoadingMore = false,
+  onLoadMore,
+  onShowAll,
   openSwipeId,
   onSwipeActionsChange,
   onRequestDelete,
 }: TransactionListProps) {
   const { t, language } = useLanguage();
   const { isPendingDelete } = useUndo();
-  const [displayLimit, setDisplayLimit] = useState(BATCH_SIZE);
 
   const visibleTransactions = transactions.filter(
     (tx) => !isPendingDelete(tx.id),
@@ -61,8 +72,10 @@ export function TransactionList({
     );
   }
 
-  const paginatedTransactions = visibleTransactions.slice(0, displayLimit);
-  const hasMore = displayLimit < visibleTransactions.length;
+  // Server-paginated: everything loaded is rendered (pages are appended
+  // by the parent view); there is no client-side slicing anymore.
+  const paginatedTransactions = visibleTransactions;
+  const displayTotal = totalCount ?? transactions.length;
 
   const groups = new Map<string, EnrichedTransaction[]>();
 
@@ -173,26 +186,29 @@ export function TransactionList({
             <span className="font-bold text-foreground">
               {paginatedTransactions.length}
             </span>{" "}
-            / {visibleTransactions.length}
+            / {displayTotal}
           </span>
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setDisplayLimit((prev) => prev + BATCH_SIZE)}
+              onClick={onLoadMore}
+              disabled={isLoadingMore}
+              isLoading={isLoadingMore}
               className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer"
             >
               {t.common.loadMore} (+
-              {Math.min(
-                BATCH_SIZE,
-                visibleTransactions.length - paginatedTransactions.length,
+              {Math.max(
+                0,
+                Math.min(BATCH_SIZE, displayTotal - transactions.length),
               )}
               )
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setDisplayLimit(visibleTransactions.length)}
+              onClick={onShowAll}
+              disabled={isLoadingMore}
               className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer"
             >
               {t.common.showAll}

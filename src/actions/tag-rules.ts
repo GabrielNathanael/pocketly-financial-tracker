@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { normalizeTagList } from "@/lib/tags/tag-utils";
-import { tagRuleMatches } from "@/lib/tags/tag-rules";
 import type { TagRule } from "@/types/database";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 
 export type TagRuleField = TagRule["field"];
 export type TagRuleOperator = TagRule["operator"];
@@ -43,10 +43,7 @@ function revalidateTagViews() {
 }
 
 export async function getTagRules(): Promise<TagRule[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return [];
 
   const { data, error } = await supabase
@@ -162,15 +159,38 @@ export async function setTagRuleActive(id: string, isActive: boolean) {
   return { success: true };
 }
 
-type TagRulePredicateForPreview = Parameters<typeof tagRuleMatches>[0];
+/** Escape user text for use inside a Postgres LIKE/ILIKE pattern. */
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
 
-function toPredicate(input: TagRuleInput): TagRulePredicateForPreview {
-  return {
-    field: input.field,
-    operator: input.field === "description" ? input.operator : "equals",
-    value: input.value.trim(),
-    is_active: true,
-  };
+/**
+ * Translate a rule predicate into a database filter. Semantics mirror
+ * tagRuleMatches (lib/tags/tag-rules): description contains/equals is
+ * case-insensitive on the trimmed value; other fields are equality on
+ * the trimmed value. Previously preview/matching transferred EVERY
+ * transaction to the serverless function and evaluated the predicate
+ * in memory per row.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function applyTagRuleFilter(query: any, input: TagRuleInput): any {
+  const value = input.value.trim();
+  switch (input.field) {
+    case "description": {
+      const escaped = escapeLikePattern(value);
+      return input.operator === "contains"
+        ? query.ilike("description", `%${escaped}%`)
+        : query.ilike("description", escaped);
+    }
+    case "category":
+      return query.eq("category_id", value);
+    case "account":
+      return query.eq("account_id", value);
+    case "type":
+      return query.eq("type", value);
+    default:
+      return query;
+  }
 }
 
 /** Preview: berapa transaksi lama yang akan terkena aturan ini. */
@@ -178,34 +198,18 @@ export async function previewTagRuleMatches(input: TagRuleInput) {
   const validationError = validate(input);
   if (validationError) return { error: validationError };
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return { error: "Unauthorized" };
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("transactions")
-    .select("id, description, category_id, account_id, type")
+    .select("id", { count: "exact", head: true })
     .eq("user_id", user.id);
+  query = applyTagRuleFilter(query, input);
+  const { count, error } = await query;
 
-  if (error || !data) return { count: 0 };
-
-  const predicate = toPredicate(input);
-  let count = 0;
-  for (const tx of data) {
-    if (
-      tagRuleMatches(predicate, {
-        description: tx.description,
-        categoryId: tx.category_id,
-        accountId: tx.account_id,
-        type: tx.type as "income" | "expense",
-      })
-    ) {
-      count += 1;
-    }
-  }
-  return { count };
+  if (error) return { count: 0 };
+  return { count: count ?? 0 };
 }
 
 /** ID transaksi lama yang cocok, untuk diterapkan bulk tagging. */
@@ -213,32 +217,16 @@ export async function getTagRuleMatchingTransactionIds(input: TagRuleInput) {
   const validationError = validate(input);
   if (validationError) return { error: validationError };
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return { error: "Unauthorized" };
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("transactions")
-    .select("id, description, category_id, account_id, type")
+    .select("id")
     .eq("user_id", user.id);
+  query = applyTagRuleFilter(query, input);
+  const { data, error } = await query;
 
   if (error || !data) return { ids: [] as string[] };
-
-  const predicate = toPredicate(input);
-  const ids: string[] = [];
-  for (const tx of data) {
-    if (
-      tagRuleMatches(predicate, {
-        description: tx.description,
-        categoryId: tx.category_id,
-        accountId: tx.account_id,
-        type: tx.type as "income" | "expense",
-      })
-    ) {
-      ids.push(tx.id);
-    }
-  }
-  return { ids };
+  return { ids: data.map((row) => row.id) };
 }

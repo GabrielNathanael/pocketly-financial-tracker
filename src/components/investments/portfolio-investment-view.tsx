@@ -25,7 +25,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  TrendingUp,
   Wallet,
 } from "lucide-react";
 import {
@@ -62,6 +61,8 @@ import {
 } from "@/actions/crypto";
 import { recordEtfTrade, updateEtfTrade, deleteEtfTrade } from "@/actions/etf";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
@@ -72,7 +73,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Modal } from "@/components/ui/modal";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatCurrency, formatCurrencyCompactAxis, convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
@@ -177,16 +178,16 @@ interface PortfolioInvestmentViewProps {
 
 export function PortfolioInvestmentView({
   stocks,
-  stockTrades,
+  stockTrades: initialStockTrades,
   cryptos,
-  cryptoTrades,
+  cryptoTrades: initialCryptoTrades,
   etfs,
-  etfTrades,
+  etfTrades: initialEtfTrades,
   accounts,
-  transfers,
+  transfers: initialTransfers,
   rates,
   ratesAsOf,
-  prices = [],
+  prices: initialPrices = [],
 }: PortfolioInvestmentViewProps) {
   const { t, language } = useLanguage();
   const router = useRouter();
@@ -222,7 +223,42 @@ export function PortfolioInvestmentView({
     [investmentAccounts],
   );
 
-  const latestPriceFetchedAt = prices.reduce<string | null>(
+  // Trade histories + transfers are lazy-loaded on first open of the
+  // Activity/Reporting tabs (the page no longer ships them with the
+  // initial Portfolio payload). Prices are local state so a manual
+  // price refresh can update them without a full route refresh.
+  // All of this resets when fresh holdings/prices props arrive (e.g.
+  // after a buy/sell refresh), so stale trades are never shown.
+  const [stockTrades, setStockTrades] = useState(initialStockTrades);
+  const [cryptoTrades, setCryptoTrades] = useState(initialCryptoTrades);
+  const [etfTrades, setEtfTrades] = useState(initialEtfTrades);
+  const [transfers, setTransfers] = useState(initialTransfers);
+  const [pricesState, setPricesState] = useState(initialPrices);
+  const [tradesLoaded, setTradesLoaded] = useState(
+    () =>
+      initialStockTrades.length + initialCryptoTrades.length + initialEtfTrades.length + initialTransfers.length > 0,
+  );
+  const [isTradesLoading, setIsTradesLoading] = useState(false);
+  const [prevHoldings, setPrevHoldings] = useState({ stocks, cryptos, etfs, prices: initialPrices });
+  if (
+    stocks !== prevHoldings.stocks ||
+    cryptos !== prevHoldings.cryptos ||
+    etfs !== prevHoldings.etfs ||
+    initialPrices !== prevHoldings.prices
+  ) {
+    setPrevHoldings({ stocks, cryptos, etfs, prices: initialPrices });
+    setStockTrades(initialStockTrades);
+    setCryptoTrades(initialCryptoTrades);
+    setEtfTrades(initialEtfTrades);
+    setTransfers(initialTransfers);
+    setPricesState(initialPrices);
+    setTradesLoaded(
+      initialStockTrades.length + initialCryptoTrades.length + initialEtfTrades.length + initialTransfers.length > 0,
+    );
+    setIsTradesLoading(false);
+  }
+
+  const latestPriceFetchedAt = pricesState.reduce<string | null>(
     (latest, p) => (!latest || p.fetchedAt > latest ? p.fetchedAt : latest),
     null,
   );
@@ -338,8 +374,8 @@ export function PortfolioInvestmentView({
   });
 
   const priceMap = useMemo(
-    () => new Map(prices.map((p) => [`${p.kind}:${p.symbol.toUpperCase()}`, p])),
-    [prices],
+    () => new Map(pricesState.map((p) => [`${p.kind}:${p.symbol.toUpperCase()}`, p])),
+    [pricesState],
   );
   const toIdr = useCallback(
     (amount: number, currency: string) => convertAmountSafe(amount, currency, "IDR", rates),
@@ -784,8 +820,6 @@ export function PortfolioInvestmentView({
   const selectedAccount = accounts.find((account) => account.id === accountId);
   const formSettlementCurrency =
     editSettlementCurrency || selectedAccount?.currency || "IDR";
-  const activeTabIndex =
-    tab === "portfolio" ? 0 : tab === "activity" ? 1 : 2;
   const tradePreviewGrossAmount =
     assetKind === "stock"
       ? Number(amount) || (modal === "sell" ? stockSellGrossAmount : 0)
@@ -811,11 +845,47 @@ export function PortfolioInvestmentView({
       ? `${Number(lots) || 0} ${isEn ? "lots" : "lot"} · ${Math.round((Number(lots) || 0) * 100)} ${i18n.stockShares}`
       : `${quantity || "0"} ${assetKind === "etf" ? i18n.etf.title : symbol}`;
 
+  const loadTradesIfNeeded = async () => {
+    if (tradesLoaded || isTradesLoading) return;
+    setIsTradesLoading(true);
+    try {
+      const [{ getInvestmentTradesHistory }, { getCryptoTrades }, { getEtfTrades }, { getTransfers }] =
+        await Promise.all([
+          import("@/actions/investments"),
+          import("@/actions/crypto"),
+          import("@/actions/etf"),
+          import("@/actions/transfers"),
+        ]);
+      const investmentIds = accounts
+        .filter((a) => a.type === "investment")
+        .map((a) => a.id);
+      const [stockHistory, cryptoHistory, etfHistory, investmentTransfersList] =
+        await Promise.all([
+          getInvestmentTradesHistory(),
+          getCryptoTrades(),
+          getEtfTrades(),
+          getTransfers(investmentIds),
+        ]);
+      setStockTrades(stockHistory);
+      setCryptoTrades(cryptoHistory);
+      setEtfTrades(etfHistory);
+      setTransfers(investmentTransfersList);
+      setTradesLoaded(true);
+    } catch {
+      toast.error(isEn ? "Failed to load trade history" : "Gagal memuat riwayat transaksi");
+    } finally {
+      setIsTradesLoading(false);
+    }
+  };
+
   const changeTab = (nextTab: TabKey) => {
     if (nextTab === tab) return;
     tabScrollPositions.current[tab] = window.scrollY;
     pendingTabScrollPosition.current = tabScrollPositions.current[nextTab];
     setTab(nextTab);
+    if (nextTab !== "portfolio") {
+      void loadTradesIfNeeded();
+    }
   };
 
   // Synchronize crypto percentage slider
@@ -1176,21 +1246,22 @@ export function PortfolioInvestmentView({
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-3.5 px-1 pb-20 sm:gap-4 sm:px-2">
       {/* Header: title row + total row, actions compact */}
       <header className="glass-strong rounded-2xl p-3.5 sm:p-5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-info-muted text-info border border-info/20">
-              <TrendingUp className="h-4 w-4" />
-            </div>
+        {/* flex-wrap + basis-56: on narrow screens the action buttons drop
+            below the title instead of squeezing it into a truncated ellipsis */}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
+          <div className="flex min-w-0 flex-1 basis-56 items-center gap-2.5">
             <div className="min-w-0">
-              <h1 className="truncate text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+              <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-foreground sm:text-3xl">
                 {i18n.title}
               </h1>
-              <p className="mt-1 truncate text-sm text-foreground-secondary">
+              <p className="mt-1 text-sm text-foreground-secondary">
                 {i18n.subtitle}
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* Mobile: compact equal-width action buttons under the title;
+              sm+: icon pills inline with the title */}
+          <div className="grid w-full shrink-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-1.5">
             <Button
               variant="outline"
               size="sm"
@@ -1198,35 +1269,52 @@ export function PortfolioInvestmentView({
               onClick={async () => {
                 setIsRefreshingPrices(true);
                 try {
-                  const { refreshAssetPricesAction } = await import(
-                    "@/actions/asset-prices"
-                  );
+                  const { refreshAssetPricesAction, getHeldAssetPricesAction } =
+                    await import("@/actions/asset-prices");
                   const res = await refreshAssetPricesAction();
                   if (res?.error) {
                     toast.error(res.error);
                   } else {
                     toast.success(
-                      isEn ? "Market prices updated" : "Harga pasar diperbarui",
+                      "updated" in res && res.updated === 0
+                        ? isEn
+                          ? "Prices are already fresh"
+                          : "Harga sudah mutakhir"
+                        : isEn
+                          ? "Market prices updated"
+                          : "Harga pasar diperbarui",
                     );
-                    router.refresh();
+                    // Update the price map locally from the refreshed
+                    // cached prices instead of a full route refresh.
+                    try {
+                      const fresh = await getHeldAssetPricesAction();
+                      if (!("error" in fresh) && fresh.prices) {
+                        setPricesState(fresh.prices);
+                      } else {
+                        router.refresh();
+                      }
+                    } catch {
+                      router.refresh();
+                    }
                   }
                 } finally {
                   setIsRefreshingPrices(false);
                 }
               }}
               title={isEn ? "Refresh Prices" : "Refresh Harga"}
-              className="h-11 w-11 rounded-full p-0"
+              className="min-h-11 gap-1.5 rounded-xl px-3 py-2 text-xs font-bold leading-tight sm:h-11 sm:w-11 sm:gap-0 sm:rounded-full sm:p-0"
             >
               <RefreshCw className={cn("h-4 w-4 shrink-0", isRefreshingPrices && "animate-spin")} />
+              <span className="leading-tight sm:hidden">{isEn ? "Refresh Prices" : "Refresh Harga"}</span>
             </Button>
             <Button
               variant="outline"
               onClick={() => openBuy("crypto")}
               title={i18n.addTradeBtn}
-              className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold shadow-xs"
+              className="min-h-11 gap-1.5 rounded-xl px-3 py-2 text-xs font-bold leading-tight shadow-xs sm:h-11 sm:rounded-full sm:px-4 sm:py-2.5 sm:text-sm"
             >
               <Plus className="h-4 w-4 shrink-0" />
-              <span className="truncate hidden sm:inline">{i18n.addTradeBtn}</span>
+              <span className="leading-tight">{i18n.addTradeBtn}</span>
             </Button>
           </div>
         </div>
@@ -1235,13 +1323,13 @@ export function PortfolioInvestmentView({
               <button
                 type="button"
                 onClick={() => setShowCashBreakdown((prev) => !prev)}
-                className="glass-soft flex w-full items-end justify-between gap-3 rounded-xl px-4 py-3 text-left transition-colors hover:text-primary"
+                className="glass-soft flex w-full flex-col items-start gap-2.5 rounded-xl px-4 py-3 text-left transition-colors hover:text-primary min-[480px]:flex-row min-[480px]:items-end min-[480px]:justify-between min-[480px]:gap-3"
               >
                 <span className="flex min-w-0 flex-col">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-none">
                     {i18n.totalPortfolio} ({effectiveDisplayCurrency})
                   </span>
-                  <span className="mt-1 whitespace-nowrap font-mono text-lg font-black leading-none text-foreground sm:text-2xl">
+                  <span className="mt-1 break-words font-mono text-lg font-black leading-none text-foreground sm:text-2xl">
                     {isRefreshingPrices ? (
                       <span className="inline-block h-6 w-32 animate-pulse rounded-md bg-surface-muted sm:h-8 sm:w-40" />
                     ) : (
@@ -1249,7 +1337,7 @@ export function PortfolioInvestmentView({
                     )}
                   </span>
                 </span>
-                <span className="flex shrink-0 flex-col items-end">
+                <span className="flex min-w-0 flex-col items-start min-[480px]:shrink-0 min-[480px]:items-end">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-none">
                     {isEn ? "Unrealized P&L" : "Unrealized P&L"} ({effectiveDisplayCurrency})
                   </span>
@@ -1262,7 +1350,7 @@ export function PortfolioInvestmentView({
                     <>
                       <span
                         className={cn(
-                          "mt-1 truncate font-mono text-xs font-black leading-none",
+                          "mt-1 break-words font-mono text-xs font-black leading-none",
                           hasMissingPortfolioFx
                             ? "text-warning"
                             : unrealizedPnl >= 0
@@ -1423,43 +1511,37 @@ export function PortfolioInvestmentView({
         </div>
       </header>
 
-      {/* Segmented Control 3-Tab Bar (Fits 100% Mobile Screen with Zero Cutoff) */}
-      <div
-        className="glass-soft relative grid grid-cols-3 gap-1 rounded-2xl p-1"
-        role="group"
-        aria-label={i18n.title}
-      >
-        <span
-          aria-hidden="true"
-          className="investment-tab-indicator pointer-events-none absolute inset-y-1 left-1 rounded-xl glass transition-transform duration-200 ease-out"
-          style={{
-            transform: `translateX(calc(${activeTabIndex * 100}% + ${activeTabIndex * 0.25}rem))`,
-          }}
-        />
-        {(
+      {/* Segmented Control 3-Tab Bar (shared SegmentedSwitch) */}
+      <SegmentedSwitch
+        ariaLabel={i18n.title}
+        layout="grid"
+        gridColumnsClassName="grid-cols-3"
+        paddingPx={4}
+        gapPx={4}
+        containerClassName="glass-soft rounded-2xl w-full sm:max-w-md lg:max-w-none"
+        buttonClassName="min-h-10.5 min-w-0 px-1 py-2 text-[11px] font-bold sm:min-h-11 sm:px-2 sm:text-xs"
+        value={tab}
+        onChange={(value) => changeTab(value as TabKey)}
+        options={(
           [
             ["portfolio", isEn ? "Portfolio" : "Portofolio", Layers],
             ["activity", isEn ? "Trade Book" : "Buku Transaksi", History],
             ["reporting", isEn ? "Reports" : "Laporan", BarChart3],
           ] as const
-        ).map(([value, label, Icon]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => changeTab(value)}
-            aria-pressed={tab === value}
-            className={cn(
-              "relative z-10 flex min-h-10.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-center text-xs font-bold transition-colors sm:min-h-11",
-              tab === value
-                ? "text-foreground"
-                : "text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            <Icon className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{label}</span>
-          </button>
-        ))}
-      </div>
+        ).map(([value, label, Icon]) => ({
+          value,
+          label: (
+            <>
+              {/* Icon yields to the label on narrow screens so "Buku
+                  Transaksi" fits instead of truncating to an ellipsis */}
+              <Icon className="hidden h-3.5 w-3.5 shrink-0 min-[480px]:block" />
+              <span className="min-w-0 break-words">{label}</span>
+            </>
+          ),
+          ariaLabel: label,
+          title: label,
+        }))}
+      />
 
       {/* TAB 1: PORTFOLIO HOLDINGS */}
       {tab === "portfolio" && (
@@ -1558,7 +1640,9 @@ export function PortfolioInvestmentView({
       )}
 
       {/* TAB 2: BUKU TRANSAKSI (RESTYLED TRADE BOOK) */}
-      {tab === "activity" && (
+      {tab === "activity" && (isTradesLoading ? (
+        <InvestmentActivitySkeleton />
+      ) : (
         <section className="flex animate-in fade-in slide-in-from-bottom-1 duration-200 flex-col gap-3">
           {/* Filter Bar (100% full width on mobile, no empty spaces) */}
           <div className="glass-soft flex flex-col gap-2 rounded-2xl p-3 sm:p-4">
@@ -1911,10 +1995,12 @@ export function PortfolioInvestmentView({
             )}
           </div>
         </section>
-      )}
+      ))}
 
       {/* TAB 3: REPORTING & ANALYTICS WITH CUSTOM DATE RANGE */}
-      {tab === "reporting" && (
+      {tab === "reporting" && (isTradesLoading ? (
+        <InvestmentReportingSkeleton />
+      ) : (
         <section className="flex animate-in fade-in slide-in-from-bottom-1 duration-200 flex-col gap-3.5 sm:gap-4">
           {/* Period Filter Card (Without "last_month", perfectly balanced 4-columns) */}
           <div className="glass-soft flex flex-col gap-2.5 rounded-2xl p-3 sm:p-4">
@@ -2588,13 +2674,13 @@ export function PortfolioInvestmentView({
             )}
           </div>
         </section>
-      )}
+      ))}
 
-      {/* MODAL BUY / SELL / EDIT */}
-      <Modal
+      {/* SHEET BUY / SELL / EDIT */}
+      <BottomSheet
         isOpen={modal !== null}
         onClose={closeModal}
-        mobileSheet={modal === "buy" || modal === "sell"}
+        className="max-w-md"
         title={
           isReviewingTrade && modal !== "edit"
             ? `${i18n.reviewTradeTitle} · ${modal === "buy" ? i18n.buy : i18n.sell}`
@@ -2616,65 +2702,42 @@ export function PortfolioInvestmentView({
                     ? i18n.etf.sellTitle
                     : cryptoI18n.sellTitle
         }
-        description={
-          isReviewingTrade && modal !== "edit"
-            ? i18n.reviewTradeDescription
-            : undefined
-        }
       >
         <form onSubmit={submitTransaction} className="flex flex-col gap-3.5">
           {isReviewingTrade && modal !== "edit" ? (
             <div
               aria-live="polite"
-              className="glass-soft animate-in fade-in duration-150 rounded-2xl p-4"
+              className="glass animate-in fade-in duration-150 overflow-hidden rounded-2xl"
             >
-              <div className="flex items-center gap-3">
-                <span
-                  className={cn(
-                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
-                    modal === "buy"
-                      ? "bg-success-muted text-success"
-                      : "bg-info-muted text-info",
-                  )}
-                >
-                  {modal === "buy" ? (
-                    <ArrowDownRight className="h-5 w-5" />
-                  ) : (
-                    <ArrowUpRight className="h-5 w-5" />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-black text-foreground">
-                    {assetKind === "stock"
-                      ? ticker
-                      : symbol || i18n.etf.title}
-                  </p>
-                  <p className="text-xs text-foreground-secondary">
-                    {assetKind === "stock"
-                      ? i18n.stock
-                      : assetKind === "etf"
-                        ? i18n.etf.title
-                        : i18n.cryptoAsset}
-                  </p>
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <AssetLogo
+                    kind={assetKind}
+                    symbol={assetKind === "stock" ? ticker : symbol}
+                  />
+                  <div className="min-w-0">
+                    <p className="font-black text-sm text-foreground">
+                      {assetKind === "stock"
+                        ? ticker
+                        : symbol || i18n.etf.title}
+                    </p>
+                    <p className="truncate text-[10px] text-foreground-secondary">
+                      {assetKind === "stock"
+                        ? i18n.stock
+                        : assetKind === "etf"
+                          ? i18n.etf.title
+                          : i18n.cryptoAsset}
+                    </p>
+                  </div>
                 </div>
-                <span
-                  className={cn(
-                    "rounded-full px-2.5 py-1 text-xs font-bold",
-                    modal === "buy"
-                      ? "bg-success-muted text-success"
-                      : "bg-info-muted text-info",
-                  )}
-                >
-                  {modal === "buy" ? i18n.buy : i18n.sell}
-                </span>
               </div>
 
-              <dl className="mt-4 divide-y divide-border text-xs">
+              <dl className="flex flex-col divide-y divide-secondary px-4 py-1 text-xs">
                 <div className="flex items-center justify-between gap-3 py-2">
                   <dt className="text-foreground-secondary">
                     {i18n.accountFallback}
                   </dt>
-                  <dd className="text-right font-semibold text-foreground">
+                  <dd className="text-right font-bold text-foreground">
                     {selectedAccount
                       ? `${selectedAccount.name} (${selectedAccount.currency})`
                       : "—"}
@@ -2684,7 +2747,7 @@ export function PortfolioInvestmentView({
                   <dt className="text-foreground-secondary">
                     {i18n.quantityLabel}
                   </dt>
-                  <dd className="text-right font-semibold text-foreground">
+                  <dd className="text-right font-bold text-foreground">
                     {tradePreviewQuantityLabel}
                   </dd>
                 </div>
@@ -2692,7 +2755,7 @@ export function PortfolioInvestmentView({
                   <dt className="text-foreground-secondary">
                     {i18n.tradeDateLabel}
                   </dt>
-                  <dd className="font-semibold text-foreground">
+                  <dd className="font-bold text-foreground">
                     {format(parseISO(date), isEn ? "MMM d, yyyy" : "d MMM yyyy")}
                   </dd>
                 </div>
@@ -2701,7 +2764,7 @@ export function PortfolioInvestmentView({
                     <dt className="text-foreground-secondary">
                       {i18n.pricePerAsset} {symbol || ticker}
                     </dt>
-                    <dd className="font-mono font-semibold text-foreground">
+                    <dd className="font-mono font-bold text-foreground">
                       {maskCurrency(
                         formatCurrency(Number(price), formSettlementCurrency),
                         isPrivate,
@@ -2714,7 +2777,7 @@ export function PortfolioInvestmentView({
                     <dt className="shrink-0 text-foreground-secondary">
                       {i18n.notesLabel}
                     </dt>
-                    <dd className="break-words text-right font-semibold text-foreground">
+                    <dd className="break-words text-right font-bold text-foreground">
                       {notes.trim()}
                     </dd>
                   </div>
@@ -2729,7 +2792,7 @@ export function PortfolioInvestmentView({
                         ? i18n.grossBuyAmount
                         : i18n.grossSaleProceeds}
                   </dt>
-                  <dd className="font-mono font-semibold text-foreground">
+                  <dd className="font-mono font-bold text-foreground">
                     {maskCurrency(
                       formatCurrency(
                         tradePreviewGrossAmount,
@@ -2744,7 +2807,7 @@ export function PortfolioInvestmentView({
                     <dt className="text-foreground-secondary">
                       {cryptoI18n.fee}
                     </dt>
-                    <dd className="font-mono font-semibold text-foreground">
+                    <dd className="font-mono font-bold text-foreground">
                       {maskCurrency(
                         formatCurrency(
                           tradePreviewFeeAmount,
@@ -2775,7 +2838,7 @@ export function PortfolioInvestmentView({
                       <dt className="text-foreground-secondary">
                         {i18n.accountBalanceNow}
                       </dt>
-                      <dd className="font-mono font-semibold text-foreground">
+                      <dd className="font-mono font-bold text-foreground">
                         {maskCurrency(
                           formatCurrency(
                             Number(selectedAccount.current_balance || 0),
@@ -2804,14 +2867,14 @@ export function PortfolioInvestmentView({
               </dl>
 
               {assetKind === "stock" && (
-                <p className="mt-3 rounded-xl border border-warning/20 bg-warning-muted p-2.5 text-[11px] text-warning">
+                <p className="mx-4 mb-4 mt-3 rounded-xl border border-warning/20 bg-warning-muted p-2.5 text-[11px] text-warning">
                   {i18n.stampDutyMayApply}
                 </p>
               )}
               {modal === "sell" &&
                 assetKind !== "stock" &&
                 tradePreviewFeeAmount > tradePreviewGrossAmount && (
-                  <p className="mt-3 rounded-xl border border-destructive/20 bg-destructive-muted p-2.5 text-[11px] text-destructive">
+                  <p className="mx-4 mb-4 mt-3 rounded-xl border border-destructive/20 bg-destructive-muted p-2.5 text-[11px] text-destructive">
                     {i18n.feeExceedsProceeds}
                   </p>
                 )}
@@ -3297,17 +3360,19 @@ export function PortfolioInvestmentView({
               <Button
                 type="button"
                 variant="outline"
+                size="lg"
                 onClick={() => setIsReviewingTrade(false)}
                 disabled={busy}
-                className="min-h-11 flex-1"
+                className="min-h-12 flex-1"
               >
                 {i18n.backToEdit}
               </Button>
             )}
             <Button
               type="submit"
+              size="lg"
               disabled={busy}
-              className={cn("min-h-11", isReviewingTrade && "flex-1")}
+              className="min-h-12 flex-1"
             >
             {busy
               ? i18n.saving
@@ -3319,7 +3384,7 @@ export function PortfolioInvestmentView({
             </Button>
           </div>
         </form>
-      </Modal>
+      </BottomSheet>
 
       {/* CONFIRM DELETE DIALOG */}
       <ConfirmDialog
@@ -3336,6 +3401,120 @@ export function PortfolioInvestmentView({
             : "Catatan ini akan dihapus dan saldo serta kepemilikan terkait akan dihitung ulang. Lanjutkan?"
         }
       />
+    </div>
+  );
+}
+
+/** Skeleton for the Activity tab while trades load on first open:
+ *  filter card (kind/action segmented + search) then trade cards with
+ *  logo header and execution-detail grid. */
+function InvestmentActivitySkeleton() {
+  return (
+    <div className="flex flex-col gap-3 animate-in fade-in-50 duration-150" aria-hidden="true">
+      <div className="glass-soft flex flex-col gap-2 rounded-2xl p-3 sm:p-4">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="glass-soft grid grid-cols-4 gap-1 rounded-xl p-1">
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-9 rounded-lg" />
+            ))}
+          </div>
+          <div className="glass-soft grid grid-cols-3 gap-1 rounded-xl p-1">
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-9 rounded-lg" />
+            ))}
+          </div>
+        </div>
+        <Skeleton className="h-9 w-full rounded-xl" />
+      </div>
+
+      <div className="flex flex-col gap-2.5">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="glass flex flex-col gap-2.5 rounded-2xl p-3.5 sm:gap-3 sm:p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Skeleton className="h-8 w-8 shrink-0 rounded-full sm:h-9 sm:w-9" />
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Skeleton className="h-4 w-20 rounded" />
+                    <Skeleton className="h-5 w-12 rounded-md" />
+                    <Skeleton className="h-5 w-14 rounded-md" />
+                  </div>
+                  <Skeleton className="mt-1 h-3 w-28 rounded" />
+                  <Skeleton className="mt-1 h-3 w-20 rounded" />
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <Skeleton className="h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
+                <Skeleton className="h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
+              </div>
+            </div>
+            <div className="glass-soft grid grid-cols-2 gap-2 rounded-xl p-2.5 sm:grid-cols-4">
+              {[1, 2, 3, 4].map((j) => (
+                <div key={j}>
+                  <Skeleton className="h-2.5 w-10 rounded" />
+                  <Skeleton className="mt-1 h-3.5 w-16 rounded" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Skeleton for the Reporting tab while trades load on first open:
+ *  period card, 4 KPI cards, win-rate ring card, allocation/PnL charts. */
+function InvestmentReportingSkeleton() {
+  return (
+    <div className="flex flex-col gap-3.5 animate-in fade-in-50 duration-150 sm:gap-4" aria-hidden="true">
+      <div className="glass-soft flex flex-col gap-2.5 rounded-2xl p-3 sm:p-4">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-4 w-4 rounded" />
+          <Skeleton className="h-3.5 w-32 rounded" />
+        </div>
+        <div className="glass-soft grid grid-cols-2 gap-1 rounded-xl p-1 sm:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-9 rounded-lg" />
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="glass rounded-2xl p-3.5">
+            <Skeleton className="h-3 w-16 rounded" />
+            <Skeleton className="mt-2 h-4 w-20 rounded" />
+          </div>
+        ))}
+      </div>
+
+      <div className="glass flex flex-col gap-4 rounded-2xl p-3.5 sm:p-5">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-4 w-4 rounded" />
+          <Skeleton className="h-3.5 w-48 rounded" />
+        </div>
+        <div className="flex items-center gap-4 sm:gap-5">
+          <Skeleton className="h-[120px] w-[120px] shrink-0 rounded-full" />
+          <div className="flex flex-1 flex-col divide-y divide-border">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-3 py-2.5">
+                <Skeleton className="h-3.5 w-24 rounded" />
+                <Skeleton className="h-3.5 w-10 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[1, 2].map((i) => (
+          <div key={i} className="glass flex flex-col gap-3 rounded-2xl p-4">
+            <Skeleton className="h-3.5 w-32 rounded" />
+            <Skeleton className="h-[180px] w-full rounded-lg" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

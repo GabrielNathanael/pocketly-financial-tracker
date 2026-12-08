@@ -1,5 +1,5 @@
 ﻿import React from "react";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { SettingsView } from "@/components/settings/settings-view";
 import { getUserSettings } from "@/actions/user-settings";
 import { getLatestForexRatesWithMeta, getUserActiveCurrencyCodes } from "@/actions/exchange-rate";
@@ -8,15 +8,8 @@ import { getRequiredForexCurrencies } from "@/lib/utils/currency";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const supabase = await createServerSupabaseClient();
-  const [
-    {
-      data: { user },
-    },
-    userSettings,
-    activeCurrencies,
-  ] = await Promise.all([
-    supabase.auth.getUser(),
+  const { user } = await getCachedAuthClient();
+  const [userSettings, activeCurrencies] = await Promise.all([
     getUserSettings(),
     getUserActiveCurrencyCodes(),
   ]);

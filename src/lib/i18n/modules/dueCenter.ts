@@ -3,7 +3,7 @@ export const dueCenter = {
   id: {
       title: "Jatuh Tempo & Tagihan",
       subtitle:
-        "Pantau seluruh tagihan rutin, cicilan utang, dan tenggat tabungan dalam satu tempat",
+        "Pembayaran dan tenggat yang semakin dekat.",
       dueToday: "Jatuh Tempo Hari Ini",
       dueSoon: "Segera Jatuh Tempo (7 Hari)",
       upcomingGoals: "Tenggat Target Mendekati (30 Hari)",
@@ -43,7 +43,7 @@ export const dueCenter = {
   en: {
       title: "Due Dates & Bills",
       subtitle:
-        "Consolidated tracker for upcoming recurring bills, loan dues, and savings deadlines",
+        "Payments and deadlines coming up soon.",
       dueToday: "Due Today",
       dueSoon: "Due Soon (Next 7 Days)",
       upcomingGoals: "Approaching Goal Deadlines (30 Days)",

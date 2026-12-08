@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -84,7 +83,6 @@ export function SettingsView({
   activeCurrencies = [],
 }: SettingsViewProps) {
   const { language, setLanguage, t } = useLanguage();
-  const router = useRouter();
   const [forexRates, setForexRates] = useState<ForexRatesMap>(
     initialFxMeta?.rates || { USD: 1 },
   );
@@ -157,9 +155,10 @@ export function SettingsView({
       const res = await updateUserSettings({ timezone: normalized });
       if (!res.success) {
         toast.error(res.error || t.settings.ratesFailed);
-      } else {
-        router.refresh();
       }
+      // No router.refresh(): the action revalidates the layout for the
+      // next navigation, and this page already reflects the new zone via
+      // local state + cookie above.
     } catch {
       // ignore
     }
@@ -174,12 +173,9 @@ export function SettingsView({
     setIsSyncing(true);
     setSyncSuccess(false);
     try {
-      const newRates = await fetchAndSaveForexRates();
-      setForexRates(newRates);
-      const meta = await getLatestForexRatesWithMeta(
-        getRequiredForexCurrencies(activeCurrencies, displayCurrency),
-      ).catch(() => null);
-      if (meta) setFxMeta(meta);
+      const meta = await fetchAndSaveForexRates();
+      setForexRates(meta.rates);
+      setFxMeta(meta);
       setLastSyncTime(Date.now());
       setSyncSuccess(true);
       toast.success(t.settings.ratesUpdated);
@@ -407,15 +403,19 @@ export function SettingsView({
                     );
                   })
                 )}
-                {rateEntries.length > 3 && (
-                  <Link
-                    href="/settings/exchange-rates"
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-border/60 bg-surface-subtle/40 hover:bg-surface-subtle/70 text-xs font-semibold text-foreground transition-colors"
-                  >
-                    {language === "en" ? `View all ${rateEntries.length} rates` : `Lihat semua ${rateEntries.length} kurs`}
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-                )}
+                <Link
+                  href="/settings/exchange-rates"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-border/60 bg-surface-subtle/40 hover:bg-surface-subtle/70 text-xs font-semibold text-foreground transition-colors"
+                >
+                  {rateEntries.length > 0
+                    ? language === "en"
+                      ? `View all ${rateEntries.length} rates`
+                      : `Lihat semua ${rateEntries.length} kurs`
+                    : language === "en"
+                      ? "Open exchange rates"
+                      : "Buka halaman kurs"}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
             </div>
           </div>

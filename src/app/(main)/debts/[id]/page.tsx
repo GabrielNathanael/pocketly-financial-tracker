@@ -14,7 +14,9 @@ interface DebtDetailPageProps {
 export default async function DebtDetailPage({ params }: DebtDetailPageProps) {
   const { id } = await params
   const [debt, accounts, forex] = await Promise.all([
-    getDebtById(id),
+    // Detail only renders the 5 newest payments — don't transfer the
+    // whole payment history (full history lives on the history page).
+    getDebtById(id, 5),
     getAccounts(),
     getLatestForexRatesWithMeta(),
   ])

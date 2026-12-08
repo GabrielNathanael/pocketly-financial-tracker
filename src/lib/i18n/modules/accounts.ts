@@ -2,7 +2,7 @@
 export const accounts = {
   id: {
       title: "Akun & Dompet",
-      subtitle: "Rekening bank, dompet digital, kas tunai dan kartu kredit",
+      subtitle: "Rekening bank, kartu kredit, dompet digital, dan kas.",
       aggregateLiquidity: "Total Likuiditas Saldo",
       acrossAccounts: "Tersebar di {n} akun aktif",
       newAccount: "Tambah Akun",
@@ -57,7 +57,7 @@ export const accounts = {
   },
   en: {
       title: "Accounts & Liquidity",
-      subtitle: "Bank accounts, digital wallets, physical cash and cards",
+      subtitle: "Banks, credit cards, digital wallets, and cash.",
       aggregateLiquidity: "Aggregated Liquidity",
       acrossAccounts: "Across {n} active accounts",
       newAccount: "New Account",

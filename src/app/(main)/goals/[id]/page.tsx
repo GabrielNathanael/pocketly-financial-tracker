@@ -1,6 +1,6 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
-import { getSavingsGoals } from '@/actions/goals'
+import { getGoalById } from '@/actions/goals'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { getLatestForexRatesWithMeta } from '@/actions/exchange-rate'
@@ -15,15 +15,13 @@ interface GoalDetailPageProps {
 export default async function GoalDetailPage({ params }: GoalDetailPageProps) {
   const { id } = await params
 
-  const [goals, accounts, categories, forex] = await Promise.all([
-    getSavingsGoals(),
+  const [goal, accounts, categories, forex] = await Promise.all([
+    getGoalById(id),
     getAccounts(),
     getCategories(),
     getLatestForexRatesWithMeta(),
   ])
 
-  // getSavingsGoals is already scoped to the signed-in user.
-  const goal = goals.find((item) => item.id === id)
   if (!goal) notFound()
 
   return (

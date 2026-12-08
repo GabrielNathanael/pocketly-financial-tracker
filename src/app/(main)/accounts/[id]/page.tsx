@@ -1,6 +1,6 @@
 import React, { Suspense } from 'react'
 import { notFound } from 'next/navigation'
-import { getAccountById, getAccountMutations, getAccounts } from '@/actions/accounts'
+import { getAccountMutations, getAccounts } from '@/actions/accounts'
 import { getLatestForexRatesMeta } from '@/actions/exchange-rate'
 import { AccountDetailView } from '@/components/accounts/account-detail-view'
 import { AccountDetailSkeleton } from '@/components/accounts/account-detail-skeleton'
@@ -14,19 +14,11 @@ interface AccountDetailPageProps {
   searchParams: Promise<{ page?: string; start?: string; end?: string }>
 }
 
-async function AccountDetailContent({
-  id,
-  page,
-  start,
-  end,
-}: {
-  id: string
-  page: number
-  start?: string
-  end?: string
-}) {
-  const [account, accounts, result, forexMeta] = await Promise.all([
-    getAccountById(id),
+async function AccountDetailContent({ params, searchParams }: AccountDetailPageProps) {
+  const { id } = await params
+  const { page: pageParam, start, end } = await searchParams
+  const page = Math.max(1, Number(pageParam) || 1)
+  const [accounts, result, forexMeta] = await Promise.all([
     getAccounts(),
     getAccountMutations(id, {
       limit: PAGE_SIZE,
@@ -36,6 +28,10 @@ async function AccountDetailContent({
     }),
     getLatestForexRatesMeta(),
   ])
+
+  // Derived from the (per-request cached) accounts list instead of a
+  // separate by-id query repeating auth + select for the same row.
+  const account = accounts.find((a) => a.id === id)
 
   if (!account) {
     notFound()
@@ -74,13 +70,13 @@ async function AccountDetailContent({
   )
 }
 
-export default async function AccountDetailPage({ params, searchParams }: AccountDetailPageProps) {
-  const { id } = await params
-  const { page, start, end } = await searchParams
-  const currentPage = Math.max(1, Number(page) || 1)
+// Sync shell on purpose (see transactions/page.tsx): awaiting params/
+// searchParams here suspends above this Suspense boundary and flashes the
+// root app/loading.tsx shell skeleton before this page's own skeleton.
+export default function AccountDetailPage({ params, searchParams }: AccountDetailPageProps) {
   return (
     <Suspense fallback={<AccountDetailSkeleton />}>
-      <AccountDetailContent id={id} page={currentPage} start={start} end={end} />
+      <AccountDetailContent params={params} searchParams={searchParams} />
     </Suspense>
   )
 }

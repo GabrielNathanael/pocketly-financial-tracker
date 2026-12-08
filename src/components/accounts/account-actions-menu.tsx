@@ -5,11 +5,10 @@ import { useRouter } from 'next/navigation'
 import { Settings2, Pencil, Scale, ChevronDown } from 'lucide-react'
 import { Account } from '@/types/database'
 import { Button } from '@/components/ui/button'
-import { Modal } from '@/components/ui/modal'
+import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { AccountForm } from '@/components/accounts/account-form'
 import { AdjustBalanceModal } from '@/components/accounts/adjust-balance-modal'
-import { clearDraftOnClose } from '@/lib/storage/form-draft'
 import { useLanguage } from '@/lib/i18n/language-context'
 
 interface AccountActionsMenuProps {
@@ -74,11 +73,11 @@ export function AccountActionsMenu({ account }: AccountActionsMenuProps) {
         </PopoverContent>
       </Popover>
 
-      <Modal
+      <BottomSheet
         isOpen={isEditOpen}
-        onClose={clearDraftOnClose(`account:${account.id}`, () => setIsEditOpen(false))}
+        onClose={() => setIsEditOpen(false)}
         title={t.accounts.modalEditTitle || 'Edit Account'}
-        maxWidth="md"
+        className="max-w-md"
       >
         <AccountForm
           initialData={account}
@@ -87,7 +86,7 @@ export function AccountActionsMenu({ account }: AccountActionsMenuProps) {
             handleSuccess()
           }}
         />
-      </Modal>
+      </BottomSheet>
 
       <AdjustBalanceModal
         isOpen={isAdjustOpen}

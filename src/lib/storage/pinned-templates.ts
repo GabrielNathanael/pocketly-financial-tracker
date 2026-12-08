@@ -36,13 +36,16 @@ export function setPinnedTemplatesScope(userId: string | null) {
   hasFetchedFromDb = false;
   fetchFailureRetries = 0;
   if (typeof window !== "undefined") {
+    // Deliberately do NOT fetch here: pinned templates are only displayed
+    // by the dashboard widget and the quick-add sheet, so fetching on every
+    // cold start (this runs from the root layout) wastes a server action on
+    // pages that never show pins. Subscribers fetch lazily on subscribe
+    // (see subscribePinnedTemplates). This dispatch is still needed for the
+    // PWA cold-start race: a widget may subscribe *before* AuthSync resolves
+    // getSession(), so its mount-time sync was a no-op (no user yet) — the
+    // listener re-runs syncPinnedTemplatesFromDb() on this event, and the
+    // hasFetchedFromDb guard keeps that to a single fetch.
     window.dispatchEvent(new Event("pocketly_pinned_updated"));
-    // Kick off the DB fetch the moment the scope becomes known. Widgets
-    // subscribe once on mount, and on a PWA cold start (start_url is
-    // /dashboard) they mount *before* AuthSync resolves getSession(), so
-    // their initial syncPinnedTemplatesFromDb() call sees no user yet and
-    // would otherwise never be retried.
-    syncPinnedTemplatesFromDb();
   }
 }
 

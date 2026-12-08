@@ -1,28 +1,50 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Split, Trash2, ArrowLeft, Receipt, Check, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { deleteSplitBill, deleteSplitBills } from "@/actions/split-bills";
-import type { SplitBill } from "@/types/split-bill";
+import {
+  deleteSplitBill,
+  deleteSplitBills,
+  getSplitBillsPage,
+  type SplitBillListItem,
+  type SplitBillStatusFilter,
+} from "@/actions/split-bills";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
+const PAGE_SIZE = 50;
+
 export function SplitBillClient({
   initialBills,
+  initialTotal,
+  initialCounts,
 }: {
-  initialBills: SplitBill[];
+  initialBills: SplitBillListItem[];
+  initialTotal: number;
+  initialCounts: { all: number; draft: number; balanced: number };
 }) {
   const { t, language } = useLanguage();
-  const router = useRouter();
+  // Server-paginated list: first page + status counts arrive as props;
+  // filter changes and load-more fetch further pages on demand.
   const [bills, setBills] = useState(initialBills);
-  const [pendingDelete, setPendingDelete] = useState<SplitBill | null>(null);
+  const [total, setTotal] = useState(initialTotal);
+  const [counts, setCounts] = useState(initialCounts);
+  const [prevInitialBills, setPrevInitialBills] = useState(initialBills);
+  if (initialBills !== prevInitialBills) {
+    setPrevInitialBills(initialBills);
+    setBills(initialBills);
+    setTotal(initialTotal);
+    setCounts(initialCounts);
+  }
+  const [pendingDelete, setPendingDelete] = useState<SplitBillListItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [filter, setFilter] = useState<"all" | "draft" | "balanced">("all");
+  const [filter, setFilter] = useState<SplitBillStatusFilter>("all");
+  const [isLoadingPage, setIsLoadingPage] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showBulkDelete, setShowBulkDelete] = useState(false);
@@ -34,26 +56,79 @@ export function SplitBillClient({
     { id: "draft", label: t.splitBill.draft },
   ];
 
-  const filtered = useMemo(
-    () => (filter === "all" ? bills : bills.filter((b) => b.status === filter)),
-    [bills, filter],
-  );
+  // `bills` is already the server-filtered, loaded window for `filter`.
+  const filtered = bills;
+
+  const decrementCounts = (deleted: SplitBillListItem[]) => {
+    if (deleted.length === 0) return;
+    const deletedDraft = deleted.filter((b) => b.status === "draft").length;
+    const deletedBalanced = deleted.length - deletedDraft;
+    setCounts((prev) => ({
+      all: Math.max(0, prev.all - deleted.length),
+      draft: Math.max(0, prev.draft - deletedDraft),
+      balanced: Math.max(0, prev.balanced - deletedBalanced),
+    }));
+    setTotal((prev) => Math.max(0, prev - deleted.length));
+  };
+
+  const handleFilterChange = async (next: SplitBillStatusFilter) => {
+    if (next === filter || isLoadingPage) return;
+    setFilter(next);
+    // Selection belongs to the previously loaded window; reset it so
+    // bulk actions never reference rows outside the loaded pages.
+    setSelectMode(false);
+    setSelectedIds(new Set());
+    setIsLoadingPage(true);
+    try {
+      const page = await getSplitBillsPage(next, 0, PAGE_SIZE);
+      setBills(page.bills);
+      setTotal(page.total);
+    } catch {
+      // Keep the previously displayed list on fetch failure.
+    } finally {
+      setIsLoadingPage(false);
+    }
+  };
+
+  const handleLoadMore = async (showAll = false) => {
+    if (isLoadingMore || bills.length >= total) return;
+    setIsLoadingMore(true);
+    try {
+      let offset = bills.length;
+      for (;;) {
+        const page = await getSplitBillsPage(filter, offset, PAGE_SIZE);
+        if (page.bills.length === 0) break;
+        setBills((prev) => {
+          const seen = new Set(prev.map((b) => b.id));
+          return [...prev, ...page.bills.filter((b) => !seen.has(b.id))];
+        });
+        setTotal(page.total);
+        offset += page.bills.length;
+        if (!showAll || offset >= page.total || page.bills.length < PAGE_SIZE) break;
+      }
+    } catch {
+      // Leave the button available for a retry.
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!pendingDelete) return;
+    const deleted = pendingDelete;
     setIsDeleting(true);
     try {
-      const res = await deleteSplitBill(pendingDelete.id);
+      const res = await deleteSplitBill(deleted.id);
       if (res?.error) { toast.error(res.error); return; }
-      setBills((prev) => prev.filter((b) => b.id !== pendingDelete.id));
+      setBills((prev) => prev.filter((b) => b.id !== deleted.id));
+      decrementCounts([deleted]);
       setSelectedIds((prev) => {
         const next = new Set(prev);
-        next.delete(pendingDelete.id);
+        next.delete(deleted.id);
         return next;
       });
       toast.success(t.splitBill.deleted);
       setPendingDelete(null);
-      router.refresh();
     } finally {
       setIsDeleting(false);
     }
@@ -96,11 +171,12 @@ export function SplitBillClient({
         toast.error(res.error);
         return;
       }
+      const deletedLoaded = bills.filter((b) => selectedIds.has(b.id));
       setBills((prev) => prev.filter((b) => !selectedIds.has(b.id)));
+      decrementCounts(deletedLoaded);
       toast.success(t.splitBill.deleted);
       setShowBulkDelete(false);
       clearSelection();
-      router.refresh();
     } finally {
       setIsBulkDeleting(false);
     }
@@ -122,7 +198,7 @@ export function SplitBillClient({
           </Link>
           <div className="min-w-0">
             <h1 className="text-lg font-bold text-foreground truncate">{t.splitBill.history}</h1>
-            <p className="text-xs text-foreground-secondary truncate">{bills.length} {t.splitBill.title.toLowerCase()}</p>
+            <p className="text-xs text-foreground-secondary truncate">{counts.all} {t.splitBill.title.toLowerCase()}</p>
           </div>
         </div>
         {bills.length > 0 && (
@@ -160,17 +236,18 @@ export function SplitBillClient({
       </div>
 
       {/* Filter status */}
-      {bills.length > 0 && (
+      {counts.all > 0 && (
         <div className="flex items-center gap-2 overflow-x-auto scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {filters.map((f) => {
-            const count = f.id === "all" ? bills.length : bills.filter((b) => b.status === f.id).length;
+            const count = counts[f.id];
             if (count === 0 && f.id !== "all") return null;
             const active = filter === f.id;
             return (
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setFilter(f.id)}
+                disabled={isLoadingPage}
+                onClick={() => void handleFilterChange(f.id)}
                 className={cn(
                   "shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
                   active
@@ -186,20 +263,21 @@ export function SplitBillClient({
         </div>
       )}
 
-      {bills.length === 0 ? (
+      {counts.all === 0 ? (
         <div className="glass rounded-xl p-8 text-center">
           <Split className="w-8 h-8 mx-auto text-foreground-secondary mb-2" />
           <p className="text-sm font-semibold text-foreground">{t.splitBill.noBills}</p>
           <p className="text-xs text-foreground-secondary mt-1">{t.splitBill.noBillsDesc}</p>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : bills.length === 0 ? (
         <div className="glass rounded-xl p-8 text-center">
           <p className="text-sm font-semibold text-foreground">
             {language === "id" ? "Tidak ada patungan di filter ini" : "No split bills in this filter"}
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
+        <>
+        <div className={cn("flex flex-col gap-2", isLoadingPage && "opacity-60 pointer-events-none")}>
           {filtered.map((b) => {
             const selected = selectedIds.has(b.id);
             return (
@@ -280,6 +358,34 @@ export function SplitBillClient({
             );
           })}
         </div>
+
+        {bills.length < total && (
+          <div className="glass-soft flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl text-xs">
+            <span className="text-foreground-secondary font-medium text-center sm:text-left text-[11px]">
+              {t.common.showing}{" "}
+              <span className="font-bold text-foreground">{bills.length}</span> / {total}
+            </span>
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => void handleLoadMore(false)}
+                disabled={isLoadingMore}
+                className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer h-7 px-2.5 rounded-lg glass-soft hover:text-foreground transition-colors disabled:opacity-60"
+              >
+                {isLoadingMore ? t.common.loading : `${t.common.loadMore} (+${Math.min(PAGE_SIZE, total - bills.length)})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLoadMore(true)}
+                disabled={isLoadingMore}
+                className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer h-7 px-2"
+              >
+                {t.common.showAll}
+              </button>
+            </div>
+          </div>
+        )}
+        </>
       )}
 
       {selectMode && selectedIds.size > 0 && (

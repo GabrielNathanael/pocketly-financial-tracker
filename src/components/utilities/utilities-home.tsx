@@ -6,27 +6,32 @@ import { parseISO, format } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
 import { ArrowRight, Plus, Repeat, Search, ShoppingBasket } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
-import type { SpendingNeed } from "@/actions/utilities-needs";
+import type { SpendingNeedSummary } from "@/actions/utilities-needs";
 import { readRecentItems } from "@/components/utilities/recent-items";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface UtilitiesHomeProps {
-  needs: SpendingNeed[];
+  total: number;
+  recent: SpendingNeedSummary[];
 }
 
 // Tools home: two feature pockets. The spending-group card previews the most
 // recent saved groups (tap = straight to that group's analysis); the
 // purchase card previews the most frequently bought items (tap = straight
 // to that item's cycle detail).
-export function UtilitiesHome({ needs }: UtilitiesHomeProps) {
+export function UtilitiesHome({ total, recent: recentNeeds }: UtilitiesHomeProps) {
   const { t, language } = useLanguage();
   const dateFnsLocale = language === "id" ? idLocale : enUS;
-  const recentNeeds = needs.slice(0, 3);
   const [recentItems, setRecentItems] = useState<string[]>([]);
+  const [recentsLoaded, setRecentsLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      if (!cancelled) setRecentItems(readRecentItems());
+      if (!cancelled) {
+        setRecentItems(readRecentItems());
+        setRecentsLoaded(true);
+      }
     }, 0);
     return () => {
       cancelled = true;
@@ -60,7 +65,7 @@ export function UtilitiesHome({ needs }: UtilitiesHomeProps) {
               </h2>
             </div>
             <span className="inline-flex items-center rounded-md glass-soft px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary shrink-0">
-              {t.utilities.groupsCount.replace("{count}", String(needs.length))}
+              {t.utilities.groupsCount.replace("{count}", String(total))}
             </span>
           </div>
 
@@ -80,23 +85,23 @@ export function UtilitiesHome({ needs }: UtilitiesHomeProps) {
                     <span className="block truncate text-xs font-bold text-foreground">
                       {need.name}
                     </span>
-                    {(need.categoryIds.length > 0 ||
-                      need.keywords.length > 0 ||
-                      need.manualIds.length > 0) && (
+                    {(need.categoryCount > 0 ||
+                      need.keywordCount > 0 ||
+                      need.manualCount > 0) && (
                       <span className="flex flex-wrap gap-1.5">
-                        {need.categoryIds.length > 0 && (
+                        {need.categoryCount > 0 && (
                           <span className="inline-flex items-center rounded-full bg-surface border border-border px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
-                            {need.categoryIds.length} {t.utilities.categoriesLabel}
+                            {need.categoryCount} {t.utilities.categoriesLabel}
                           </span>
                         )}
-                        {need.keywords.length > 0 && (
+                        {need.keywordCount > 0 && (
                           <span className="inline-flex items-center rounded-full bg-surface border border-border px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
-                            {need.keywords.length} {t.utilities.keywordsLabel}
+                            {need.keywordCount} {t.utilities.keywordsLabel}
                           </span>
                         )}
-                        {need.manualIds.length > 0 && (
+                        {need.manualCount > 0 && (
                           <span className="inline-flex items-center rounded-full bg-surface border border-border px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
-                            {need.manualIds.length} {t.utilities.manualLabel}
+                            {need.manualCount} {t.utilities.manualLabel}
                           </span>
                         )}
                       </span>
@@ -144,7 +149,13 @@ export function UtilitiesHome({ needs }: UtilitiesHomeProps) {
           </div>
 
           <div className="flex flex-wrap gap-1.5 flex-1 content-start">
-            {recentItems.length === 0 ? (
+            {!recentsLoaded ? (
+              <>
+                <Skeleton className="h-9 w-24 rounded-full" />
+                <Skeleton className="h-9 w-32 rounded-full" />
+                <Skeleton className="h-9 w-20 rounded-full" />
+              </>
+            ) : recentItems.length === 0 ? (
               <p className="text-[11px] text-foreground-secondary py-1">
                 {t.utilities.purchaseKeywordHint}
               </p>

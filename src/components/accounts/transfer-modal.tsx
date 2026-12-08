@@ -4,10 +4,9 @@ import React, { useState, useEffect, useCallback } from "react";
 import {
   useDraftState,
   clearFormDraft,
-  clearDraftOnClose,
   hasFormDraft,
 } from "@/lib/storage/form-draft";
-import { Modal } from "@/components/ui/modal";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -42,7 +41,9 @@ interface TransferModalProps {
   onClose: () => void;
   accounts: Account[];
   defaultFromAccountId?: string;
-  defaultExchangeRate?: number;
+  /** Rates already fetched by the parent page — avoids a refetch on every open. */
+  initialRates?: ForexRatesMap | null;
+  initialRatesAsOf?: string | null;
   onSuccess?: () => void;
 }
 
@@ -51,31 +52,36 @@ export function TransferModal({
   onClose,
   accounts,
   defaultFromAccountId,
+  initialRates,
+  initialRatesAsOf,
   onSuccess,
 }: TransferModalProps) {
   const { t } = useLanguage();
-  const handleClose = clearDraftOnClose("transfer", onClose);
 
   return (
-    <Modal
+    <BottomSheet
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={onClose}
       title={t.transfer.modalTitle}
-      maxWidth="md"
+      className="max-w-md"
     >
       <TransferForm
         accounts={accounts}
         defaultFromAccountId={defaultFromAccountId}
-        onClose={handleClose}
+        initialRates={initialRates}
+        initialRatesAsOf={initialRatesAsOf}
+        onClose={onClose}
         onSuccess={onSuccess}
       />
-    </Modal>
+    </BottomSheet>
   );
 }
 
 interface TransferFormProps {
   accounts: Account[];
   defaultFromAccountId?: string;
+  initialRates?: ForexRatesMap | null;
+  initialRatesAsOf?: string | null;
   onClose: () => void;
   onSuccess?: () => void;
 }
@@ -83,6 +89,8 @@ interface TransferFormProps {
 function TransferForm({
   accounts,
   defaultFromAccountId,
+  initialRates,
+  initialRatesAsOf,
   onClose,
   onSuccess,
 }: TransferFormProps) {
@@ -129,13 +137,13 @@ function TransferForm({
     "transferDate",
     getLocalDateString(),
   );
-  const [rates, setRates] = useState<ForexRatesMap>({ USD: 1 });
+  const [rates, setRates] = useState<ForexRatesMap>(initialRates ?? { USD: 1 });
   const [rateMeta, setRateMeta] = useState<{ asOf: string | null; source: string | null }>({
-    asOf: null,
+    asOf: initialRatesAsOf ?? null,
     source: null,
   });
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isFetchingRates, setIsFetchingRates] = useState<boolean>(true);
+  const [isFetchingRates, setIsFetchingRates] = useState<boolean>(!initialRates);
   const [error, setError] = useState<string | null>(null);
 
   const fromAccount =
@@ -192,8 +200,23 @@ function TransferForm({
     hasFormDraft("transfer", "receivedAmount") ||
     hasFormDraft("transfer", "naturalRate");
 
-  // Fetch forex rates once on mount
+  // Fetch forex rates once on mount — unless the parent already provided
+  // fresh rates (fetched for the page render), in which case an open no
+  // longer costs a server round-trip. Stale (>24h, matching the daily
+  // rate source cadence) or absent rates still fetch here.
   useEffect(() => {
+    const asOfMs = initialRatesAsOf ? Date.parse(initialRatesAsOf) : NaN;
+    const hasFreshInitialRates =
+      Boolean(initialRates) &&
+      Number.isFinite(asOfMs) &&
+      Date.now() - asOfMs < 24 * 60 * 60 * 1000;
+    if (hasFreshInitialRates) {
+      if (!hasRestoredRateDraft) {
+        recalculateAmounts(fromAccountId, toAccountId, amount, initialRates as ForexRatesMap);
+      }
+      // isFetchingRates already initialized false when initialRates exist.
+      return;
+    }
     let isMounted = true;
     getLatestForexRatesMeta()
       .then((meta) => {
@@ -287,7 +310,10 @@ function TransferForm({
     }
   };
 
-  const [lastSyncTime, setLastSyncTime] = useState<number | null>(null);
+  const [lastSyncTime, setLastSyncTime] = useState<number | null>(() => {
+    const asOfMs = initialRatesAsOf ? Date.parse(initialRatesAsOf) : NaN;
+    return Number.isFinite(asOfMs) ? asOfMs : null;
+  });
 
   const handleManualRateRefresh = async () => {
     if (lastSyncTime && Date.now() - lastSyncTime < 30000) {
@@ -297,16 +323,13 @@ function TransferForm({
 
     setIsFetchingRates(true);
     try {
-      const live = await fetchAndSaveForexRates();
-      setRates(live);
+      // fetchAndSaveForexRates now returns the full meta (rates + asOf +
+      // source) in one call, so no second meta read is needed here.
+      const meta = await fetchAndSaveForexRates();
+      setRates(meta.rates);
       setLastSyncTime(Date.now());
-      try {
-        const meta = await getLatestForexRatesMeta();
-        setRateMeta({ asOf: meta.asOf ?? meta.fetchedAt ?? null, source: meta.source ?? "open.er-api" });
-      } catch {
-        setRateMeta({ asOf: new Date().toISOString(), source: "open.er-api" });
-      }
-      recalculateAmounts(fromAccountId, toAccountId, amount, live);
+      setRateMeta({ asOf: meta.asOf ?? meta.fetchedAt ?? null, source: meta.source ?? "open.er-api" });
+      recalculateAmounts(fromAccountId, toAccountId, amount, meta.rates);
       toast.success(t.transfer.ratesUpdated);
     } catch {
       toast.error(t.transfer.ratesFetchFailed);

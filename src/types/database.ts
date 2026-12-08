@@ -23,7 +23,8 @@ export type IsoCurrencyCode = KnownCurrencyCode | (string & {});
 export type CurrencyCode = IsoCurrencyCode;
 export type TransactionType = "income" | "expense";
 export type DebtType = "debt" | "receivable";
-export type DebtStatus = "active" | "paid";
+export type DebtStatus = "active" | "paid" | "written_off" | "cancelled";
+export type DebtScheduleFrequency = "monthly" | "weekly" | "biweekly";
 export type AuditAction = "INSERT" | "UPDATE" | "DELETE";
 export type RecurringFrequency = "daily" | "weekly" | "monthly" | "yearly";
 export type GoalStatus = "in_progress" | "completed" | "paused";
@@ -289,6 +290,13 @@ export interface Database {
           due_date: string | null;
           notes: string | null;
           created_at: string;
+          start_date: string | null;
+          interest_rate_percent: number;
+          upfront_fee_amount: number;
+          written_off_amount: number;
+          promise_date: string | null;
+          schedule_frequency: DebtScheduleFrequency;
+          planned_payment_amount: number | null;
         };
         Insert: {
           id?: string;
@@ -302,6 +310,13 @@ export interface Database {
           due_date?: string | null;
           notes?: string | null;
           created_at?: string;
+          start_date?: string | null;
+          interest_rate_percent?: number;
+          upfront_fee_amount?: number;
+          written_off_amount?: number;
+          promise_date?: string | null;
+          schedule_frequency?: DebtScheduleFrequency;
+          planned_payment_amount?: number | null;
         };
         Update: {
           id?: string;
@@ -314,6 +329,109 @@ export interface Database {
           status?: DebtStatus;
           due_date?: string | null;
           notes?: string | null;
+          created_at?: string;
+          start_date?: string | null;
+          interest_rate_percent?: number;
+          upfront_fee_amount?: number;
+          written_off_amount?: number;
+          promise_date?: string | null;
+          schedule_frequency?: DebtScheduleFrequency;
+          planned_payment_amount?: number | null;
+        };
+      };
+      debt_installments: {
+        Relationships: [];
+        Row: {
+          id: string;
+          debt_id: string;
+          user_id: string;
+          sequence: number;
+          due_date: string;
+          principal_amount: number;
+          interest_amount: number;
+          fee_amount: number;
+          paid_principal_amount: number;
+          paid_interest_amount: number;
+          paid_fee_amount: number;
+          written_off_principal_amount: number;
+          written_off_interest_amount: number;
+          written_off_fee_amount: number;
+          currency: CurrencyCode;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          debt_id: string;
+          user_id: string;
+          sequence: number;
+          due_date: string;
+          principal_amount: number;
+          interest_amount?: number;
+          fee_amount?: number;
+          paid_principal_amount?: number;
+          paid_interest_amount?: number;
+          paid_fee_amount?: number;
+          written_off_principal_amount?: number;
+          written_off_interest_amount?: number;
+          written_off_fee_amount?: number;
+          currency: CurrencyCode;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          debt_id?: string;
+          user_id?: string;
+          sequence?: number;
+          due_date?: string;
+          principal_amount?: number;
+          interest_amount?: number;
+          fee_amount?: number;
+          paid_principal_amount?: number;
+          paid_interest_amount?: number;
+          paid_fee_amount?: number;
+          written_off_principal_amount?: number;
+          written_off_interest_amount?: number;
+          written_off_fee_amount?: number;
+          currency?: CurrencyCode;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      debt_payment_allocations: {
+        Relationships: [];
+        Row: {
+          id: string;
+          payment_id: string;
+          installment_id: string;
+          debt_id: string;
+          user_id: string;
+          principal_amount: number;
+          interest_amount: number;
+          fee_amount: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          payment_id: string;
+          installment_id: string;
+          debt_id?: string;
+          user_id: string;
+          principal_amount?: number;
+          interest_amount?: number;
+          fee_amount?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          payment_id?: string;
+          installment_id?: string;
+          debt_id?: string;
+          user_id?: string;
+          principal_amount?: number;
+          interest_amount?: number;
+          fee_amount?: number;
           created_at?: string;
         };
       };
@@ -1239,6 +1357,8 @@ export type Transfer = Tables<"transfers">;
 export type Budget = Tables<"budgets">;
 export type Debt = Tables<"debts">;
 export type DebtPayment = Tables<"debt_payments">;
+export type DebtInstallment = Tables<"debt_installments">;
+export type DebtPaymentAllocation = Tables<"debt_payment_allocations">;
 export type AuditLog = Tables<"audit_logs">;
 export type ExchangeRate = Tables<"exchange_rates">;
 export type RecurringTransaction = Tables<"recurring_transactions">;
@@ -1305,6 +1425,7 @@ export interface EnrichedBudget extends Budget {
 
 export interface EnrichedDebt extends Debt {
   payments?: DebtPayment[];
+  installments?: DebtInstallment[];
 }
 
 export interface EnrichedRecurringTransaction extends RecurringTransaction {

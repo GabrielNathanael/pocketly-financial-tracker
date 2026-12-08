@@ -66,15 +66,18 @@ export async function bulkUpdateCategory(ids: string[], categoryId: string) {
     };
   }
 
-  let updated = 0;
-  for (const id of compatibleIds) {
-    const { error: updateError } = await supabase
-      .from("transactions")
-      .update({ category_id: categoryId, updated_at: new Date().toISOString() })
-      .eq("id", id)
-      .eq("user_id", user.id);
-    if (!updateError) updated += 1;
-  }
+  // One grouped UPDATE for all compatible rows (previously one
+  // round-trip per transaction). Type compatibility was already
+  // resolved against the freshly selected rows above.
+  const { error: updateError } = await supabase
+    .from("transactions")
+    .update({ category_id: categoryId, updated_at: new Date().toISOString() })
+    .eq("user_id", user.id)
+    .in("id", compatibleIds);
+
+  if (updateError) return { error: updateError.message };
+
+  const updated = compatibleIds.length;
 
   revalidateLedgerViews();
   return { success: true, updated, skipped: data.length - updated };

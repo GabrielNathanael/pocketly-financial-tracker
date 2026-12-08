@@ -4,8 +4,10 @@ import React, { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { Modal } from '@/components/ui/modal'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
-import { Account, Category, EnrichedTransaction, Debt } from '@/types/database'
-import { formatCurrency, type ForexRatesMap } from '@/lib/utils/currency'
+import { Account, Category } from '@/types/database'
+import type { SearchTransaction } from '@/actions/transactions'
+import type { DebtSearchItem } from '@/actions/debts'
+import { formatCurrency } from '@/lib/utils/currency'
 import { getCleanDescription } from '@/lib/utils/description'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
@@ -16,10 +18,9 @@ interface GlobalSearchProps {
   onClose: () => void
   accounts: Account[]
   categories: Category[]
-  transactions?: EnrichedTransaction[]
-  debts?: Debt[]
+  transactions?: SearchTransaction[]
+  debts?: DebtSearchItem[]
   allTags?: string[]
-  rates?: ForexRatesMap | null
 }
 
 export function GlobalSearch({
@@ -57,8 +58,8 @@ export function GlobalSearch({
 interface GlobalSearchContentProps {
   accounts: Account[]
   categories: Category[]
-  transactions: EnrichedTransaction[]
-  debts: Debt[]
+  transactions: SearchTransaction[]
+  debts: DebtSearchItem[]
   allTags: string[]
   onClose: () => void
 }

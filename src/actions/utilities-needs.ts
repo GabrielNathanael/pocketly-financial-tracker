@@ -2,7 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
+
+async function getAuthed() {
+  const { supabase, user } = await getCachedAuthClient();
+  return { supabase, user };
+}
+
+const NEED_SELECT =
+  "id, name, updated_at, category_ids, keywords, manual_ids, manual_meta, excluded_ids, excluded_items";
 
 export interface ManualTxMeta {
   description: string;
@@ -107,15 +115,12 @@ function toRow(input: NeedInput) {
 }
 
 export async function listSpendingNeeds(): Promise<SpendingNeed[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getAuthed();
   if (!user) return [];
 
   const { data, error } = await supabase
     .from("spending_needs")
-    .select("*")
+    .select(NEED_SELECT)
     .eq("user_id", user.id)
     .order("updated_at", { ascending: false });
 
@@ -126,22 +131,98 @@ export async function listSpendingNeeds(): Promise<SpendingNeed[]> {
   return ((data ?? []) as SpendingNeedRow[]).map(mapNeedRow);
 }
 
+/** Home-card projection: identity + rule tallies for the 3 newest groups. */
+export interface SpendingNeedSummary {
+  id: string;
+  name: string;
+  updatedAt: string;
+  categoryCount: number;
+  keywordCount: number;
+  manualCount: number;
+}
+
+/**
+ * Tools-home data: exact group total + the 3 most recently updated groups
+ * with their rule counts. Previously the home downloaded every full need
+ * row (including manual_meta JSON and up-to-1000-entry exclusion lists)
+ * just to render a count and 3 cards; array columns are now only read
+ * for the top-3 rows.
+ */
+export async function listSpendingNeedsForHome(): Promise<{
+  total: number;
+  recent: SpendingNeedSummary[];
+}> {
+  const { supabase, user } = await getAuthed();
+  if (!user) return { total: 0, recent: [] };
+
+  const [countResult, recentResult] = await Promise.all([
+    supabase.from("spending_needs").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+    supabase
+      .from("spending_needs")
+      .select("id, name, updated_at")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false })
+      .limit(3),
+  ]);
+
+  if (recentResult.error) {
+    console.error("Error listing spending needs for home:", recentResult.error);
+    return { total: countResult.count ?? 0, recent: [] };
+  }
+
+  const recentRows = (recentResult.data ?? []) as Array<{
+    id: string;
+    name: string;
+    updated_at: string;
+  }>;
+  if (recentRows.length === 0) return { total: countResult.count ?? 0, recent: [] };
+
+  const { data: arrayRows } = await supabase
+    .from("spending_needs")
+    .select("id, category_ids, keywords, manual_ids")
+    .eq("user_id", user.id)
+    .in("id", recentRows.map((r) => r.id));
+
+  const countsById = new Map(
+    ((arrayRows ?? []) as Array<{
+      id: string;
+      category_ids: string[] | null;
+      keywords: string[] | null;
+      manual_ids: string[] | null;
+    }>).map((r) => [
+      r.id,
+      {
+        categoryCount: r.category_ids?.length ?? 0,
+        keywordCount: r.keywords?.length ?? 0,
+        manualCount: r.manual_ids?.length ?? 0,
+      },
+    ]),
+  );
+
+  return {
+    total: countResult.count ?? 0,
+    recent: recentRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      updatedAt: r.updated_at,
+      ...(countsById.get(r.id) ?? { categoryCount: 0, keywordCount: 0, manualCount: 0 }),
+    })),
+  };
+}
+
 export async function createSpendingNeed(
   input: NeedInput,
 ): Promise<SpendingNeed | null> {
   const parsed = needSchema.safeParse(input);
   if (!parsed.success) return null;
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getAuthed();
   if (!user) return null;
 
   const { data, error } = await supabase
     .from("spending_needs")
     .insert({ user_id: user.id, ...toRow(parsed.data) })
-    .select("*")
+    .select(NEED_SELECT)
     .single();
 
   if (error) {
@@ -159,10 +240,7 @@ export async function updateSpendingNeed(
   const parsed = needSchema.safeParse(input);
   if (!parsed.success) return null;
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getAuthed();
   if (!user) return null;
 
   const { data, error } = await supabase
@@ -170,7 +248,7 @@ export async function updateSpendingNeed(
     .update({ ...toRow(parsed.data), updated_at: new Date().toISOString() })
     .eq("id", id)
     .eq("user_id", user.id)
-    .select("*")
+    .select(NEED_SELECT)
     .single();
 
   if (error) {
@@ -182,10 +260,7 @@ export async function updateSpendingNeed(
 }
 
 export async function deleteSpendingNeed(id: string): Promise<boolean> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getAuthed();
   if (!user) return false;
 
   const { error } = await supabase
@@ -209,10 +284,7 @@ export async function getIntervalDismissals(
   const kw = keyword.trim().toLowerCase();
   if (!kw) return empty;
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getAuthed();
   if (!user) return empty;
 
   const { data, error } = await supabase
@@ -243,10 +315,7 @@ export async function saveIntervalDismissals(
   const parsed = dismissalsSchema.safeParse(input);
   if (!parsed.success) return false;
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getAuthed();
   if (!user) return false;
 
   const payload = {

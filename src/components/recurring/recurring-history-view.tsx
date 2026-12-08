@@ -8,7 +8,11 @@ import {
   ArrowDownLeft,
   History,
 } from 'lucide-react'
-import type { EnrichedRecurringTransaction, EnrichedTransaction } from '@/types/database'
+import {
+  getRecurringPaymentHistoryPage,
+  type RecurringHistoryTx,
+  type RecurringListItem,
+} from '@/actions/recurring'
 import { MoneyValue } from '@/components/ui/money-display'
 import { formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -16,16 +20,49 @@ import { cn } from '@/lib/utils/cn'
 import { Button } from '@/components/ui/button'
 
 interface RecurringHistoryViewProps {
-  recurring: EnrichedRecurringTransaction
-  history: EnrichedTransaction[]
+  recurring: RecurringListItem
+  initialHistory: RecurringHistoryTx[]
+  totalHistory: number
 }
 
 export function RecurringHistoryView({
   recurring,
-  history,
+  initialHistory,
+  totalHistory,
 }: RecurringHistoryViewProps) {
   const { t, language } = useLanguage()
-  const [displayLimit, setDisplayLimit] = useState(25)
+  // Server-paginated history: first page arrives as props, load-more
+  // appends subsequent pages (previously capped at 30 enriched rows
+  // total, sliced locally in 25s).
+  const [history, setHistory] = useState(initialHistory)
+  const [prevInitialHistory, setPrevInitialHistory] = useState(initialHistory)
+  if (initialHistory !== prevInitialHistory) {
+    setPrevInitialHistory(initialHistory)
+    setHistory(initialHistory)
+  }
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+
+  const handleLoadMore = async (showAll = false) => {
+    if (isLoadingMore || history.length >= totalHistory) return
+    setIsLoadingMore(true)
+    try {
+      let offset = history.length
+      for (;;) {
+        const page = await getRecurringPaymentHistoryPage(recurring.id, offset, 25)
+        if (page.transactions.length === 0) break
+        setHistory((prev) => {
+          const seen = new Set(prev.map((tx) => tx.id))
+          return [...prev, ...page.transactions.filter((tx) => !seen.has(tx.id))]
+        })
+        offset += page.transactions.length
+        if (!showAll || offset >= totalHistory || page.transactions.length < 25) break
+      }
+    } catch {
+      // Leave the button available for a retry.
+    } finally {
+      setIsLoadingMore(false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -57,7 +94,7 @@ export function RecurringHistoryView({
             {t.recurring.paymentHistory}
           </h2>
           <span className="text-xs font-mono text-foreground-secondary">
-            {t.recurring.historyCount.replace('{count}', String(history.length))}
+            {t.recurring.historyCount.replace('{count}', String(totalHistory))}
           </span>
         </div>
 
@@ -68,7 +105,7 @@ export function RecurringHistoryView({
         ) : (
           <div className="flex flex-col gap-2">
             <div className="flex flex-col gap-2">
-              {history.slice(0, displayLimit).map((tx) => {
+              {history.map((tx) => {
                 const isTxExpense = tx.type === 'expense'
                 return (
                   <Link
@@ -115,28 +152,31 @@ export function RecurringHistoryView({
               })}
             </div>
 
-            {displayLimit < history.length && (
+            {history.length < totalHistory && (
               <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl glass-soft text-xs">
                 <span className="text-foreground-secondary font-medium text-center sm:text-left text-[11px]">
                   {t.common.showing}{' '}
                   <span className="font-bold text-foreground">
-                    {Math.min(displayLimit, history.length)}
+                    {history.length}
                   </span>{' '}
-                  / {history.length}
+                  / {totalHistory}
                 </span>
                 <div className="flex items-center gap-1.5 w-full sm:w-auto">
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setDisplayLimit((prev) => prev + 25)}
+                    onClick={() => void handleLoadMore(false)}
+                    disabled={isLoadingMore}
+                    isLoading={isLoadingMore}
                     className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer h-7 px-2.5"
                   >
-                    {t.common.loadMore} (+{Math.min(25, history.length - displayLimit)})
+                    {t.common.loadMore} (+{Math.min(25, totalHistory - history.length)})
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setDisplayLimit(history.length)}
+                    onClick={() => void handleLoadMore(true)}
+                    disabled={isLoadingMore}
                     className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer h-7 px-2"
                   >
                     {t.common.showAll}

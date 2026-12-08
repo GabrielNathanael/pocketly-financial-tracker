@@ -1,7 +1,6 @@
 'use client'
 
 import React, { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -30,7 +29,6 @@ export function TransferDetailModal({
   onSuccess,
 }: TransferDetailModalProps) {
   const { t, language } = useLanguage()
-  const router = useRouter()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -50,8 +48,9 @@ export function TransferDetailModal({
         toast.success(t.transfer.deleteSuccess)
         setShowDeleteConfirm(false)
         onClose()
+        // Parent (account detail) refreshes via onSuccess — a second
+        // router.refresh() here re-ran the page queries redundantly.
         onSuccess?.()
-        router.refresh()
       }
     } finally {
       setIsDeleting(false)

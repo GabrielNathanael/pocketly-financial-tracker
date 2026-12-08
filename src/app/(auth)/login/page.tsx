@@ -62,7 +62,7 @@ export default function LoginPage() {
                 {language === "id" ? "Alamat Email" : "Email Address"}
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-foreground-secondary absolute left-3 top-1/2 -translate-y-1/2" />
+                <Mail className="z-10 w-4 h-4 text-foreground-secondary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="email"
                   placeholder="demo@pocketly.app"
@@ -80,7 +80,7 @@ export default function LoginPage() {
                 {language === "id" ? "Kata Sandi" : "Password"}
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-foreground-secondary absolute left-3 top-1/2 -translate-y-1/2" />
+                <Lock className="z-10 w-4 h-4 text-foreground-secondary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="password"
                   placeholder="••••••••"

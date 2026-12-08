@@ -1,5 +1,6 @@
 ﻿"use server";
 
+import { cache } from "react";
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
@@ -8,6 +9,7 @@ import {
   normalizeCurrencyCodeStrict,
 } from "@/lib/constants/currencies";
 import { DEFAULT_TIME_ZONE, isValidTimeZone } from "@/lib/utils/date";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 
 export interface UserSettingsData {
   timezone: string;
@@ -47,12 +49,9 @@ async function ensureCurrencySupported(supabase: Awaited<ReturnType<typeof creat
   return { ok: true };
 }
 
-export async function getUserSettings(): Promise<UserSettingsData> {
+async function getUserSettingsUncached(): Promise<UserSettingsData> {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { supabase, user } = await getCachedAuthClient();
     if (!user) return DEFAULT_SETTINGS;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -73,6 +72,20 @@ export async function getUserSettings(): Promise<UserSettingsData> {
   } catch {
     return DEFAULT_SETTINGS;
   }
+}
+
+// React cache(): memoized for ONE server request. Dashboard/settings
+// renders previously repeated auth + the user_settings lookup when the
+// same request also needed currency/timezone context. The next request
+// always re-reads, and updateUserSettings (a separate request) still
+// reads current values before writing — its internal getUserSettings()
+// call below therefore sees pre-write state within its own request only.
+const getUserSettingsCached = cache(async (): Promise<UserSettingsData> => {
+  return getUserSettingsUncached();
+});
+
+export async function getUserSettings(): Promise<UserSettingsData> {
+  return getUserSettingsCached();
 }
 
 export async function updateUserSettings(input: {

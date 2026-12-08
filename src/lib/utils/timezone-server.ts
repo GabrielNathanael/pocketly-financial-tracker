@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import {
   DEFAULT_TIME_ZONE,
@@ -115,6 +116,15 @@ export async function resolveUserTimeZone(options?: {
  * Read the current user's IANA timezone. Prefers user_settings when available,
  * then the `pocketly-tz` cookie, then UTC. Never falls back to Asia/Jakarta.
  */
-export async function getUserTimeZone(): Promise<string> {
+// React cache(): memoized for ONE server request. Pages/actions in the
+// same render (e.g. budget list + getBudgetsWithActuals, dashboard)
+// previously each repeated client creation + auth + the user_settings
+// lookup for the identical answer. Callers that pass an explicit
+// supabase/userId (cron, settings writes) use resolveUserTimeZone directly.
+const getUserTimeZoneCached = cache(async (): Promise<string> => {
   return resolveUserTimeZone();
+});
+
+export async function getUserTimeZone(): Promise<string> {
+  return getUserTimeZoneCached();
 }

@@ -8,11 +8,11 @@ import {
   processRecurringPayment,
   toggleRecurringActive,
   deleteRecurringTransaction,
+  type RecurringListItem,
 } from '@/actions/recurring'
 import {
   Account,
   Category,
-  EnrichedRecurringTransaction,
 } from '@/types/database'
 import { type ForexRatesMap } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
@@ -39,7 +39,7 @@ import {
 } from 'lucide-react'
 
 interface RecurringDetailViewProps {
-  recurring: EnrichedRecurringTransaction
+  recurring: RecurringListItem
   latestActualAmount?: number | null
   accounts: Account[]
   categories: Category[]
@@ -48,9 +48,9 @@ interface RecurringDetailViewProps {
 }
 
 export function RecurringDetailView({
-  recurring,
+  recurring: recurringProp,
   latestActualAmount,
-  accounts,
+  accounts: accountsProp,
   categories,
   rates,
   ratesAsOf,
@@ -59,6 +59,23 @@ export function RecurringDetailView({
   const { t, language } = useLanguage()
   const displayCurrency = usePreferredCurrency()
   const [busy, setBusy] = useState<'pay' | 'toggle' | 'delete' | null>(null)
+
+  // Local copies so pay/toggle/edit can patch from action results
+  // instead of a full route refresh. Reset on fresh props.
+  const [recurringState, setRecurringState] = useState(recurringProp)
+  const [prevRecurringProp, setPrevRecurringProp] = useState(recurringProp)
+  if (recurringProp !== prevRecurringProp) {
+    setPrevRecurringProp(recurringProp)
+    setRecurringState(recurringProp)
+  }
+  const recurring = recurringState
+  const [accountsState, setAccountsState] = useState(accountsProp)
+  const [prevAccountsProp, setPrevAccountsProp] = useState(accountsProp)
+  if (accountsProp !== prevAccountsProp) {
+    setPrevAccountsProp(accountsProp)
+    setAccountsState(accountsProp)
+  }
+  const accounts = accountsState
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
 
@@ -103,6 +120,62 @@ export function RecurringDetailView({
       toast.success(successMessage)
       if (kind === 'delete') router.push('/recurring')
       else router.refresh()
+    } catch {
+      toast.error(t.recurring.unexpectedError)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handlePay = async () => {
+    setBusy('pay')
+    try {
+      const res = await processRecurringPayment(recurring.id)
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      toast.success(t.recurring.processSuccess)
+      if ("nextDueDate" in res && res.nextDueDate) {
+        const nextDueDate = res.nextDueDate
+        const shouldDeactivate = "shouldDeactivate" in res ? res.shouldDeactivate : false
+        setRecurringState((prev) => ({
+          ...prev,
+          next_due_date: nextDueDate,
+          is_active: shouldDeactivate ? false : prev.is_active,
+        }))
+        const amount = Number(recurring.amount) || 0
+        if (recurring.account_id && amount > 0) {
+          const delta = recurring.type === 'income' ? amount : -amount
+          setAccountsState((prev) =>
+            prev.map((acc) =>
+              acc.id === recurring.account_id
+                ? { ...acc, current_balance: Number(acc.current_balance) + delta }
+                : acc,
+            ),
+          )
+        }
+      } else {
+        router.refresh()
+      }
+    } catch {
+      toast.error(t.recurring.unexpectedError)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleToggle = async () => {
+    setBusy('toggle')
+    try {
+      const nextActive = !recurring.is_active
+      const res = await toggleRecurringActive(recurring.id, nextActive)
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      setRecurringState((prev) => ({ ...prev, is_active: nextActive }))
+      toast.success(nextActive ? t.recurring.scheduleResumed : t.recurring.schedulePaused)
     } catch {
       toast.error(t.recurring.unexpectedError)
     } finally {
@@ -280,9 +353,7 @@ export function RecurringDetailView({
         <Button
           size="sm"
           disabled={busy !== null}
-          onClick={() =>
-            runAction('pay', () => processRecurringPayment(recurring.id), t.recurring.processSuccess)
-          }
+          onClick={() => void handlePay()}
           className="w-full h-10 py-0 px-3 cursor-pointer text-xs font-bold !gloss-strong rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
         >
           {busy === 'pay' ? (
@@ -308,13 +379,7 @@ export function RecurringDetailView({
             variant="outline"
             size="sm"
             disabled={busy !== null}
-            onClick={() =>
-              runAction(
-                'toggle',
-                () => toggleRecurringActive(recurring.id, !recurring.is_active),
-                isPaused ? t.recurring.scheduleResumed : t.recurring.schedulePaused,
-              )
-            }
+            onClick={() => void handleToggle()}
             className="h-10 py-0 px-2 gap-1.5 cursor-pointer text-xs justify-center rounded-xl w-full"
           >
             {isPaused ? <PlayCircle className="w-3.5 h-3.5" /> : <PauseCircle className="w-3.5 h-3.5" />}
@@ -339,9 +404,24 @@ export function RecurringDetailView({
         accounts={accounts}
         categories={categories}
         editItem={recurring}
-        onSuccess={() => {
+        onSuccess={(saved) => {
           toast.success(t.recurring.saveSuccess)
-          router.refresh()
+          if (saved) {
+            const category = categories.find((c) => c.id === saved.category_id)
+            const account = accounts.find((a) => a.id === saved.account_id)
+            setRecurringState((prev) => ({
+              ...prev,
+              ...saved,
+              category: category
+                ? { name: category.name, icon: category.icon ?? null }
+                : prev.category,
+              account: account
+                ? { name: account.name, currency: account.currency }
+                : prev.account,
+            }))
+          } else {
+            router.refresh()
+          }
         }}
       />
 

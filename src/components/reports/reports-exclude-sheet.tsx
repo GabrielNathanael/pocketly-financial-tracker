@@ -128,10 +128,10 @@ export function ReportsExcludeSheet({
               </div>
               <div className="relative">
                 <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-                <input type="text" placeholder={t.reports.searchCategoryPlaceholder} value={categorySearchQuery} onChange={(e) => onCategorySearchQueryChange(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
+                <input type="text" placeholder={t.reports.searchCategoryPlaceholder} value={categorySearchQuery} onChange={(e) => onCategorySearchQueryChange(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-base sm:text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
                 {categorySearchQuery && <button type="button" onClick={() => onCategorySearchQueryChange("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
               </div>
-              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
+              <div className="space-y-2">
                 {filteredSheetCategories.length === 0 ? (
                   <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noDataDesc}</div>
                 ) : filteredSheetCategories.map((cat) => {
@@ -169,10 +169,10 @@ export function ReportsExcludeSheet({
             <>
               <div className="relative">
                 <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-                <input type="text" placeholder={t.reports.searchTagPlaceholder} value={tagSearchQuery} onChange={(e) => onTagSearchQueryChange(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
+                <input type="text" placeholder={t.reports.searchTagPlaceholder} value={tagSearchQuery} onChange={(e) => onTagSearchQueryChange(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-base sm:text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
                 {tagSearchQuery && <button type="button" onClick={() => onTagSearchQueryChange("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
               </div>
-              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
+              <div className="space-y-2">
                 {filteredSheetTags.length === 0 ? (
                   <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noDataDesc}</div>
                 ) : filteredSheetTags.map((tag) => {
@@ -196,10 +196,10 @@ export function ReportsExcludeSheet({
               <p className="text-xs text-foreground-secondary leading-relaxed">{t.reports.excludedTransactionsHint}</p>
               <div className="relative">
                 <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-                <input type="text" placeholder={t.reports.searchTransactionPlaceholder} value={txSearchQuery} onChange={(e) => onTxSearchQueryChange(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
+                <input type="text" placeholder={t.reports.searchTransactionPlaceholder} value={txSearchQuery} onChange={(e) => onTxSearchQueryChange(e.target.value)} className="glass-soft w-full pl-9 pr-8 py-2 text-base sm:text-xs rounded-xl focus:outline-none focus:ring-1 focus:ring-ring text-foreground placeholder:text-foreground-secondary" />
                 {txSearchQuery && <button type="button" onClick={() => onTxSearchQueryChange("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground-secondary hover:text-foreground"><X className="w-3 h-3" /></button>}
               </div>
-              <div className="max-h-75 overflow-y-auto space-y-2 pr-1">
+              <div className="space-y-2">
                 {filteredSheetTransactions.length === 0 ? (
                   <div className="py-8 text-center text-xs text-foreground-secondary">{t.reports.noTransactions}</div>
                 ) : filteredSheetTransactions.map((tx) => {
@@ -225,7 +225,7 @@ export function ReportsExcludeSheet({
             </>
           )}
 
-          <div className="pt-2 mt-1 border-t border-border flex gap-2">
+          <div className="sticky bottom-0 bg-surface border-t border-border pt-3 mt-1 flex gap-2">
             {totalExclusionCount > 0 && (
               <Button type="button" variant="outline" onClick={onClearAllExclusions} className="py-2.5 px-3 rounded-xl font-bold text-xs cursor-pointer">
                 <RotateCcw className="w-3.5 h-3.5" />

@@ -2,8 +2,10 @@
 
 import React from 'react'
 import Link from 'next/link'
-import { EnrichedRecurringTransaction, EnrichedSavingsGoal, Account } from '@/types/database'
-import { EnrichedDebtWithPayments } from '@/actions/debts'
+import type { DashboardRecurringTransaction } from '@/actions/recurring'
+import type { DashboardGoal } from '@/actions/goals'
+import type { EnrichedDebtWithPayments } from '@/actions/debts'
+import { summarizeDebt } from '@/lib/debts/debt-schedule'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { convertAmountSafe, type ForexRatesMap } from '@/lib/utils/currency'
@@ -17,10 +19,9 @@ import {
 import { differenceInCalendarDays, parseISO } from 'date-fns'
 
 interface CompactDueBannerProps {
-  recurringTransactions: EnrichedRecurringTransaction[]
+  recurringTransactions: DashboardRecurringTransaction[]
   debts: EnrichedDebtWithPayments[]
-  goals: EnrichedSavingsGoal[]
-  accounts: Account[]
+  goals: DashboardGoal[]
   exchangeRate?: number
   rates?: ForexRatesMap
 }
@@ -40,7 +41,6 @@ export function CompactDueBanner({
   let overdueCount = 0
   let todayCount = 0
   let upcomingWeekCount = 0
-  let nearestUpcomingDays: number | null = null
   let totalUrgentAmount = 0
   let hasMissingUrgentRate = false
 
@@ -64,25 +64,27 @@ export function CompactDueBanner({
       addUrgentAmount(Number(rec.amount), rec.currency)
     } else if (diff <= 7) {
       upcomingWeekCount++
-      nearestUpcomingDays = nearestUpcomingDays === null ? diff : Math.min(nearestUpcomingDays, diff)
     }
   })
 
-  // 2. Debts
+  // 2. Debts — next unpaid installment drives urgency & amount
   debts.forEach((debt) => {
-    if (debt.status !== 'active' || !debt.due_date) return
-    const dueDate = parseISO(debt.due_date)
+    if (debt.status !== 'active') return
+    const summary = summarizeDebt(debt)
+    const nextDue = summary.nextDueDate ?? debt.due_date
+    if (!nextDue) return
+    const dueDate = parseISO(nextDue)
     const diff = differenceInCalendarDays(dueDate, today)
+    const nextAmount = summary.nextDueAmount > 0 ? summary.nextDueAmount : Number(debt.remaining_amount)
 
     if (diff < 0) {
       overdueCount++
-      addUrgentAmount(Number(debt.remaining_amount), debt.currency)
+      addUrgentAmount(nextAmount, debt.currency)
     } else if (diff === 0) {
       todayCount++
-      addUrgentAmount(Number(debt.remaining_amount), debt.currency)
+      addUrgentAmount(nextAmount, debt.currency)
     } else if (diff <= 7) {
       upcomingWeekCount++
-      nearestUpcomingDays = nearestUpcomingDays === null ? diff : Math.min(nearestUpcomingDays, diff)
     }
   })
 
@@ -156,21 +158,17 @@ export function CompactDueBanner({
               </span>
             )}
           </div>
-          <p className="text-[11px] text-foreground-secondary truncate mt-0.5">
+          <p className="text-[11px] leading-relaxed text-foreground-secondary mt-0.5">
             {[
               overdueCount > 0 ? `${overdueCount} ${t.dashboard.overdueLabel}` : null,
               todayCount > 0 ? `${todayCount} ${t.dashboard.dueTodayLabel}` : null,
               upcomingWeekCount > 0
-                ? `${upcomingWeekCount} ${
-                    nearestUpcomingDays !== null
-                      ? t.dashboard.upcomingInDays.replace('{days}', String(nearestUpcomingDays))
-                      : t.dashboard.next7DaysLabel
-                  }`
+                ? t.dashboard.upcomingBillsLabel.replace('{count}', String(upcomingWeekCount))
                 : null,
               upcomingGoalsCount > 0 ? `${upcomingGoalsCount} ${t.dashboard.goalsDeadlineLabel}` : null,
             ]
               .filter(Boolean)
-              .join(' • ')}
+              .join(', ')}
           </p>
         </div>
       </div>

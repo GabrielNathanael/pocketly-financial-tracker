@@ -230,19 +230,30 @@ async function fetchYahooPrices(
  */
 export async function refreshAssetPrices(
   supabase: AnyClient,
+  userId?: string,
 ): Promise<{ updated: number; skipped: string[]; currencies: string[] }> {
   const skipped: string[] = [];
   const currencies = new Set<string>();
 
-  // Distinct owned symbols per kind
+  // Distinct owned symbols per kind. When userId is provided (manual
+  // user-triggered refresh) scope to that user's holdings only; the
+  // cron path omits it and refreshes the global symbol set.
+  let stocksQuery = supabase.from("stock_holdings").select("ticker").gt("total_cost", 0);
+  let cryptoQuery = supabase
+    .from("crypto_holdings")
+    .select("symbol")
+    .gt("quantity", 0)
+    .gt("cost_basis", 0);
+  let etfQuery = supabase.from("etf_holdings").select("ticker").gt("total_cost", 0);
+  if (userId) {
+    stocksQuery = stocksQuery.eq("user_id", userId);
+    cryptoQuery = cryptoQuery.eq("user_id", userId);
+    etfQuery = etfQuery.eq("user_id", userId);
+  }
   const [stocksRes, cryptoRes, etfRes] = await Promise.all([
-    supabase.from("stock_holdings").select("ticker").gt("total_cost", 0),
-    supabase
-      .from("crypto_holdings")
-      .select("symbol")
-      .gt("quantity", 0)
-      .gt("cost_basis", 0),
-    supabase.from("etf_holdings").select("ticker").gt("total_cost", 0),
+    stocksQuery,
+    cryptoQuery,
+    etfQuery,
   ]);
 
   const stockSymbols = Array.from(
@@ -266,6 +277,25 @@ export async function refreshAssetPrices(
         .filter(Boolean),
     ),
   );
+
+  // Manual-refresh throttle (user path only): if any of this user's
+  // symbols was fetched <60s ago, the cached prices are already fresh —
+  // skip the external fetches entirely. Cron (no userId) never throttles.
+  if (userId) {
+    const allSymbols = Array.from(new Set([...stockSymbols, ...cryptoSymbols, ...etfSymbols]));
+    if (allSymbols.length > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: latestRows } = await (supabase.from("asset_prices") as any)
+        .select("fetched_at")
+        .in("symbol", allSymbols)
+        .order("fetched_at", { ascending: false })
+        .limit(1);
+      const latestAt = latestRows?.[0]?.fetched_at ? Date.parse(String(latestRows[0].fetched_at)) : NaN;
+      if (Number.isFinite(latestAt) && Date.now() - latestAt < 60_000) {
+        return { updated: 0, skipped: [], currencies: [] };
+      }
+    }
+  }
 
   const batches: Array<{
     kind: "stock" | "crypto" | "etf";
@@ -294,22 +324,36 @@ export async function refreshAssetPrices(
   await tryFetch("etf", etfSymbols, () => fetchYahooPrices("etf", etfSymbols));
 
   let updated = 0;
-  for (const batch of batches) {
-    for (const row of batch.rows) {
+  const fetchedAtIso = new Date().toISOString();
+  const rowsToUpsert = batches.flatMap((batch) =>
+    batch.rows.map((row) => {
       const currency = String(row.currency || "").toUpperCase();
       if (/^[A-Z]{3}$/.test(currency)) currencies.add(currency);
-      const { error } = await supabase.from("asset_prices").upsert(
-        {
-          kind: batch.kind,
-          symbol: row.symbol,
-          price: row.price,
-          currency: row.currency,
-          source: batch.kind === "crypto" ? "coingecko" : "yahoo",
-          fetched_at: new Date().toISOString(),
-        },
-        { onConflict: "kind,symbol" },
-      );
-      if (!error) updated++;
+      return {
+        kind: batch.kind,
+        symbol: row.symbol,
+        price: row.price,
+        currency: row.currency,
+        source: batch.kind === "crypto" ? "coingecko" : "yahoo",
+        fetched_at: fetchedAtIso,
+      };
+    }),
+  );
+  if (rowsToUpsert.length > 0) {
+    const { error: batchError } = await supabase
+      .from("asset_prices")
+      .upsert(rowsToUpsert, { onConflict: "kind,symbol" });
+    if (!batchError) {
+      updated = rowsToUpsert.length;
+    } else {
+      // Fallback: previous per-row upserts (e.g. duplicate keys in one
+      // statement) so one bad row cannot lose the whole batch.
+      for (const row of rowsToUpsert) {
+        const { error } = await supabase
+          .from("asset_prices")
+          .upsert(row, { onConflict: "kind,symbol" });
+        if (!error) updated++;
+      }
     }
   }
 
@@ -340,13 +384,53 @@ export async function refreshAssetPrices(
   return { updated, skipped, currencies: Array.from(currencies) };
 }
 
+/**
+ * Distinct uppercase symbols held by one user, with the same gt filters
+ * the net-worth computation uses. Lets callers read `asset_prices`
+ * filtered to held symbols instead of transferring the whole global
+ * cache (up to 1000 rows) per user/request.
+ */
+export async function getHeldAssetSymbols(
+  supabase: AnyClient,
+  userId: string,
+): Promise<string[]> {
+  const [stocksRes, cryptoRes, etfRes] = await Promise.all([
+    supabase.from("stock_holdings").select("ticker").eq("user_id", userId).gt("total_cost", 0),
+    supabase
+      .from("crypto_holdings")
+      .select("symbol")
+      .eq("user_id", userId)
+      .gt("quantity", 0)
+      .gt("cost_basis", 0),
+    supabase.from("etf_holdings").select("ticker").eq("user_id", userId).gt("total_cost", 0),
+  ]);
+
+  const symbols = new Set<string>();
+  const collect = (rows: HoldingSymbolRow[] | null, key: "ticker" | "symbol") => {
+    for (const r of rows ?? []) {
+      const value = String(r[key] || "").toUpperCase();
+      if (value) symbols.add(value);
+    }
+  };
+  collect((stocksRes.data || []) as HoldingSymbolRow[], "ticker");
+  collect((cryptoRes.data || []) as HoldingSymbolRow[], "symbol");
+  collect((etfRes.data || []) as HoldingSymbolRow[], "ticker");
+  return Array.from(symbols);
+}
+
 export async function getAssetPrices(
   supabase: AnyClient,
+  symbols?: string[],
 ): Promise<Map<string, AssetPrice>> {
-  const { data } = await supabase
+  // Optional symbol filter: callers that only value their own holdings
+  // (AI export) previously transferred every cached price row (up to the
+  // 1000-row limit, all users' symbols) and read only the held ones.
+  if (symbols && symbols.length === 0) return new Map();
+  let query = supabase
     .from("asset_prices")
-    .select("kind, symbol, price, currency, fetched_at")
-    .limit(1000);
+    .select("kind, symbol, price, currency, fetched_at");
+  if (symbols) query = query.in("symbol", symbols);
+  const { data } = await query.limit(1000);
   const map = new Map<string, AssetPrice>();
   for (const r of (data || []) as AssetPriceRow[]) {
     const kind = r.kind === "stock" || r.kind === "crypto" || r.kind === "etf" ? r.kind : null;

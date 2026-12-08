@@ -2,7 +2,7 @@
 export const reports = {
   id: {
       subtitle:
-        "Wawasan mendalam atas arus kas, rasio tabungan, dan distribusi pengeluaran",
+        "Pemasukan, pengeluaran, dan tabunganmu per periode.",
       periodThisMonth: "Bulan Ini",
       periodLastMonth: "Bulan Lalu",
       periodThisYear: "Tahun Ini",
@@ -181,7 +181,7 @@ export const reports = {
   },
   en: {
       subtitle:
-        "In-depth insights into cashflow rhythms, savings rates, and expenditure distribution",
+        "Your income, spending, and savings per period.",
       periodThisMonth: "This Month",
       periodLastMonth: "Last Month",
       periodThisYear: "This Year",

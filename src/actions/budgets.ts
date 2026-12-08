@@ -11,6 +11,8 @@ import {
   getEndDateStringForPeriod,
 } from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
+import { getCategories } from "@/actions/categories";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 
 // Categories that exist purely for operational/system bookkeeping (balance
 // reconciliation, loan tracking, transfer fees, savings allocation) rather
@@ -29,20 +31,14 @@ const SYSTEM_ONLY_CATEGORIES = [
 export async function getBudgetsWithActuals(
   periodStartDate: string,
 ): Promise<EnrichedBudget[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
 
   if (!user) return [];
 
-  // 1. Get all expense categories
-  const { data: categories } = await supabase
-    .from("categories")
-    .select("*")
-    .eq("user_id", user.id)
-    .eq("type", "expense")
-    .order("name", { ascending: true });
+  // 1. Get all expense categories. Reuses the per-request cached
+  // getCategories() execution shared with the (main) layout instead of a
+  // third direct categories query (auth + select) in the same render.
+  const categories = await getCategories("expense");
 
   if (!categories || categories.length === 0) return [];
 
@@ -57,56 +53,98 @@ export async function getBudgetsWithActuals(
 
   const catMap = new Map((categories as Category[]).map((c) => [c.id, c]));
 
-  // 2. Get budgets for this period
-  const { data: budgets } = await supabase
-    .from("budgets")
-    .select("*")
-    .eq("user_id", user.id)
-    .eq("period_start_date", periodStartDate);
-
-  // 3. Get prior active budgets for auto-carryover if current period hasn't been set
-  const { data: priorBudgets } = await supabase
-    .from("budgets")
-    .select("*")
-    .eq("user_id", user.id)
-    .lt("period_start_date", periodStartDate)
-    .gt("amount", 0)
-    .order("period_start_date", { ascending: false });
-
-  // Map latest prior budget by `${categoryId}:${currency}`
-  const latestPriorMap = new Map<string, (typeof priorBudgets extends Array<infer T> | null ? T : never)>();
-  if (priorBudgets) {
-    for (const pb of priorBudgets) {
-      const cur = normalizeCurrencyCode(pb.currency);
-      const key = `${pb.category_id}:${cur}`;
-      if (!latestPriorMap.has(key)) {
-        latestPriorMap.set(key, pb);
-      }
-    }
-  }
-
-  // 4. Get transactions for this month range
+  // 2+3+4. Parallel reads (previously a serial waterfall):
+  // - budgets for this period (slim columns — only fields the result uses)
+  // - latest prior budgets per (category,currency): DB-side DISTINCT ON
+  //   (migration 039; fallback below to the previous all-prior-rows scan)
+  // - this period's actuals: DB-side GROUP BY aggregation (migration 039;
+  //   fallback below to the previous per-row scan summed in JS)
+  // NOTE: supabase.rpc must be invoked as a client method (inline cast
+  // call below) — extracting it into a variable loses `this` and throws.
   const periodEndDate = getEndDateStringForPeriod(periodStartDate);
   const timeZone = await getUserTimeZone();
   const { startUtc: startDate, endUtcExclusive: endDate } =
     getLocalDateRangeBoundsUTC(periodStartDate, periodEndDate, timeZone);
 
-  const { data: txs } = await supabase
-    .from("transactions")
-    .select("category_id, amount, currency, type")
-    .eq("user_id", user.id)
-    .eq("type", "expense")
-    .gte("transaction_date", startDate)
-    .lt("transaction_date", endDate);
+  type PriorBudgetRow = {
+    category_id: string;
+    currency: string;
+    amount: number | string;
+    created_at?: string | null;
+  };
+  type ActualsRow = { category_id: string; currency: string; total_amount: number | string };
+
+  const rpcCall = <T>(fn: string, args: Record<string, unknown>) =>
+    (
+      supabase.rpc as unknown as (
+        f: string,
+        a: Record<string, unknown>,
+      ) => Promise<{ data: T[] | null; error: unknown }>
+    )(fn, args);
+
+  const [budgetsResult, priorRpcResult, actualsRpcResult] = await Promise.all([
+    supabase
+      .from("budgets")
+      .select("id, category_id, amount, currency, created_at")
+      .eq("user_id", user.id)
+      .eq("period_start_date", periodStartDate),
+    rpcCall<PriorBudgetRow>("get_latest_prior_budgets", {
+      p_period_start: periodStartDate,
+    }),
+    rpcCall<ActualsRow>("get_budget_actuals", { p_start: startDate, p_end: endDate }),
+  ]);
+  const budgets = budgetsResult.data;
+
+  let priorBudgets: PriorBudgetRow[];
+  if (!priorRpcResult.error && priorRpcResult.data) {
+    priorBudgets = priorRpcResult.data;
+  } else {
+    // Fallback (migration 039 not applied yet): previous scan.
+    const { data } = await supabase
+      .from("budgets")
+      .select("category_id, amount, currency, created_at")
+      .eq("user_id", user.id)
+      .lt("period_start_date", periodStartDate)
+      .gt("amount", 0)
+      .order("period_start_date", { ascending: false });
+    priorBudgets = (data ?? []) as PriorBudgetRow[];
+  }
+
+  // Map latest prior budget by `${categoryId}:${currency}`
+  // (RPC already returns one row per key; the fallback scan is ordered
+  // newest-first so first-wins matches it.)
+  const latestPriorMap = new Map<string, PriorBudgetRow>();
+  for (const pb of priorBudgets) {
+    const cur = normalizeCurrencyCode(pb.currency);
+    const key = `${pb.category_id}:${cur}`;
+    if (!latestPriorMap.has(key)) {
+      latestPriorMap.set(key, pb);
+    }
+  }
 
   // Map actual spending per categoryId and currency: key = `${categoryId}:${currency}`
   const actualSpentMap = new Map<string, number>();
-  if (txs) {
-    for (const t of txs) {
-      const cur = normalizeCurrencyCode(t.currency);
-      const key = `${t.category_id}:${cur}`;
-      const current = actualSpentMap.get(key) || 0;
-      actualSpentMap.set(key, current + Number(t.amount));
+  if (!actualsRpcResult.error && actualsRpcResult.data) {
+    for (const row of actualsRpcResult.data) {
+      const cur = normalizeCurrencyCode(row.currency);
+      actualSpentMap.set(`${row.category_id}:${cur}`, Number(row.total_amount) || 0);
+    }
+  } else {
+    // Fallback (migration 039 not applied yet): previous per-row scan.
+    const { data: txs } = await supabase
+      .from("transactions")
+      .select("category_id, amount, currency, type")
+      .eq("user_id", user.id)
+      .eq("type", "expense")
+      .gte("transaction_date", startDate)
+      .lt("transaction_date", endDate);
+    if (txs) {
+      for (const t of txs) {
+        const cur = normalizeCurrencyCode(t.currency);
+        const key = `${t.category_id}:${cur}`;
+        const current = actualSpentMap.get(key) || 0;
+        actualSpentMap.set(key, current + Number(t.amount));
+      }
     }
   }
 
@@ -385,75 +423,112 @@ export async function getCategoryBudgetHistory(
   currency: string = DEFAULT_CURRENCY,
   monthsCount: number = 6,
 ): Promise<CategoryHistoryItem[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
 
   if (!user) return [];
 
   const normalizedCurrency = normalizeCurrencyCode(currency);
-  const history: CategoryHistoryItem[] = [];
   const { getPreviousMonths } = await import("@/lib/utils/date");
   const timeZone = await getUserTimeZone();
+  // getPreviousMonths returns newest -> oldest.
   const months = getPreviousMonths(monthsCount, "id", timeZone);
+  if (months.length === 0) return [];
 
-  for (const m of months) {
-    // 1. Budget for specified currency (with fallback to latest prior for accurate historical graph)
-    let { data: budget } = await supabase
+  const chronological = [...months].reverse();
+  const rangeStart = chronological[0].periodStart;
+  const newestPeriodStart = chronological[chronological.length - 1].periodStart;
+  const rangeEnd = getEndDateStringForPeriod(newestPeriodStart);
+  const { startUtc: rangeStartUtc, endUtcExclusive: rangeEndUtc } =
+    getLocalDateRangeBoundsUTC(rangeStart, rangeEnd, timeZone);
+
+  // Three queries total (previously 2-3 sequential queries PER month):
+  // in-range budgets, the single latest positive budget before the range
+  // (carryover seed), and spending for the whole range grouped in memory
+  // against the same per-month timezone bounds the old loop used.
+  const [rangeBudgetsResult, priorBudgetResult, txsResult] = await Promise.all([
+    supabase
+      .from("budgets")
+      .select("amount, period_start_date")
+      .eq("user_id", user.id)
+      .eq("category_id", categoryId)
+      .eq("currency", normalizedCurrency)
+      .gte("period_start_date", rangeStart),
+    supabase
       .from("budgets")
       .select("amount")
       .eq("user_id", user.id)
       .eq("category_id", categoryId)
       .eq("currency", normalizedCurrency)
-      .eq("period_start_date", m.periodStart)
-      .maybeSingle();
-
-    if (!budget) {
-      // Check prior
-      const { data: pb } = await supabase
-        .from("budgets")
-        .select("amount")
-        .eq("user_id", user.id)
-        .eq("category_id", categoryId)
-        .eq("currency", normalizedCurrency)
-        .lt("period_start_date", m.periodStart)
-        .gt("amount", 0)
-        .order("period_start_date", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (pb) budget = pb;
-    }
-
-    // 2. Spending for specified currency
-    const periodEnd = getEndDateStringForPeriod(m.periodStart);
-    const { startUtc: startDate, endUtcExclusive: endDate } =
-      getLocalDateRangeBoundsUTC(m.periodStart, periodEnd, timeZone);
-
-    const { data: txs } = await supabase
+      .lt("period_start_date", rangeStart)
+      .gt("amount", 0)
+      .order("period_start_date", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
       .from("transactions")
-      .select("amount")
+      .select("amount, transaction_date")
       .eq("user_id", user.id)
       .eq("category_id", categoryId)
       .eq("currency", normalizedCurrency)
       .eq("type", "expense")
-      .gte("transaction_date", startDate)
-      .lt("transaction_date", endDate);
+      .gte("transaction_date", rangeStartUtc)
+      .lt("transaction_date", rangeEndUtc),
+  ]);
 
-    const spent = (txs || []).reduce(
-      (acc: number, t) => acc + Number(t.amount),
-      0,
-    );
-
-    history.push({
-      periodStart: m.periodStart,
-      periodLabel: m.label,
-      budgetAmount: budget ? Number(budget.amount) : 0,
-      actualSpent: spent,
-      currency: normalizedCurrency,
-    });
+  const exactBudgetByPeriod = new Map<string, number>();
+  for (const b of rangeBudgetsResult.data ?? []) {
+    exactBudgetByPeriod.set(b.period_start_date, Number(b.amount) || 0);
   }
 
-  return history;
+  // Spending per month: assign each transaction to the month whose
+  // timezone bounds contain it (bounds are contiguous calendar months).
+  const monthBounds = chronological.map((m) => {
+    const bounds = getLocalDateRangeBoundsUTC(
+      m.periodStart,
+      getEndDateStringForPeriod(m.periodStart),
+      timeZone,
+    );
+    return {
+      periodStart: m.periodStart,
+      startMs: Date.parse(bounds.startUtc),
+      endMs: Date.parse(bounds.endUtcExclusive),
+    };
+  });
+  const spentByPeriod = new Map<string, number>();
+  for (const t of txsResult.data ?? []) {
+    const ts = Date.parse(t.transaction_date);
+    if (!Number.isFinite(ts)) continue;
+    const month = monthBounds.find((b) => ts >= b.startMs && ts < b.endMs);
+    if (!month) continue;
+    spentByPeriod.set(
+      month.periodStart,
+      (spentByPeriod.get(month.periodStart) ?? 0) + (Number(t.amount) || 0),
+    );
+  }
+
+  // Budget amount per month with carryover, walking chronologically:
+  // an exact row wins (even amount 0); otherwise the latest positive
+  // budget at-or-before that month applies — identical to the previous
+  // per-month exact-then-prior queries.
+  const budgetAmountByPeriod = new Map<string, number>();
+  let lastPositive: number | null = priorBudgetResult.data
+    ? Number(priorBudgetResult.data.amount) || null
+    : null;
+  for (const m of chronological) {
+    if (exactBudgetByPeriod.has(m.periodStart)) {
+      const amount = exactBudgetByPeriod.get(m.periodStart) ?? 0;
+      budgetAmountByPeriod.set(m.periodStart, amount);
+      if (amount > 0) lastPositive = amount;
+    } else {
+      budgetAmountByPeriod.set(m.periodStart, lastPositive ?? 0);
+    }
+  }
+
+  return months.map((m) => ({
+    periodStart: m.periodStart,
+    periodLabel: m.label,
+    budgetAmount: budgetAmountByPeriod.get(m.periodStart) ?? 0,
+    actualSpent: spentByPeriod.get(m.periodStart) ?? 0,
+    currency: normalizedCurrency,
+  }));
 }

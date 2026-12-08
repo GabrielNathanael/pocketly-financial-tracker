@@ -3,7 +3,7 @@ export const auditLog = {
   id: {
       title: "Riwayat Aktivitas",
       subtitle:
-        "Lacak seluruh histori pencatatan, pembaruan, dan penghapusan data secara transparan",
+        "Semua pembuatan, perubahan, dan penghapusan datamu.",
       searchPlaceholder: "Cari riwayat aktivitas, nominal, atau catatan...",
       all: "Semua",
       newRecord: "Pencatatan Baru",
@@ -47,7 +47,7 @@ export const auditLog = {
   en: {
       title: "Global Activity History",
       subtitle:
-        "Track change logs, data creation, updates, and removals transparently",
+        "Every record you create, change, or delete.",
       searchPlaceholder: "Search activity records, amounts, or notes...",
       all: "All",
       newRecord: "New Records",

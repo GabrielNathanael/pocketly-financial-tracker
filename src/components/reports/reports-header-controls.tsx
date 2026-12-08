@@ -136,7 +136,7 @@ export function ReportsHeaderControls({
                 )}
               </Button>
               {aiExportOpen && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+8px)] z-50 w-[min(430px,calc(100vw-2rem))] max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-xl shadow-xl">
+                <div className="fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+4.5rem)] z-50 max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom,0px))] overflow-y-auto overscroll-contain rounded-xl shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[min(430px,calc(100vw-2rem))] sm:max-h-[calc(100dvh-7rem)]">
                   <AiCashflowExportCard open={aiExportOpen} onOpenChange={setAiExportOpen} />
                 </div>
               )}
@@ -145,10 +145,16 @@ export function ReportsHeaderControls({
               onClick={onPrint}
               size="sm"
               disabled={isGeneratingPdf}
+              aria-label={t.reports.printBtn}
+              title={t.reports.printBtn}
               className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !gloss-strong"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>{isGeneratingPdf ? "…" : t.reports.printBtn}</span>
+              {isGeneratingPdf ? (
+                <span>…</span>
+              ) : (
+                <span className="hidden sm:inline">{t.reports.printBtn}</span>
+              )}
             </Button>
           </div>
         </div>

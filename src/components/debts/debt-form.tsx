@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Account, Debt, DebtType } from "@/types/database";
 import { createDebt, updateDebt, deleteDebt } from "@/actions/debts";
@@ -21,22 +21,26 @@ import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { toast } from "sonner";
 import { Trash2, AlertCircle } from "lucide-react";
-import { cn } from "@/lib/utils/cn";
 import {
   useDraftState,
   clearFormDraft,
 } from "@/lib/storage/form-draft";
+import { buildSchedule, type DebtScheduleFrequency } from "@/lib/debts/debt-schedule";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+import { formatDate, getLocalDateString } from "@/lib/utils/date";
 
 interface DebtFormProps {
   initialData?: Debt | null;
   accounts?: Account[];
   onSuccess?: () => void;
+  counterpartySuggestions?: string[];
 }
 
 export function DebtForm({
   initialData,
   accounts = [],
   onSuccess,
+  counterpartySuggestions = [],
 }: DebtFormProps) {
   const router = useRouter();
   const { t } = useLanguage();
@@ -95,12 +99,79 @@ export function DebtForm({
     "recordTransaction",
     true,
   );
+  const [scheduleMode, setScheduleMode] = useDraftState<"once" | "installments">(
+    formKey,
+    "scheduleMode",
+    "once",
+  );
+  const [installmentCount, setInstallmentCount] = useDraftState<string>(
+    formKey,
+    "installmentCount",
+    "",
+  );
+  const [frequency, setFrequency] = useDraftState<DebtScheduleFrequency>(
+    formKey,
+    "frequency",
+    "monthly",
+  );
+  const [annualRate, setAnnualRate] = useDraftState<string>(formKey, "annualRate", "");
+  const [upfrontFee, setUpfrontFee] = useDraftState<string>(formKey, "upfrontFee", "");
+  const [plannedPayment, setPlannedPayment] = useDraftState<string>(
+    formKey,
+    "plannedPayment",
+    "",
+  );
+  const [firstDueDate, setFirstDueDate] = useDraftState<string>(
+    formKey,
+    "firstDueDate",
+    "",
+  );
+  const [promiseDate, setPromiseDate] = useDraftState<string>(
+    formKey,
+    "promiseDate",
+    initialData?.promise_date ? String(initialData.promise_date).slice(0, 10) : "",
+  );
 
   const [isLoading, setIsLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteTransactions, setDeleteTransactions] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const schedulePreview = useMemo(() => {
+    if (isEditing || scheduleMode !== "installments") return null;
+    const principal = parseFloat(initialAmount);
+    if (isNaN(principal) || principal <= 0) return null;
+    const countRaw = parseInt(installmentCount, 10);
+    const plannedRaw = parseFloat(plannedPayment);
+    try {
+      const built = buildSchedule({
+        principal,
+        currency,
+        annualRatePercent: annualRate ? parseFloat(annualRate) || 0 : 0,
+        upfrontFee: upfrontFee ? parseFloat(upfrontFee) || 0 : 0,
+        count: Number.isFinite(countRaw) && countRaw > 0 ? countRaw : null,
+        plannedPayment: Number.isFinite(plannedRaw) && plannedRaw > 0 ? plannedRaw : null,
+        firstDueDate: firstDueDate || dueDate || getLocalDateString(),
+        frequency,
+      });
+      return { built, errorCode: null as string | null };
+    } catch (err) {
+      return { built: null, errorCode: err instanceof Error ? err.message : "INVALID_SCHEDULE" };
+    }
+  }, [
+    isEditing,
+    scheduleMode,
+    initialAmount,
+    currency,
+    annualRate,
+    upfrontFee,
+    installmentCount,
+    plannedPayment,
+    firstDueDate,
+    dueDate,
+    frequency,
+  ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,21 +207,44 @@ export function DebtForm({
           counterpartyName,
           dueDate: dueDate || null,
           notes: notes || null,
+          promiseDate: promiseDate || null,
         });
         if (res.error) {
           setError(res.error);
           return;
         }
       } else {
+        const effectiveFirstDue =
+          scheduleMode === "installments"
+            ? firstDueDate || dueDate || null
+            : dueDate || null;
+        const countRaw = parseInt(installmentCount, 10);
+        const plannedRaw = parseFloat(plannedPayment);
+        const rateRaw = parseFloat(annualRate);
+        const feeRaw = parseFloat(upfrontFee);
         const res = await createDebt({
           type,
           counterpartyName,
           initialAmount: numericAmount,
           currency,
-          dueDate: dueDate || null,
+          dueDate: effectiveFirstDue,
           notes: notes || null,
           accountId: shouldRecordTransaction ? accountId : null,
           recordTransaction: shouldRecordTransaction,
+          promiseDate: type === "receivable" ? promiseDate || null : null,
+          schedule: {
+            mode: scheduleMode,
+            installmentCount:
+              scheduleMode === "installments" && Number.isFinite(countRaw) && countRaw > 0
+                ? countRaw
+                : null,
+            frequency,
+            annualRatePercent: Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : null,
+            upfrontFeeAmount: Number.isFinite(feeRaw) && feeRaw > 0 ? feeRaw : null,
+            plannedPaymentAmount:
+              Number.isFinite(plannedRaw) && plannedRaw > 0 ? plannedRaw : null,
+            firstDueDate: effectiveFirstDue,
+          },
         });
         if (res.error) {
           setError(res.error);
@@ -219,34 +313,37 @@ export function DebtForm({
           <span className="leading-relaxed">{error}</span>
         </div>
       )}
-      {/* Type toggle */}
+      {/* Type toggle (shared SegmentedSwitch) */}
       {!isEditing && (
-        <div className="grid grid-cols-2 p-1 glass-soft rounded-lg">
-          <button
-            type="button"
-            onClick={() => setType("debt")}
-            className={cn(
-              "py-2 rounded-md font-bold text-xs transition-colors cursor-pointer text-center",
-              type === "debt"
-                ? "bg-destructive text-destructive-foreground"
-                : "text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            {t.debts.debtType}
-          </button>
-          <button
-            type="button"
-            onClick={() => setType("receivable")}
-            className={cn(
-              "py-2 rounded-md font-bold text-xs transition-colors cursor-pointer text-center",
-              type === "receivable"
-                ? "bg-success text-success-foreground"
-                : "text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            {t.debts.receivableType}
-          </button>
-        </div>
+        <SegmentedSwitch
+          ariaLabel={t.debts.typeLabel}
+          layout="grid"
+          gridColumnsClassName="grid-cols-2"
+          paddingPx={4}
+          gapPx={8}
+          containerClassName="glass-soft rounded-xl w-full"
+          buttonClassName="py-2 text-xs min-w-0"
+          value={type}
+          onChange={(value) => setType(value as DebtType)}
+          options={[
+            {
+              value: "debt",
+              label: <span className="truncate">{t.debts.debtType}</span>,
+              ariaLabel: t.debts.debtType,
+              indicatorStyle: { backgroundColor: "var(--token-destructive)" },
+              indicatorClassName: "rounded-lg shadow-xs",
+              activeClassName: "text-destructive-foreground",
+            },
+            {
+              value: "receivable",
+              label: <span className="truncate">{t.debts.receivableType}</span>,
+              ariaLabel: t.debts.receivableType,
+              indicatorStyle: { backgroundColor: "var(--token-success)" },
+              indicatorClassName: "rounded-lg shadow-xs",
+              activeClassName: "text-success-foreground",
+            },
+          ]}
+        />
       )}
 
       <Input
@@ -256,7 +353,15 @@ export function DebtForm({
         value={counterpartyName}
         onChange={(e) => setCounterpartyName(e.target.value)}
         required
+        list={counterpartySuggestions.length > 0 ? "debt-counterparty-suggestions" : undefined}
       />
+      {counterpartySuggestions.length > 0 && (
+        <datalist id="debt-counterparty-suggestions">
+          {counterpartySuggestions.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      )}
 
       {!isEditing && (
         <div className="flex flex-col gap-3">
@@ -286,6 +391,166 @@ export function DebtForm({
             required
             className="font-mono font-bold text-base tnum"
           />
+        </div>
+      )}
+
+      {/* Schedule */}
+      {!isEditing && (
+        <div className="flex flex-col gap-3 p-3.5 rounded-xl glass-soft">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.debts.scheduleTitle}
+          </span>
+          <SegmentedSwitch
+            ariaLabel={t.debts.scheduleTitle}
+            layout="grid"
+            gridColumnsClassName="grid-cols-2"
+            paddingPx={4}
+            gapPx={4}
+            containerClassName="glass-soft rounded-xl w-full"
+            buttonClassName="px-2 sm:px-3 py-1.5 text-xs min-w-0 leading-tight"
+            value={scheduleMode}
+            onChange={(value) => setScheduleMode(value as "once" | "installments")}
+            options={[
+              { value: "once", label: <span className="truncate">{t.debts.scheduleOnce}</span>, ariaLabel: t.debts.scheduleOnce },
+              { value: "installments", label: <span className="truncate">{t.debts.scheduleInstallments}</span>, ariaLabel: t.debts.scheduleInstallments },
+            ]}
+          />
+
+          <Input
+            label={t.debts.upfrontFeeLabel}
+            type="number"
+            numberMode="decimal"
+            step="any"
+            placeholder="0"
+            value={upfrontFee}
+            onChange={(e) => setUpfrontFee(e.target.value)}
+            currency={currency}
+            className="font-mono tnum"
+          />
+
+          {scheduleMode === "installments" && (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  label={t.debts.installmentCountLabel}
+                  type="number"
+                  numberMode="decimal"
+                  placeholder="6"
+                  value={installmentCount}
+                  onChange={(e) => setInstallmentCount(e.target.value)}
+                  className="font-mono tnum"
+                />
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                    {t.debts.frequencyLabel}
+                  </label>
+                  <Select value={frequency} onValueChange={(v) => setFrequency(v as DebtScheduleFrequency)}>
+                    <SelectTrigger className="w-full min-w-0 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="monthly">{t.debts.freqMonthly}</SelectItem>
+                      <SelectItem value="weekly">{t.debts.freqWeekly}</SelectItem>
+                      <SelectItem value="biweekly">{t.debts.freqBiweekly}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  label={t.debts.annualRateLabel}
+                  type="number"
+                  numberMode="decimal"
+                  step="any"
+                  placeholder="0"
+                  value={annualRate}
+                  onChange={(e) => setAnnualRate(e.target.value)}
+                  className="font-mono tnum"
+                />
+                <Input
+                  label={t.debts.plannedPaymentLabel}
+                  type="number"
+                  numberMode="decimal"
+                  step="any"
+                  placeholder="0"
+                  value={plannedPayment}
+                  onChange={(e) => setPlannedPayment(e.target.value)}
+                  currency={currency}
+                  className="font-mono tnum"
+                />
+              </div>
+              <p className="text-[10px] text-foreground-secondary -mt-1">
+                {t.debts.annualRateHint} {t.debts.plannedPaymentHint}
+              </p>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  {t.debts.firstDueLabel}
+                </label>
+                <DatePicker value={firstDueDate} onChange={setFirstDueDate} />
+              </div>
+
+              {schedulePreview?.errorCode && (
+                <p className="text-[11px] font-semibold text-destructive">
+                  {schedulePreview.errorCode === "COUNT_OR_PLANNED_REQUIRED"
+                    ? t.debts.countOrPlannedRequired
+                    : schedulePreview.errorCode === "PAYMENT_NOT_COVER_INTEREST"
+                      ? t.debts.paymentNotCoverInterest
+                      : t.debts.invalidSchedule}
+                </p>
+              )}
+              {schedulePreview?.built && (
+                <div className="rounded-lg glass p-3 flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-foreground">{t.debts.schedulePreview}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 font-mono text-foreground-secondary">
+                      <span className="inline-flex items-center gap-1 rounded-md glass-soft px-1.5 py-0.5">
+                        <MoneyValue amount={schedulePreview.built.paymentPerPeriod} currency={currency} className="font-bold text-foreground" />
+                        <span className="font-sans">{t.debts.perPeriod}</span>
+                      </span>
+                      <span className="inline-flex items-center rounded-md glass-soft px-1.5 py-0.5">
+                        {schedulePreview.built.periods} {t.debts.periodsLabel}
+                      </span>
+                    </span>
+                  </div>
+                  {schedulePreview.built.totalInterest > 0 && (
+                    <span className="text-[10px] font-mono text-foreground-secondary">
+                      {t.debts.totalInterestLabel}:{" "}
+                      <MoneyValue amount={schedulePreview.built.totalInterest} currency={currency} />
+                    </span>
+                  )}
+                  <ul className="flex flex-col gap-1 text-[11px] font-mono">
+                    {schedulePreview.built.rows.slice(0, 3).map((r) => (
+                      <li key={r.sequence} className="flex items-center justify-between gap-2 min-w-0">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-sans font-bold text-foreground-secondary shrink-0">#{r.sequence}</span>
+                          <span className="text-foreground-secondary font-mono truncate">{formatDate(r.due_date, "dd MMM yyyy")}</span>
+                        </span>
+                        <MoneyValue amount={r.total_amount} currency={currency} className="font-bold shrink-0" />
+                      </li>
+                    ))}
+                    {schedulePreview.built.rows.length > 4 && (
+                      <li className="flex justify-center py-0.5" aria-hidden="true"><span className="h-1 w-8 rounded-full bg-surface-muted" /></li>
+                    )}
+                    {schedulePreview.built.rows.length > 3 && (
+                        <li className="flex items-center justify-between gap-2 min-w-0">
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-sans font-bold text-foreground-secondary shrink-0">
+                              #{schedulePreview.built.rows[schedulePreview.built.rows.length - 1].sequence}
+                            </span>
+                            <span className="text-foreground-secondary font-mono truncate">
+                              {formatDate(schedulePreview.built.rows[schedulePreview.built.rows.length - 1].due_date, "dd MMM yyyy")}
+                            </span>
+                          </span>
+                          <MoneyValue amount={schedulePreview.built.rows[schedulePreview.built.rows.length - 1].total_amount} currency={currency} className="font-bold shrink-0" />
+                        </li>
+                      )}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -368,17 +633,29 @@ export function DebtForm({
         </div>
       )}
 
-      {/* Due Date Picker */}
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {t.debts.dueDateLabel}
-        </label>
-        <DatePicker
-          value={dueDate}
-          onChange={setDueDate}
-          placeholder={t.debts.dueDatePlaceholder}
-        />
-      </div>
+      {/* Due Date Picker (single-due & edit modes; installments use firstDue above) */}
+      {!(!isEditing && scheduleMode === "installments") && (
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.debts.dueDateLabel}
+          </label>
+          <DatePicker
+            value={dueDate}
+            onChange={setDueDate}
+            placeholder={t.debts.dueDatePlaceholder}
+          />
+        </div>
+      )}
+
+      {/* Promise-to-pay (receivables, and editable afterwards) */}
+      {(isEditing || type === "receivable") && (
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.debts.promiseDateLabel}
+          </label>
+          <DatePicker value={promiseDate} onChange={setPromiseDate} />
+        </div>
+      )}
 
       {/* Free-Text Notes */}
       <div className="flex flex-col gap-1.5">

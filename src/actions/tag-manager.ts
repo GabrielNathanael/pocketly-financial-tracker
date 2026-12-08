@@ -8,6 +8,9 @@ import {
   normalizeTag,
   normalizeTagList,
 } from "@/lib/tags/tag-utils";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
+
+type ServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
 
 interface TagRow {
   id: string;
@@ -43,20 +46,58 @@ function stripAllHashtags(description: string | null): string | null {
   return cleaned || null;
 }
 
-async function fetchTagRows(): Promise<TagRow[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return [];
+/** Escape user text for use inside a Postgres LIKE/ILIKE pattern. */
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
 
+async function fetchTagRows(supabase: ServerClient, userId: string): Promise<TagRow[]> {
   const { data, error } = await supabase
     .from("transactions")
     .select("id, tags, description")
-    .eq("user_id", user.id);
+    .eq("user_id", userId);
 
   if (error || !data) return [];
   return data as TagRow[];
+}
+
+/**
+ * Only rows that can possibly contain one of `tags` — the tags column
+ * (overlap query) or a `#tag` hashtag in the description (ILIKE is a
+ * necessary condition for the JS rewrite check; exactness is still
+ * verified per row by the callers). Previously rename/merge/remove
+ * transferred every transaction the user had ever made.
+ */
+async function fetchTagRowsForTags(
+  supabase: ServerClient,
+  userId: string,
+  tags: string[],
+): Promise<TagRow[]> {
+  if (tags.length === 0) return [];
+
+  const selectColumns = "id, tags, description";
+  const byTagsColumn = supabase
+    .from("transactions")
+    .select(selectColumns)
+    .eq("user_id", userId)
+    .or(`tags.ov.{${tags.join(",")}}`);
+  const byDescription = tags.map((tag) =>
+    supabase
+      .from("transactions")
+      .select(selectColumns)
+      .eq("user_id", userId)
+      .ilike("description", `%#${escapeLikePattern(tag)}%`),
+  );
+
+  const results = await Promise.all([byTagsColumn, ...byDescription]);
+  const byId = new Map<string, TagRow>();
+  for (const result of results) {
+    if (result.error || !result.data) continue;
+    for (const row of result.data as TagRow[]) {
+      byId.set(row.id, row);
+    }
+  }
+  return Array.from(byId.values());
 }
 
 function revalidateTagViews() {
@@ -74,13 +115,10 @@ export async function renameTag(oldTagRaw: string, newTagRaw: string) {
   if (!newTag) return { error: "Nama tag baru tidak valid." };
   if (oldTag === newTag) return { error: "Nama baru harus berbeda." };
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return { error: "Unauthorized" };
 
-  const rows = await fetchTagRows();
+  const rows = await fetchTagRowsForTags(supabase, user.id, [oldTag]);
   let updated = 0;
 
   for (const row of rows) {
@@ -117,13 +155,10 @@ export async function mergeTags(sourceTagsRaw: string[], targetTagRaw: string) {
   if (!target) return { error: "Tag tujuan tidak valid." };
   if (sources.length === 0) return { error: "Pilih minimal satu tag sumber." };
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return { error: "Unauthorized" };
 
-  const rows = await fetchTagRows();
+  const rows = await fetchTagRowsForTags(supabase, user.id, sources);
   let updated = 0;
 
   for (const row of rows) {
@@ -160,13 +195,10 @@ export async function removeTagEverywhere(rawTag: string) {
   const tag = normalizeTag(rawTag);
   if (!tag) return { error: "Tag tidak valid." };
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return { error: "Unauthorized" };
 
-  const rows = await fetchTagRows();
+  const rows = await fetchTagRowsForTags(supabase, user.id, [tag]);
   let updated = 0;
 
   for (const row of rows) {
@@ -198,13 +230,12 @@ export async function removeTagEverywhere(rawTag: string) {
  * Dipakai untuk merapikan data lama supaya filter & analisis konsisten.
  */
 export async function backfillTagDescriptions() {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return { error: "Unauthorized" };
 
-  const rows = await fetchTagRows();
+  // Backfill intentionally needs every row (moves hashtags to the tags
+  // column), unlike rename/merge/remove which only need candidates.
+  const rows = await fetchTagRows(supabase, user.id);
   let updated = 0;
 
   for (const row of rows) {

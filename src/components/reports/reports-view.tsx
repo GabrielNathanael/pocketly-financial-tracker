@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useMemo, useRef, useCallback, useId } from "react";
+import React, { useState, useMemo, useRef, useCallback, useId, useTransition } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EnrichedTransaction, Account, Category } from "@/types/database";
 import {
   formatCurrency,
@@ -49,9 +50,13 @@ import { ReportsCurrencySwitcher } from "@/components/reports/reports-currency-s
 import { ReportsHeaderControls } from "@/components/reports/reports-header-controls";
 import { ReportsCategoryBreakdown } from "@/components/reports/reports-category-breakdown";
 import { ReportsExcludeSheet } from "@/components/reports/reports-exclude-sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface ReportsViewProps {
   transactions: EnrichedTransaction[];
+  /** Active period from the URL (server-bounded fetch window). */
+  period: PeriodType;
+  customRange: { start: string; end: string };
 }
 
 type PeriodType = "this_month" | "last_month" | "this_year" | "custom";
@@ -68,7 +73,7 @@ const DONUT_COLORS = [
 
 
 
-export function ReportsView({ transactions }: ReportsViewProps) {
+export function ReportsView({ transactions, period, customRange }: ReportsViewProps) {
   const { t, language } = useLanguage();
   const displayCurrency = usePreferredCurrency();
   const isPrivate = usePrivacyMode();
@@ -78,7 +83,6 @@ export function ReportsView({ transactions }: ReportsViewProps) {
   const moreCurrenciesLabel = useCallback((n: number) => `+${n}`, []);
   const dateFnsLocale = language === "id" ? idLocale : enUS;
 
-  const [period, setPeriod] = useState<PeriodType>("this_month");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [categoryTab, setCategoryTab] = useState<"expense" | "income">(
     "expense",
@@ -89,13 +93,82 @@ export function ReportsView({ transactions }: ReportsViewProps) {
   const [trendCurrency, setTrendCurrency] = useState<string>("");
   const [donutCurrency, setDonutCurrency] = useState<string>("");
   const [insightCurrency, setInsightCurrency] = useState<string>("");
-  const [customRange, setCustomRange] = useState<{
-    start: string;
-    end: string;
-  }>({
-    start: format(startOfMonth(new Date()), "yyyy-MM-dd"),
-    end: format(endOfMonth(new Date()), "yyyy-MM-dd"),
-  });
+  // Period + custom range are URL-driven (server fetches only the
+  // bounded window for the active + prior period). Switching updates
+  // the URL inside a transition so the current report stays visible
+  // (dimmed) until the new window arrives.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isPeriodPending, startPeriodTransition] = useTransition();
+  // Optimistic target period: the segmented control moves immediately
+  // and the content area shows a skeleton (not the previous period
+  // dimmed) until the new window arrives from the server. Exception:
+  // "custom" first enters a picking state (picker visible, current
+  // report still shown) and only navigates once dates are chosen.
+  const [pendingPeriod, setPendingPeriod] = useState<PeriodType | null>(null);
+  if (pendingPeriod && pendingPeriod === period) {
+    setPendingPeriod(null);
+  }
+  const visiblePeriod = pendingPeriod ?? period;
+
+  const updatePeriodParams = useCallback(
+    (updates: Record<string, string | null>) => {
+      const params = new URLSearchParams(searchParams.toString());
+      for (const [key, value] of Object.entries(updates)) {
+        if (value === null || value === "") params.delete(key);
+        else params.set(key, value);
+      }
+      const qs = params.toString();
+      startPeriodTransition(() => {
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      });
+    },
+    [pathname, router, searchParams],
+  );
+
+  const handlePeriodChange = useCallback(
+    (nextPeriod: PeriodType) => {
+      if (isPeriodPending) return;
+      if (nextPeriod === "custom") {
+        // Pick dates first: reveal the range picker WITHOUT navigating.
+        // No fetch/skeleton yet — the current report stays visible until
+        // a complete range is chosen (handleCustomRangeChange). When
+        // custom is already the active server period the picker is
+        // already visible, so this is a no-op.
+        setPendingPeriod("custom");
+        return;
+      }
+      if (nextPeriod === period) {
+        // Clicking the active preset while picking a custom range just
+        // cancels picking — back to the visible period, no navigation.
+        setPendingPeriod(null);
+        return;
+      }
+      setPendingPeriod(nextPeriod);
+      setSelectedCategoryFilter(null);
+      updatePeriodParams({ period: nextPeriod === "this_month" ? null : nextPeriod });
+    },
+    [period, isPeriodPending, updatePeriodParams],
+  );
+
+  const handleCustomRangeChange = useCallback(
+    (range: { start: string; end: string }) => {
+      if (isPeriodPending) return;
+      // The picker only fires onChange for a complete range (or clear),
+      // so this navigation is the moment the fetch + skeleton start.
+      // First entry into custom also resets the category drill-down,
+      // matching the old click-Custom behaviour.
+      if (period !== "custom") setSelectedCategoryFilter(null);
+      setPendingPeriod("custom");
+      updatePeriodParams({
+        period: "custom",
+        start: range.start || null,
+        end: range.end || null,
+      });
+    },
+    [period, isPeriodPending, updatePeriodParams],
+  );
   const [excludedCategoryIds, setExcludedCategoryIds] = useState<string[]>([]);
   const [excludedTags, setExcludedTags] = useState<string[]>([]);
   const [excludedTransactionIds, setExcludedTransactionIds] = useState<string[]>([]);
@@ -2112,18 +2185,15 @@ export function ReportsView({ transactions }: ReportsViewProps) {
   };
 
   return (
-    <div>
+    <div aria-busy={isPeriodPending}>
       {/* Interactive report UI. The PDF button generates the statement via jsPDF;
           a manual browser print falls back to this layout (buttons are print-hidden). */}
       <div className="flex flex-col gap-6">
         <ReportsHeaderControls
           onPrint={handlePrint}
           isGeneratingPdf={isGeneratingPdf}
-          period={period}
-          onPeriodChange={(nextPeriod) => {
-            setPeriod(nextPeriod);
-            setSelectedCategoryFilter(null);
-          }}
+          period={visiblePeriod}
+          onPeriodChange={handlePeriodChange}
           availableTags={availableTags}
           selectedTags={selectedTags}
           onSelectedTagsChange={(nextTags) => {
@@ -2138,7 +2208,7 @@ export function ReportsView({ transactions }: ReportsViewProps) {
           }}
           totalExclusionCount={totalExclusionCount}
           customRange={customRange}
-          onCustomRangeChange={(range) => setCustomRange(range)}
+          onCustomRangeChange={handleCustomRangeChange}
           isMultiCurrencyPeriod={isMultiCurrencyPeriod}
           excludedExpenseByCurrency={excludedExpenseByCurrency}
           excludedIncomeByCurrency={excludedIncomeByCurrency}
@@ -2152,6 +2222,10 @@ export function ReportsView({ transactions }: ReportsViewProps) {
           moreCurrenciesLabel={moreCurrenciesLabel}
         />
 
+        {isPeriodPending ? (
+          <ReportsContentSkeleton />
+        ) : (
+          <>
         <ReportsKpiCards
           isMultiCurrencyPeriod={isMultiCurrencyPeriod}
           periodCurrencies={periodCurrencies}
@@ -2180,6 +2254,7 @@ export function ReportsView({ transactions }: ReportsViewProps) {
           currencySwitcher={
             <ReportsCurrencySwitcher
               variant="dropdownAbove3"
+              className="self-start"
               currencies={periodCurrencies}
               selected={effectiveInsightCurrency}
               onChange={(cur) => {
@@ -2214,6 +2289,7 @@ export function ReportsView({ transactions }: ReportsViewProps) {
           donutData={donutData}
           categoryBreakdown={breakdownDisplay}
           categoryDeltas={categoryDeltas}
+          priorPeriodLabel={priorPeriodLabel}
           donutCurrencies={periodCurrencies}
           selectedDonutCurrency={effectiveDonutCurrency}
           onDonutCurrencyChange={(cur) => {
@@ -2321,7 +2397,8 @@ export function ReportsView({ transactions }: ReportsViewProps) {
               </div>
             )}
           </div>
-
+          </>
+        )}
       </div>
 
       <ReportsExcludeSheet
@@ -2358,6 +2435,153 @@ export function ReportsView({ transactions }: ReportsViewProps) {
         onClearAllExclusions={clearAllExclusions}
         totalExclusionCount={totalExclusionCount}
       />
+    </div>
+  );
+}
+
+/** Content skeleton while a new period window is being fetched
+ *  (mirrors the section stack: KPI cards, insights, trend, breakdown,
+ *  heatmap, account utilization). Header controls stay mounted above it. */
+function ReportsContentSkeleton() {
+  return (
+    <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-hidden="true">
+      {/* KPI cards — same grid/padding/row heights as ReportsKpiCards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="glass flex min-w-0 flex-col gap-1.5 rounded-xl p-4">
+            <div className="flex min-h-7 items-center">
+              <Skeleton className="h-3.5 w-20 rounded" />
+            </div>
+            <div className="flex min-h-7 items-center">
+              <Skeleton className="h-6 w-24 rounded" />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-3 w-16 rounded" />
+              <Skeleton className="h-3 w-10 rounded" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Smart insights — p-5 card, header row, mini-card grid */}
+      <div className="glass flex min-w-0 flex-col gap-3.5 rounded-xl p-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-6 w-6 rounded-md" />
+            <Skeleton className="h-3.5 w-36 rounded" />
+          </div>
+          <Skeleton className="h-6 w-20 rounded-md" />
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="glass-soft flex flex-col gap-2.5 rounded-xl p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-6 w-6 rounded-lg" />
+                  <Skeleton className="h-3.5 w-24 rounded" />
+                </div>
+                <Skeleton className="h-4 w-10 rounded-md" />
+              </div>
+              <Skeleton className="h-3 w-full rounded" />
+              <Skeleton className="h-3 w-3/4 rounded" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Cashflow trend — p-5 card, legend header, 200px chart */}
+      <div className="glass flex min-w-0 flex-col gap-4 rounded-xl p-5">
+        <div className="flex items-center justify-between gap-2">
+          <Skeleton className="h-3.5 w-36 rounded" />
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <Skeleton className="h-2 w-2 rounded-full" />
+              <Skeleton className="h-3 w-14 rounded" />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Skeleton className="h-2 w-2 rounded-full" />
+              <Skeleton className="h-3 w-14 rounded" />
+            </div>
+          </div>
+        </div>
+        <Skeleton className="h-[200px] w-full rounded-lg" />
+      </div>
+
+      {/* Category breakdown — donut (5 cols) + scrollable list (7 cols) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="glass flex min-w-0 flex-col items-center gap-4 rounded-xl p-5 lg:col-span-5">
+          <div className="flex w-full items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-4 w-4 rounded" />
+              <Skeleton className="h-3.5 w-32 rounded" />
+            </div>
+            <Skeleton className="h-3 w-10 rounded" />
+          </div>
+          <div className="glass-soft grid w-full max-w-60 grid-cols-2 gap-1 rounded-xl p-1">
+            <Skeleton className="h-7 rounded-lg" />
+            <Skeleton className="h-7 rounded-lg" />
+          </div>
+          <Skeleton className="mx-auto my-2 h-[240px] w-full max-w-[240px] rounded-full" />
+        </div>
+
+        <div className="glass flex min-w-0 flex-col gap-4 rounded-xl p-5 lg:col-span-7">
+          <div className="flex items-center justify-between gap-2">
+            <Skeleton className="h-3.5 w-36 rounded" />
+            <Skeleton className="h-3 w-14 rounded" />
+          </div>
+          <div className="flex flex-col gap-2.5">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="glass-soft flex flex-col gap-1.5 rounded-lg p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-6 w-6 rounded-md" />
+                    <Skeleton className="h-3.5 w-28 rounded" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-3.5 w-20 rounded" />
+                    <Skeleton className="h-3 w-12 rounded" />
+                  </div>
+                </div>
+                <Skeleton className="h-3 w-36 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Spending heatmap — month grid card */}
+      <div className="glass flex min-w-0 flex-col gap-4 rounded-xl p-5">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-4 w-4 rounded" />
+          <Skeleton className="h-3.5 w-36 rounded" />
+        </div>
+        <Skeleton className="h-[280px] w-full rounded-lg" />
+      </div>
+
+      {/* Account utilization — icon/name/amount rows with bars */}
+      <div className="glass flex min-w-0 flex-col gap-4 rounded-xl p-5">
+        <div className="flex items-center justify-between gap-2">
+          <Skeleton className="h-3.5 w-40 rounded" />
+          <Skeleton className="h-3 w-10 rounded" />
+        </div>
+        <div className="flex flex-col gap-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-6 w-6 rounded-md" />
+                  <Skeleton className="h-3.5 w-28 rounded" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-3.5 w-24 rounded" />
+                  <Skeleton className="h-3 w-10 rounded" />
+                </div>
+              </div>
+              <Skeleton className="h-1.5 w-full rounded-full" />
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

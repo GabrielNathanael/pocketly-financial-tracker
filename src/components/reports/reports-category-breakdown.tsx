@@ -62,6 +62,7 @@ interface ReportsCategoryBreakdownProps {
   donutData: ReportsCategoryBreakdownItem[];
   categoryBreakdown: ReportsCategoryBreakdownItem[];
   categoryDeltas: Record<string, CategoryDelta>;
+  priorPeriodLabel: string;
   donutCurrencies: string[];
   selectedDonutCurrency: string;
   onDonutCurrencyChange: (currency: string) => void;
@@ -90,6 +91,7 @@ export function ReportsCategoryBreakdown({
   donutData,
   categoryBreakdown,
   categoryDeltas,
+  priorPeriodLabel,
   donutCurrencies,
   selectedDonutCurrency,
   onDonutCurrencyChange,
@@ -479,12 +481,8 @@ export function ReportsCategoryBreakdown({
                           : "glass-soft hover:text-foreground",
                       )}
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            style={{ backgroundColor: cat.color }}
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                          />
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-1 items-center gap-2 min-w-0">
                           <div className="glass-soft w-6 h-6 rounded-md flex items-center justify-center shrink-0">
                             <DynamicIcon
                               name={
@@ -500,52 +498,62 @@ export function ReportsCategoryBreakdown({
                             {cat.category?.name || t.common.custom}
                           </span>
                         </div>
-                        <div className="flex flex-col items-end gap-0.5 shrink-0 self-end sm:self-auto font-mono text-right">
-                          <div className="flex items-center gap-2">
-                            {isMultiCurrencyPeriod ? (
-                              <CompactCurrencyList
-                                byCurrency={cat.totalByCurrency}
-                                isPrivate={isPrivate}
-                                moreLabel={moreCurrenciesLabel}
-
-                              />
-                            ) : (
-                              <span className="text-xs font-bold text-foreground tnum">
-                                {maskCurrency(
-                                  formatCurrency(cat.total, reportCurrency),
-                                  isPrivate,
-                                )}
-                              </span>
-                            )}
-                            <span className="text-[10px] font-bold text-foreground-secondary w-12 text-right">
-                              {cat.percentage.toFixed(1)}%
-                            </span>
-                          </div>
-                          {delta && (
-                            <span
-                              className={cn(
-                                "text-[10px] font-bold tnum",
-                                delta.delta === 0
-                                  ? "text-foreground-secondary"
-                                  : isDeltaGood
-                                    ? "text-success"
-                                    : "text-destructive",
-                              )}
-                            >
-                              {delta.delta > 0 ? "+" : ""}
+                        <div
+                          className={cn(
+                            "flex shrink-0 gap-2 font-mono max-w-full",
+                            isMultiCurrencyPeriod ? "items-start" : "items-center",
+                          )}
+                        >
+                          {isMultiCurrencyPeriod ? (
+                            <CompactCurrencyList
+                              byCurrency={cat.totalByCurrency}
+                              isPrivate={isPrivate}
+                              moreLabel={moreCurrenciesLabel}
+                            />
+                          ) : (
+                            <span className="text-xs font-bold text-foreground tnum whitespace-nowrap">
                               {maskCurrency(
-                                formatCurrency(delta.delta, selectedDonutCurrency),
+                                formatCurrency(cat.total, reportCurrency),
                                 isPrivate,
-                              )}{" "}
-                              {delta.isNew
-                                ? t.reports.whatChangedNew
-                                : delta.pct != null
-                                  ? `${delta.pct >= 0 ? "+" : ""}${delta.pct.toFixed(1)}%`
-                                  : "—"}
+                              )}
                             </span>
                           )}
+                          <span className="mt-px w-12 shrink-0 whitespace-nowrap text-right text-[10px] font-bold leading-tight text-foreground-secondary">
+                            {cat.percentage.toFixed(1)}%
+                          </span>
                         </div>
                       </div>
+                      {delta && (
+                        <span
+                          title={`vs ${priorPeriodLabel}:`}
+                          className="flex w-full items-center justify-end gap-1 text-[10px]"
+                        >
+                          <span className="min-w-0 max-w-32 truncate font-medium text-foreground-secondary sm:max-w-36">
+                            vs {priorPeriodLabel}:
+                          </span>
+                          <span
+                            className={cn(
+                              "shrink-0 whitespace-nowrap font-bold tnum",
+                              delta.delta === 0
+                                ? "text-foreground-secondary"
+                                : isDeltaGood
+                                  ? "text-success"
+                                  : "text-destructive",
+                            )}
+                          >
+                            {delta.delta > 0 ? "+" : ""}
+                            {maskCurrency(
+                              formatCurrency(delta.delta, selectedDonutCurrency),
+                              isPrivate,
+                            )}{" "}
+                            {delta.isNew
+                              ? t.reports.whatChangedNew
+                              : delta.pct != null
+                                ? `${delta.pct >= 0 ? "+" : ""}${delta.pct.toFixed(1)}%`
+                                : "—"}
+                          </span>
+                        </span>
+                      )}
                       {/* Progress Bar */}
                       <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
                         <ViewportAnimation

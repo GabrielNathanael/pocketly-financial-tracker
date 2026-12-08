@@ -4,19 +4,18 @@ import React, { useState, useEffect, useRef } from 'react'
 import {
   useDraftState,
   clearFormDraft,
-  clearDraftOnClose,
   hasFormDraft,
 } from '@/lib/storage/form-draft'
-import { Modal } from '@/components/ui/modal'
+import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { DatePicker } from '@/components/ui/date-picker'
 import { SearchableSelect } from '@/components/ui/searchable-select'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { AVAILABLE_ICONS } from '@/lib/constants/default-categories'
-import { Category, GoalStatus, EnrichedSavingsGoal } from '@/types/database'
+import { Category, GoalStatus, SavingsGoal } from '@/types/database'
 import { DEFAULT_CURRENCY, getCurrencyOptions } from '@/lib/constants/currencies'
-import { createSavingsGoal, updateSavingsGoal } from '@/actions/goals'
+import { createSavingsGoal, updateSavingsGoal, type GoalListItem } from '@/actions/goals'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
 import { format, addMonths } from 'date-fns'
@@ -26,8 +25,9 @@ interface GoalFormModalProps {
   isOpen: boolean
   onClose: () => void
   categories?: Category[]
-  editItem?: EnrichedSavingsGoal | null
-  onSuccess?: () => void
+  editItem?: GoalListItem | null
+  /** Saved goal row (create/update) so callers can patch local state. */
+  onSuccess?: (saved?: SavingsGoal | null) => void
 }
 
 export function GoalFormModal({
@@ -40,7 +40,6 @@ export function GoalFormModal({
   // Drafts are scoped per item so an edit/create draft never leaks into a
   // different record (mirrors TransactionForm's transaction-edit:<id> key).
   const formKey = `goal:${editItem?.id ?? 'new'}`
-  const handleClose = clearDraftOnClose(formKey, onClose)
 
   const [name, setName] = useDraftState(formKey, 'name', '')
   const [targetAmount, setTargetAmount] = useDraftState(formKey, 'targetAmount', '')
@@ -123,6 +122,7 @@ export function GoalFormModal({
 
     setLoading(true)
     try {
+      let savedGoal: SavingsGoal | null = null
       if (editItem) {
         const res = await updateSavingsGoal(editItem.id, {
           name: name.trim(),
@@ -138,6 +138,7 @@ export function GoalFormModal({
           setErrorMsg(res.error)
           return
         }
+        if ("data" in res && res.data) savedGoal = res.data as SavingsGoal
       } else {
         const res = await createSavingsGoal({
           name: name.trim(),
@@ -153,10 +154,11 @@ export function GoalFormModal({
           setErrorMsg(res.error)
           return
         }
+        if ("data" in res && res.data) savedGoal = res.data as SavingsGoal
       }
 
       clearFormDraft(formKey)
-      onSuccess?.()
+      onSuccess?.(savedGoal)
       onClose()
     } catch {
       setErrorMsg(t.goals.errorUnexpected)
@@ -166,11 +168,11 @@ export function GoalFormModal({
   }
 
   return (
-    <Modal
+    <BottomSheet
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={onClose}
       title={editItem ? t.goals.modalEditTitle : t.goals.modalAddTitle}
-      maxWidth="md"
+      className="max-w-md"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         {/* Error Alert Banner */}
@@ -342,7 +344,7 @@ export function GoalFormModal({
             type="button"
             variant="outline"
             size="sm"
-            onClick={handleClose}
+            onClick={onClose}
             className="text-xs cursor-pointer"
           >
             {t.common.cancel}
@@ -357,6 +359,6 @@ export function GoalFormModal({
           </Button>
         </div>
       </form>
-    </Modal>
+    </BottomSheet>
   )
 }

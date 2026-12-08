@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   usePinnedTemplates,
@@ -21,6 +21,13 @@ export function PinnedTransactionsWidget() {
   const [successId, setSuccessId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    };
+  }, []);
 
   if (templates.length === 0) {
     return null;
@@ -41,7 +48,7 @@ export function PinnedTransactionsWidget() {
   const handleInstantLog = async (tpl: PinnedTemplate) => {
     setLoggingId(tpl.id);
     try {
-      await createTransaction({
+      const result = await createTransaction({
         accountId: tpl.accountId,
         categoryId: tpl.categoryId,
         type: tpl.type,
@@ -50,8 +57,20 @@ export function PinnedTransactionsWidget() {
         description: tpl.description || null,
         transactionDate: new Date().toISOString(), // Always logs for today's current timestamp!
       });
+      if ("error" in result && result.error) {
+        toast.error("Gagal mencatat transaksi", { description: result.error });
+        return;
+      }
       setSuccessId(tpl.id);
-      router.refresh();
+      // Coalesce refreshes: rapid successive taps previously re-ran the
+      // full dashboard render (layout + page queries) once per tap.
+      // One refresh 1.5s after the last successful tap is enough for the
+      // recent list / balances to catch up.
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = setTimeout(() => {
+        refreshTimerRef.current = null;
+        router.refresh();
+      }, 1500);
       setTimeout(() => setSuccessId(null), 2000);
     } finally {
       setLoggingId(null);

@@ -1,15 +1,15 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { getAccounts } from "@/actions/accounts";
-import { getCategories, seedUserDefaultCategories } from "@/actions/categories";
+import { getCategories } from "@/actions/categories";
 import {
-  getTransactions,
+  getRecentTransactionsForSearch,
   getMostUsedCategoriesByAccount,
   getAllUserTags,
 } from "@/actions/transactions";
-import { getDebts } from "@/actions/debts";
-import { getLatestForexRates } from "@/actions/exchange-rate";
+import { getDebtsForSearch } from "@/actions/debts";
+import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { DemoNoticeBanner } from "@/components/dashboard/demo-notice-banner";
 
@@ -20,27 +20,33 @@ export default async function MainLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared per-request identity: the batch below reuses this same cached
+  // auth validation instead of repeating auth.getUser() per action.
+  const { user } = await getCachedAuthClient();
 
   if (!user) {
     redirect("/login");
   }
 
-  // Ensure default categories seeded for new users
-  await seedUserDefaultCategories();
-
-  const [accounts, categories, transactions, debts, mostUsedCategoryByAccount, allTags, rates] =
+  // NOTE: no separate seed call here — getCategories() already seeds the
+  // user's default categories internally (and is itself cached per
+  // request), so the previous pre-batch seedUserDefaultCategories() await
+  // only duplicated that whole seed+dedupe cycle serially on every load.
+  //
+  // Search/quick-add payloads are slim projections (only the fields those
+  // UIs render), not the full enriched reads: pages fetch their own full
+  // data. Forex meta (rates + asOf) is fetched once here and passed to
+  // QuickAddSheet; the action itself is React-cached per request, so a
+  // page requesting the same target set reuses this execution.
+  const [accounts, categories, transactions, debts, mostUsedCategoryByAccount, allTags, forexMeta] =
     await Promise.all([
       getAccounts(),
       getCategories(),
-      getTransactions({ limit: 50 }),
-      getDebts("all", "all"),
+      getRecentTransactionsForSearch(50),
+      getDebtsForSearch(),
       getMostUsedCategoriesByAccount(),
       getAllUserTags(),
-      getLatestForexRates().catch(() => undefined),
+      getLatestForexRatesMeta().catch(() => undefined),
     ]);
 
   return (
@@ -57,7 +63,8 @@ export default async function MainLayout({
         debts={debts}
         mostUsedCategoryByAccount={mostUsedCategoryByAccount}
         allTags={allTags}
-        rates={rates}
+        rates={forexMeta?.rates ?? null}
+        ratesAsOf={forexMeta?.asOf ?? null}
       />
     </div>
   );

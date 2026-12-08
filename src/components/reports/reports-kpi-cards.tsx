@@ -271,7 +271,7 @@ export function ReportsKpiCards({
         {!isMultiCurrencyPeriod && canComparePeriodsByCurrency ? (
           <div className={deltaRowClassName}>
             {deltaLabel}
-            <span className="shrink-0 font-bold tnum text-foreground">{kpiPriorNetDisplay}</span>
+            <span className="min-w-0 truncate font-bold tnum text-foreground" title={kpiPriorNetDisplay}>{kpiPriorNetDisplay}</span>
           </div>
         ) : Object.keys(priorNetByCurrency).length > 0 ? (
           <div className="flex flex-col gap-0.5 min-w-0">

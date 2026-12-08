@@ -3,7 +3,7 @@ export const settings = {
   id: {
       title: "Pengaturan Sistem",
       subtitle:
-        "Preferensi antarmuka, tema tampilan dan konfigurasi kurs mata uang",
+        "Tema, bahasa, privasi, dan kurs bisa diatur di sini.",
       sectionPreferences: "Preferensi",
       sectionSecurity: "Keamanan & Privasi",
       sectionData: "Data & Alat",
@@ -99,7 +99,7 @@ export const settings = {
   en: {
       title: "System Settings",
       subtitle:
-        "Interface preferences, theme, and currency exchange configuration",
+        "Theme, language, privacy, and rates can be set here.",
       sectionPreferences: "Preferences",
       sectionSecurity: "Security & Privacy",
       sectionData: "Data & Tools",

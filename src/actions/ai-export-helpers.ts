@@ -2140,7 +2140,9 @@ export function buildAiExportContextAndFiles(args: {
   budgetCaveat: Awaited<ReturnType<typeof fetchBudgetSnapshot>>["budgetCaveat"];
 }) {
   const { manifest, kpi, definitions } = args;
-  const contextJson = JSON.stringify({
+  // Only serialize the context payload when it will actually be one of
+  // the exported files.
+  const contextJson = args.includeContextJson ? JSON.stringify({
     schema_version: "pocketly-wealth-1",
     manifest,
     kpi,
@@ -2154,7 +2156,7 @@ export function buildAiExportContextAndFiles(args: {
       budget_caveat: args.budgetCaveat,
     },
     fx: kpi.fx,
-  }, null, 2);
+  }, null, 2) : "";
 
   const files: { name: string; content: string }[] = [{ name: args.summaryName, content: args.summaryMd }];
   if (args.includeTransactionsCsv) files.push({ name: args.txName, content: args.txCsv });

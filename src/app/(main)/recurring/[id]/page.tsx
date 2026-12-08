@@ -1,8 +1,6 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
-import { getRecurringTransactions, getRecurringPaymentHistory } from '@/actions/recurring'
-import { normalizeCurrencyCode } from '@/lib/constants/currencies'
-import type { EnrichedTransaction } from '@/types/database'
+import { getRecurringById, getLatestRecurringActualAmount } from '@/actions/recurring'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { getLatestForexRatesWithMeta } from '@/actions/exchange-rate'
@@ -19,34 +17,18 @@ export default async function RecurringDetailPage({
 }: RecurringDetailPageProps) {
   const { id } = await params
 
-  const [recurrings, accounts, categories, ratesMeta] = await Promise.all([
-    getRecurringTransactions(),
+  // By-id fetch (previously all schedules downloaded and find()ed in
+  // memory); latest-actual amount is computed server-side in parallel
+  // instead of transferring 30 fully-enriched transactions.
+  const [recurring, accounts, categories, ratesMeta, latestActualAmount] = await Promise.all([
+    getRecurringById(id),
     getAccounts(),
     getCategories(),
     getLatestForexRatesWithMeta(),
+    getLatestRecurringActualAmount(id),
   ])
 
-  // getRecurringTransactions is already scoped to the signed-in user.
-  const recurring = recurrings.find((item) => item.id === id)
   if (!recurring) notFound()
-
-  // Latest actual amount in the template's currency, for the nominal-drift flag.
-  const history = (await getRecurringPaymentHistory(
-    recurring.name,
-    recurring.category_id || undefined,
-    recurring.account_id,
-  )) as EnrichedTransaction[]
-  const recurringCurrency = normalizeCurrencyCode(
-    recurring.currency || recurring.account?.currency,
-  )
-  const latestWithCurrency = history.find(
-    (tx) =>
-      normalizeCurrencyCode(tx.currency || tx.account?.currency) ===
-      recurringCurrency,
-  )
-  const latestActualAmount = latestWithCurrency
-    ? Number(latestWithCurrency.amount) || 0
-    : null
 
   return (
     <RecurringDetailView

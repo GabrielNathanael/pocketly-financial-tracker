@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { Modal } from '@/components/ui/modal'
+import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Account } from '@/types/database'
@@ -82,11 +82,11 @@ export function AdjustBalanceModal({
   }
 
   return (
-    <Modal
+    <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
       title={t.accounts.adjustBalanceModalTitle}
-      maxWidth="sm"
+      className="max-w-sm"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <p className="text-xs text-foreground-secondary">
@@ -199,6 +199,6 @@ export function AdjustBalanceModal({
           </Button>
         </div>
       </form>
-    </Modal>
+    </BottomSheet>
   )
 }

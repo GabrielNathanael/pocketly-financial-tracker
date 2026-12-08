@@ -121,6 +121,21 @@ export function hasItemDiscount(
 }
 
 /**
+ * One person's share of `full` split by `shares`, rounded to the currency's
+ * minor unit by the digit behind the rounding point: 0-4 down, 5-9 up
+ * (IDR: 13900 / 3 = 4633,33 -> 4633; 4633,67 -> 4634). Standard rounding
+ * (Math.round), NOT ceil — ceil sent every fraction up.
+ */
+export function getShareAmount(
+  full: number,
+  shares: number,
+  currency: string = "IDR",
+): number {
+  const factor = 10 ** getCurrencyMinorUnit(currency);
+  return Math.round((full / shares) * factor) / factor;
+}
+
+/**
  * User's own portion for a line item.
  * Prefer explicit mySubtotal, else split subtotal by shareCount (rounded),
  * else fall back to the full receipt subtotal.
@@ -135,8 +150,7 @@ export function getItemMyTotal(
   const full = getItemTotal(item, currency);
   const shares = parseFloat(item.shareCount ?? "");
   if (!isNaN(shares) && shares >= 2) {
-    const factor = 10 ** getCurrencyMinorUnit(currency);
-    return Math.ceil((full / shares) * factor) / factor;
+    return getShareAmount(full, shares, currency);
   }
   return full;
 }

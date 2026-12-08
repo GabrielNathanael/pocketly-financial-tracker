@@ -1,4 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { redirect, notFound } from "next/navigation";
 import { cookies } from "next/headers";
 import { getSplitBillById, getSplitBillContacts } from "@/actions/split-bills";
@@ -10,8 +10,7 @@ import { parseSplitBillUiCookie } from "@/lib/utils/split-bill";
 export const dynamic = "force-dynamic";
 
 export default async function SplitBillDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { user } = await getCachedAuthClient();
   if (!user) redirect("/login");
   const { id } = await params;
 

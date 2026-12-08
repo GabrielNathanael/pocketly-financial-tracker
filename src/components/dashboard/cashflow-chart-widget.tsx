@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react'
 import { EnrichedTransaction } from '@/types/database'
-import { formatCurrency, type ForexRatesMap } from '@/lib/utils/currency'
+import { formatCurrency } from '@/lib/utils/currency'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -23,9 +23,6 @@ import {
 
 interface CashflowChartWidgetProps {
   transactions: EnrichedTransaction[]
-  exchangeRate?: number
-  rates?: ForexRatesMap
-  ratesAsOf?: string | null
 }
 
 type PeriodFilter = 'this_week' | 'this_month' | 'last_month'
@@ -41,9 +38,6 @@ const CATEGORY_BAR_COLORS = [
 
 export function CashflowChartWidget({
   transactions,
-  exchangeRate: _exchangeRate,
-  rates: _rates,
-  ratesAsOf: _ratesAsOf,
 }: CashflowChartWidgetProps) {
   const { t } = useLanguage()
   const isPrivate = usePrivacyMode()

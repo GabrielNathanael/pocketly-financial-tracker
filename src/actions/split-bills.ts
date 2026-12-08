@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { revalidatePath } from "next/cache";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { createTransaction } from "@/actions/transactions";
 import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import {
@@ -27,13 +27,42 @@ import type {
 } from "@/types/split-bill";
 
 async function getAuthed() {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Shared per-request auth (page guard + read actions in the same render
+  // validate once instead of once per action).
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) throw new Error("Sesi kamu sudah habis. Silakan login ulang.");
   return { supabase, user };
 }
+
+/** Slim bill row for the history list (only fields the list renders). */
+export type SplitBillListItem = Pick<
+  SplitBill,
+  | "id"
+  | "title"
+  | "bill_date"
+  | "currency"
+  | "grand_total_amount"
+  | "status"
+  | "split_mode"
+  | "my_recorded_transaction_id"
+  | "my_recorded_at"
+  | "created_at"
+  | "updated_at"
+>;
+
+const SPLIT_BILL_LIST_SELECT =
+  "id, title, bill_date, currency, grand_total_amount, status, split_mode, my_recorded_transaction_id, my_recorded_at, created_at, updated_at";
+
+/** Slim bill row for the landing page's "recently opened" cards. */
+export type SplitBillHomeItem = Pick<
+  SplitBill,
+  "id" | "title" | "grand_total_amount" | "currency" | "split_mode" | "status" | "created_at" | "updated_at"
+>;
+
+const SPLIT_BILL_HOME_SELECT =
+  "id, title, grand_total_amount, currency, split_mode, status, created_at, updated_at";
+
+export type SplitBillStatusFilter = "all" | "draft" | "balanced";
 
 /**
  * Error dari Postgres/Supabase itu teknis banget ("violates foreign key constraint ...").
@@ -71,47 +100,156 @@ function friendlySaveError(err: unknown, fallback = "Gagal menyimpan patungan. C
   return fallback;
 }
 
-export async function getSplitBills(): Promise<SplitBill[]> {
-  const { supabase, user } = await getAuthed();
-  const sb = supabase as any;
-  const { data, error } = await sb
-    .from("split_bills")
-    .select("*")
-    .eq("user_id", user.id)
-    .order("bill_date", { ascending: false })
-    .order("created_at", { ascending: false });
-  if (error) {
-    console.error(error);
-    return [];
-  }
-  const bills = (data || []) as SplitBill[];
-  const recordedIds = bills.map((b) => b.my_recorded_transaction_id).filter((id): id is string => !!id);
-  if (recordedIds.length === 0) return bills;
+type RecordedMarkerRow = {
+  id: string;
+  my_recorded_transaction_id: string | null;
+  my_recorded_at: string | null;
+};
+
+/**
+ * Clear `my_recorded_*` markers whose linked transaction no longer exists.
+ * One existence check + ONE batched UPDATE for all stale rows (previously
+ * one UPDATE per stale bill, executed on every list load).
+ */
+async function clearStaleRecordedMarkers(
+  sb: any,
+  userId: string,
+  bills: RecordedMarkerRow[],
+) {
+  const recordedIds = Array.from(
+    new Set(bills.map((b) => b.my_recorded_transaction_id).filter((id): id is string => !!id)),
+  );
+  if (recordedIds.length === 0) return;
 
   const { data: txs } = await sb
     .from("transactions")
     .select("id")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .in("id", recordedIds);
-  const existing = new Set((txs || []).map((t: any) => t.id as string));
-  const stale = bills.filter((b) => b.my_recorded_transaction_id && !existing.has(b.my_recorded_transaction_id));
+  const existing = new Set((txs || []).map((t: { id: string }) => t.id));
+  const stale = bills.filter(
+    (b) => b.my_recorded_transaction_id && !existing.has(b.my_recorded_transaction_id),
+  );
+  if (stale.length === 0) return;
 
-  if (stale.length > 0) {
-    await Promise.all(
-      stale.map((b) =>
-        sb
-          .from("split_bills")
-          .update({ my_recorded_transaction_id: null, my_recorded_at: null, updated_at: new Date().toISOString() })
-          .eq("id", b.id)
-          .eq("user_id", user.id)
-      )
-    );
-    for (const b of stale) {
-      b.my_recorded_transaction_id = null;
-      b.my_recorded_at = null;
-    }
+  await sb
+    .from("split_bills")
+    .update({ my_recorded_transaction_id: null, my_recorded_at: null, updated_at: new Date().toISOString() })
+    .in("id", stale.map((b) => b.id))
+    .eq("user_id", userId);
+  for (const b of stale) {
+    b.my_recorded_transaction_id = null;
+    b.my_recorded_at = null;
   }
-  return bills;
+}
+
+/**
+ * Landing page data: exact total (history badge) + the 3 most recently
+ * updated bills, slim columns only. Previously the landing downloaded
+ * EVERY bill (`select *`, unbounded) plus ran stale-marker cleanup just
+ * to render a count and 3 cards — cleanup still runs on history/detail,
+ * the only places that display the recorded state.
+ */
+export async function getSplitBillsForHome(): Promise<{ total: number; recent: SplitBillHomeItem[] }> {
+  const { supabase, user } = await getAuthed();
+  const sb = supabase as any;
+
+  const [countResult, recentResult] = await Promise.all([
+    sb.from("split_bills").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+    sb
+      .from("split_bills")
+      .select(SPLIT_BILL_HOME_SELECT)
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(3),
+  ]);
+
+  if (recentResult.error) console.error(recentResult.error);
+  return {
+    total: countResult.count ?? 0,
+    recent: (recentResult.data || []) as SplitBillHomeItem[],
+  };
+}
+
+/** One server-paginated page of the history list (+ exact filtered total). */
+export async function getSplitBillsPage(
+  status: SplitBillStatusFilter,
+  offset: number,
+  limit: number,
+): Promise<{ bills: SplitBillListItem[]; total: number }> {
+  const { supabase, user } = await getAuthed();
+  const sb = supabase as any;
+
+  const safeOffset = Math.max(0, Math.trunc(offset) || 0);
+  const safeLimit = Math.min(Math.max(Math.trunc(limit) || 50, 1), 100);
+
+  const applyStatus = (query: any) => {
+    if (status === "draft" || status === "balanced") return query.eq("status", status);
+    return query;
+  };
+
+  const [pageResult, countResult] = await Promise.all([
+    applyStatus(
+      sb
+        .from("split_bills")
+        .select(SPLIT_BILL_LIST_SELECT)
+        .eq("user_id", user.id)
+        .order("bill_date", { ascending: false })
+        .order("created_at", { ascending: false }),
+    ).range(safeOffset, safeOffset + safeLimit - 1),
+    applyStatus(
+      sb.from("split_bills").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+    ),
+  ]);
+
+  if (pageResult.error) {
+    console.error(pageResult.error);
+    return { bills: [], total: countResult.count ?? 0 };
+  }
+
+  const bills = (pageResult.data || []) as SplitBillListItem[];
+  await clearStaleRecordedMarkers(sb, user.id, bills);
+  return { bills, total: countResult.count ?? 0 };
+}
+
+/** Status tallies for the history filter chips (3 parallel head counts). */
+export async function getSplitBillStatusCounts(): Promise<{ all: number; draft: number; balanced: number }> {
+  const { supabase, user } = await getAuthed();
+  const sb = supabase as any;
+
+  const countFor = (status?: "draft" | "balanced") => {
+    let query = sb.from("split_bills").select("id", { count: "exact", head: true }).eq("user_id", user.id);
+    if (status) query = query.eq("status", status);
+    return query;
+  };
+
+  const [all, draft, balanced] = await Promise.all([countFor(), countFor("draft"), countFor("balanced")]);
+  return {
+    all: all.count ?? 0,
+    draft: draft.count ?? 0,
+    balanced: balanced.count ?? 0,
+  };
+}
+
+/**
+ * Map ids from a batch insert back to their input rows. Returned rows are
+ * matched by `sort_order` (queued in returned order, so duplicate
+ * sort_orders still consume in order); positional mapping is the fallback.
+ * Returns null when the returned count does not match the input count.
+ */
+function mapBatchInsertIds(
+  returned: Array<{ id: string; sort_order: number }> | null,
+  sortOrders: number[],
+): string[] | null {
+  if (!returned || returned.length !== sortOrders.length) return null;
+  const queues = new Map<number, string[]>();
+  for (const row of returned) {
+    const queue = queues.get(row.sort_order) ?? [];
+    queue.push(row.id);
+    queues.set(row.sort_order, queue);
+  }
+  return sortOrders.map((sortOrder, i) => queues.get(sortOrder)?.shift() ?? returned[i].id);
 }
 
 export async function getSplitBillById(id: string): Promise<SplitBillFull | null> {
@@ -125,8 +263,11 @@ export async function getSplitBillById(id: string): Promise<SplitBillFull | null
     .single();
   if (error || !bill) return null;
 
-  // Clear stale recorded-transaction marker if the linked transaction no longer exists
-  if (bill.my_recorded_transaction_id) {
+  // Clear a stale recorded-transaction marker if the linked transaction
+  // no longer exists — run concurrently with the child fetches below
+  // (previously this check + possible update blocked them sequentially).
+  const staleCleanup = (async () => {
+    if (!bill.my_recorded_transaction_id) return;
     const { data: tx } = await sb
       .from("transactions")
       .select("id")
@@ -142,7 +283,7 @@ export async function getSplitBillById(id: string): Promise<SplitBillFull | null
       bill.my_recorded_transaction_id = null;
       bill.my_recorded_at = null;
     }
-  }
+  })();
 
   const [participantsRes, itemsRes, assignmentsRes, chargesRes, imagesRes] = await Promise.all([
     sb.from("split_bill_participants").select("*").eq("split_bill_id", id).eq("user_id", user.id).order("sort_order"),
@@ -150,6 +291,7 @@ export async function getSplitBillById(id: string): Promise<SplitBillFull | null
     sb.from("split_bill_item_assignments").select("*").eq("split_bill_id", id).eq("user_id", user.id),
     sb.from("split_bill_charges").select("*").eq("split_bill_id", id).eq("user_id", user.id).order("sort_order"),
     sb.from("split_bill_images").select("*").eq("split_bill_id", id).eq("user_id", user.id).order("sort_order"),
+    staleCleanup,
   ]);
 
   const images = (imagesRes.data || []) as SplitBillImage[];
@@ -384,25 +526,29 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
       });
     }
 
-    // peserta + biaya bisa bareng (nggak saling bergantung) -> hemat 1 round-trip
-    const [inserted, chargeRes] = await Promise.all([
+    // peserta + biaya bisa bareng (nggak saling bergantung). Peserta kini
+    // batch-insert dalam 1 round-trip (sebelumnya 1 HTTP insert per
+    // peserta di setiap autosave); id dipetakan balik per sort_order.
+    const [participantInsert, chargeRes] = await Promise.all([
       participantRows.length
-        ? Promise.all(
-            participantRows.map((row) =>
-              sb.from("split_bill_participants").insert(row).select("id").single(),
-            ),
-          )
-        : Promise.resolve([]),
+        ? sb.from("split_bill_participants").insert(participantRows).select("id, sort_order")
+        : Promise.resolve({ error: null, data: [] as Array<{ id: string; sort_order: number }> }),
       chargeRows.length
         ? sb.from("split_bill_charges").insert(chargeRows)
         : Promise.resolve({ error: null, data: null }),
     ]);
     if (chargeRes?.error) throw new Error(chargeRes.error.message || "Gagal simpan biaya");
-    for (let i = 0; i < inserted.length; i++) {
-      const res = inserted[i];
-      if (res.error || !res.data) throw new Error(res.error?.message || "Gagal simpan peserta");
-      participantIdMap.set(participantKeys[i], res.data.id as string);
-      if (participantRows[i].is_me) myParticipantRealId = res.data.id as string;
+    if (participantInsert.error) throw new Error(participantInsert.error.message || "Gagal simpan peserta");
+    const participantIds = mapBatchInsertIds(
+      participantInsert.data,
+      participantRows.map((r: any) => r.sort_order as number),
+    );
+    if (participantRows.length && !participantIds) throw new Error("Gagal simpan peserta");
+    if (participantIds) {
+      for (let i = 0; i < participantIds.length; i++) {
+        participantIdMap.set(participantKeys[i], participantIds[i]);
+        if (participantRows[i].is_me) myParticipantRealId = participantIds[i];
+      }
     }
 
     // items — insert paralel
@@ -434,11 +580,13 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
       });
       itemKeys.push(it.id || `i_${i}`);
     }
-    // items + update my_participant_id bisa bareng -> hemat 1 round-trip
-    const [itemInserts] = await Promise.all([
+    // items + update my_participant_id bisa bareng. Item kini batch-insert
+    // dalam 1 round-trip (sebelumnya 1 HTTP insert per item di setiap
+    // autosave); id dipetakan balik per sort_order.
+    const [itemInsert] = await Promise.all([
       itemRows.length
-        ? Promise.all(itemRows.map((row) => sb.from("split_bill_items").insert(row).select("id").single()))
-        : Promise.resolve([]),
+        ? sb.from("split_bill_items").insert(itemRows).select("id, sort_order")
+        : Promise.resolve({ error: null, data: [] as Array<{ id: string; sort_order: number }> }),
       (async () => {
         if (myParticipantRealId) {
           await sb.from("split_bills").update({ my_participant_id: myParticipantRealId }).eq("id", billId).eq("user_id", user.id);
@@ -447,11 +595,17 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
         // my_participant_id dibiarkan null (nggak ada auto-paksa peserta pertama jadi "Saya").
       })(),
     ]);
-    for (let i = 0; i < itemInserts.length; i++) {
-      const res = itemInserts[i];
-      if (res.error || !res.data) throw new Error(res.error?.message || "Gagal simpan item");
-      itemIdMap.set(itemKeys[i], res.data.id as string);
-      itemQtyMap.set(res.data.id as string, itemRows[i].quantity);
+    if (itemInsert.error) throw new Error(itemInsert.error.message || "Gagal simpan item");
+    const itemIds = mapBatchInsertIds(
+      itemInsert.data,
+      itemRows.map((r: any) => r.sort_order as number),
+    );
+    if (itemRows.length && !itemIds) throw new Error("Gagal simpan item");
+    if (itemIds) {
+      for (let i = 0; i < itemIds.length; i++) {
+        itemIdMap.set(itemKeys[i], itemIds[i]);
+        itemQtyMap.set(itemIds[i], itemRows[i].quantity);
+      }
     }
 
     // assignments (dedupe by item+participant; cap share per item and total per item)
@@ -556,7 +710,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
         if (myTotal > 0) {
           const { data: tx } = await sb
             .from("transactions")
-            .select("*, account:accounts(id,currency,current_balance)")
+            .select("amount, description, account:accounts(current_balance)")
             .eq("id", recordedTxId)
             .eq("user_id", user.id)
             .maybeSingle();
@@ -1008,7 +1162,7 @@ export async function syncMyPortionTransaction(input: {
 
     const { data: tx } = await sb
       .from("transactions")
-      .select("*, account:accounts(id, currency, current_balance)")
+      .select("amount, account:accounts(currency, current_balance)")
       .eq("id", bill.my_recorded_transaction_id)
       .eq("user_id", user.id)
       .maybeSingle();

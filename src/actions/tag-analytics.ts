@@ -1,7 +1,7 @@
 "use server";
 
-import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { buildTransactionTags, normalizeTag } from "@/lib/tags/tag-utils";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 
 export interface TagCurrencyTotals {
   income: number;
@@ -45,7 +45,6 @@ export interface TagAnalytics {
   totalsByCurrency: Record<string, TagCurrencyTotals>;
   byCategory: TagCategorySlice[];
   byMonth: TagMonthPoint[];
-  recent: TagAnalyticsTransaction[];
   transactions: TagAnalyticsTransaction[];
 }
 
@@ -57,26 +56,71 @@ interface AnalyticsRow {
   currency: string;
   type: string;
   tags: string[] | null;
-  category: { name: string } | { name: string }[] | null;
+  category?: { name: string } | { name: string }[] | null;
 }
 
+const ANALYTICS_COLUMNS =
+  "id, transaction_date, description, amount, currency, type, tags, category:categories(name)";
+
+/** Escape user text for use inside a Postgres LIKE/ILIKE pattern. */
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+/**
+ * All rows for tag STATS aggregation. No category join: stats never read
+ * category names, so the join previously transferred them for nothing.
+ */
 async function fetchRows(): Promise<AnalyticsRow[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return [];
 
   const { data, error } = await supabase
     .from("transactions")
-    .select(
-      "id, transaction_date, description, amount, currency, type, tags, category:categories(name)",
-    )
+    .select("id, transaction_date, description, amount, currency, type, tags")
     .eq("user_id", user.id)
     .order("transaction_date", { ascending: false });
 
   if (error || !data) return [];
   return data as unknown as AnalyticsRow[];
+}
+
+/**
+ * Rows matching ONE tag, filtered in the database:
+ * - explicit tags column via GIN-indexed `@>` containment, plus
+ * - legacy hashtags embedded in description via ILIKE (necessary
+ *   condition), merged/deduped and then verified exactly in JS with
+ *   buildTransactionTags (removes ILIKE substring false positives).
+ * Previously every tag selection transferred ALL of the user's
+ * transactions to the serverless function and filtered in memory.
+ */
+async function fetchRowsForTag(tag: string): Promise<AnalyticsRow[]> {
+  const { supabase, user } = await getCachedAuthClient();
+  if (!user) return [];
+
+  const baseQuery = () =>
+    supabase
+      .from("transactions")
+      .select(ANALYTICS_COLUMNS)
+      .eq("user_id", user.id)
+      .order("transaction_date", { ascending: false });
+
+  const [byTagColumn, byDescription] = await Promise.all([
+    baseQuery().contains("tags", [tag]),
+    baseQuery().ilike("description", `%#${escapeLikePattern(tag)}%`),
+  ]);
+
+  const byId = new Map<string, AnalyticsRow>();
+  for (const result of [byTagColumn, byDescription]) {
+    if (result.error || !result.data) continue;
+    for (const row of result.data as unknown as AnalyticsRow[]) {
+      byId.set(row.id, row);
+    }
+  }
+
+  return Array.from(byId.values())
+    .filter((row) => buildTransactionTags(row.description, row.tags ?? []).includes(tag))
+    .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date));
 }
 
 function categoryName(row: AnalyticsRow): string {
@@ -127,10 +171,7 @@ export async function getTagAnalytics(rawTag: string): Promise<TagAnalytics | nu
   const tag = normalizeTag(rawTag);
   if (!tag) return null;
 
-  const rows = await fetchRows();
-  const matched = rows.filter((row) =>
-    buildTransactionTags(row.description, row.tags ?? []).includes(tag),
-  );
+  const matched = await fetchRowsForTag(tag);
 
   const totalsByCurrency: Record<string, TagCurrencyTotals> = {};
   const categoryMap = new Map<string, TagCategorySlice>();
@@ -189,7 +230,6 @@ export async function getTagAnalytics(rawTag: string): Promise<TagAnalytics | nu
       (a, b) => b.count - a.count || a.categoryName.localeCompare(b.categoryName),
     ),
     byMonth: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
-    recent: transactions.slice(0, 20),
     transactions,
   };
 }

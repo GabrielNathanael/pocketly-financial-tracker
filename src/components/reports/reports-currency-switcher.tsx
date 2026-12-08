@@ -66,7 +66,7 @@ export function ReportsCurrencySwitcher({
       paddingPx={4}
       gapPx={4}
       containerClassName={cn("glass-soft rounded-xl", className)}
-      buttonClassName="px-2.5 py-1.5"
+      buttonClassName="px-2.5 py-1.5 min-w-11"
       options={currencies.map((cur) => ({
         value: cur,
         label: cur,

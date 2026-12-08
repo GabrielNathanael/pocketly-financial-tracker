@@ -9,7 +9,7 @@ import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { exportAiCashflowData, type AiExportPreset } from "@/actions/ai-export";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { Bot, CalendarDays, Check, Loader2 } from "lucide-react";
+import { Bot, CalendarDays, Check, Loader2, X } from "lucide-react";
 
 type DatePreset = "all" | "thisMonth" | "lastMonth" | "thisYear" | "custom";
 
@@ -153,6 +153,14 @@ export function AiCashflowExportCard({
                 "Generate a markdown summary and raw data files for AI analysis."}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            aria-label={t.common.close}
+            className="p-1.5 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       </div>
 

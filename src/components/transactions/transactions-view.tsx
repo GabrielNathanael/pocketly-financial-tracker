@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useTransition } from 'react'
+import React, { useState, useTransition, useEffect, useRef } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { EnrichedTransaction, Account, Category } from '@/types/database'
 import { TransactionsHeader } from './transactions-header'
@@ -15,7 +15,7 @@ import { toast } from 'sonner'
 import { TagInput } from '@/components/tags/tag-input'
 import { bulkAddTags, bulkRemoveTags } from '@/actions/bulk-tags'
 import { bulkDeleteTransactions, bulkUpdateCategory } from '@/actions/bulk-transactions'
-import { deleteTransaction } from '@/actions/transactions'
+import { deleteTransaction, getTransactionsPage, type TransactionFilterParams } from '@/actions/transactions'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -25,6 +25,8 @@ import { useUndo } from '@/lib/context/undo-context'
 
 interface TransactionsViewProps {
   transactions: EnrichedTransaction[]
+  /** Exact filtered total from the server (list itself is paginated). */
+  totalCount: number
   accounts: Account[]
   categories: Category[]
   availableTags: string[]
@@ -39,6 +41,7 @@ interface TransactionsViewProps {
 
 export function TransactionsView({
   transactions,
+  totalCount,
   accounts,
   categories,
   availableTags,
@@ -68,7 +71,75 @@ export function TransactionsView({
   const [pendingSwipeDelete, setPendingSwipeDelete] =
     useState<EnrichedTransaction | null>(null)
 
-  const selectedTransactions = transactions.filter((tx) => selectedIds.includes(tx.id))
+  // Server-paginated list: `transactions` prop is only the first page.
+  // Load-more appends subsequent pages locally; a new server prop
+  // (filter change, post-mutation refresh) resets to the fresh first page.
+  const [loadedTransactions, setLoadedTransactions] = useState(transactions)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const loadMoreRunRef = useRef(0)
+  // Reset the loaded pages when a fresh server prop arrives (filter
+  // change / post-mutation refresh) — React's adjust-state-during-render
+  // pattern for deriving state from props.
+  const [prevTransactionsProp, setPrevTransactionsProp] = useState(transactions)
+  if (transactions !== prevTransactionsProp) {
+    setPrevTransactionsProp(transactions)
+    setLoadedTransactions(transactions)
+    setIsLoadingMore(false)
+  }
+  // Invalidate any in-flight load-more from the previous filter set.
+  useEffect(() => {
+    loadMoreRunRef.current++
+  }, [transactions])
+  const hasMore = loadedTransactions.length < totalCount
+
+  const buildFilterParams = (): TransactionFilterParams => {
+    const sortRaw = searchParams.get('sort')
+    const sort =
+      sortRaw === 'date_desc' || sortRaw === 'date_asc' || sortRaw === 'amount_desc' || sortRaw === 'amount_asc'
+        ? sortRaw
+        : undefined
+    return {
+      type: (searchParams.get('type') as TransactionFilterParams['type']) || undefined,
+      accountId: searchParams.get('accountId') || undefined,
+      categoryId: searchParams.get('categoryId') || undefined,
+      categories: searchParams.get('categories')?.split(',').filter(Boolean),
+      tag: searchParams.get('tag') || undefined,
+      tags: searchParams.get('tags')?.split(',').filter(Boolean),
+      tagMode: searchParams.get('tagMode') === 'all' ? 'all' : undefined,
+      startDate: searchParams.get('startDate') || undefined,
+      endDate: searchParams.get('endDate') || undefined,
+      search: searchParams.get('search') || undefined,
+      sort,
+    }
+  }
+
+  const handleLoadMore = async (showAll = false) => {
+    if (isLoadingMore || loadedTransactions.length >= totalCount) return
+    const runId = ++loadMoreRunRef.current
+    const filterParams = buildFilterParams()
+    setIsLoadingMore(true)
+    try {
+      let offset = loadedTransactions.length
+      for (;;) {
+        const batch = await getTransactionsPage(filterParams, offset, 50)
+        if (loadMoreRunRef.current !== runId) return
+        if (batch.length === 0) break
+        setLoadedTransactions((prev) => {
+          const seen = new Set(prev.map((tx) => tx.id))
+          const fresh = batch.filter((tx) => !seen.has(tx.id))
+          return fresh.length > 0 ? [...prev, ...fresh] : prev
+        })
+        offset += batch.length
+        if (!showAll || offset >= totalCount || batch.length < 50) break
+      }
+    } catch {
+      // Leave hasMore intact so the user can retry with the same button.
+    } finally {
+      if (loadMoreRunRef.current === runId) setIsLoadingMore(false)
+    }
+  }
+
+  const selectedTransactions = loadedTransactions.filter((tx) => selectedIds.includes(tx.id))
   const totalsByCurrency = selectedTransactions.reduce<Record<string, { expense: number; income: number }>>(
     (acc, tx) => {
       const currency = tx.currency || tx.account?.currency || 'IDR'
@@ -162,8 +233,10 @@ export function TransactionsView({
         }
       },
       onUndo: () => {
+        // Nothing was deleted server-side yet (execute is delayed), and
+        // clearing the pending flag re-shows the row locally — a full
+        // route refresh here re-ran the page queries for no change.
         toast.success(t.undo.transactionRestored)
-        router.refresh()
       },
     })
   }
@@ -193,7 +266,7 @@ export function TransactionsView({
   return (
     <div className="flex flex-col gap-4">
       {/* Dynamic Bilingual Header */}
-      <TransactionsHeader count={transactions.length} />
+      <TransactionsHeader count={totalCount} />
 
       {/* Filter Bar with Skeleton Feedback Hook */}
       <TransactionFilters
@@ -262,7 +335,7 @@ export function TransactionsView({
             </div>
           </div>
           <div className="shrink-0 pt-0.5 text-right text-[11px] font-semibold leading-4 text-foreground-secondary">
-            {transactions.length} {t.tags.analyticsTransactions}
+            {totalCount} {t.tags.analyticsTransactions}
           </div>
         </div>
       ) : null}
@@ -278,16 +351,16 @@ export function TransactionsView({
               type="button"
               onClick={() =>
                 setSelectedIds(
-                  selectedIds.length === transactions.length
+                  selectedIds.length === loadedTransactions.length
                     ? []
-                    : transactions.map((tx) => tx.id),
+                    : loadedTransactions.map((tx) => tx.id),
                 )
               }
               className="text-xs font-bold text-primary"
             >
-              {selectedIds.length === transactions.length
+              {selectedIds.length === loadedTransactions.length && loadedTransactions.length > 0
                 ? t.tags.bulkClear.replace('{count}', String(selectedIds.length))
-                : t.tags.bulkSelectAll.replace('{count}', String(transactions.length))}
+                : t.tags.bulkSelectAll.replace('{count}', String(loadedTransactions.length))}
             </button>
             {selectedIds.length > 0 && (
               <button
@@ -558,7 +631,12 @@ export function TransactionsView({
         <TransactionSkeletonList count={6} />
       ) : (
         <TransactionList
-          transactions={transactions}
+          transactions={loadedTransactions}
+          totalCount={totalCount}
+          hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
+          onLoadMore={() => handleLoadMore(false)}
+          onShowAll={() => handleLoadMore(true)}
           bulkMode={bulkMode}
           selectedIds={selectedIds}
           openSwipeId={openSwipeId}

@@ -6,10 +6,11 @@ import { EnrichedRecurringTransaction } from '@/types/database'
 import { recurringTransactionSchema, RecurringTransactionInput } from '@/lib/validations/recurring'
 import { processOneRecurringPeriod } from '@/lib/recurring/process-due-recurring'
 import { getTodayDateStringInTimeZone } from '@/lib/utils/date'
-import { getUserTimeZone } from '@/lib/utils/timezone-server'
+import { resolveUserTimeZone } from '@/lib/utils/timezone-server'
 import { fetchActiveTagRules } from '@/lib/tags/tag-rules'
 import { roundMoney } from '@/lib/utils/currency'
 import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
+import { getCachedAuthClient } from '@/lib/supabase/auth-cache'
 
 function isCurrencyFkError(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false
@@ -27,8 +28,7 @@ function friendlyDbError(error: { code?: string; message?: string } | null | und
  * Fetch all recurring transactions for the current user with joined account and category data
  */
 export async function getRecurringTransactions(): Promise<EnrichedRecurringTransaction[]> {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { supabase, user } = await getCachedAuthClient()
   if (!user) return []
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,6 +47,266 @@ export async function getRecurringTransactions(): Promise<EnrichedRecurringTrans
   }
 
   return (data as EnrichedRecurringTransaction[]) || []
+}
+
+/** Slim recurring projection used only by the dashboard due banner. */
+export interface DashboardRecurringTransaction {
+  id: string
+  amount: number
+  currency: string
+  is_active: boolean
+  next_due_date: string
+  account: { currency: string } | null
+}
+
+/**
+ * Recurring rows for the dashboard banner + currency discovery ONLY.
+ * The banner reads is_active/next_due_date/amount/currency; the page
+ * falls back to account.currency when currency is empty. The full
+ * getRecurringTransactions() join (`*` + full account/category rows)
+ * previously ran on every dashboard cold load for those fields.
+ */
+export async function getRecurringTransactionsForDashboard(): Promise<DashboardRecurringTransaction[]> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return []
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.from('recurring_transactions') as any)
+    .select(`
+      id, amount, currency, is_active, next_due_date,
+      account:accounts(currency)
+    `)
+    .eq('user_id', user.id)
+    .order('next_due_date', { ascending: true })
+
+  if (error) {
+    console.error('Error fetching dashboard recurring transactions:', error)
+    return []
+  }
+
+  return (data as DashboardRecurringTransaction[]) || []
+}
+
+/** Slim recurring projection used only by Due Center. */
+export interface DueCenterRecurringItem {
+  id: string
+  name: string
+  amount: number
+  currency: string
+  type: string
+  is_active: boolean
+  next_due_date: string
+  end_date: string | null
+  frequency: string
+  interval_count: number
+  account_id: string | null
+  account: { name: string; currency: string } | null
+  category: { name: string; icon: string | null } | null
+}
+
+/**
+ * Active recurring rows for Due Center ONLY. The view reads
+ * name/amount/currency/type/next_due_date/end_date/frequency/interval
+ * (30-day occurrence stepping) + account/category labels. The full
+ * getRecurringTransactions() join (`*` + full rows, all statuses) ran
+ * on every due-center load for those fields.
+ */
+export async function getRecurringForDueCenter(): Promise<DueCenterRecurringItem[]> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return []
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.from('recurring_transactions') as any)
+    .select(`
+      id, name, amount, currency, type, is_active, next_due_date, end_date,
+      frequency, interval_count, account_id,
+      account:accounts(name, currency),
+      category:categories(name, icon)
+    `)
+    .eq('user_id', user.id)
+    .eq('is_active', true)
+    .order('next_due_date', { ascending: true })
+
+  if (error) {
+    console.error('Error fetching due-center recurring transactions:', error)
+    return []
+  }
+
+  return (data as DueCenterRecurringItem[]) || []
+}
+
+/**
+ * Recurring row with slim account/category joins for list/detail/form
+ * consumers. Replaces getRecurringTransactions() (`*` + full joined
+ * rows for every schedule) on those pages.
+ */
+export type RecurringListItem = Omit<EnrichedRecurringTransaction, 'account' | 'category'> & {
+  account: { name: string; currency: string } | null
+  category: { name: string; icon: string | null } | null
+}
+
+const RECURRING_LIST_SELECT = `
+  id, user_id, name, type, amount, currency, frequency, interval_count,
+  start_date, next_due_date, end_date, is_active, auto_process,
+  account_id, category_id, notes, last_processed_date, created_at, updated_at,
+  account:accounts(name, currency),
+  category:categories(name, icon)
+`
+
+export async function getRecurringForList(): Promise<RecurringListItem[]> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return []
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.from('recurring_transactions') as any)
+    .select(RECURRING_LIST_SELECT)
+    .eq('user_id', user.id)
+    .order('next_due_date', { ascending: true })
+
+  if (error) {
+    console.error('Error fetching recurring transactions for list:', error)
+    return []
+  }
+
+  return (data as RecurringListItem[]) || []
+}
+
+export async function getRecurringById(id: string): Promise<RecurringListItem | null> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return null
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.from('recurring_transactions') as any)
+    .select(RECURRING_LIST_SELECT)
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .single()
+
+  if (error || !data) return null
+  return data as RecurringListItem
+}
+
+/** Slim transaction row for recurring payment-history rendering. */
+export interface RecurringHistoryTx {
+  id: string
+  amount: number
+  currency: string
+  type: string
+  description: string | null
+  transaction_date: string
+  account: { name: string } | null
+}
+
+const RECURRING_HISTORY_SELECT =
+  'id, amount, currency, type, description, transaction_date, account:accounts(name)'
+
+/**
+ * Apply the legacy history-matching semantics to a transactions query:
+ * name present -> description ILIKE %name%; otherwise category+account
+ * equality. (Shared by the page action and latest-amount lookup.)
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function applyRecurringHistoryFilter(
+  query: any,
+  recurring: { name: string; category_id: string | null; account_id: string },
+): any {
+/* eslint-enable @typescript-eslint/no-explicit-any */
+  if (recurring.name?.trim()) {
+    return query.ilike('description', `%${recurring.name.trim()}%`)
+  }
+  let filtered = query
+  if (recurring.category_id) filtered = filtered.eq('category_id', recurring.category_id)
+  if (recurring.account_id) filtered = filtered.eq('account_id', recurring.account_id)
+  return filtered
+}
+
+/** One page of a recurring schedule's payment history + exact total. */
+export async function getRecurringPaymentHistoryPage(
+  recurringId: string,
+  offset: number,
+  limit: number,
+): Promise<{ transactions: RecurringHistoryTx[]; total: number }> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return { transactions: [], total: 0 }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: recurring } = await (supabase.from('recurring_transactions') as any)
+    .select('id, name, category_id, account_id')
+    .eq('id', recurringId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (!recurring) return { transactions: [], total: 0 }
+
+  const safeOffset = Math.max(0, Math.trunc(offset) || 0)
+  const safeLimit = Math.min(Math.max(Math.trunc(limit) || 25, 1), 100)
+
+  const buildQuery = () =>
+    applyRecurringHistoryFilter(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (supabase.from('transactions') as any)
+        .select(RECURRING_HISTORY_SELECT)
+        .eq('user_id', user.id)
+        .order('transaction_date', { ascending: false }),
+      recurring,
+    )
+
+  const [pageResult, countResult] = await Promise.all([
+    buildQuery().range(safeOffset, safeOffset + safeLimit - 1),
+    applyRecurringHistoryFilter(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (supabase.from('transactions') as any)
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id),
+      recurring,
+    ),
+  ])
+
+  if (pageResult.error) return { transactions: [], total: countResult.count ?? 0 }
+  return {
+    transactions: (pageResult.data ?? []) as RecurringHistoryTx[],
+    total: countResult.count ?? 0,
+  }
+}
+
+/**
+ * Latest actual transaction amount for the recurring template's currency
+ * (detail-page drift flag). Replaces fetching up to 30 fully-enriched
+ * transactions to read the first currency match.
+ */
+export async function getLatestRecurringActualAmount(
+  recurringId: string,
+): Promise<number | null> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return null
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: recurring } = await (supabase.from('recurring_transactions') as any)
+    .select('id, name, category_id, account_id, currency, account:accounts(currency)')
+    .eq('id', recurringId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (!recurring) return null
+
+  const recurringCurrency = normalizeCurrencyCodeStrict(
+    recurring.currency || recurring.account?.currency || '',
+  )
+
+  const query = applyRecurringHistoryFilter(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from('transactions') as any)
+      .select('amount, currency, account:accounts(currency)')
+      .eq('user_id', user.id)
+      .order('transaction_date', { ascending: false })
+      .limit(30),
+    recurring,
+  )
+  const { data, error } = await query
+  if (error || !data) return null
+
+  const match = (data as Array<{ amount: number | string; currency: string; account: { currency: string } | null }>).find(
+    (tx) => normalizeCurrencyCodeStrict(tx.currency || tx.account?.currency || '') === recurringCurrency,
+  )
+  return match ? Number(match.amount) || 0 : null
 }
 
 /**
@@ -298,8 +558,7 @@ export async function toggleRecurringActive(id: string, isActive: boolean) {
  * Expense respects the non-negative balance guard, like createTransaction.
  */
 export async function processRecurringPayment(id: string, executionDate?: string) {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { supabase, user } = await getCachedAuthClient()
   if (!user) return { error: 'Unauthorized' }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -313,7 +572,9 @@ export async function processRecurringPayment(id: string, executionDate?: string
     return { error: 'Recurring schedule not found' }
   }
 
-  const userTz = await getUserTimeZone()
+  // Reuse this request's client+identity for the timezone lookup instead
+  // of minting a second client and repeating auth validation mid-action.
+  const userTz = await resolveUserTimeZone({ supabase: supabase as never, userId: user.id })
   const overrideDate = executionDate || getTodayDateStringInTimeZone(userTz)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const tagRules = await fetchActiveTagRules(supabase as any, user.id)
@@ -351,7 +612,12 @@ export async function processRecurringPayment(id: string, executionDate?: string
   revalidatePath('/reports')
   revalidatePath('/net-worth')
 
-  return { success: true, transaction: { id: result.transactionId } }
+  return {
+    success: true,
+    transaction: { id: result.transactionId },
+    nextDueDate: result.nextDueDate,
+    shouldDeactivate: result.shouldDeactivate,
+  }
 }
 
 /**

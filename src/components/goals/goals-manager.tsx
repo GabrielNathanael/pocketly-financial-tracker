@@ -2,14 +2,14 @@
 
 import React, { useState, useMemo } from 'react'
 import Link from 'next/link'
-import { Account, Category, EnrichedSavingsGoal } from '@/types/database'
+import { Account, Category, SavingsGoal } from '@/types/database'
 import { formatCurrency, convertAmountSafe, ForexRatesMap } from '@/lib/utils/currency'
 import { DEFAULT_CURRENCY } from '@/lib/constants/currencies'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
-import { updateSavingsGoal, deleteSavingsGoal } from '@/actions/goals'
+import { updateSavingsGoal, deleteSavingsGoal, type GoalListItem } from '@/actions/goals'
 import { GoalFormModal } from '@/components/goals/goal-form-modal'
 import { GoalDepositModal } from '@/components/goals/goal-deposit-modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -40,7 +40,7 @@ import {
 } from 'lucide-react'
 
 interface GoalsManagerProps {
-  savingsGoals: EnrichedSavingsGoal[]
+  savingsGoals: GoalListItem[]
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
@@ -50,7 +50,7 @@ interface GoalsManagerProps {
 type TabType = 'all' | 'in_progress' | 'completed' | 'paused'
 
 export function GoalsManager({
-  savingsGoals,
+  savingsGoals: savingsGoalsProp,
   accounts,
   categories,
   rates,
@@ -65,9 +65,19 @@ export function GoalsManager({
   const [searchQuery, setSearchQuery] = useState('')
   const [formModalOpen, setFormModalOpen] = useState(false)
   const [depositModalOpen, setDepositModalOpen] = useState(false)
-  const [selectedGoal, setSelectedGoal] = useState<EnrichedSavingsGoal | null>(null)
+  const [selectedGoal, setSelectedGoal] = useState<GoalListItem | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+
+  // Local list so toggle/delete/save/deposit can patch from action
+  // results instead of waiting for a route refresh. Reset on fresh props.
+  const [savingsGoalsState, setSavingsGoalsState] = useState(savingsGoalsProp)
+  const [prevSavingsGoalsProp, setPrevSavingsGoalsProp] = useState(savingsGoalsProp)
+  if (savingsGoalsProp !== prevSavingsGoalsProp) {
+    setPrevSavingsGoalsProp(savingsGoalsProp)
+    setSavingsGoalsState(savingsGoalsProp)
+  }
+  const savingsGoals = savingsGoalsState
 
   const today = new Date()
 
@@ -182,7 +192,7 @@ export function GoalsManager({
             }
 
   // Handle Toggle Pause/Resume
-  const handleToggleStatus = async (goal: EnrichedSavingsGoal) => {
+  const handleToggleStatus = async (goal: GoalListItem) => {
     const isPaused = goal.status === 'paused'
     const newStatus = isPaused ? 'in_progress' : 'paused'
     try {
@@ -190,6 +200,12 @@ export function GoalsManager({
       if (res.error) {
         toast.error(res.error)
       } else {
+        if ("data" in res && res.data) {
+          const savedStatus = res.data.status
+          setSavingsGoalsState((current) =>
+            current.map((g) => (g.id === goal.id ? { ...g, status: savedStatus } : g)),
+          )
+        }
         toast.success(
           isPaused ? t.goals.resumeSuccess : t.goals.pauseSuccess
         )
@@ -208,6 +224,7 @@ export function GoalsManager({
       if (res.error) {
         toast.error(res.error)
       } else {
+        setSavingsGoalsState((current) => current.filter((g) => g.id !== deletingId))
         toast.success(t.goals.deleteSuccess)
       }
     } catch {
@@ -240,10 +257,12 @@ export function GoalsManager({
             setFormModalOpen(true)
           }}
           size="sm"
+          aria-label={t.goals.addBtn}
+          title={t.goals.addBtn}
           className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !gloss-strong shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
-          <span>{t.goals.addBtn}</span>
+          <span className="hidden sm:inline">{t.goals.addBtn}</span>
         </Button>
       </div>
 
@@ -356,29 +375,41 @@ export function GoalsManager({
 
       {/* Filter Tabs without Truncation & Search */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Segmented Tabs */}
+        {/* Segmented Tabs: 2x2 grid on mobile; single row of 4 from sm up. */}
         <SegmentedSwitch
           ariaLabel="Filter"
           layout="grid"
+          gridColumnsClassName="grid-cols-2 sm:grid-cols-4"
           paddingPx={4}
           gapPx={4}
           containerClassName="glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]"
-          buttonClassName="px-3 py-1.5 text-xs whitespace-nowrap min-w-0 overflow-hidden"
+          buttonClassName="px-2 sm:px-3 py-1.5 text-xs min-w-0 leading-tight sm:whitespace-nowrap sm:overflow-hidden"
           options={[
-            { value: 'all', label: t.goals.tabAll },
+            {
+              value: 'all',
+              label: t.goals.tabAll,
+              ariaLabel: t.goals.tabAll,
+              title: t.goals.tabAll,
+            },
             {
               value: 'in_progress',
               label: t.goals.tabInProgress,
+              ariaLabel: t.goals.tabInProgress,
+              title: t.goals.tabInProgress,
               activeClassName: 'text-success',
             },
             {
               value: 'completed',
               label: t.goals.tabCompleted,
+              ariaLabel: t.goals.tabCompleted,
+              title: t.goals.tabCompleted,
               activeClassName: 'text-success',
             },
             {
               value: 'paused',
               label: t.goals.tabPaused,
+              ariaLabel: t.goals.tabPaused,
+              title: t.goals.tabPaused,
               activeClassName: 'text-foreground-secondary',
             },
           ]}
@@ -670,8 +701,24 @@ export function GoalsManager({
         }}
         categories={categories}
         editItem={selectedGoal}
-        onSuccess={() => {
+        onSuccess={(saved?: SavingsGoal | null) => {
           toast.success(t.goals.saveSuccess)
+          if (saved) {
+            const category = categories.find((c) => c.id === saved.category_id)
+            setSavingsGoalsState((current) => {
+              const item: GoalListItem = {
+                ...saved,
+                category: category
+                  ? { name: category.name, icon: category.icon ?? null }
+                  : current.find((g) => g.id === saved.id)?.category ?? null,
+              }
+              const exists = current.some((g) => g.id === saved.id)
+              const next = exists
+                ? current.map((g) => (g.id === saved.id ? item : g))
+                : [...current, item]
+              return next.sort((a, b) => b.created_at.localeCompare(a.created_at))
+            })
+          }
         }}
       />
 
@@ -684,6 +731,18 @@ export function GoalsManager({
         }}
         goal={selectedGoal}
         accounts={accounts}
+        onSuccess={(result) => {
+          if (result && selectedGoal) {
+            const goalId = selectedGoal.id
+            setSavingsGoalsState((current) =>
+              current.map((g) =>
+                g.id === goalId
+                  ? { ...g, current_amount: result.newAmount, status: result.status }
+                  : g,
+              ),
+            )
+          }
+        }}
       />
 
       {/* Delete Confirmation Dialog */}

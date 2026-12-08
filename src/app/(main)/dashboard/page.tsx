@@ -5,9 +5,9 @@ import { getBudgetsWithActuals } from '@/actions/budgets'
 import { getLatestForexRatesMeta } from '@/actions/exchange-rate'
 import { getUserSettings } from '@/actions/user-settings'
 import { normalizeCurrencyCode } from '@/lib/constants/currencies'
-import { getRecurringTransactions } from '@/actions/recurring'
+import { getRecurringTransactionsForDashboard } from '@/actions/recurring'
 import { getDebts } from '@/actions/debts'
-import { getSavingsGoals } from '@/actions/goals'
+import { getGoalsForDashboard } from '@/actions/goals'
 import { BalanceSummary } from '@/components/dashboard/balance-summary'
 import { AccountsWidget } from '@/components/dashboard/accounts-widget'
 import { BudgetOverviewWidget } from '@/components/dashboard/budget-overview-widget'
@@ -15,7 +15,7 @@ import { RecentTransactions } from '@/components/dashboard/recent-transactions'
 import { PinnedTransactionsWidget } from '@/components/dashboard/pinned-transactions-widget'
 import { CashflowChartWidget } from '@/components/dashboard/cashflow-chart-widget'
 import { CompactDueBanner } from '@/components/dashboard/compact-due-banner'
-import { getCurrentPeriodStartDate, getCurrentMonthDateStrings } from '@/lib/utils/date'
+import { getCurrentPeriodStartDate, getCurrentMonthDateStrings, getLocalDateRangeBoundsUTC } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
 import { convertAmountSafe, getRequiredForexCurrencies, roundMoney } from '@/lib/utils/currency'
 
@@ -26,25 +26,57 @@ export default async function DashboardPage() {
   const currentPeriod = getCurrentPeriodStartDate(timeZone)
   const { startDate, endDate } = getCurrentMonthDateStrings(timeZone)
 
+  // First day of last month (YYYY-MM-DD), derived from the current
+  // month's start so the chart's last-month tab is covered by the same
+  // bounded range query below.
+  const [startYear, startMonth] = startDate.split('-').map(Number)
+  const lastMonthStartDate = new Date(Date.UTC(startYear, startMonth - 2, 1))
+    .toISOString()
+    .slice(0, 10)
+
+  // Settings start immediately (independent of the batch below) instead
+  // of being awaited after it — previously a serial waterfall step.
+  const userSettingsPromise = getUserSettings()
+
+  // ONE bounded range query [last month start .. current month end]
+  // feeds both the month totals (BalanceSummary) and the cashflow chart
+  // (this week / this month / last month tabs filter it client-side).
+  // Previously this page ran a separate month query AND a latest-100
+  // query (plus layout's recent-50), with the chart silently capped at
+  // the newest 100 transactions if a month had more than that.
+  // The limit:5 query stays separate: the 5 newest overall can predate
+  // the range window for returning users.
+  // Debts/goals/recurring use dashboard-slim reads: the due banner only
+  // needs active debts' schedules, goal status/target_date/currency,
+  // and recurring is_active/next_due_date/amount/currency.
   const [
     accounts,
     recentTransactions,
-    monthTransactions,
-    allRecentTransactions,
+    rangeTransactions,
     budgets,
     recurringTransactions,
     debts,
     goals,
+    userSettings,
   ] = await Promise.all([
     getAccounts(),
     getTransactions({ limit: 5 }),
-    getTransactions({ startDate, endDate }),
-    getTransactions({ limit: 100 }),
+    getTransactions({ startDate: lastMonthStartDate, endDate, timeZone, sort: 'date_desc' }),
     getBudgetsWithActuals(currentPeriod),
-    getRecurringTransactions(),
-    getDebts(),
-    getSavingsGoals(),
+    getRecurringTransactionsForDashboard(),
+    getDebts(undefined, 'active'),
+    getGoalsForDashboard(),
+    userSettingsPromise,
   ])
+
+  const { startUtc: monthStartUtc, endUtcExclusive: monthEndUtcExclusive } =
+    getLocalDateRangeBoundsUTC(startDate, endDate, timeZone)
+  const monthStartMs = Date.parse(monthStartUtc)
+  const monthEndMs = Date.parse(monthEndUtcExclusive)
+  const monthTransactions = rangeTransactions.filter((tx) => {
+    const t = Date.parse(tx.transaction_date)
+    return t >= monthStartMs && t < monthEndMs
+  })
 
   const dashboardCurrencies = new Set<string>()
   const addDashboardCurrency = (value: string | null | undefined) => {
@@ -62,10 +94,9 @@ export default async function DashboardPage() {
 
   let requiredFxCurrencies: string[] = []
   if (dashboardCurrencies.size > 0) {
-    const { preferredDisplayCurrency } = await getUserSettings()
     requiredFxCurrencies = getRequiredForexCurrencies(
       dashboardCurrencies,
-      preferredDisplayCurrency,
+      userSettings.preferredDisplayCurrency,
     )
   }
   const forexMeta = await getLatestForexRatesMeta(requiredFxCurrencies)
@@ -132,7 +163,6 @@ export default async function DashboardPage() {
         recurringTransactions={recurringTransactions}
         debts={debts}
         goals={goals}
-        accounts={accounts}
         exchangeRate={exchangeRate}
         rates={rates}
       />
@@ -158,18 +188,13 @@ export default async function DashboardPage() {
 
 
       {/* 2. Cashflow & Category Analytics Chart Widget (Weekly & Monthly Summary) */}
-      <CashflowChartWidget
-        transactions={allRecentTransactions}
-        exchangeRate={exchangeRate}
-        rates={rates}
-        ratesAsOf={ratesAsOf}
-      />
+      <CashflowChartWidget transactions={rangeTransactions} />
 
       {/* 3. Pinned Frequent Transactions (1-Tap Fast Logging) */}
       <PinnedTransactionsWidget />
 
       {/* 4. Accounts List Carousel */}
-      <AccountsWidget accounts={accounts} exchangeRate={exchangeRate} rates={rates} />
+      <AccountsWidget accounts={accounts} exchangeRate={exchangeRate} rates={rates} ratesAsOf={ratesAsOf} />
 
       {/* 5. Budget Overview Widget */}
       <BudgetOverviewWidget budgets={budgets} />

@@ -477,10 +477,6 @@ body {
   animation: modal-panel-out 180ms ease-in both;
 }
 
-.investment-tab-indicator {
-  width: calc((100% - 1rem) / 3);
-}
-
 @keyframes mobile-sheet-slide-down {
   from {
     transform: translateY(0);

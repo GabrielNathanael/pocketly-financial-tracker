@@ -24,7 +24,7 @@ This file provides practical guidance for AI coding agents and contributors work
 - `src/lib/`: Supabase clients/middleware/admin, i18n, utils, validations, net-worth, OCR, recurring processing, storage/context helpers, shared tag normalization/rules (`src/lib/tags/`)
 - `src/components/tags/`: tag input with autocomplete, multi-tag filter, per-tag analytics, rules manager, tag manager
 - `src/types/`: database and feature/domain types (e.g. `split-bill.ts`)
-- `supabase/migrations/`: ordered SQL migrations (`001`–`035`)
+- `supabase/migrations/`: ordered SQL migrations (`001`–`040`)
 - `supabase/functions/`: edge functions (e.g. forex fetch)
 
 ## 3. Core conventions
@@ -46,12 +46,13 @@ When changing money flows, preserve:
 - **Net worth/pricing:** canonical IDR computation, cached `asset_prices`/`exchange_rates`, snapshot upserts, and market-vs-cost fallback
 - **Split bill math:** participants/items/assignments/charges/discount modes and "record/sync my portion" behavior
 - **Tags:** group transactions across categories via `transactions.tags TEXT[]`; normalize with `src/lib/tags/tag-utils.ts` (lowercase, `#` stripped, `[a-z0-9_-]{1,40}`, max 10). Auto rules in `src/lib/tags/tag-rules.ts` apply on **create only** (manual edits win) and must run in every creation path (`createTransaction`, recurring helper used by user action + both cron routes). Tag analytics must report **per currency** (no implicit conversion).
+- **Debts/receivables (obligations, migration 037):** a debt is a contract with a schedule in `debt_installments` (reducing-balance interest, upfront fee on row 1) and payments in `debt_payment_allocations` allocated FIFO (interest→fee→principal, oldest due first) via `src/lib/debts/debt-schedule.ts` + `src/actions/debts.ts`. `debts.remaining_amount` is **principal-only** (net-worth semantics preserved); unpaid interest/fee derive from schedule rows. The legacy full-amount payment trigger was dropped — `recomputeDebt` in actions is the source of truth, so every payment create/edit/delete and write-off/reschedule must go through allocation + recompute helpers, never bare `debt_payments` inserts (seed-demo maintains its own allocations accordingly). Disbursement/payment ledger txs stay principal/full-amount in category `Loan & Debt` as before; per-party views group by normalized `counterparty_name` (no parties table yet).
 - **Bulk actions:** `src/actions/bulk-transactions.ts` must simulate per-account balance before deleting and only reassign categories matching the transaction type; never change amount/account/type in bulk without explicit ledger reversal logic.
 
 Reuse existing utilities (`lib/utils/*`, `lib/net-worth/*`, `lib/ocr/*`, `lib/recurring/*`) instead of ad-hoc logic.
 
 ## 5. Migrations, types, and schema changes
-- Add schema changes as **new ordered SQL migrations** in `supabase/migrations/` (current sequence reaches `035`; continue incrementally).
+- Add schema changes as **new ordered SQL migrations** in `supabase/migrations/` (current sequence reaches `041`; continue incrementally).
 - Update affected TypeScript contracts/types (`src/types/database.ts`, feature types like `src/types/split-bill.ts`) and dependent actions/components/lib code.
 - Be aware `database.ts` may not fully cover every newer table/feature; inspect actual migrations and usage before assuming type coverage.
 

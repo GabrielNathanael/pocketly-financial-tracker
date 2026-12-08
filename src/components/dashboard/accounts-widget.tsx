@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { type ForexRatesMap } from '@/lib/utils/currency'
@@ -15,9 +16,11 @@ interface AccountsWidgetProps {
   accounts: Account[]
   exchangeRate?: number
   rates?: ForexRatesMap
+  ratesAsOf?: string | null
 }
 
-export function AccountsWidget({ accounts, exchangeRate, rates }: AccountsWidgetProps) {
+export function AccountsWidget({ accounts, exchangeRate, rates, ratesAsOf }: AccountsWidgetProps) {
+  const router = useRouter()
   const { t } = useLanguage()
   const displayCurrency = usePreferredCurrency()
   const fx = rates ?? exchangeRate
@@ -139,8 +142,10 @@ export function AccountsWidget({ accounts, exchangeRate, rates }: AccountsWidget
       <TransferModal
         isOpen={isTransferOpen}
         onClose={() => setIsTransferOpen(false)}
+        onSuccess={() => router.refresh()}
         accounts={accounts}
-        defaultExchangeRate={exchangeRate}
+        initialRates={rates}
+        initialRatesAsOf={ratesAsOf}
       />
     </div>
   )

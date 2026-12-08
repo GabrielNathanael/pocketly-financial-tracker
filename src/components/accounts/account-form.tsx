@@ -35,7 +35,8 @@ import { clearFormDraft, useDraftState } from "@/lib/storage/form-draft";
 
 interface AccountFormProps {
   initialData?: Account | null;
-  onSuccess?: () => void;
+  /** Saved account row on create; null on delete/edit (caller patches or refreshes). */
+  onSuccess?: (saved?: Account | null) => void;
 }
 
 export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
@@ -101,6 +102,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
     setError(null);
 
     try {
+      let savedAccount: Account | null = null;
       if (isEditing && initialData) {
         const res = await updateAccount(initialData.id, {
           name,
@@ -113,7 +115,12 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
           setError(res.error);
           return;
         }
-        await setDefaultAccount(isDefault ? initialData.id : null);
+        // Only touch the server default flag when it actually changed —
+        // previously every edit reset+set it (2 updates), even for a
+        // simple rename. The local mirror is synced either way.
+        if (isDefault !== !!initialData.is_default) {
+          await setDefaultAccount(isDefault ? initialData.id : null);
+        }
         setDefaultAccountId(isDefault ? initialData.id : null);
       } else {
         const res = await createAccount({
@@ -127,16 +134,18 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
           setError(res.error);
           return;
         }
-        const createdId = (res.data as { id?: string } | null | undefined)?.id;
+        savedAccount = (res.data as Account | null | undefined) ?? null;
+        const createdId = savedAccount?.id;
         if (isDefault && createdId) {
           await setDefaultAccount(createdId);
           setDefaultAccountId(createdId); // sync cache lokal
+          if (savedAccount) savedAccount = { ...savedAccount, is_default: true };
         }
       }
 
       clearFormDraft(formKey);
       if (onSuccess) {
-        onSuccess();
+        onSuccess(savedAccount);
       } else {
         router.push("/accounts");
       }
@@ -164,7 +173,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
         clearFormDraft(formKey);
         toast.success(t.accounts.deletedSuccess);
         if (onSuccess) {
-          onSuccess();
+          onSuccess(null);
         } else {
           router.push("/accounts");
         }

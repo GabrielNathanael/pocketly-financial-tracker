@@ -115,6 +115,8 @@ async function wipeDemoData(
 
   const { data: userDebts } = await supabase.from("debts").select("id").eq("user_id", userId);
   const debtIds = (userDebts || []).map((d: { id: string }) => d.id);
+  if (debtIds.length > 0) await del(supabase, "debt_payment_allocations", "debt_id", debtIds);
+  if (debtIds.length > 0) await del(supabase, "debt_installments", "debt_id", debtIds);
   if (debtIds.length > 0) await del(supabase, "debt_payments", "debt_id", debtIds);
   await del(supabase, "debts", "user_id", userId);
 
@@ -629,7 +631,38 @@ export async function seedDemoData(): Promise<ActionResult> {
         { debt_id: createdDebts[1].id, amount: 1500000, payment_date: d(10) },
         { debt_id: createdDebts[2].id, amount: 400, payment_date: d(12) },
       ];
-      await supabase.from("debt_payments").insert(demoPayments);
+      const { data: createdPayments } = await supabase.from("debt_payments").insert(demoPayments).select();
+
+      // One schedule row per demo debt + principal allocations for its payments
+      // (remaining_amount above already reflects these payments).
+      const installmentRows = createdDebts.map((debtRow) => ({
+        debt_id: debtRow.id,
+        user_id: user.id,
+        sequence: 1,
+        due_date: debtRow.due_date ?? d(30),
+        principal_amount: Number(debtRow.initial_amount),
+        paid_principal_amount: Math.max(0, Number(debtRow.initial_amount) - Number(debtRow.remaining_amount)),
+        currency: debtRow.currency,
+      }));
+      const { data: createdInstallments } = await supabase
+        .from("debt_installments")
+        .insert(installmentRows)
+        .select();
+      if (createdInstallments && createdPayments) {
+        const instByDebt = new Map(createdInstallments.map((i) => [i.debt_id, i]));
+        const allocRows = createdPayments.flatMap((p) => {
+          const inst = instByDebt.get(p.debt_id);
+          if (!inst) return [];
+          const paidBefore = createdPayments
+            .filter((x) => x.debt_id === p.debt_id && x.id !== p.id)
+            .reduce((s, x) => s + Number(x.amount), 0);
+          const principal = Math.max(0, Math.min(Number(p.amount), Number(inst.principal_amount) - paidBefore));
+          return principal > 0
+            ? [{ payment_id: p.id, installment_id: inst.id, debt_id: p.debt_id, user_id: user.id, principal_amount: principal }]
+            : [];
+        });
+        if (allocRows.length > 0) await supabase.from("debt_payment_allocations").insert(allocRows);
+      }
     }
 
     const demoRecurring: Database["public"]["Tables"]["recurring_transactions"]["Insert"][] = [

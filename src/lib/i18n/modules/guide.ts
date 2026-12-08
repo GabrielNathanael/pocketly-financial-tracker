@@ -3,7 +3,7 @@ export const guide = {
   id: {
     title: "Buku Panduan Penggunaan Pocketly",
     subtitle:
-      "Panduan lengkap cara kerja, alur pencatatan, serta tips memaksimalkan seluruh fitur keuangan Pocketly.",
+      "Semua fitur Pocketly dijelaskan langkah demi langkah.",
     badge: "Panduan Resmi",
     auditTrailBadge: "Riwayat Perubahan",
     sections: {
@@ -216,7 +216,7 @@ export const guide = {
   en: {
     title: "Pocketly User Manual & Guide",
     subtitle:
-      "Comprehensive step-by-step walkthrough of features, workflows, calculations, and financial tracking tips.",
+      "Every Pocketly feature explained step by step.",
     badge: "Official Guide",
     auditTrailBadge: "Activity History",
     sections: {

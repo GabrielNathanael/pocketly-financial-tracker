@@ -2,17 +2,16 @@
 
 import React, { useState, useMemo, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { EnrichedBudget, Category } from '@/types/database'
+import { Budget, EnrichedBudget, Category } from '@/types/database'
 import { BudgetCard } from '@/components/budget/budget-card'
 import { BudgetFormModal } from '@/components/budget/budget-form'
 import { EmptyState } from '@/components/ui/empty-state'
-import { getCurrencyOptions } from '@/lib/constants/currencies'
+import { getCurrencyConfig, normalizeCurrencyCode } from '@/lib/constants/currencies'
 import { getNextMonth, getPrevMonth, formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ChevronLeft, ChevronRight, Plus, Search, X, Loader2 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { MoneyValue } from '@/components/ui/money-display'
-import { cn } from '@/lib/utils/cn'
 import {
   Select,
   SelectContent,
@@ -31,7 +30,7 @@ type BudgetStatusFilter = 'all' | 'over' | 'warning' | 'healthy' | 'unset'
 type BudgetCurrencyFilter = 'all' | (string & {})
 
 export function BudgetManager({
-  budgets,
+  budgets: budgetsProp,
   categories = [],
   currentPeriod,
 }: BudgetManagerProps) {
@@ -44,6 +43,26 @@ export function BudgetManager({
   const [statusFilter, setStatusFilter] = useState<BudgetStatusFilter>('all')
   const [currencyFilter, setCurrencyFilter] = useState<BudgetCurrencyFilter>('all')
   const [search, setSearch] = useState('')
+
+  // Local copy of the server list so a save can patch the affected card
+  // from the action's returned row instead of a full route refresh.
+  // Reset whenever fresh server props arrive (month navigation, refresh).
+  const [budgetsState, setBudgetsState] = useState(budgetsProp)
+  const [prevBudgetsProp, setPrevBudgetsProp] = useState(budgetsProp)
+  if (budgetsProp !== prevBudgetsProp) {
+    setPrevBudgetsProp(budgetsProp)
+    setBudgetsState(budgetsProp)
+  }
+  const budgets = budgetsState
+
+  // Derived effective currency filter: if the selected currency is absent
+  // this period (e.g. after navigating months), fall back to "all" for
+  // display and filtering without mutating state in an effect.
+  const effectiveCurrencyFilter: BudgetCurrencyFilter =
+    currencyFilter !== 'all' &&
+    budgets.some((b) => (b.currency || 'IDR') === currencyFilter)
+      ? currencyFilter
+      : 'all'
 
   const handlePrevMonth = () => {
     const prev = getPrevMonth(currentPeriod)
@@ -69,11 +88,68 @@ export function BudgetManager({
     setIsModalOpen(true)
   }
 
+  // Patch the saved budget into local state from the action's returned
+  // row (actual_spent is preserved from the entry it replaces/upgrades).
+  // Falls back to a route refresh for deletes and for currency changes
+  // whose new-currency actuals cannot be derived locally.
+  const handleBudgetSaved = (saved?: Budget | null) => {
+    if (!saved) {
+      router.refresh()
+      return
+    }
+    const savedCurrency = normalizeCurrencyCode(saved.currency)
+    const editedExisting =
+      selectedBudget &&
+      !selectedBudget.id.startsWith('virtual-') &&
+      !selectedBudget.id.startsWith('carried-')
+        ? budgetsState.find((b) => b.id === saved.id)
+        : undefined
+    const isCurrencyChange =
+      !!editedExisting && normalizeCurrencyCode(editedExisting.currency) !== savedCurrency
+    const targetEntry = budgetsState.find(
+      (b) =>
+        b.category_id === saved.category_id &&
+        normalizeCurrencyCode(b.currency) === savedCurrency,
+    )
+    if (isCurrencyChange && !targetEntry) {
+      router.refresh()
+      return
+    }
+    const actualSource =
+      (editedExisting && !isCurrencyChange ? editedExisting : undefined) ?? targetEntry
+    const category = categories.find((c) => c.id === saved.category_id)
+    const patched: EnrichedBudget = {
+      id: saved.id,
+      user_id: saved.user_id,
+      category_id: saved.category_id,
+      amount: Number(saved.amount) || 0,
+      currency: saved.currency,
+      period_start_date: saved.period_start_date,
+      created_at: saved.created_at || new Date().toISOString(),
+      category: actualSource?.category ?? category,
+      actual_spent: actualSource?.actual_spent ?? 0,
+    }
+    const removeIds = new Set(
+      [patched.id, actualSource?.id, editedExisting?.id].filter(
+        (id): id is string => !!id,
+      ),
+    )
+    setBudgetsState((current) => {
+      const next = [...current.filter((b) => !removeIds.has(b.id)), patched]
+      // Mirror the server sort: active budgets first, then category name.
+      return next.sort((a, b) => {
+        if ((a.amount || 0) > 0 && (b.amount || 0) <= 0) return -1
+        if ((b.amount || 0) > 0 && (a.amount || 0) <= 0) return 1
+        return (a.category?.name || '').localeCompare(b.category?.name || '')
+      })
+    })
+  }
+
   // Filtered Budgets
   const filteredBudgets = useMemo(() => {
     return budgets.filter((b) => {
       // 1. Currency filter
-      if (currencyFilter !== 'all' && (b.currency || 'IDR') !== currencyFilter) return false
+      if (effectiveCurrencyFilter !== 'all' && (b.currency || 'IDR') !== effectiveCurrencyFilter) return false
 
       // 2. Status filter
       const spent = b.actual_spent || 0
@@ -97,7 +173,7 @@ export function BudgetManager({
 
       return true
     })
-  }, [budgets, currencyFilter, statusFilter, search])
+  }, [budgets, effectiveCurrencyFilter, statusFilter, search])
 
   // Per-currency period totals over budgets that have a limit set.
   // Amounts are never summed across currencies.
@@ -105,7 +181,7 @@ export function BudgetManager({
     const map = new Map<string, { limit: number; spent: number }>()
     budgets.forEach((b) => {
       const cur = b.currency || 'IDR'
-      if (currencyFilter !== 'all' && cur !== currencyFilter) return
+      if (effectiveCurrencyFilter !== 'all' && cur !== effectiveCurrencyFilter) return
       if ((b.amount || 0) <= 0) return
       const entry = map.get(cur) || { limit: 0, spent: 0 }
       entry.limit += b.amount || 0
@@ -121,9 +197,9 @@ export function BudgetManager({
         remaining: v.limit - v.spent,
         pct: v.limit > 0 ? (v.spent / v.limit) * 100 : 0,
       }))
-  }, [budgets, currencyFilter])
+  }, [budgets, effectiveCurrencyFilter])
 
-  const hasActiveFilters = statusFilter !== 'all' || currencyFilter !== 'all' || search !== ''
+  const hasActiveFilters = statusFilter !== 'all' || effectiveCurrencyFilter !== 'all' || search !== ''
 
   const handleResetFilters = () => {
     setStatusFilter('all')
@@ -139,11 +215,43 @@ export function BudgetManager({
     { label: t.budgets.filterUnset, value: 'unset' },
   ]
 
+  const statusCounts = useMemo(() => {
+    const counts: Record<BudgetStatusFilter, number> = {
+      all: 0,
+      over: 0,
+      warning: 0,
+      healthy: 0,
+      unset: 0,
+    }
+    budgets.forEach((b) => {
+      if (effectiveCurrencyFilter !== 'all' && (b.currency || 'IDR') !== effectiveCurrencyFilter) return
+      counts.all++
+      const spent = b.actual_spent || 0
+      const limit = b.amount || 0
+      if (limit <= 0) counts.unset++
+      else if (spent > limit) counts.over++
+      else if (spent / limit >= 0.8) counts.warning++
+      else counts.healthy++
+    })
+    return counts
+  }, [budgets, effectiveCurrencyFilter])
+
+  // Currency filter options: ONLY currencies actually present in this period's budgets.
   const currencyOptions: Array<{ label: string; value: BudgetCurrencyFilter }> = useMemo(() => {
-    const derived = getCurrencyOptions(budgets.map((b) => b.currency))
+    const present = [...new Set(budgets.map((b) => b.currency || 'IDR'))]
+    const priority = ['IDR', 'USD', 'SGD']
+    present.sort((a, b) => {
+      const pa = priority.indexOf(a)
+      const pb = priority.indexOf(b)
+      if (pa !== -1 || pb !== -1) return (pa === -1 ? 99 : pa) - (pb === -1 ? 99 : pb)
+      return a.localeCompare(b)
+    })
     return [
-      { label: t.budgets.filterAllCurrencies, value: 'all' },
-      ...derived.map((c) => ({ label: c.label, value: c.code })),
+      { label: t.budgets.filterAllCurrencies, value: 'all' as BudgetCurrencyFilter },
+      ...present.map((code) => ({
+        label: `${code} - ${getCurrencyConfig(code).name}`,
+        value: code as BudgetCurrencyFilter,
+      })),
     ]
   }, [budgets, t.budgets.filterAllCurrencies])
 
@@ -259,32 +367,30 @@ export function BudgetManager({
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-border">
-          {/* Status Filter Chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {statusOptions.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                onClick={() => setStatusFilter(item.value)}
-                className={cn(
-                  'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer border',
-                  statusFilter === item.value
-                    ? 'gloss-strong border border-primary/20 shadow-2xs'
-                    : 'glass-soft text-foreground-secondary'
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border sm:flex sm:items-center sm:justify-between">
+          {/* Status Filter — dropdown like the Aging select in Debts */}
+          <Select
+            value={statusFilter}
+            onValueChange={(val) => setStatusFilter(val as BudgetStatusFilter)}
+          >
+            <SelectTrigger className="h-9 sm:h-8 w-full sm:w-44 text-[11px]" aria-label={t.budgets.filterAllStatus}>
+              <SelectValue placeholder={t.budgets.filterAllStatus} />
+            </SelectTrigger>
+            <SelectContent>
+              {statusOptions.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label} ({statusCounts[item.value]})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
           {/* Currency Filter — icon Select kayak di list Transaksi */}
           <Select
-            value={currencyFilter}
+            value={effectiveCurrencyFilter}
             onValueChange={(val) => setCurrencyFilter(val as BudgetCurrencyFilter)}
           >
-            <SelectTrigger className="h-8 w-auto min-w-28 max-w-44 shrink-0 text-[11px]">
+            <SelectTrigger className="h-9 sm:h-8 w-full sm:w-auto sm:min-w-28 sm:max-w-44 text-[11px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
@@ -317,21 +423,21 @@ export function BudgetManager({
                     <Skeleton className="h-2.5 w-20 rounded-md glass-strong" />
                   </div>
                 </div>
-                <Skeleton className="h-6 w-14 rounded-md glass-strong shrink-0" />
+                <Skeleton className="h-7 w-14 rounded-md glass-strong shrink-0" />
               </div>
               <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 text-xs pt-0.5">
                 <div className="flex flex-col gap-1 min-w-0">
                   <Skeleton className="h-2.5 w-10 rounded glass-strong" />
-                  <Skeleton className="h-3 w-16 rounded-md glass-strong" />
+                  <Skeleton className="h-4 w-16 rounded-md glass-strong" />
                 </div>
                 <div className="flex flex-col items-end sm:items-center gap-1 min-w-0">
                   <Skeleton className="h-2.5 w-8 rounded glass-strong" />
-                  <Skeleton className="h-3 w-14 rounded-md glass-strong" />
+                  <Skeleton className="h-4 w-14 rounded-md glass-strong" />
                 </div>
                 <div className="col-span-2 sm:col-span-1 flex flex-col items-start sm:items-end gap-1 min-w-0">
                   <Skeleton className="h-2.5 w-12 rounded glass-strong" />
-                  <Skeleton className="h-3 w-16 rounded-md glass-strong" />
+                  <Skeleton className="h-4 w-16 rounded-md glass-strong" />
                 </div>
               </div>
             </div>
@@ -361,7 +467,7 @@ export function BudgetManager({
         budget={selectedBudget}
         categories={categories}
         periodStartDate={currentPeriod}
-        onSuccess={() => router.refresh()}
+        onSuccess={handleBudgetSaved}
       />
     </div>
   )

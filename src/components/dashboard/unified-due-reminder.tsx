@@ -4,6 +4,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { EnrichedRecurringTransaction, EnrichedSavingsGoal, Account } from '@/types/database'
 import { EnrichedDebtWithPayments } from '@/actions/debts'
+import { summarizeDebt } from '@/lib/debts/debt-schedule'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { type ForexRatesMap } from '@/lib/utils/currency'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
@@ -84,22 +85,28 @@ export function UnifiedDueReminder({
     }
   })
 
-  // 2. Process Debts (Due in <= 14 days or overdue)
+  // 2. Process Debts (next unpaid installment, due in <= 14 days or overdue)
   debts.forEach((debt) => {
-    if (debt.status !== 'active' || !debt.due_date) return
-    const dueDate = parseISO(debt.due_date)
+    if (debt.status !== 'active') return
+    const summary = summarizeDebt(debt)
+    const nextDue = summary.nextDueDate ?? debt.due_date
+    if (!nextDue) return
+    const dueDate = parseISO(nextDue)
     const daysDiff = differenceInCalendarDays(dueDate, today)
 
     if (daysDiff <= 14) {
-      const remainingAmount = Number(debt.remaining_amount)
+      const remainingAmount = summary.nextDueAmount > 0 ? summary.nextDueAmount : Number(debt.remaining_amount)
       items.push({
         id: `debt-${debt.id}`,
         source: 'debt',
         title: `${debt.type === 'debt' ? 'Bayar Utang' : 'Tagih Piutang'}: ${debt.counterparty_name}`,
-        subtitle: debt.notes || t.dueCenter.debtDue,
+        subtitle:
+          summary.installmentCount > 1 && summary.nextSequence !== null
+            ? t.debts.installmentOf.replace('{n}', String(summary.nextSequence)).replace('{m}', String(summary.installmentCount))
+            : debt.notes || t.dueCenter.debtDue,
         amount: remainingAmount,
         currency: debt.currency,
-        dueDate: debt.due_date,
+        dueDate: nextDue,
         daysDiff,
         icon: 'Scale',
         link: `/debts/${debt.id}`,

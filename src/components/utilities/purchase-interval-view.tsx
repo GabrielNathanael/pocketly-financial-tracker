@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import Link from "next/link";
 import {
   addDays,
@@ -11,7 +17,6 @@ import {
 import { id as idLocale, enUS } from "date-fns/locale";
 import {
   ArrowLeft,
-  ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -21,7 +26,6 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { EnrichedTransaction } from "@/types/database";
 import { formatCurrency } from "@/lib/utils/currency";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
@@ -35,7 +39,10 @@ import {
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { cn } from "@/lib/utils/cn";
-import { getTransactions } from "@/actions/transactions";
+import {
+  getUtilityExpenseTransactions,
+  type UtilityExpenseTransaction,
+} from "@/actions/transactions";
 import { searchItemSuggestions, type ItemSuggestion } from "@/actions/utilities";
 import { getIntervalDismissals, saveIntervalDismissals } from "@/actions/utilities-needs";
 import { readRecentItems, recordRecentItem } from "@/components/utilities/recent-items";
@@ -46,11 +53,11 @@ interface PurchaseIntervalViewProps {
   initialSearchOpen?: boolean;
 }
 
-function dateKeyOf(tx: EnrichedTransaction): string {
+function dateKeyOf(tx: UtilityExpenseTransaction): string {
   return tx.transaction_date.slice(0, 10);
 }
 
-function linesOf(tx: EnrichedTransaction): TransactionItem[] {
+function linesOf(tx: UtilityExpenseTransaction): TransactionItem[] {
   const stored = normalizeStoredItems(tx.items);
   return stored.length > 0 ? stored : parseItemsFromDescription(tx.description);
 }
@@ -73,7 +80,7 @@ function formatQty(value: number): string {
 }
 
 interface AnalyzedTx {
-  tx: EnrichedTransaction;
+  tx: UtilityExpenseTransaction;
   lines: TransactionItem[];
   amount: number;
   qty: number | null;
@@ -81,7 +88,7 @@ interface AnalyzedTx {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="glass-soft rounded-lg px-3 py-2.5 min-w-0">
+    <div className="py-2.5 min-w-0">
       <div className="text-[9px] font-bold uppercase tracking-wider text-foreground-secondary truncate">
         {label}
       </div>
@@ -134,7 +141,7 @@ export function PurchaseIntervalView({
   const [appliedKw, setAppliedKw] = useState(
     initialItem ? initialItem.trim().toLowerCase() : "",
   );
-  const [matches, setMatches] = useState<EnrichedTransaction[]>([]);
+  const [matches, setMatches] = useState<UtilityExpenseTransaction[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(initialItem));
   const [isSaving, setIsSaving] = useState(false);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
@@ -144,7 +151,42 @@ export function PurchaseIntervalView({
   );
   const [detailTab, setDetailTab] = useState<"included" | "excluded">("included");
 
-  const matchesCacheRef = useRef<Map<string, EnrichedTransaction[]>>(new Map());
+  const matchesCacheRef = useRef<Map<string, UtilityExpenseTransaction[]>>(new Map());
+  const applyRequestRef = useRef(0);
+
+  // Horizontal cycle timeline: native touch/wheel scrolling on mobile, plus
+  // pointer-drag scrolling with a mouse/pen on desktop.
+  const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const timelineDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollLeft: number;
+  } | null>(null);
+
+  const onTimelinePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+    const el = timelineScrollRef.current;
+    if (!el) return;
+    timelineDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startScrollLeft: el.scrollLeft,
+    };
+    el.setPointerCapture(e.pointerId);
+  };
+
+  const onTimelinePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = timelineDragRef.current;
+    const el = timelineScrollRef.current;
+    if (!drag || !el || e.pointerId !== drag.pointerId) return;
+    el.scrollLeft = drag.startScrollLeft - (e.clientX - drag.startX);
+  };
+
+  const endTimelineDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (timelineDragRef.current?.pointerId === e.pointerId) {
+      timelineDragRef.current = null;
+    }
+  };
 
   const [dismissedTxIds, setDismissedTxIds] = useState<string[]>([]);
   const [savedTxIds, setSavedTxIds] = useState<string[]>([]);
@@ -194,7 +236,11 @@ export function PurchaseIntervalView({
     rangeToUse: { start: string; end: string },
   ) => {
     const kw = raw.trim().toLowerCase();
-    if (!kw || isLoading) return;
+    if (!kw) return;
+    // No isLoading guard: the deep-link effect calls this while isLoading is
+    // still at its initial `true`, so guarding on that stale state returned
+    // forever and left every later search click dead. Latest request wins.
+    const requestId = ++applyRequestRef.current;
     recordRecentItem(kw);
     setRecentItems(readRecentItems());
     setDraft(kw);
@@ -210,8 +256,7 @@ export function PurchaseIntervalView({
       const [data, dismissals] = await Promise.all([
         cachedMatches
           ? Promise.resolve(cachedMatches)
-          : getTransactions({
-              type: "expense",
+          : getUtilityExpenseTransactions({
               search: kw,
               startDate: rangeToUse.start,
               endDate: rangeToUse.end,
@@ -221,12 +266,13 @@ export function PurchaseIntervalView({
         getIntervalDismissals(kw),
       ]);
       if (!cachedMatches) matchesCacheRef.current.set(cacheKey, data);
+      if (applyRequestRef.current !== requestId) return;
       setMatches(data);
       setDismissedTxIds(dismissals.transactionIds);
       setSavedTxIds(dismissals.transactionIds);
       setScreen("detail");
     } finally {
-      setIsLoading(false);
+      if (applyRequestRef.current === requestId) setIsLoading(false);
     }
   };
 
@@ -407,14 +453,14 @@ export function PurchaseIntervalView({
                 }
               }}
               placeholder={t.utilities.searchItemPlaceholder}
-              className="glass-soft w-full pl-10 pr-3.5 py-2.5 rounded-xl text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+              className="glass-soft w-full pl-10 pr-4 py-2.5 rounded-full text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
             />
           </div>
           <div className="flex flex-col">
           {draft.trim().length >= 2 && suggestionsLoading ? (
-            <div className="flex flex-col gap-1.5 p-1">
+            <div className="flex flex-col gap-1.5">
               {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-9 w-full rounded-lg" />
+                <Skeleton key={i} className="h-10 w-full rounded-full" />
               ))}
             </div>
           ) : draft.trim().length >= 2 ? (
@@ -423,7 +469,7 @@ export function PurchaseIntervalView({
                 key={s.label}
                 type="button"
                 onClick={() => void applyKeyword(s.label, range)}
-                className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left hover:glass cursor-pointer"
+                className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-surface-subtle transition-colors cursor-pointer"
               >
                 <span className="truncate text-xs font-bold text-foreground">
                   {s.label}
@@ -439,7 +485,7 @@ export function PurchaseIntervalView({
                 key={label}
                 type="button"
                 onClick={() => void applyKeyword(label, range)}
-                className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left hover:glass cursor-pointer"
+                className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-surface-subtle transition-colors cursor-pointer"
               >
                 <span className="truncate text-xs font-bold text-foreground">
                   {label}
@@ -464,8 +510,9 @@ export function PurchaseIntervalView({
   // ---- Screen: item cards ----
   if (screen === "items") {
     return (
-      <div className="w-full max-w-5xl mx-auto flex flex-col gap-6">
-        <div className="bg-surface border border-border rounded-2xl px-4 py-3 flex items-center gap-3 min-w-0">
+      <div className="w-full max-w-5xl mx-auto flex flex-col">
+        <div className="rounded-2xl bg-surface border border-border flex flex-col overflow-hidden">
+        <div className="px-4 py-4 flex items-center gap-3 min-w-0">
           <Link
             href="/utilities"
             aria-label={t.utilities.backToUtilities}
@@ -478,41 +525,49 @@ export function PurchaseIntervalView({
             <h1 className="text-base font-bold tracking-tight text-foreground truncate">
               {t.utilities.intervalTitle}
             </h1>
-            <p className="text-[11px] text-foreground-secondary truncate">
+            <p className="text-[11px] text-foreground-secondary line-clamp-2">
               {t.utilities.intervalPageSubtitle}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setSearchOpen(true)}
-          className="w-full glass-soft rounded-xl px-3.5 py-3 flex items-center gap-2.5 text-left cursor-pointer hover:bg-surface border border-border transition-colors"
-        >
-          <Search className="w-4 h-4 text-foreground-secondary shrink-0" />
-          <span className="text-xs text-foreground-secondary truncate">
-            {t.utilities.searchItemPlaceholder}
-          </span>
-        </button>
+        <div className="px-3 py-3">
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left cursor-pointer hover:bg-surface-subtle transition-colors"
+          >
+            <Search className="w-4 h-4 text-foreground-secondary shrink-0" />
+            <span className="text-xs text-foreground-secondary truncate">
+              {t.utilities.searchItemPlaceholder}
+            </span>
+          </button>
+        </div>
 
         {!recentsLoaded ? (
-          <div className="flex flex-col gap-2">
+          <div className="px-2 py-2 flex flex-col">
             {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-12 w-full rounded-xl" />
+              <div
+                key={i}
+                className="flex items-center justify-between gap-3 px-3 py-2.5"
+              >
+                <Skeleton className="h-4 w-36 max-w-[50vw] rounded-full" />
+                <Skeleton className="w-4 h-4 rounded-full shrink-0" />
+              </div>
             ))}
           </div>
         ) : recentItems.length === 0 ? (
-          <p className="text-[11px] text-foreground-secondary px-1">
+          <p className="text-[11px] text-foreground-secondary px-4 py-3.5">
             {t.utilities.purchaseKeywordHint}
           </p>
         ) : (
-          <div className="bg-surface border border-border rounded-2xl flex flex-col divide-y divide-border overflow-hidden">
+          <div className="px-2 py-2 flex flex-col">
             {recentItems.map((label) => (
               <button
                 key={label}
                 type="button"
                 onClick={() => void applyKeyword(label, range)}
-                className="flex items-center justify-between gap-3 px-4 py-3.5 text-left cursor-pointer hover:bg-surface-subtle transition-colors min-w-0"
+                className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left cursor-pointer hover:bg-surface-subtle transition-colors min-w-0"
               >
                 <span className="truncate text-sm font-bold text-foreground">
                   {label}
@@ -522,6 +577,7 @@ export function PurchaseIntervalView({
             ))}
           </div>
         )}
+        </div>
 
         {searchSheet}
       </div>
@@ -530,8 +586,9 @@ export function PurchaseIntervalView({
 
   // ---- Screen: cycle detail ----
   return (
-    <div className="w-full max-w-3xl mx-auto flex flex-col gap-5">
-      <div className="bg-surface border border-border rounded-2xl px-4 py-3 flex items-center gap-3 min-w-0">
+    <div className={`w-full max-w-3xl mx-auto flex flex-col ${isDirty ? "pb-28" : ""}`}>
+      <div className="rounded-2xl bg-surface border border-border flex flex-col overflow-hidden">
+      <div className="px-4 py-4 flex items-center gap-3 min-w-0">
         <button
           type="button"
           onClick={() => setScreen("items")}
@@ -545,10 +602,10 @@ export function PurchaseIntervalView({
           <h1 className="text-base font-bold tracking-tight text-foreground truncate">
             {appliedKw}
           </h1>
-          <p className="text-[11px] text-foreground-secondary truncate">
+          <p className="text-[11px] text-foreground-secondary line-clamp-2">
             {t.utilities.purchasesCount.replace(
               "{count}",
-              String(analyzed.length),
+              isLoading ? "…" : String(analyzed.length),
             )}
           </p>
         </div>
@@ -566,12 +623,14 @@ export function PurchaseIntervalView({
         </button>
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+      <div className="px-4 py-4 flex flex-col gap-3">
+        <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
         {periodChips.map((chip) => (
           <button
             key={chip.key}
             type="button"
             onClick={() => applyPeriod(chip.key)}
+            disabled={isLoading}
             aria-pressed={periodKey === chip.key}
             className={cn(
               "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer shrink-0 transition-colors",
@@ -584,43 +643,97 @@ export function PurchaseIntervalView({
           </button>
         ))}
       </div>
-      {periodKey === "custom" && (
-        <DateRangePicker
-          startDate={range.start}
-          endDate={range.end}
-          onChange={(start, end) => {
-            const next = { start, end };
-            setRange(next);
-            if (appliedKw) void applyKeyword(appliedKw, next);
-          }}
-          className="w-full"
-        />
-      )}
+        {periodKey === "custom" && (
+          <DateRangePicker
+            startDate={range.start}
+            endDate={range.end}
+            onChange={(start, end) => {
+              const next = { start, end };
+              setRange(next);
+              if (appliedKw) void applyKeyword(appliedKw, next);
+            }}
+            className="w-full"
+          />
+        )}
+        </div>
 
       {isLoading ? (
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <>
+          <div className="px-4 py-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-3 w-28 rounded-full" />
+              <Skeleton className="h-3 w-24 rounded-full" />
+            </div>
+            <Skeleton className="h-2 w-full rounded-full" />
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-3 w-36 max-w-[45vw] rounded-full" />
+              <Skeleton className="h-3 w-36 max-w-[45vw] rounded-full" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 px-4 py-2">
             {[1, 2, 3, 4].map((i) => (
-              <Skeleton key={i} className="h-14 rounded-lg" />
+              <div key={i} className="py-2.5 flex flex-col gap-1.5 min-w-0">
+                <Skeleton className="h-2.5 w-16 max-w-full rounded-full" />
+                <Skeleton className="h-4 w-20 max-w-full rounded-full" />
+              </div>
             ))}
           </div>
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-lg" />
-          ))}
-        </div>
+          <div className="px-4 py-3 flex flex-col gap-5">
+            {[1, 2].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-2">
+                <Skeleton className="h-3 w-20 rounded-full" />
+                <span className="flex flex-col items-end gap-1.5 shrink-0">
+                  <Skeleton className="h-3 w-24 rounded-full" />
+                  <Skeleton className="h-2.5 w-32 rounded-full" />
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="px-4 py-4 overflow-hidden">
+            <div className="flex w-full justify-between gap-1">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div
+                  key={i}
+                  className="flex w-20 shrink-0 flex-col items-center gap-2 px-1"
+                >
+                  <Skeleton className="h-3 w-3 rounded-full" />
+                  <Skeleton className="h-3 w-10 rounded-full" />
+                  <Skeleton className="h-2.5 w-12 rounded-full" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="px-4 py-4 flex gap-1.5">
+            <Skeleton className="h-7 w-36 rounded-full" />
+            <Skeleton className="h-7 w-32 rounded-full" />
+          </div>
+          <div className="px-4 py-3 flex flex-col gap-5">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-3">
+                <div className="flex flex-col gap-2 min-w-0">
+                  <Skeleton className="h-3 w-44 max-w-[40vw] rounded-full" />
+                  <Skeleton className="h-2.5 w-28 max-w-full rounded-full" />
+                </div>
+                <span className="flex items-center gap-2 shrink-0">
+                  <Skeleton className="h-3.5 w-20 rounded-full" />
+                  <Skeleton className="w-8 h-8 rounded-full" />
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
       ) : analyzed.length === 0 ? (
-        <p className="text-[11px] text-foreground-secondary px-1">
+        <p className="text-[11px] text-foreground-secondary px-4 py-4">
           {t.utilities.purchaseNoMatch}
         </p>
       ) : (
         <>
-          <section className="glass rounded-2xl p-4 flex flex-col gap-3 min-w-0">
+          <section className="px-4 py-4 flex flex-col gap-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                 {t.utilities.predictionTitle}
               </span>
-              <span className="font-mono text-[11px] font-bold tnum text-foreground">
+              <span className="font-mono text-[11px] font-bold tnum text-foreground shrink-0">
                 {cycleStatus}
               </span>
             </div>
@@ -640,18 +753,18 @@ export function PurchaseIntervalView({
             </div>
           </section>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 px-4 py-2">
             <Metric label={t.utilities.medianGap} value={formatGap(stats.medianGap)} />
             <Metric label={t.utilities.avgGap} value={formatGap(stats.avgGap)} />
             <Metric label={t.utilities.lastPurchase} value={formatDay(stats.lastDay)} />
             <Metric label={t.utilities.nextEstimated} value={formatDay(stats.nextDay)} />
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="px-4 py-3 flex flex-col">
             {Array.from(stats.byCurrency.entries()).map(([cur, s]) => (
               <div
                 key={cur}
-                className="glass-soft rounded-lg px-3 py-2.5 flex items-center justify-between gap-2 min-w-0"
+                className="py-2.5 flex items-center justify-between gap-2 min-w-0"
               >
                 <span className="flex items-center gap-2 text-[11px] font-mono text-foreground-secondary truncate">
                   <span>{cur}</span>
@@ -669,7 +782,7 @@ export function PurchaseIntervalView({
               </div>
             ))}
             {stats.qtyTotal != null && (
-              <div className="glass-soft rounded-lg px-3 py-2.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="py-2.5 flex items-center justify-between gap-2 min-w-0">
                 <span className="text-[11px] font-mono text-foreground-secondary truncate">
                   {t.utilities.totalQtyLabel}
                 </span>
@@ -681,36 +794,61 @@ export function PurchaseIntervalView({
           </div>
 
           {analyzed.length > 1 && (
-            <div className="flex items-center gap-2 overflow-x-auto snap-x pb-1 -mx-1 px-1">
-              {analyzed.map((a, i) => (
-                <span key={a.tx.id} className="flex items-center gap-2 shrink-0 snap-start">
-                  {i > 0 && (
-                    <>
-                      <span className="inline-flex items-center rounded-full glass-soft px-2 py-0.5 font-mono text-[10px] font-bold tnum text-foreground-secondary">
-                        {t.utilities.daysGapShort.replace(
-                          "{days}",
-                          String(
-                            differenceInCalendarDays(
-                              parseISO(dateKeyOf(a.tx)),
-                              parseISO(dateKeyOf(analyzed[i - 1].tx)),
-                            ),
-                          ),
-                        )}
-                      </span>
-                      <ArrowRight className="w-3 h-3 text-foreground-secondary shrink-0" />
-                    </>
-                  )}
-                  <span className="inline-flex items-center rounded-full bg-foreground text-foreground-inverse px-2.5 py-1 text-[11px] font-bold whitespace-nowrap">
-                    {format(parseISO(dateKeyOf(a.tx)), "d MMM", {
-                      locale: dateFnsLocale,
-                    })}
-                  </span>
-                </span>
-              ))}
+            <div className="px-4 py-4">
+              <div
+                ref={timelineScrollRef}
+                onPointerDown={onTimelinePointerDown}
+                onPointerMove={onTimelinePointerMove}
+                onPointerUp={endTimelineDrag}
+                onPointerCancel={endTimelineDrag}
+                className="-mx-4 cursor-grab overflow-x-auto px-4 pb-1 select-none active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                <ol className="relative flex w-full min-w-max items-start justify-between">
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-10 right-10 top-[5px] h-px bg-border"
+                  />
+                  {analyzed.map((a, i) => {
+                    const currentDate = dateKeyOf(a.tx);
+                    const previousDate =
+                      i > 0 ? dateKeyOf(analyzed[i - 1].tx) : null;
+                    const gap =
+                      previousDate == null
+                        ? null
+                        : differenceInCalendarDays(
+                            parseISO(currentDate),
+                            parseISO(previousDate),
+                          );
+
+                    return (
+                      <li
+                        key={a.tx.id}
+                        className="relative z-10 flex w-20 shrink-0 flex-col items-center gap-2 px-1 text-center"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "h-3 w-3 rounded-full border border-border-strong bg-surface",
+                            i === 0 && "bg-foreground",
+                          )}
+                        />
+                        <span className="w-full truncate font-mono text-[11px] tnum text-foreground">
+                          {format(parseISO(currentDate), "d MMM", {
+                            locale: dateFnsLocale,
+                          })}
+                        </span>
+                        <span className="w-full truncate font-mono text-[10px] tnum text-foreground-secondary">
+                          {formatGap(gap)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
             </div>
           )}
 
-          <div className="flex gap-1.5">
+          <div className="px-4 py-4 flex gap-1.5">
             <button
               type="button"
               onClick={() => setDetailTab("included")}
@@ -743,12 +881,23 @@ export function PurchaseIntervalView({
           </div>
 
           {detailTab === "included" ? (
-            <div className="flex flex-col divide-y divide-border">
+            <div className="px-4 py-3 flex flex-col">
               {[...analyzed].reverse().map((a) => {
                 const tx = a.tx;
                 const expanded = expandedIds.includes(tx.id);
+                // Only the counted (keyword-matching) lines are relevant
+                // evidence here; other receipt items are noise for this
+                // analysis and remain one tap away on the transaction page.
+                // Description-only matches count the full transaction, so
+                // fall back to showing every line in that case.
+                const indexedLines = a.lines.map((item, i) => ({ item, i }));
+                const matchingLines = indexedLines.filter(({ item }) =>
+                  item.name.toLowerCase().includes(appliedKw),
+                );
+                const visibleLines =
+                  matchingLines.length > 0 ? matchingLines : indexedLines;
                 return (
-                  <div key={tx.id} className="py-2">
+                  <div key={tx.id} className="py-2.5">
                     <div
                       className="flex items-center justify-between gap-2 cursor-pointer"
                       onClick={() => a.lines.length > 0 && toggleExpanded(tx.id)}
@@ -791,16 +940,16 @@ export function PurchaseIntervalView({
                           }}
                           title={t.utilities.excludeTx}
                           aria-label={t.utilities.excludeTx}
-                          className="p-2 rounded-md glass-soft text-foreground-secondary hover:text-destructive cursor-pointer"
+                          className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-destructive cursor-pointer shrink-0"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </span>
                     </div>
 
-                    {expanded && a.lines.length > 0 && (
-                      <div className="mt-1.5 ml-1 pl-3 border-l border-border flex flex-col gap-1">
-                        {a.lines.map((item, i) => (
+                    {expanded && visibleLines.length > 0 && (
+                      <div className="mt-2 pl-4 flex flex-col gap-1.5">
+                        {visibleLines.map(({ item, i }) => (
                           <div
                             key={lineKey(i, item)}
                             className="flex items-center justify-between gap-2 py-1"
@@ -821,11 +970,11 @@ export function PurchaseIntervalView({
               })}
             </div>
           ) : (
-            <div className="flex flex-col divide-y divide-border">
+            <div className="px-4 py-3 flex flex-col">
               {dismissedMatches.map((tx) => (
                 <div
                   key={tx.id}
-                  className="flex items-center justify-between gap-2 py-2"
+                  className="flex items-center justify-between gap-2 py-2.5"
                 >
                   <div className="min-w-0">
                     <div className="truncate text-xs font-bold text-foreground-secondary">
@@ -844,7 +993,7 @@ export function PurchaseIntervalView({
                     onClick={() => restoreTx(tx.id)}
                     title={t.utilities.restoreTx}
                     aria-label={t.utilities.restoreTx}
-                    className="p-2 rounded-md glass-soft text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
+                    className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>
@@ -854,9 +1003,10 @@ export function PurchaseIntervalView({
           )}
         </>
       )}
+      </div>
 
       {isDirty && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] sm:bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-[380px] z-40 bg-surface border border-border rounded-2xl p-2 flex gap-2 shadow-xl">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] md:bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-[380px] z-40 bg-surface border border-border rounded-2xl p-2 flex gap-2 shadow-xl">
           <button
             type="button"
             onClick={discardDismissals}

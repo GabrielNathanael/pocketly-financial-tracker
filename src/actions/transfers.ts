@@ -291,14 +291,14 @@ async function syncTransferFeeTransaction(params: {
   return { success: true as const };
 }
 
-export async function getTransfers(): Promise<EnrichedTransfer[]> {
+export async function getTransfers(accountIds?: string[]): Promise<EnrichedTransfer[]> {
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return [];
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("transfers")
     .select(
       `
@@ -309,6 +309,21 @@ export async function getTransfers(): Promise<EnrichedTransfer[]> {
     )
     .eq("user_id", user.id)
     .order("transfer_date", { ascending: false });
+
+  // Optional server-side scope (e.g. only transfers touching investment
+  // accounts) instead of transferring every transfer then filtering in
+  // the client. IDs are validated UUIDs before interpolation.
+  if (accountIds !== undefined) {
+    const ids = accountIds.filter((id) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id),
+    );
+    if (ids.length === 0) return [];
+    query = query.or(
+      `from_account_id.in.(${ids.join(",")}),to_account_id.in.(${ids.join(",")})`,
+    );
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     console.error("Error fetching transfers:", error);

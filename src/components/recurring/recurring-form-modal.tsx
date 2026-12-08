@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Modal } from "@/components/ui/modal";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -17,11 +17,12 @@ import type {
   Account,
   Category,
   RecurringFrequency,
-  EnrichedRecurringTransaction,
+  RecurringTransaction,
 } from "@/types/database";
 import {
   createRecurringTransaction,
   updateRecurringTransaction,
+  type RecurringListItem,
 } from "@/actions/recurring";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
@@ -34,7 +35,6 @@ import { AlertCircle, Wallet, AlignLeft } from "lucide-react";
 import {
   useDraftState,
   clearFormDraft,
-  clearDraftOnClose,
   hasFormDraft,
 } from "@/lib/storage/form-draft";
 
@@ -43,10 +43,11 @@ interface RecurringFormModalProps {
   onClose: () => void;
   accounts: Account[];
   categories: Category[];
-  editItem?: EnrichedRecurringTransaction | null;
+  editItem?: RecurringListItem | null;
   /** Prefill for a brand-new schedule (e.g. from a detected suggestion). */
-  initialData?: Partial<EnrichedRecurringTransaction> | null;
-  onSuccess?: () => void;
+  initialData?: Partial<RecurringListItem> | null;
+  /** Saved recurring row so callers can patch local state. */
+  onSuccess?: (saved?: RecurringTransaction | null) => void;
 }
 
 export function RecurringFormModal({
@@ -62,7 +63,6 @@ export function RecurringFormModal({
   // Drafts are scoped per item so an edit/create draft never leaks into a
   // different record (mirrors TransactionForm's transaction-edit:<id> key).
   const formKey = `recurring:${editItem?.id ?? "new"}`;
-  const handleClose = clearDraftOnClose(formKey, onClose);
   const isPrivate = usePrivacyMode();
 
   const [name, setName] = useDraftState<string>(formKey, "name", "");
@@ -247,6 +247,7 @@ export function RecurringFormModal({
     try {
       const finalCatId =
         categoryId && categoryId !== "none" ? categoryId : null;
+      let savedRow: RecurringTransaction | null = null;
 
       if (editItem) {
         const res = await updateRecurringTransaction(editItem.id, {
@@ -268,6 +269,7 @@ export function RecurringFormModal({
           setErrorMsg(res.error);
           return;
         }
+        if ("data" in res && res.data) savedRow = res.data as RecurringTransaction;
       } else {
         const res = await createRecurringTransaction({
           name: name.trim(),
@@ -289,11 +291,12 @@ export function RecurringFormModal({
           setErrorMsg(res.error);
           return;
         }
+        if ("data" in res && res.data) savedRow = res.data as RecurringTransaction;
       }
 
       clearFormDraft(formKey);
 
-      onSuccess?.();
+      onSuccess?.(savedRow);
       onClose();
     } catch {
       setErrorMsg(t.recurring.unexpectedError);
@@ -303,11 +306,11 @@ export function RecurringFormModal({
   };
 
   return (
-    <Modal
+    <BottomSheet
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={onClose}
       title={editItem ? t.recurring.modalEditTitle : t.recurring.modalAddTitle}
-      maxWidth="md"
+      className="max-w-md"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         {/* Error Alert Banner */}
@@ -570,7 +573,7 @@ export function RecurringFormModal({
             type="button"
             variant="outline"
             size="sm"
-            onClick={handleClose}
+            onClick={onClose}
             className="text-xs cursor-pointer"
           >
             {t.common.cancel}
@@ -585,6 +588,6 @@ export function RecurringFormModal({
           </Button>
         </div>
       </form>
-    </Modal>
+    </BottomSheet>
   );
 }

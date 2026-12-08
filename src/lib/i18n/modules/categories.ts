@@ -2,7 +2,7 @@
 export const categories = {
   id: {
       title: "Kelola Kategori",
-      subtitle: "Kategori kustom untuk pos pengeluaran dan pemasukan transaksi",
+      subtitle: "Pengelompokan pemasukan dan pengeluaranmu.",
       expenseTab: "Pengeluaran",
       incomeTab: "Pemasukan",
       newCategory: "Kategori Baru",
@@ -28,7 +28,7 @@ export const categories = {
   },
   en: {
       title: "Manage Categories",
-      subtitle: "Custom income and expense tags for transaction categorization",
+      subtitle: "How your income and expenses are grouped.",
       expenseTab: "Expense",
       incomeTab: "Income",
       newCategory: "New Category",

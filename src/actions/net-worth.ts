@@ -1,10 +1,14 @@
 "use server";
 
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { type ForexRatesMap } from "@/lib/utils/currency";
 import type { CurrencyCode } from "@/lib/constants/currencies";
 import { getUserRequiredFxCurrencies } from "@/lib/net-worth/currency-context";
-import { computeNetWorthForUser, type NetWorthBreakdownItem } from "@/lib/net-worth/compute";
+import {
+  fetchNetWorthRows,
+  computeNetWorthFromRows,
+  type NetWorthBreakdownItem,
+} from "@/lib/net-worth/compute";
 import { getAssetPrices } from "@/lib/net-worth/prices";
 import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
 
@@ -45,12 +49,7 @@ export async function getNetWorthData(
   _displayCurrency: CurrencyCode = "IDR",
 ): Promise<NetWorthSummary> {
   void _displayCurrency;
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError) throw new Error(`Gagal memeriksa sesi pengguna: ${authError.message}`);
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) {
     const rates: ForexRatesMap = { USD: 1 };
     return {
@@ -79,14 +78,30 @@ export async function getNetWorthData(
     };
   }
 
-  const prices = await getAssetPrices(
-    supabase as unknown as Parameters<typeof getAssetPrices>[0],
+  const client = supabase as unknown as Parameters<typeof fetchNetWorthRows>[0];
+
+  // Holding rows and required FX currencies are independent — fetch together.
+  const [rows, requiredCurrencies] = await Promise.all([
+    fetchNetWorthRows(client, user.id),
+    getUserRequiredFxCurrencies(supabase, user.id),
+  ]);
+
+  // Prices filtered to the symbols in those rows (previously the whole
+  // global asset_prices cache, up to 1000 rows), parallel with forex meta.
+  const heldSymbols = Array.from(
+    new Set(
+      [
+        ...rows.stocks.map((h) => String(h.ticker || "").toUpperCase()),
+        ...rows.crypto.map((h) => String(h.symbol || "").toUpperCase()),
+        ...rows.etf.map((h) => String(h.ticker || "").toUpperCase()),
+      ].filter(Boolean),
+    ),
   );
-  const requiredCurrencies = await getUserRequiredFxCurrencies(
-    supabase,
-    user.id,
-  );
-  let forexMeta = await getLatestForexRatesMeta(requiredCurrencies);
+  const [prices, forexMetaInit] = await Promise.all([
+    getAssetPrices(client as unknown as Parameters<typeof getAssetPrices>[0], heldSymbols),
+    getLatestForexRatesMeta(requiredCurrencies),
+  ]);
+  let forexMeta = forexMetaInit;
   const latestPriceFetchedAt = Array.from(prices.values()).reduce<
     string | null
   >(
@@ -94,12 +109,7 @@ export async function getNetWorthData(
       !latest || p.fetchedAt > latest ? p.fetchedAt : latest,
     null,
   );
-  let c = await computeNetWorthForUser(
-    supabase as unknown as Parameters<typeof computeNetWorthForUser>[0],
-    user.id,
-    forexMeta.rates,
-    prices,
-  );
+  let c = computeNetWorthFromRows(rows, forexMeta.rates, prices);
   const requestedCurrencies = new Set(requiredCurrencies);
   const missingCurrencies = (c.missingRateCurrencies ?? []).filter(
     (currency) =>
@@ -122,12 +132,9 @@ export async function getNetWorthData(
             : additionalMeta.asOf
           : additionalMeta.asOf || forexMeta.asOf,
     };
-    c = await computeNetWorthForUser(
-      supabase as unknown as Parameters<typeof computeNetWorthForUser>[0],
-      user.id,
-      forexMeta.rates,
-      prices,
-    );
+    // Pure recompute with the completed rate set — no DB round-trips
+    // (previously the full 6-query fetch ran a second time).
+    c = computeNetWorthFromRows(rows, forexMeta.rates, prices);
   }
   const { rates, asOf } = forexMeta;
 
@@ -158,10 +165,7 @@ export async function getNetWorthData(
 }
 
 export async function getNetWorthSnapshots(): Promise<NetWorthSnapshotPoint[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return [];
   const { data, error } = await (supabase as unknown as { from: (table: "net_worth_snapshots") => { select: (q: string) => { eq: (c: string, v: string) => { order: (c: string, o: { ascending: boolean }) => { limit: (n: number) => Promise<{ data: Array<Record<string, unknown>> | null; error: unknown }> } } } } }).from("net_worth_snapshots")
     .select("snapshot_date, net_worth_idr, total_assets_idr, total_liabilities_idr, rates")

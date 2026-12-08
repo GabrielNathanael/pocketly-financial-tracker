@@ -1,16 +1,15 @@
 import React from 'react'
 import { Metadata } from 'next'
 import { redirect } from 'next/navigation'
-import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { getCachedAuthClient } from '@/lib/supabase/auth-cache'
 import { getAccounts } from '@/actions/accounts'
-import { getInvestmentHoldings, getInvestmentTradesHistory } from '@/actions/investments'
-import { getCryptoHoldings, getCryptoTrades } from '@/actions/crypto'
-import { getEtfHoldings, getEtfTrades } from '@/actions/etf'
-import { getTransfers } from '@/actions/transfers'
+import { getInvestmentHoldings } from '@/actions/investments'
+import { getCryptoHoldings } from '@/actions/crypto'
+import { getEtfHoldings } from '@/actions/etf'
 import { getLatestForexRatesMeta } from '@/actions/exchange-rate'
 import { getUserSettings } from '@/actions/user-settings'
-import { getRequiredForexCurrencies } from '@/lib/utils/currency'
 import { normalizeCurrencyCode } from '@/lib/constants/currencies'
+import { getRequiredForexCurrencies } from '@/lib/utils/currency'
 import { getAssetPrices } from '@/lib/net-worth/prices'
 import { PortfolioInvestmentView } from '@/components/investments/portfolio-investment-view'
 
@@ -22,25 +21,42 @@ export const metadata: Metadata = {
 }
 
 export default async function InvestmentsPage() {
-  const supabase = await createServerSupabaseClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { supabase, user } = await getCachedAuthClient()
 
   if (!user) {
     redirect('/login')
   }
 
-  const [accounts, holdings, trades, cryptoHoldings, cryptoTrades, etfHoldings, etfTrades, transfers, priceMap] = await Promise.all([
-    getAccounts(),
+  // Settings start immediately (independent) instead of being awaited
+  // after the main batch as a serial waterfall step.
+  const userSettingsPromise = getUserSettings()
+
+  const accounts = await getAccounts()
+
+  // Portfolio tab only needs holdings + prices for held symbols. Trade
+  // histories and transfers (all of them, unfiltered before) are now
+  // lazy-loaded by the view on first open of Activity/Reporting, and
+  // prices are filtered server-side to symbols actually held instead
+  // of transferring every cached price row (1000-row limit, all users).
+  const [holdings, cryptoHoldings, etfHoldings] = await Promise.all([
     getInvestmentHoldings(),
-    getInvestmentTradesHistory(),
     getCryptoHoldings(),
-    getCryptoTrades(),
     getEtfHoldings(),
-    getEtfTrades(),
-    getTransfers(),
-    getAssetPrices(supabase as never),
+  ])
+
+  const heldSymbols = Array.from(
+    new Set(
+      [
+        ...holdings.map((h) => String(h.ticker || '').toUpperCase()),
+        ...cryptoHoldings.map((h) => String(h.symbol || '').toUpperCase()),
+        ...etfHoldings.map((h) => String(h.ticker || '').toUpperCase()),
+      ].filter(Boolean),
+    ),
+  )
+
+  const [priceMap, userSettings] = await Promise.all([
+    getAssetPrices(supabase as never, heldSymbols),
+    userSettingsPromise,
   ])
 
   const portfolioCurrencies = new Set<string>()
@@ -73,10 +89,9 @@ export default async function InvestmentsPage() {
 
   let requiredFxCurrencies: string[] = []
   if (portfolioCurrencies.size > 0) {
-    const { preferredDisplayCurrency } = await getUserSettings()
     requiredFxCurrencies = getRequiredForexCurrencies(
       portfolioCurrencies,
-      preferredDisplayCurrency,
+      userSettings.preferredDisplayCurrency,
     )
   }
   const forexMeta = await getLatestForexRatesMeta(requiredFxCurrencies)
@@ -84,13 +99,13 @@ export default async function InvestmentsPage() {
   return (
     <PortfolioInvestmentView
       stocks={holdings}
-      stockTrades={trades}
+      stockTrades={[]}
       cryptos={cryptoHoldings}
-      cryptoTrades={cryptoTrades}
+      cryptoTrades={[]}
       etfs={etfHoldings}
-      etfTrades={etfTrades}
+      etfTrades={[]}
       accounts={accounts}
-      transfers={transfers}
+      transfers={[]}
       rates={forexMeta.rates}
       ratesAsOf={forexMeta.asOf}
       prices={Array.from(priceMap.values())}

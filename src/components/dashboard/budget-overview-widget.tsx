@@ -19,20 +19,21 @@ export function BudgetOverviewWidget({ budgets }: BudgetOverviewWidgetProps) {
 
   if (activeBudgets.length === 0) {
     return (
-      <div className="p-4 rounded-xl glass flex items-center justify-between">
-        <div className="flex flex-col">
+      <div className="p-4 rounded-xl glass flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-xs font-bold uppercase tracking-wider text-foreground">
             {t.dashboard.budgetTitle}
           </span>
-          <span className="text-[11px] text-foreground-secondary">
+          <span className="text-[11px] leading-relaxed text-foreground-secondary sm:text-xs">
             {t.dashboard.noBudgetsSet}
           </span>
         </div>
         <Link
           href="/budget"
-          className="text-xs font-semibold text-foreground hover:underline"
+          className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-xs font-semibold text-foreground hover:underline"
         >
-          {t.dashboard.setLimits}
+          <span>{t.dashboard.setLimits}</span>
+          <ArrowRight className="w-3 h-3" />
         </Link>
       </div>
     )

@@ -3,7 +3,7 @@ export const recurring = {
   id: {
       title: "Transaksi Rutin",
       subtitle:
-        "Kelola pemasukan berkala, tagihan bulanan, dan jadwal transaksi rutin Anda",
+        "Pemasukan dan tagihan yang berulang terjadwal.",
       addBtn: "Tambah Jadwal",
       monthlyCommitment: "Pengeluaran Rutin",
       monthlyIncome: "Pemasukan Rutin",
@@ -98,7 +98,7 @@ export const recurring = {
   en: {
       title: "Recurring Transactions",
       subtitle:
-        "Automate recurring salaries, subscriptions, and regular periodic schedules",
+        "Scheduled income and bills that repeat.",
       addBtn: "New Schedule",
       monthlyCommitment: "Recurring Expense",
       monthlyIncome: "Recurring Income",

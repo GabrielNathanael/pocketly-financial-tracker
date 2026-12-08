@@ -1,5 +1,6 @@
 "use server";
 
+import { cache } from "react";
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { Account, AccountType } from "@/types/database";
@@ -10,12 +11,16 @@ import {
 } from "@/lib/utils/description";
 import { getLocalDateRangeBoundsUTC } from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 
-export async function getAccounts(): Promise<Account[]> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+// React cache(): memoized for the duration of ONE server request only.
+// The (main) layout and the dashboard page both call getAccounts() during
+// the same cold-start render; without this each call repeats the auth
+// check + accounts query. A fresh request (soft nav, mutation refresh,
+// another tab) always re-runs it, so balances are never served stale
+// across visits.
+const getAccountsCached = cache(async (): Promise<Account[]> => {
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return [];
   const { data, error } = await supabase
     .from("accounts")
@@ -29,6 +34,10 @@ export async function getAccounts(): Promise<Account[]> {
   }
 
   return (data as Account[]) || [];
+});
+
+export async function getAccounts(): Promise<Account[]> {
+  return getAccountsCached();
 }
 
 export async function getAccountById(id: string): Promise<Account | null> {
@@ -365,7 +374,7 @@ export async function adjustAccountBalance(input: {
   return { success: true, diff };
 }
 
-export async function getAccountMutations(
+async function getAccountMutationsLegacy(
   accountId: string,
   options: {
     limit?: number;
@@ -374,10 +383,7 @@ export async function getAccountMutations(
     end?: string;
   } = {},
 ): Promise<{ mutations: AccountMutation[]; total: number }> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getCachedAuthClient();
   if (!user) return { mutations: [], total: 0 };
   const limit = options.limit ?? 50;
   const offset = options.offset ?? 0;
@@ -527,4 +533,126 @@ export async function getAccountMutations(
   );
 
   return { mutations: mutations.slice(offset, offset + limit), total };
+}
+
+/**
+ * Unified account ledger with DB-side pagination (migration 040):
+ * UNION of transactions + transfers in/out, ordered and paginated in
+ * Postgres — one page of rows plus the exact total, instead of fetching
+ * the top (offset+limit) rows from each of three tables and merging in
+ * memory. Title/description mapping below mirrors the legacy path
+ * exactly; any RPC failure falls back to it.
+ */
+export async function getAccountMutations(
+  accountId: string,
+  options: {
+    limit?: number;
+    offset?: number;
+    start?: string;
+    end?: string;
+  } = {},
+): Promise<{ mutations: AccountMutation[]; total: number }> {
+  const { supabase, user } = await getCachedAuthClient();
+  if (!user) return { mutations: [], total: 0 };
+
+  const limit = options.limit ?? 50;
+  const offset = options.offset ?? 0;
+
+  let startUtc: string | null = null;
+  let endUtcExclusive: string | null = null;
+  if (options.start || options.end) {
+    const timeZone = await getUserTimeZone();
+    const bounds = getLocalDateRangeBoundsUTC(
+      options.start || options.end || "",
+      options.end || options.start || "",
+      timeZone,
+    );
+    if (options.start) startUtc = bounds.startUtc;
+    if (options.end) endUtcExclusive = bounds.endUtcExclusive;
+  }
+
+  try {
+    const { data, error } = await (
+      supabase.rpc as unknown as (
+        fn: string,
+        args: Record<string, unknown>,
+      ) => Promise<{
+        data: Array<{
+          id: string | null;
+          mutation_date: string;
+          type: string;
+          amount: number | string;
+          currency: string;
+          description: string | null;
+          category_name: string | null;
+          category_icon: string | null;
+          counterparty_name: string | null;
+          exchange_rate_used: number | string | null;
+          counterparty_currency: string | null;
+          total_count: number | string;
+        }> | null;
+        error: unknown;
+      }>
+    )("get_account_mutations", {
+      p_account_id: accountId,
+      p_start: startUtc,
+      p_end: endUtcExclusive,
+      p_offset: offset,
+      p_limit: limit,
+    });
+
+    if (!error && data) {
+      const total = data.length > 0 ? Number(data[0].total_count) || 0 : 0;
+      const mutations: AccountMutation[] = [];
+      for (const row of data) {
+        if (!row.id) continue;
+        if (row.type === "transfer_out" || row.type === "transfer_in") {
+          const isCross = row.currency !== row.counterparty_currency;
+          const rate = Number(row.exchange_rate_used) || 1;
+          const receivedAmt =
+            row.type === "transfer_out" ? Number(row.amount) * rate : Number(row.amount);
+          mutations.push({
+            id: row.id,
+            date: row.mutation_date,
+            type: row.type,
+            amount: Number(row.amount),
+            currency: row.currency,
+            title:
+              row.type === "transfer_out"
+                ? isCross
+                  ? `Tukar Valas ke ${row.counterparty_name || "Akun"}`
+                  : `Transfer ke ${row.counterparty_name || "Akun"}`
+                : isCross
+                  ? `Tukar Valas dari ${row.counterparty_name || "Akun"}`
+                  : `Transfer dari ${row.counterparty_name || "Akun"}`,
+            description: getCleanTransferDescription(row.description),
+            counterpartyOrCategory: row.counterparty_name || "Akun",
+            color: row.type === "transfer_out" ? "#6366F1" : "#10B981",
+            icon: row.type === "transfer_out" ? "ArrowUpRight" : "ArrowDownLeft",
+            isCross,
+            exchangeRateUsed: rate,
+            counterpartyCurrency: row.counterparty_currency ?? undefined,
+            receivedAmount: receivedAmt,
+          });
+        } else {
+          mutations.push({
+            id: row.id,
+            date: row.mutation_date,
+            type: row.type as "income" | "expense",
+            amount: Number(row.amount),
+            currency: row.currency,
+            title: row.category_name || (row.type === "income" ? "Income" : "Expense"),
+            description: getCleanDescription(row.description),
+            counterpartyOrCategory: row.category_name ?? undefined,
+            icon: row.category_icon,
+          });
+        }
+      }
+      return { mutations, total };
+    }
+  } catch {
+    // Fall through to the legacy implementation below.
+  }
+
+  return getAccountMutationsLegacy(accountId, options);
 }

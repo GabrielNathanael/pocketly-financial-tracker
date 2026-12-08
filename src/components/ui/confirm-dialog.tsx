@@ -36,7 +36,7 @@ export function ConfirmDialog({
   const finalCancelText = cancelText || t.common.cancel
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} maxWidth="sm">
+    <Modal isOpen={isOpen} onClose={onClose} maxWidth="sm" wrapperClassName="z-[60]">
       <div className="flex flex-col items-center text-center p-2">
         <div
           className={cn(

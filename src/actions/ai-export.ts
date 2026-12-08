@@ -4,8 +4,6 @@ import JSZip from "jszip";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getAssetPrices } from "@/lib/net-worth/prices";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
-import { getDebts } from "@/actions/debts";
-import { getSavingsGoals } from "@/actions/goals";
 import type { CurrencyCode } from "@/types/database";
 import {
   buildAiExportContextAndFiles,
@@ -155,11 +153,10 @@ export async function exportAiCashflowData(
   const cryptoHoldingsQuery = supabase.from("crypto_holdings").select("id, symbol, name, account_id, quantity, cost_basis, average_buy_price, price_currency, manual_price, account:accounts(name,currency)").eq("user_id", user.id);
   const etfHoldingsQuery = supabase.from("etf_holdings").select("id, ticker, account_id, currency, quantity, total_cost, avg_buy_price, broker_name, account:accounts(name,currency)").eq("user_id", user.id);
 
-  const [txRes, trRes, accRes, stRes, ctRes, etRes, shRes, chRes, ehRes, prices] = await Promise.all([
+  const [txRes, trRes, accRes, stRes, ctRes, etRes, shRes, chRes, ehRes] = await Promise.all([
     txQuery, trQuery, accountsQuery,
     stockTradesQuery, cryptoTradesQuery, etfTradesQuery,
     stockHoldingsQuery, cryptoHoldingsQuery, etfHoldingsQuery,
-    getAssetPrices(supabase as never),
   ]);
   if (txRes.error) throw new Error(`Export failed: ${txRes.error.message}`);
   if (trRes.error) throw new Error(`Export failed: ${trRes.error.message}`);
@@ -198,6 +195,18 @@ export async function exportAiCashflowData(
   const cryptoHoldings = (chRes.data || []) as any[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const etfHoldings = (ehRes.data || []) as any[];
+  // Prices only for symbols actually held (buildHoldingsSnapshot reads
+  // nothing else) instead of every cached price row up to the 1000 limit.
+  const heldSymbols = Array.from(
+    new Set(
+      [
+        ...stockHoldings.map((h) => String(h.ticker || "").toUpperCase()),
+        ...cryptoHoldings.map((h) => String(h.symbol || "").toUpperCase()),
+        ...etfHoldings.map((h) => String(h.ticker || "").toUpperCase()),
+      ].filter(Boolean),
+    ),
+  );
+  const prices = await getAssetPrices(supabase as never, heldSymbols);
   const holdingsSnap = buildHoldingsSnapshot(stockHoldings, cryptoHoldings, etfHoldings, prices, baseCurrency, rates);
 
   // Debts snapshot (from real debt records) + net worth liabilities/receivables
@@ -206,8 +215,21 @@ export async function exportAiCashflowData(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let goalsSnap: any[] = [];
   try {
-    const [d, g] = await Promise.all([getDebts("all", "active"), getSavingsGoals()]);
-    const mapped = mapDebtsAndGoalsSnapshot(d, g, baseCurrency, rates);
+    // Slim projections: mapDebtsAndGoalsSnapshot reads only debt row
+    // fields and goal row fields — the enriched reads (every payment,
+    // installment, allocation, and goal deposit) were pure overhead here.
+    const [dRes, gRes] = await Promise.all([
+      supabase
+        .from("debts")
+        .select("id, counterparty_name, type, initial_amount, remaining_amount, currency, status, due_date")
+        .eq("user_id", user.id)
+        .eq("status", "active"),
+      supabase
+        .from("savings_goals")
+        .select("id, name, status, target_amount, current_amount, currency, target_date")
+        .eq("user_id", user.id),
+    ]);
+    const mapped = mapDebtsAndGoalsSnapshot(dRes.data ?? [], gRes.data ?? [], baseCurrency, rates);
     debtsSnap = mapped.debtsSnap;
     goalsSnap = mapped.goalsSnap;
   } catch {
@@ -483,7 +505,17 @@ export async function exportAiCashflowData(
     hasMissingNetWorthRate,
   });
 
-  const { txCsv, trCsv, tradesCsv } = buildCsvExports(txRows, trRows, tradeRows, baseCurrency, rates, fxAsOf, fxSource);
+  // Don't build CSV strings the user did not ask for (files are filtered
+  // by the same flags in buildAiExportContextAndFiles).
+  const { txCsv, trCsv, tradesCsv } = buildCsvExports(
+    options.includeTransactionsCsv ? txRows : [],
+    options.includeTransfersCsv ? trRows : [],
+    includeTradesCsv ? tradeRows : [],
+    baseCurrency,
+    rates,
+    fxAsOf,
+    fxSource,
+  );
 
   const { files } = buildAiExportContextAndFiles({
     manifest,

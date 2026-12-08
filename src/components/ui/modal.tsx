@@ -13,6 +13,7 @@ interface ModalProps {
   description?: string
   children: React.ReactNode
   className?: string
+  wrapperClassName?: string
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl'
   mobileSheet?: boolean
 }
@@ -24,6 +25,7 @@ export function Modal({
   description,
   children,
   className,
+  wrapperClassName,
   maxWidth = 'md',
   mobileSheet = false,
 }: ModalProps) {
@@ -116,7 +118,8 @@ export function Modal({
       className={cn(
         'fixed inset-0 z-50 flex items-center justify-center p-4',
         mobileSheet && 'max-sm:items-end max-sm:p-0',
-        !isOpen && 'pointer-events-none'
+        !isOpen && 'pointer-events-none',
+        wrapperClassName
       )}
     >
       {/* Crisp Solid Backdrop */}

@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, RefreshCw, Check, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getCurrencyConfig, normalizeCurrencyCode } from "@/lib/constants/currencies";
-import { formatSmartForexPair, getRequiredForexCurrencies, type ForexRatesMap } from "@/lib/utils/currency";
-import { fetchAndSaveForexRates, getLatestForexRatesWithMeta, type ForexRatesMeta } from "@/actions/exchange-rate";
+import { formatSmartForexPair, type ForexRatesMap } from "@/lib/utils/currency";
+import { fetchAndSaveForexRates, type ForexRatesMeta } from "@/actions/exchange-rate";
 
 interface Props {
   initialPreferredCurrency?: string;
@@ -24,13 +24,10 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
   const [q, setQ] = useState("");
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
+  const lastSyncRef = useRef<number | null>(null);
   const preferred = normalizeCurrencyCode(initialPreferredCurrency || "USD");
   const activeSet = useMemo(() => new Set(activeCurrencies.map((c) => normalizeCurrencyCode(c))), [activeCurrencies]);
-  const requiredCurrencies = useMemo(
-    () => getRequiredForexCurrencies(activeCurrencies, preferred),
-    [activeCurrencies, preferred],
-  );
-  const hasFxRequirement = requiredCurrencies.length > 0;
+  const [scope, setScope] = useState<"active" | "all">("active");
 
   const rows = useMemo(() => {
     const entries = Object.entries(forexRates || {})
@@ -40,23 +37,27 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
     const deduped = entries.filter((e) => (seen.has(e.code) ? false : (seen.add(e.code), true)));
     const query = q.trim().toLowerCase();
     return deduped
-      .filter((e) => activeSet.has(e.code) && e.code !== preferred)
+      .filter((e) => e.code !== preferred && (scope === "all" || activeSet.has(e.code)))
       .filter((e) => {
         if (!query) return true;
         const cfg = getCurrencyConfig(e.code);
         return e.code.toLowerCase().includes(query) || cfg.name.toLowerCase().includes(query);
       })
       .sort((a, b) => a.code.localeCompare(b.code));
-  }, [forexRates, q, activeSet, preferred]);
+  }, [forexRates, q, activeSet, preferred, scope]);
 
   const handleSync = async () => {
+    if (lastSyncRef.current && Date.now() - lastSyncRef.current < 30000) {
+      toast.success(language === "en" ? "Rates are up to date" : "Kurs sudah mutakhir");
+      return;
+    }
     setIsSyncing(true);
     setSyncSuccess(false);
     try {
-      const newRates = await fetchAndSaveForexRates();
-      setForexRates(newRates);
-      const meta = await getLatestForexRatesWithMeta(requiredCurrencies).catch(() => null);
-      if (meta) setFxMeta(meta);
+      const meta = await fetchAndSaveForexRates();
+      setForexRates(meta.rates);
+      setFxMeta(meta);
+      lastSyncRef.current = Date.now();
       setSyncSuccess(true);
       toast.success(language === "en" ? "Rates updated" : "Kurs diperbarui");
       setTimeout(() => setSyncSuccess(false), 3000);
@@ -79,8 +80,8 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
           </h1>
           <p className="text-xs text-foreground-secondary">
             {language === "en"
-              ? "Reference rates for currencies active in your account."
-              : "Kurs referensi untuk mata uang yang aktif di akun kamu."}
+              ? "Reference exchange rates."
+              : "Kurs referensi mata uang."}
           </p>
         </div>
       </div>
@@ -91,10 +92,32 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
             <p>{language === "en" ? "As of" : "Per"}: <span className="font-medium text-foreground">{fxMeta?.asOf ? new Date(fxMeta.asOf).toLocaleString(language === "id" ? "id-ID" : "en-US") : "—"}</span></p>
             <p>{language === "en" ? "Source" : "Sumber"}: <span className="font-medium text-foreground">{fxMeta?.source || "—"}</span></p>
           </div>
-          <Button size="sm" variant="outline" onClick={handleSync} disabled={isSyncing || !hasFxRequirement} className="gap-1.5 shrink-0">
+          <Button size="sm" variant="outline" onClick={handleSync} disabled={isSyncing} className="gap-1.5 shrink-0">
             {isSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : syncSuccess ? <Check className="w-3.5 h-3.5 text-success" /> : <RefreshCw className="w-3.5 h-3.5" />}
             <span>{language === "en" ? "Update rates" : "Perbarui kurs"}</span>
           </Button>
+        </div>
+
+        <div className="flex gap-1 p-1 rounded-xl glass-soft" role="tablist" aria-label={language === "en" ? "Currency scope" : "Cakupan mata uang"}>
+          {([
+            { value: "active", en: "Active only", id: "Aktif saja" },
+            { value: "all", en: "All currencies", id: "Semua mata uang" },
+          ] as const).map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="tab"
+              aria-selected={scope === option.value}
+              onClick={() => setScope(option.value)}
+              className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                scope === option.value
+                  ? "bg-foreground text-foreground-inverse"
+                  : "text-foreground-secondary hover:text-foreground"
+              }`}
+            >
+              {language === "en" ? option.en : option.id}
+            </button>
+          ))}
         </div>
 
         <div className="relative">

@@ -135,9 +135,9 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | `tag-manager.ts` | Rename/merge/remove tag across all transactions, legacy hashtag backfill |
 | `bulk-tags.ts` | Bulk add/remove tags on selected transactions |
 | `transfers.ts` | Inter-account transfers with fee/exchange snapshots and guards |
-| `categories.ts` | Category CRUD, defaults seeding, dedupe/canonicalization, system-category protection |
+| `categories.ts` | Category CRUD, defaults seeding + dedupe/canonicalization (heal-on-anomaly against the rows just read; steady-state reads are a single select), system-category protection |
 | `budgets.ts` | Period budgets, actuals, carryover/virtual budget cards, history |
-| `debts.ts` | Debts/receivables, payments, linked transactions, status/remaining updates |
+| `debts.ts` | Debt/receivable obligations: schedule generation (reducing-balance interest/fees), FIFO payment allocation (interest→fee→principal), allocation-driven principal/status recompute, write-offs, per-installment reschedule, linked transactions |
 | `goals.ts` | Savings goals CRUD and deposit/withdraw flows with ledger/account effects |
 | `recurring.ts` | Recurring rule CRUD, manual processing, payment history; delegates execution to shared processor |
 | `pinned.ts` | Pinned/quick transaction templates |
@@ -222,7 +222,7 @@ This standard prevents misleading conversions (e.g. historical transactions reva
 - **Historical dashboard/report cards:** monthly income/expense, budget limits and actuals, investment P&L/fees, and top-expense rankings stay grouped or ranked within native currency. A single-currency period may show its native unit.
 - **P5 Transfer cross-currency:** show source sent, target received, fee, effective rate, and transfer rate snapshot (`exchange_rate_used`, `as_of/source`).
 - **P6 FX/rate info:** settings FX rates show rate + `as_of/source`.
-- **FX reads and freshness:** keep `exchange_rates` as the persisted rate cache/snapshot store so page rendering does not call an external provider. Read only the required `target_currency` rows; if no conversion is needed, do not query `exchange_rates`. Manual sync skips the provider when active account currencies and the preferred display currency require no FX; scheduled sync stores only currencies used by active financial records and held asset quotes. The current provider returns a USD rate bundle, so one sync request may contain other codes in its response, but only required pairs are persisted. Show the shared as-of note only when a rendered value uses FX, and do not duplicate it in child sections.
+- **FX reads and freshness:** keep `exchange_rates` as a latest-only persisted cache (one row per `(base_currency, target_currency)`, migration 041) so page rendering does not call an external provider. Syncs upsert the provider's full USD-base bundle (the provider returns every currency in one response, so filtering applied to storage, not to the request); core readers still query only the required `target_currency` rows, and if no conversion is needed they do not query `exchange_rates` at all. Manual sync is throttled server-side (60s) and scheduled sync returns only the required-currency subset for net-worth snapshot `rates` embedding. Historical truth stays in per-record snapshots (`transfers.exchange_rate_used/as_of/source`, `net_worth_snapshots.rates`), never in `exchange_rates`. Show the shared as-of note only when a rendered value uses FX, and do not duplicate it in child sections.
 
 **Privacy:** all user money values must respect privacy mode masking (`usePrivacyMode` + `maskCurrency`), including modals/details/history/audit/search; do not mask editable input fields. Print/export views may intentionally skip masking.
 
@@ -236,7 +236,7 @@ This standard prevents misleading conversions (e.g. historical transactions reva
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`-`033` and represent the authoritative schema evolution.
+Migrations are ordered `001`-`041` and represent the authoritative schema evolution.
 
 ### 10.1 Evolution highlights
 - **001-005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
@@ -246,16 +246,18 @@ Migrations are ordered `001`-`033` and represent the authoritative schema evolut
 - **024-027:** split-bill domain (tables + RLS + storage bucket/policies, avatars/split mode/items enrichments), transaction items JSONB, split-bill item discount mode
 - **028-030:** category color removal, split-bill manual draft key, `tag_rules` table (user-scoped RLS + audit trigger) for automatic tag assignment
 - **031-033:** savings goal color removal, multi-currency overhaul (ISO 4217 extensible currencies, money rounding helpers, `user_settings` timezone/preferred display currency, account currency immutability, tx=account trigger, transfer fee/snapshot/rate hardening, exchange rate source/as_of hardening, debt payment currency fields, balance recompute helpers), and currency expansion/recurring hardening
+- **034-037:** split-bill currency hardening, security/UUID hardening, utilities needs tables, and debt obligations redesign (`debts` contract terms, `debt_installments` schedules, `debt_payment_allocations` FIFO splits; legacy payment trigger replaced by allocation-driven recompute in server actions)
+- **038-041:** distinct user tags, budget aggregates, unified account-mutations RPC, and `exchange_rates` latest-only cache (one upserted row per pair instead of append-only history; transfer/net-worth snapshot rates remain the historical record)
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)
-- Triggers/functions enforce key invariants (e.g. balance synchronization, debt/payment updates, auditing)
+- Triggers/functions enforce key invariants (e.g. balance synchronization, auditing). Debt remaining principal is recomputed from payment allocations in `src/actions/debts.ts` (migration 037 dropped the legacy full-amount payment trigger); `debts.remaining_amount` remains principal-only, with unpaid interest/fee derived from schedule rows
 - Historical/cached tables (`exchange_rates`, `asset_prices`, `net_worth_snapshots`) support reporting and background refresh flows
 
 ## 11. Background jobs and integrations
 
 - **Cron (Vercel/HTTP):** `/api/cron/daily` and `/api/cron/recurring` perform scheduled maintenance/processing (forex/prices/snapshots/recurring) with bearer-secret protection expectations
-- **Supabase Edge Function:** `supabase/functions/fetch-exchange-rate/index.ts` fetches and stores FX rates (alternative/parallel FX refresh path)
+- **Supabase Edge Function:** `supabase/functions/fetch-exchange-rate/index.ts` fetches the provider bundle and upserts it into the latest-only `exchange_rates` cache (alternative/parallel FX refresh path)
 - **External data/services:** Supabase, Gemini Vision (OCR), exchange-rate providers, market/asset price sources used by net-worth/pricing utilities
 
 ## 12. Key architectural considerations

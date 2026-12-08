@@ -1,12 +1,12 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
-import { Modal } from '@/components/ui/modal'
+import React, { useEffect, useRef, useState } from 'react'
+import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
-import { EnrichedBudget, Category } from '@/types/database'
+import { Budget, EnrichedBudget, Category } from '@/types/database'
 import { setBudget, deleteBudget, getCategoryBudgetHistory } from '@/actions/budgets'
 import { formatCurrency } from '@/lib/utils/currency'
 import { getCurrencyOptions, normalizeCurrencyCode } from '@/lib/constants/currencies'
@@ -14,7 +14,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select'
 // currency is a dynamic ISO code string
 import { useLanguage } from '@/lib/i18n/language-context'
 import { Trash2 } from 'lucide-react'
-import { clearFormDraft, clearDraftOnClose, useDraftState } from '@/lib/storage/form-draft'
+import { clearFormDraft, useDraftState } from '@/lib/storage/form-draft'
 
 interface BudgetFormModalProps {
   isOpen: boolean
@@ -22,7 +22,8 @@ interface BudgetFormModalProps {
   budget?: EnrichedBudget | null
   categories?: Category[]
   periodStartDate: string
-  onSuccess?: () => void
+  /** Saved budget row on save; null on delete. Undefined = caller refreshes. */
+  onSuccess?: (saved?: Budget | null) => void
 }
 
 export function BudgetFormModal({
@@ -38,7 +39,6 @@ export function BudgetFormModal({
   // draft for one budget never overwrites another (mirrors
   // TransactionForm's transaction-edit:<id> key).
   const formKey = `budget:${budget?.category_id || 'new'}-${budget?.currency || 'IDR'}-${periodStartDate}`
-  const handleClose = clearDraftOnClose(formKey, onClose)
 
   const isEditing = !!budget && !budget.id.startsWith('virtual-') && (budget.amount || 0) > 0
   const modalTitle = budget?.category?.name
@@ -46,11 +46,11 @@ export function BudgetFormModal({
     : t.budgets.modalTitle
 
   return (
-    <Modal
+    <BottomSheet
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={onClose}
       title={modalTitle}
-      maxWidth="sm"
+      className="max-w-sm"
     >
       <BudgetForm
         key={formKey}
@@ -59,10 +59,10 @@ export function BudgetFormModal({
         categories={categories}
         periodStartDate={periodStartDate}
         isEditing={isEditing}
-        onClose={handleClose}
+        onClose={onClose}
         onSuccess={onSuccess}
       />
-    </Modal>
+    </BottomSheet>
   )
 }
 
@@ -73,7 +73,7 @@ interface BudgetFormProps {
   periodStartDate: string
   isEditing: boolean
   onClose: () => void
-  onSuccess?: () => void
+  onSuccess?: (saved?: Budget | null) => void
 }
 
 function BudgetForm({
@@ -121,14 +121,24 @@ function BudgetForm({
   const suggestionKey = `${categoryId}|${currency}`
   const suggestedAmount =
     suggestionState.key === suggestionKey ? suggestionState.value : null
+  // Session cache per category+currency: toggling fields back and forth
+  // (or reopening the form) previously re-ran the history action every
+  // time. Failures are not cached, so the next change retries.
+  const suggestionCacheRef = useRef(new Map<string, number | null>())
   useEffect(() => {
     if (!categoryId || !currency) return
+    const cached = suggestionCacheRef.current.get(suggestionKey)
+    if (cached !== undefined) {
+      setSuggestionState({ key: suggestionKey, value: cached })
+      return
+    }
     let cancelled = false
     getCategoryBudgetHistory(categoryId, currency, 3)
       .then((hist) => {
         if (cancelled) return
         const values = hist.map((h) => h.actualSpent).filter((v) => v > 0)
         if (values.length === 0) {
+          suggestionCacheRef.current.set(suggestionKey, null)
           setSuggestionState({ key: suggestionKey, value: null })
           return
         }
@@ -136,6 +146,7 @@ function BudgetForm({
         const mid = Math.floor(sorted.length / 2)
         const median =
           sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+        suggestionCacheRef.current.set(suggestionKey, median)
         setSuggestionState({ key: suggestionKey, value: median })
       })
       .catch(() => {
@@ -188,7 +199,7 @@ function BudgetForm({
         setError(res.error)
       } else {
         clearFormDraft(formKey)
-        onSuccess?.()
+        onSuccess?.("data" in res && res.data ? res.data : null)
         onClose()
       }
     } catch (err) {
@@ -211,7 +222,7 @@ function BudgetForm({
         setError(res.error)
       } else {
         clearFormDraft(formKey)
-        onSuccess?.()
+        onSuccess?.(null)
         onClose()
       }
     } finally {

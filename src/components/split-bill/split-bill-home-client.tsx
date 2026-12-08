@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils/cn";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 
-import type { SplitBill } from "@/types/split-bill";
+import type { SplitBillHomeItem } from "@/actions/split-bills";
 import { getStorageScopeUserId } from "@/lib/storage/form-draft";
 
 const MANUAL_DRAFT_ATTEMPT_KEY_PREFIX = "split-bill:manual-draft-attempt-key";
@@ -43,14 +43,15 @@ function formatRecentDate(iso: string, language: "id" | "en"): string {
  * riwayat dipindah ke halaman terpisah (/split-bill/history).
  */
 export function SplitBillHomeClient({
-  bills,
+  total,
+  recent,
 }: {
-  bills: SplitBill[];
+  total: number;
+  recent: SplitBillHomeItem[];
 }) {
   const { t, language } = useLanguage();
   const router = useRouter();
   const [isStartingManual, setIsStartingManual] = useState(false);
-  const total = bills.length;
 
   const startManual = () => {
     if (isStartingManual) return;
@@ -64,10 +65,8 @@ export function SplitBillHomeClient({
     router.push("/split-bill?mode=manual");
   };
 
-  // "Terakhir dibuka" = yang paling baru diubah/dibuka
-  const recent = [...bills]
-    .sort((a, b) => new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime())
-    .slice(0, 3);
+  // "Terakhir dibuka" arrives pre-sorted (updated_at desc, top 3) from
+  // the server — no full-list download + client sort/slice anymore.
 
   const cardBase =
     "glass group flex flex-col rounded-2xl p-5 transition-colors hover:outline-1 hover:outline-foreground-muted";

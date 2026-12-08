@@ -266,7 +266,7 @@ export function TransactionFilters({
               if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
               searchDebounceRef.current = setTimeout(() => {
                 updateFilters({ search: val });
-              }, 300);
+              }, 500);
             }}
             className={cn(
               "glass-soft w-full pl-8.5 pr-3 py-1.5 sm:py-2 text-xs rounded-lg text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-primary transition-all",

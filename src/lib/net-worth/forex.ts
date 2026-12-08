@@ -10,6 +10,10 @@ type QueryChain<T> = {
   order: (column: string, opts: { ascending: boolean }) => QueryChain<T>;
   limit: (count: number) => QueryChain<T>;
   insert: (values: unknown) => PromiseLike<{ error?: { message?: string } | null }>;
+  upsert: (
+    values: unknown,
+    options?: { onConflict?: string },
+  ) => PromiseLike<{ error?: { message?: string } | null }>;
 } & QueryResult<T>;
 
 type AnyClient = { from: (table: string) => QueryChain<Record<string, unknown>> };
@@ -113,37 +117,25 @@ function normalizeRateRows(rows: ExchangeRateRow[]): ForexRatesMeta {
   return { rates, asOf, source, fetchedAt };
 }
 
-async function insertForexRates(
+async function upsertForexRates(
   supabase: AnyClient,
   rows: Array<Record<string, unknown>>,
 ) {
-  const { error } = await supabase.from("exchange_rates").insert(rows);
-  if (!error) return;
-  const message = String(error.message || "").toLowerCase();
-  const missingNewColumns =
-    message.includes("as_of") || message.includes("source") || message.includes("column");
-  if (!missingNewColumns) throw error;
-
-  const legacyRows = rows.map((row) => ({
-    base_currency: row.base_currency,
-    target_currency: row.target_currency,
-    rate: row.rate,
-    fetched_at: row.fetched_at,
-  }));
-  const { error: legacyError } = await supabase.from("exchange_rates").insert(legacyRows);
-  if (legacyError) throw legacyError;
+  const { error } = await supabase
+    .from("exchange_rates")
+    .upsert(rows, { onConflict: "base_currency,target_currency" });
+  if (error) throw error;
 }
 
 function buildForexRows(
   apiRates: Record<string, unknown>,
   now: string,
-  targetCurrencies: readonly string[],
 ) {
   const rows: Array<Record<string, unknown>> = [];
-  for (const rawCode of targetCurrencies) {
+  for (const [rawCode, rawRate] of Object.entries(apiRates || {})) {
     const code = normalizeCurrencyCode(rawCode);
     if (code === "USD" || !/^[A-Z]{3}$/.test(code)) continue;
-    const rate = Number(apiRates?.[code]);
+    const rate = Number(rawRate);
     if (!Number.isFinite(rate) || rate <= 0) continue;
     rows.push({
       base_currency: "USD",
@@ -183,17 +175,28 @@ export async function fetchAndSaveForexRatesAdminWithMeta(
     const data = await res.json();
     const apiRates = (data?.rates ?? {}) as Record<string, unknown>;
     const now = new Date().toISOString();
-    const rows = buildForexRows(apiRates, now, targetCurrencies);
+    // Persist the full provider bundle as latest-only rows, but only hand
+    // back the currencies this sync targets: cron feeds the returned map
+    // into daily net-worth snapshots, whose stored `rates` must stay the
+    // small subset actually used (never all ~166 codes per user per day).
+    const rows = buildForexRows(apiRates, now);
 
-    // Require USD base response and at least some usable rates. IDR/SGD are
-    // preferred but optional; missing currencies should not hard-fail the whole sync.
     if (rows.length === 0) {
       throw new Error("Invalid rates payload: no supported currency rates returned");
     }
 
-    await insertForexRates(supabase, rows);
+    await upsertForexRates(supabase, rows);
+    const targetSet = new Set(targetCurrencies);
     const rates: ForexRatesMap = { USD: 1 };
-    for (const row of rows) rates[String(row.target_currency)] = Number(row.rate);
+    for (const row of rows) {
+      const code = String(row.target_currency);
+      if (targetSet.has(code)) rates[code] = Number(row.rate);
+    }
+    const missingTargets = targetCurrencies.filter((code) => !(code in rates));
+    if (missingTargets.length > 0) {
+      const stored = await getLatestForexRatesAdminWithMeta(supabase, missingTargets);
+      Object.assign(rates, stored.rates);
+    }
     return { rates, asOf: now, source: "open.er-api", fetchedAt: now };
   } catch (err) {
     console.error("[forex] live fetch failed, using stored rates:", err);

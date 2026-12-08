@@ -372,8 +372,19 @@ export async function exportAllFinancialData(
     (s) =>
       s === "stockHoldings" || s === "cryptoHoldings" || s === "etfHoldings",
   );
+  // Prices filtered to symbols in the holdings already fetched above
+  // (previously the whole global price cache, up to 1000 rows).
+  const heldSymbols = Array.from(
+    new Set(
+      [
+        ...stockHoldings.map((h: any) => String(h.ticker || "").toUpperCase()),
+        ...cryptoHoldings.map((h: any) => String(h.symbol || "").toUpperCase()),
+        ...etfHoldings.map((h: any) => String(h.ticker || "").toUpperCase()),
+      ].filter(Boolean),
+    ),
+  );
   const [prices, rates, fxMetaRes] = await Promise.all([
-    needsValuation ? getAssetPrices(supabase as never) : Promise.resolve(new Map<string, AssetPrice>()),
+    needsValuation ? getAssetPrices(supabase as never, heldSymbols) : Promise.resolve(new Map<string, AssetPrice>()),
     getLatestForexRatesAdmin(supabase as never),
     supabase
       .from("exchange_rates")

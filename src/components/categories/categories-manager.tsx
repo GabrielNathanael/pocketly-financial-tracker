@@ -4,9 +4,8 @@ import React, { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Category, TransactionType } from '@/types/database'
 import { CategoryForm } from '@/components/categories/category-form'
-import { clearDraftOnClose } from '@/lib/storage/form-draft'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
-import { Modal } from '@/components/ui/modal'
+import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Button } from '@/components/ui/button'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -118,15 +117,12 @@ export function CategoriesManager({ categories }: CategoriesManagerProps) {
         </div>
       )}
 
-      {/* Modal */}
-      <Modal
+      {/* Sheet */}
+      <BottomSheet
         isOpen={isModalOpen}
-        onClose={clearDraftOnClose(`category:${selectedCategory?.id ?? 'new'}`, () => {
-          setIsModalOpen(false)
-          setSelectedCategory(null)
-        })}
+        onClose={() => setIsModalOpen(false)}
         title={selectedCategory ? `${t.categories.editModalTitle}: ${selectedCategory.name}` : t.categories.modalTitle}
-        maxWidth="sm"
+        className="max-w-sm"
       >
         <CategoryForm
           initialData={selectedCategory}
@@ -136,7 +132,7 @@ export function CategoriesManager({ categories }: CategoriesManagerProps) {
             router.refresh()
           }}
         />
-      </Modal>
+      </BottomSheet>
     </div>
   )
 }
