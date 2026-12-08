@@ -10,6 +10,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { getCurrencyConfig, normalizeCurrencyCode } from "@/lib/constants/currencies";
 import { formatSmartForexPair, type ForexRatesMap } from "@/lib/utils/currency";
 import { fetchAndSaveForexRates, type ForexRatesMeta } from "@/actions/exchange-rate";
+import { useFxShowAll } from "@/lib/storage/exchange-rate-preferences";
 
 interface Props {
   initialPreferredCurrency?: string;
@@ -27,7 +28,7 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
   const lastSyncRef = useRef<number | null>(null);
   const preferred = normalizeCurrencyCode(initialPreferredCurrency || "USD");
   const activeSet = useMemo(() => new Set(activeCurrencies.map((c) => normalizeCurrencyCode(c))), [activeCurrencies]);
-  const [scope, setScope] = useState<"active" | "all">("active");
+  const showAll = useFxShowAll();
 
   const rows = useMemo(() => {
     const entries = Object.entries(forexRates || {})
@@ -36,15 +37,29 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
     const seen = new Set<string>();
     const deduped = entries.filter((e) => (seen.has(e.code) ? false : (seen.add(e.code), true)));
     const query = q.trim().toLowerCase();
-    return deduped
-      .filter((e) => e.code !== preferred && (scope === "all" || activeSet.has(e.code)))
+    // Show-all off (persisted in Settings): only the user's own
+    // currencies. On: every currency, user's own sorted first.
+    const visible = deduped
+      .filter(
+        (e) => e.code !== preferred && (showAll || activeSet.has(e.code)),
+      )
       .filter((e) => {
         if (!query) return true;
         const cfg = getCurrencyConfig(e.code);
         return e.code.toLowerCase().includes(query) || cfg.name.toLowerCase().includes(query);
-      })
-      .sort((a, b) => a.code.localeCompare(b.code));
-  }, [forexRates, q, activeSet, preferred, scope]);
+      });
+
+    visible.sort((a, b) => {
+      if (showAll) {
+        const aRank = activeSet.has(a.code) ? 0 : 1;
+        const bRank = activeSet.has(b.code) ? 0 : 1;
+        if (aRank !== bRank) return aRank - bRank;
+      }
+      return a.code.localeCompare(b.code);
+    });
+
+    return visible;
+  }, [forexRates, q, activeSet, preferred, showAll]);
 
   const handleSync = async () => {
     if (lastSyncRef.current && Date.now() - lastSyncRef.current < 30000) {
@@ -98,28 +113,6 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
           </Button>
         </div>
 
-        <div className="flex gap-1 p-1 rounded-xl glass-soft" role="tablist" aria-label={language === "en" ? "Currency scope" : "Cakupan mata uang"}>
-          {([
-            { value: "active", en: "Active only", id: "Aktif saja" },
-            { value: "all", en: "All currencies", id: "Semua mata uang" },
-          ] as const).map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="tab"
-              aria-selected={scope === option.value}
-              onClick={() => setScope(option.value)}
-              className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                scope === option.value
-                  ? "bg-foreground text-foreground-inverse"
-                  : "text-foreground-secondary hover:text-foreground"
-              }`}
-            >
-              {language === "en" ? option.en : option.id}
-            </button>
-          ))}
-        </div>
-
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary" />
           <input
@@ -130,16 +123,14 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
           />
         </div>
 
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col divide-y divide-border/60">
           {rows.map(({ code }) => {
             const cfg = getCurrencyConfig(code);
             const pairText = formatSmartForexPair(preferred, code, forexRates);
             return (
-              <div key={code} className="p-3 rounded-xl border border-border/60 bg-surface-subtle/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+              <div key={code} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">{code}</span>
-                  </div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-foreground">{code}</span>
                   <p className="text-[11px] text-foreground-secondary truncate">{cfg.name}</p>
                 </div>
                 <div className="font-mono text-xs sm:text-sm font-semibold text-foreground whitespace-nowrap">{pairText}</div>
@@ -147,7 +138,7 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
             );
           })}
           {rows.length === 0 && (
-            <div className="p-3 rounded-xl bg-surface-subtle/50 border border-border/60 text-xs text-foreground-secondary">
+            <div className="py-3 text-xs text-foreground-secondary">
               {language === "en" ? "No currencies found." : "Mata uang tidak ditemukan."}
             </div>
           )}

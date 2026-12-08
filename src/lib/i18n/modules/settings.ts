@@ -29,6 +29,9 @@ export const settings = {
       asOf: "Per tanggal",
       rateSource: "Sumber kurs",
       neverSynced: "Belum pernah disinkronkan",
+      fxShowAllTitle: "Tampilkan semua mata uang",
+      fxShowAllDesc: "Mata uang nonaktif ikut muncul di daftar kurs.",
+      viewAllRates: "Lihat semua kurs",
       exportTitle: "Ekspor Data Cadangan",
       exportDesc:
         "Unduh seluruh data transaksi, akun, anggaran, dan utang ke file CSV atau JSON",
@@ -125,6 +128,9 @@ export const settings = {
       asOf: "As of",
       rateSource: "Rate source",
       neverSynced: "Never synced",
+      fxShowAllTitle: "Show all currencies",
+      fxShowAllDesc: "Inactive currencies also appear in the rate list.",
+      viewAllRates: "View all rates",
       exportTitle: "Export Backup Data",
       exportDesc:
         "Download all your transactions, accounts, budgets, and debts in CSV or JSON format",

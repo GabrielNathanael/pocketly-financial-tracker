@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { cn } from "@/lib/utils/cn";
@@ -40,9 +40,13 @@ function base64ToBlob(base64: string, mime: string): Blob {
 export function AiCashflowExportCard({
   open,
   onOpenChange,
+  style,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Caps the panel height (e.g. measured available viewport space from the
+   *  trigger). Only the middle section scrolls; header/footer stay pinned. */
+  style?: CSSProperties;
 }) {
   const { t, language } = useLanguage();
   const baseCurrency = usePreferredCurrency();
@@ -138,8 +142,16 @@ export function AiCashflowExportCard({
   if (!open) return null;
 
   return (
-    <div className="glass p-3 sm:p-5 rounded-xl flex flex-col gap-3 sm:gap-4">
-      <div className="flex items-start justify-between gap-2 sm:gap-3">
+    // Definite max-height (measured inline style, or the viewport-relative
+    // fallback below) + min-h-0 lets the middle section shrink and scroll
+    // while the header and Generate button stay pinned. NOTE: underscores in
+    // the arbitrary calc() become the spaces CSS requires around +/-;
+    // without them the browser drops the max-height declaration entirely.
+    <div
+      className="glass p-3 sm:p-5 rounded-xl flex flex-col gap-3 sm:gap-4 overflow-hidden min-h-0 max-h-[calc(100dvh_-_9rem_-_env(safe-area-inset-bottom,0px))]"
+      style={style}
+    >
+      <div className="flex shrink-0 items-start justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div className="glass-soft w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-lg text-foreground flex items-center justify-center">
             <Bot className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -165,7 +177,12 @@ export function AiCashflowExportCard({
       </div>
 
       {open && (
-        <div className="flex flex-col gap-3 sm:gap-4 pt-3 border-t border-border">
+        <>
+        {/* overflow-x-hidden + -mx-2/pl-2/pr-4: the checkbox rows below use
+            -mx-2 (hover bleed), which must stay inside this scroll
+            container's padding box — otherwise it creates a horizontal
+            scrollable overflow. pr-4 keeps row text clear of the scrollbar. */}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-4 overflow-y-auto overflow-x-hidden overscroll-contain -mx-2 pl-2 pr-4 pt-3 pb-3 border-t border-border">
           {/* Period */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-1.5 text-foreground-secondary">
@@ -386,23 +403,24 @@ export function AiCashflowExportCard({
               {t.reports.aiExportNote}
             </p>
           ) : null}
-
-          <div className="flex items-center gap-2 pt-0.5">
-            <Button
-              size="sm"
-              onClick={runExport}
-              disabled={isCustomInvalid || isExporting}
-              className="gap-1.5 flex-1 sm:flex-none justify-center h-9 sm:h-8 text-xs"
-            >
-              {isExporting ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Bot className="w-3.5 h-3.5" />
-              )}
-              <span>{t.reports.aiExportGenerate || "Generate & Download"}</span>
-            </Button>
-          </div>
         </div>
+
+        <div className="flex shrink-0 items-center gap-2 border-t border-border pt-3">
+          <Button
+            size="sm"
+            onClick={runExport}
+            disabled={isCustomInvalid || isExporting}
+            className="gap-1.5 flex-1 sm:flex-none justify-center h-9 sm:h-8 text-xs"
+          >
+            {isExporting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Bot className="w-3.5 h-3.5" />
+            )}
+            <span>{t.reports.aiExportGenerate || "Generate & Download"}</span>
+          </Button>
+        </div>
+        </>
       )}
     </div>
   );

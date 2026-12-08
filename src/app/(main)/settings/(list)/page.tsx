@@ -2,8 +2,7 @@
 import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { SettingsView } from "@/components/settings/settings-view";
 import { getUserSettings } from "@/actions/user-settings";
-import { getLatestForexRatesWithMeta, getUserActiveCurrencyCodes } from "@/actions/exchange-rate";
-import { getRequiredForexCurrencies } from "@/lib/utils/currency";
+import { getAllLatestForexRatesMeta, getUserActiveCurrencyCodes } from "@/actions/exchange-rate";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +12,7 @@ export default async function SettingsPage() {
     getUserSettings(),
     getUserActiveCurrencyCodes(),
   ]);
-  const fxMeta = await getLatestForexRatesWithMeta(
-    getRequiredForexCurrencies(activeCurrencies, userSettings.preferredDisplayCurrency),
-  );
+  const fxMeta = await getAllLatestForexRatesMeta();
 
   return (
     <div className="flex flex-col gap-4 max-w-xl mx-auto">

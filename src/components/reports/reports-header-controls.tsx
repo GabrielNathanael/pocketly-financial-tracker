@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bot,
   Calendar,
@@ -83,12 +83,74 @@ export function ReportsHeaderControls({
   const isPrivate = usePrivacyMode();
   const [aiExportOpen, setAiExportOpen] = useState(false);
   const aiDropdownRef = useRef<HTMLDivElement>(null);
+  const aiButtonRef = useRef<HTMLButtonElement>(null);
+  // Viewport-anchored position for the AI export panel, measured from the
+  // trigger button. A fixed panel with a measured max-height always fits the
+  // viewport (mobile and desktop, at any scroll position/banner state),
+  // unlike a `max-h-[calc(100dvh-…)]` on an in-flow dropdown whose available
+  // space depends on the trigger's offset from the viewport top.
+  const [aiPanelPos, setAiPanelPos] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
 
-  // Close the AI export dropdown on outside click / Escape.
+  const updateAiPanelPos = useCallback(() => {
+    const btn = aiButtonRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const margin = 16;
+    const gap = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(430, vw - margin * 2);
+    const left = Math.min(
+      Math.max(rect.right - width, margin),
+      Math.max(margin, vw - margin - width),
+    );
+    const belowSpace = vh - margin - (rect.bottom + gap);
+    const aboveSpace = rect.top - gap - margin;
+    if (belowSpace >= 260 || belowSpace >= aboveSpace) {
+      setAiPanelPos({
+        top: rect.bottom + gap,
+        left,
+        width,
+        maxHeight: Math.max(belowSpace, 160),
+      });
+    } else {
+      setAiPanelPos({
+        bottom: vh - rect.top + gap,
+        left,
+        width,
+        maxHeight: Math.max(aboveSpace, 160),
+      });
+    }
+  }, []);
+
+  const toggleAiExport = useCallback(() => {
+    // Measure before opening so the panel paints at the right spot/size.
+    if (!aiExportOpen) updateAiPanelPos();
+    setAiExportOpen((v) => !v);
+  }, [aiExportOpen, updateAiPanelPos]);
+
+  // Close the AI export dropdown on outside click / Escape, and keep it
+  // anchored to the trigger while the page scrolls or the viewport resizes.
   useEffect(() => {
     if (!aiExportOpen) return;
+    updateAiPanelPos();
     const onPointerDown = (e: MouseEvent) => {
-      if (aiDropdownRef.current && !aiDropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      // The DatePicker calendar is portaled outside this panel; interacting
+      // with it must not count as an outside click.
+      if (
+        target instanceof Element &&
+        target.closest("[data-radix-popper-content-wrapper], [data-radix-popover-content]")
+      ) {
+        return;
+      }
+      if (aiDropdownRef.current && !aiDropdownRef.current.contains(target)) {
         setAiExportOpen(false);
       }
     };
@@ -97,11 +159,15 @@ export function ReportsHeaderControls({
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", updateAiPanelPos);
+    window.addEventListener("scroll", updateAiPanelPos, { passive: true });
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", updateAiPanelPos);
+      window.removeEventListener("scroll", updateAiPanelPos);
     };
-  }, [aiExportOpen]);
+  }, [aiExportOpen, updateAiPanelPos]);
 
   return (
     <>
@@ -119,7 +185,8 @@ export function ReportsHeaderControls({
           <div className="flex shrink-0 items-center gap-2">
             <div className="relative" ref={aiDropdownRef}>
               <Button
-                onClick={() => setAiExportOpen((v) => !v)}
+                ref={aiButtonRef}
+                onClick={toggleAiExport}
                 size="sm"
                 variant="outline"
                 className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold"
@@ -136,8 +203,34 @@ export function ReportsHeaderControls({
                 )}
               </Button>
               {aiExportOpen && (
-                <div className="fixed inset-x-4 top-[calc(env(safe-area-inset-top,0px)+4.5rem)] z-50 max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom,0px))] overflow-y-auto overscroll-contain rounded-xl shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[min(430px,calc(100vw-2rem))] sm:max-h-[calc(100dvh-7rem)]">
-                  <AiCashflowExportCard open={aiExportOpen} onOpenChange={setAiExportOpen} />
+                <div
+                  className={cn(
+                    "fixed z-50 overflow-hidden rounded-xl shadow-xl",
+                    // Fallback only until the measured position is available.
+                    // NOTE: spaces around +/- in calc() are required (written
+                    // as underscores in Tailwind arbitrary values) — without
+                    // them the browser drops the declaration entirely.
+                    !aiPanelPos &&
+                      "inset-x-4 top-[calc(env(safe-area-inset-top,0px)_+_4.5rem)]",
+                  )}
+                  style={
+                    aiPanelPos
+                      ? {
+                          top: aiPanelPos.top,
+                          bottom: aiPanelPos.bottom,
+                          left: aiPanelPos.left,
+                          width: aiPanelPos.width,
+                        }
+                      : undefined
+                  }
+                >
+                  <AiCashflowExportCard
+                    open={aiExportOpen}
+                    onOpenChange={setAiExportOpen}
+                    style={
+                      aiPanelPos ? { maxHeight: aiPanelPos.maxHeight } : undefined
+                    }
+                  />
                 </div>
               )}
             </div>

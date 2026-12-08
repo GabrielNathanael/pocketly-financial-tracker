@@ -16,7 +16,6 @@ import { updateUserSettings } from "@/actions/user-settings";
 import type { ForexRatesMeta } from "@/actions/exchange-rate";
 import {
   formatSmartForexPair,
-  getRequiredForexCurrencies,
   type ForexRatesMap,
 } from "@/lib/utils/currency";
 import {
@@ -24,6 +23,10 @@ import {
   syncPreferredCurrencyFromServer,
   usePreferredCurrency,
 } from "@/lib/storage/preferred-currency";
+import {
+  setFxShowAll,
+  useFxShowAll,
+} from "@/lib/storage/exchange-rate-preferences";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { getCurrencyConfig, getCurrencyOptions, normalizeCurrencyCode, CurrencyCode } from "@/lib/constants/currencies";
 import { DEFAULT_TIME_ZONE, isValidTimeZone, TIMEZONE_COOKIE_NAME } from "@/lib/utils/date";
@@ -88,8 +91,7 @@ export function SettingsView({
   );
   const [fxMeta, setFxMeta] = useState<ForexRatesMeta | null>(initialFxMeta ?? null);
   const displayCurrency = usePreferredCurrency();
-  const hasFxRequirement =
-    getRequiredForexCurrencies(activeCurrencies, displayCurrency).length > 0;
+  const fxShowAll = useFxShowAll();
   const currencyOptions = getCurrencyOptions([displayCurrency]);
   const [timezone, setTimezone] = useState(
     initialTimezone && isValidTimeZone(initialTimezone) ? initialTimezone : DEFAULT_TIME_ZONE,
@@ -201,12 +203,25 @@ export function SettingsView({
       return true;
     });
 
-    const activeOnly = deduped.filter((entry) => activeSet.has(entry.code) && entry.code !== displayCurrency);
+    // Show-all off: only the user's own currencies. On: every currency,
+    // with the user's own sorted first (one list, no separate sections).
+    const visible = deduped.filter(
+      (entry) =>
+        entry.code !== displayCurrency &&
+        (fxShowAll || activeSet.has(entry.code)),
+    );
 
-    activeOnly.sort((a, b) => a.code.localeCompare(b.code));
+    visible.sort((a, b) => {
+      if (fxShowAll) {
+        const aRank = activeSet.has(a.code) ? 0 : 1;
+        const bRank = activeSet.has(b.code) ? 0 : 1;
+        if (aRank !== bRank) return aRank - bRank;
+      }
+      return a.code.localeCompare(b.code);
+    });
 
-    return activeOnly;
-  }, [forexRates, displayCurrency, activeSet]);
+    return visible;
+  }, [forexRates, displayCurrency, activeSet, fxShowAll]);
 
   const displayEmail =
     userEmail || t.settings.authenticatedUser || "Pengguna";
@@ -323,75 +338,81 @@ export function SettingsView({
                 <p className="text-xs text-foreground-secondary mt-0.5">
                   {t.settings.forexMatrixDesc}
                 </p>
-                <div className="mt-2 text-[11px] text-foreground-secondary space-y-0.5">
-                  <p>
-                    {t.settings.asOf}:{" "}
-                    <span className="font-medium text-foreground">
-                      {fxMeta?.asOf ? new Date(fxMeta.asOf).toLocaleString(language === "id" ? "id-ID" : "en-US") : t.settings.neverSynced}
-                    </span>
-                  </p>
-                  <p>
-                    {t.settings.rateSource}:{" "}
-                    <span className="font-medium text-foreground">
-                      {fxMeta?.source || "—"}
-                    </span>
-                  </p>
-                </div>
+                <p className="mt-1 text-[11px] text-foreground-secondary">
+                  {fxMeta?.asOf
+                    ? `${t.settings.asOf} ${new Date(fxMeta.asOf).toLocaleString(language === "id" ? "id-ID" : "en-US")} • ${fxMeta.source || "—"}`
+                    : t.settings.neverSynced}
+                </p>
               </div>
 
               <Button
                 size="sm"
                 variant="outline"
                 onClick={handleSyncRate}
-                disabled={isSyncing || !hasFxRequirement}
-                className="gap-1.5 shrink-0 whitespace-nowrap self-start sm:self-auto"
+                disabled={isSyncing}
+                aria-label={t.settings.syncLiveRate}
+                title={syncSuccess ? t.settings.syncedSuccess : t.settings.syncLiveRate}
+                className="h-9 w-9 p-0 shrink-0 self-start flex items-center justify-center"
               >
                 {isSyncing ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>{t.settings.syncLiveRate}</span>
-                  </>
+                  <Loader2 className="w-4 h-4 animate-spin" />
                 ) : syncSuccess ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-success" />
-                    <span>{t.settings.syncedSuccess}</span>
-                  </>
+                  <Check className="w-4 h-4 text-success" />
                 ) : (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{t.settings.syncLiveRate}</span>
-                  </>
+                  <RefreshCw className="w-4 h-4" />
                 )}
               </Button>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-foreground-secondary">
-                <span className="font-mono text-[10px]">
-                  {rateEntries.length} {language === "en" ? "currencies" : "mata uang"}
-                </span>
+            <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-foreground">{t.settings.fxShowAllTitle}</p>
+                <p className="text-[11px] text-foreground-secondary mt-0.5">{t.settings.fxShowAllDesc}</p>
               </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={fxShowAll}
+                aria-label={t.settings.fxShowAllTitle}
+                onClick={() => setFxShowAll(!fxShowAll)}
+                className="shrink-0 cursor-pointer"
+              >
+                <span
+                  className={cn(
+                    "relative block h-5 w-9 shrink-0 rounded-full border transition-colors",
+                    fxShowAll
+                      ? "gloss-strong border border-primary/20"
+                      : "glass-soft",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all",
+                      fxShowAll
+                        ? "left-[18px] bg-surface-inverse"
+                        : "left-0.5 bg-foreground-muted",
+                    )}
+                  />
+                </span>
+              </button>
+            </div>
 
-              <div className="flex flex-col gap-2">
-                {rateEntries.length === 0 ? (
-                  <div className="p-3 rounded-xl bg-surface-subtle/50 border border-border/60 text-xs text-foreground-secondary">
-                    {language === "en" ? "No exchange rates available." : "Belum ada kurs yang tersedia."}
-                  </div>
-                ) : (
-                  rateEntries.slice(0, 3).map(({ code }) => {
+            <div className="flex flex-col">
+              {rateEntries.length === 0 ? (
+                <div className="py-3 text-xs text-foreground-secondary border-t border-border/60">
+                  {language === "en" ? "No exchange rates available." : "Belum ada kurs yang tersedia."}
+                </div>
+              ) : (
+                <div className="flex flex-col divide-y divide-border/60 border-t border-border/60">
+                  {rateEntries.slice(0, 3).map(({ code }) => {
                     const config = getCurrencyConfig(code);
                     const pairText = formatSmartForexPair(displayCurrency, code, forexRates);
                     return (
-                      <div
-                        key={code}
-                        className="p-3 rounded-xl border border-border/60 bg-surface-subtle/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3"
-                      >
+                      <div key={code} className="flex items-center justify-between gap-3 py-2.5">
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary shrink-0">
-                              {code}
-                            </span>
-                          </div>
+                          <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                            {code}
+                          </span>
                           <p className="text-[11px] text-foreground-secondary truncate">
                             {config.name}
                           </p>
@@ -401,22 +422,16 @@ export function SettingsView({
                         </div>
                       </div>
                     );
-                  })
-                )}
-                <Link
-                  href="/settings/exchange-rates"
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-border/60 bg-surface-subtle/40 hover:bg-surface-subtle/70 text-xs font-semibold text-foreground transition-colors"
-                >
-                  {rateEntries.length > 0
-                    ? language === "en"
-                      ? `View all ${rateEntries.length} rates`
-                      : `Lihat semua ${rateEntries.length} kurs`
-                    : language === "en"
-                      ? "Open exchange rates"
-                      : "Buka halaman kurs"}
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
+                  })}
+                </div>
+              )}
+              <Link
+                href="/settings/exchange-rates"
+                className="mt-2 inline-flex items-center justify-between gap-1.5 px-1 py-2 text-xs font-semibold text-foreground-secondary hover:text-foreground transition-colors"
+              >
+                {t.settings.viewAllRates}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
           </div>
 
