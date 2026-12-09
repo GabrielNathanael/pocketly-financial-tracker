@@ -24,7 +24,9 @@ export type CurrencyCode = IsoCurrencyCode;
 export type TransactionType = "income" | "expense";
 export type DebtType = "debt" | "receivable";
 export type DebtStatus = "active" | "paid" | "written_off" | "cancelled";
-export type DebtScheduleFrequency = "monthly" | "weekly" | "biweekly";
+/** Legacy preset column value; "custom" marks a non-preset interval (migration 042). */
+export type DebtScheduleFrequency = "monthly" | "weekly" | "biweekly" | "custom";
+export type DebtScheduleIntervalUnit = "day" | "week" | "month";
 export type AuditAction = "INSERT" | "UPDATE" | "DELETE";
 export type RecurringFrequency = "daily" | "weekly" | "monthly" | "yearly";
 export type GoalStatus = "in_progress" | "completed" | "paused";
@@ -296,6 +298,8 @@ export interface Database {
           written_off_amount: number;
           promise_date: string | null;
           schedule_frequency: DebtScheduleFrequency;
+          schedule_interval_count: number;
+          schedule_interval_unit: DebtScheduleIntervalUnit;
           planned_payment_amount: number | null;
         };
         Insert: {
@@ -316,6 +320,8 @@ export interface Database {
           written_off_amount?: number;
           promise_date?: string | null;
           schedule_frequency?: DebtScheduleFrequency;
+          schedule_interval_count?: number;
+          schedule_interval_unit?: DebtScheduleIntervalUnit;
           planned_payment_amount?: number | null;
         };
         Update: {
@@ -336,6 +342,8 @@ export interface Database {
           written_off_amount?: number;
           promise_date?: string | null;
           schedule_frequency?: DebtScheduleFrequency;
+          schedule_interval_count?: number;
+          schedule_interval_unit?: DebtScheduleIntervalUnit;
           planned_payment_amount?: number | null;
         };
       };
@@ -346,7 +354,7 @@ export interface Database {
           debt_id: string;
           user_id: string;
           sequence: number;
-          due_date: string;
+          due_date: string | null;
           principal_amount: number;
           interest_amount: number;
           fee_amount: number;
@@ -365,7 +373,7 @@ export interface Database {
           debt_id: string;
           user_id: string;
           sequence: number;
-          due_date: string;
+          due_date: string | null;
           principal_amount: number;
           interest_amount?: number;
           fee_amount?: number;
@@ -384,7 +392,7 @@ export interface Database {
           debt_id?: string;
           user_id?: string;
           sequence?: number;
-          due_date?: string;
+          due_date?: string | null;
           principal_amount?: number;
           interest_amount?: number;
           fee_amount?: number;

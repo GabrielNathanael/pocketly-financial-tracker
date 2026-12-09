@@ -6,10 +6,11 @@ import { id as idLocale, enUS } from "date-fns/locale";
 import { getDebtsForList, type DebtListItem } from "@/actions/debts";
 import {
   dateOnly,
+  deriveBasePayment,
   installmentRemaining,
+  resolveScheduleInterval,
   simulatePayoff,
   toNum,
-  type DebtScheduleFrequency,
 } from "@/lib/debts/debt-schedule";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { roundMoney } from "@/lib/utils/currency";
@@ -30,34 +31,11 @@ function finiteOrZero(value: number | string | null | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-const VALID_FREQUENCIES = new Set<string>(["monthly", "weekly", "biweekly"]);
-
 /**
- * Base payment derivation (in priority order):
- * 1. `installmentRemaining(inst).total` for the first unpaid installment
- *    in `debt.installments` (sequence order).
- * 2. `debt.summary.nextDueAmount` — the server-computed same value
- *    (also covers legacy debts whose synthetic installment carries it).
- * 3. `debt.planned_payment_amount` when set on the debt row.
- * Returns 0 when none is available, which makes simulatePayoff return null.
+ * Base payment comes from the shared `deriveBasePayment` in debt-schedule
+ * (planned amount first, then next installment total) — the same derivation
+ * the debt detail simulator uses, so both numbers agree.
  */
-function deriveBasePayment(debt: DebtListItem): number {
-  const sorted = [...(debt.installments ?? [])].sort(
-    (a, b) => a.sequence - b.sequence,
-  );
-  const firstUnpaid = sorted.find(
-    (inst) => installmentRemaining(inst).total > 0,
-  );
-  if (firstUnpaid) {
-    const total = installmentRemaining(firstUnpaid).total;
-    if (Number.isFinite(total) && total > 0) return total;
-  }
-  const summaryNext = finiteOrZero(debt.summary?.nextDueAmount);
-  if (summaryNext > 0) return summaryNext;
-  const planned = finiteOrZero(debt.planned_payment_amount);
-  if (planned > 0) return planned;
-  return 0;
-}
 
 function debtSummaryNextDueDate(debt: DebtListItem): string | null {
   return dateOnly(debt.summary?.nextDueDate ?? null);
@@ -88,12 +66,23 @@ export function DebtPayoffSimulatorView() {
     setLoading(true);
     try {
       const all = await getDebtsForList();
-      const eligible = (all ?? []).filter(
-        (debt) =>
-          debt.status === "active" &&
-          debt.type === "debt" &&
-          finiteOrZero(debt.remaining_amount) > 0,
-      );
+      const eligible = (all ?? []).filter((debt) => {
+        if (
+          debt.status !== "active" ||
+          debt.type !== "debt" ||
+          finiteOrZero(debt.remaining_amount) <= 0
+        ) {
+          return false;
+        }
+        // The simulation assumes a repeating per-period payment, which only
+        // exists for scheduled installments (> 1 row). Single-row "no
+        // schedule" debts would always simulate to exactly one period.
+        const installmentCount = Math.max(
+          debt.installments?.length ?? 0,
+          debt.summary?.installmentCount ?? 0,
+        );
+        return installmentCount > 1;
+      });
       setDebts(eligible);
       setSelectedDebtId((prev) =>
         eligible.some((debt) => debt.id === prev)
@@ -124,13 +113,8 @@ export function DebtPayoffSimulatorView() {
     const currency = selectedDebt.currency || "IDR";
     const principalRemaining = toNum(selectedDebt.remaining_amount);
     const annualRatePercent = toNum(selectedDebt.interest_rate_percent);
-    const frequency: DebtScheduleFrequency = VALID_FREQUENCIES.has(
-      selectedDebt.schedule_frequency,
-    )
-      ? (selectedDebt.schedule_frequency as DebtScheduleFrequency)
-      : "monthly";
     const firstUnpaid = deriveFirstUnpaidInstallment(selectedDebt);
-    const basePayment = deriveBasePayment(selectedDebt);
+    const basePayment = deriveBasePayment(selectedDebt, selectedDebt.summary);
     const firstDueDate =
       dateOnly(firstUnpaid?.due_date) ??
       debtSummaryNextDueDate(selectedDebt) ??
@@ -145,7 +129,7 @@ export function DebtPayoffSimulatorView() {
       annualRatePercent,
       basePayment,
       extraPerPeriod,
-      frequency,
+      interval: resolveScheduleInterval(selectedDebt),
       firstDueDate,
     });
     return { sim, basePayment, currency };
@@ -257,14 +241,16 @@ export function DebtPayoffSimulatorView() {
                     : "-"
                 }
               />
-              <MetricTile
-                label={t.utilities.debtPayoffSimulatorInterestSaved}
-                value={
-                  interestSaved != null
-                    ? formatMoney(interestSaved, currency)
-                    : "-"
-                }
-              />
+              {toNum(selectedDebt.interest_rate_percent) > 0 && (
+                <MetricTile
+                  label={t.utilities.debtPayoffSimulatorInterestSaved}
+                  value={
+                    interestSaved != null
+                      ? formatMoney(interestSaved, currency)
+                      : "-"
+                  }
+                />
+              )}
               <MetricTile
                 label={t.utilities.debtPayoffSimulatorPeriodsSaved}
                 value={

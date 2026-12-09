@@ -23,6 +23,8 @@ import {
   summarizeDebt,
   installmentStatus,
   simulatePayoff,
+  deriveBasePayment,
+  resolveScheduleInterval,
   diffCalendarDays,
   toNum,
 } from '@/lib/debts/debt-schedule'
@@ -82,26 +84,40 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
   const showConverted = debt.currency !== displayCurrency
   const nextDaysDiff = summary.nextDueDate ? diffCalendarDays(summary.nextDueDate) : null
 
-  const basePayment = useMemo(() => {
-    const planned = toNum(debt.planned_payment_amount)
-    if (planned > 0) return planned
-    if (summary.nextDueAmount > 0) return summary.nextDueAmount
-    const remainingCount = Math.max(1, summary.installmentCount - summary.settledCount)
-    return summary.principalRemaining > 0 ? summary.principalRemaining / remainingCount : 0
-  }, [debt.planned_payment_amount, summary])
+  const debtIntervalCount = debt.schedule_interval_count
+  const debtIntervalUnit = debt.schedule_interval_unit
+  const debtFrequency = debt.schedule_frequency
+  const resolvedInterval = useMemo(
+    () =>
+      resolveScheduleInterval({
+        schedule_interval_count: debtIntervalCount,
+        schedule_interval_unit: debtIntervalUnit,
+        schedule_frequency: debtFrequency,
+      }),
+    [debtIntervalCount, debtIntervalUnit, debtFrequency],
+  )
+
+  const basePayment = useMemo(() => deriveBasePayment(debt, summary), [debt, summary])
 
   const simulation = useMemo(() => {
-    if (isDebt !== true || isPaid || !(basePayment > 0) || summary.principalRemaining <= 0) return null
+    // Simulation assumes a repeating per-period payment, which only exists
+    // for scheduled installments — a single-row "no schedule" obligation
+    // would always simulate to exactly one period.
+    if (isDebt !== true || isPaid || !(basePayment > 0) || summary.principalRemaining <= 0 || summary.installmentCount <= 1) return null
     return simulatePayoff({
       principalRemaining: summary.principalRemaining,
       currency: debt.currency,
       annualRatePercent: toNum(debt.interest_rate_percent),
       basePayment,
       extraPerPeriod: extraPay,
-      frequency: debt.schedule_frequency || 'monthly',
+      interval: resolvedInterval,
       firstDueDate: summary.nextDueDate,
     })
-  }, [isDebt, isPaid, basePayment, summary.principalRemaining, summary.nextDueDate, debt.currency, debt.interest_rate_percent, debt.schedule_frequency, extraPay])
+  }, [isDebt, isPaid, basePayment, summary.principalRemaining, summary.nextDueDate, summary.installmentCount, debt.currency, debt.interest_rate_percent, resolvedInterval, extraPay])
+
+  const simInterestSaved = simulation?.interestSaved ?? 0
+  const simPeriodsSaved = simulation?.periodsSaved ?? 0
+  const simSavedInterestParts = t.debts.simulatorSavedInterest.split('{amount}')
 
   const sliderMax = Math.max(1, Math.round(basePayment))
   const sliderStep = Math.max(1, Math.round(basePayment / 100) || 1)
@@ -255,7 +271,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
           </div>
 
           <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'success'} className="shrink-0">
-            {isPaid ? (isWrittenOff ? t.debts.writtenOffStatus : t.debts.paidStatus) : t.debts.activeStatus}
+            {isPaid ? (isWrittenOff ? (isDebt ? t.debts.forgivenStatus : t.debts.writtenOffStatus) : t.debts.paidStatus) : t.debts.activeStatus}
           </Badge>
         </div>
 
@@ -268,6 +284,12 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
             {summary.nextSequence !== null && !isPaid && summary.installmentCount > 1 && (
               <span className="text-foreground-secondary font-semibold">
                 {t.debts.installmentOf.replace('{n}', String(summary.nextSequence)).replace('{m}', String(summary.installmentCount))}
+              </span>
+            )}
+            {!isPaid && !summary.nextDueDate && (
+              <span className="inline-flex items-center gap-1 font-semibold text-foreground-secondary">
+                <Calendar className="w-3 h-3 shrink-0" />
+                {t.debts.agingNoDate}
               </span>
             )}
             {summary.nextDueDate && !isPaid && (
@@ -425,7 +447,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
         )}
 
         {/* Payoff simulator (payables) */}
-        {isDebt && !isPaid && basePayment > 0 && (
+        {isDebt && !isPaid && basePayment > 0 && summary.installmentCount > 1 && (
           <div className="p-3.5 rounded-xl glass flex flex-col gap-2.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.debts.simulatorTitle}
@@ -449,11 +471,25 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
             {simulation ? (
               extraPay > 0 ? (
                 <p className="text-[11px] text-foreground-secondary leading-relaxed">
-                  {language === 'en' ? 'Saves ' : 'Hemat bunga '}
-                  <MoneyValue amount={simulation.interestSaved} currency={debt.currency} className="font-bold text-success font-mono" />
-                  {language === 'en'
-                    ? ` & finishes ${Math.max(0, simulation.periodsSaved)} installments sooner`
-                    : ` & lunas ${Math.max(0, simulation.periodsSaved)} cicilan lebih cepat`}
+                  {simInterestSaved > 0 && simPeriodsSaved > 0 ? (
+                    <>
+                      {language === 'en' ? 'Saves ' : 'Hemat bunga '}
+                      <MoneyValue amount={simulation.interestSaved} currency={debt.currency} className="font-bold text-success font-mono" />
+                      {language === 'en'
+                        ? ` & finishes ${simPeriodsSaved} installments sooner`
+                        : ` & lunas ${simPeriodsSaved} cicilan lebih cepat`}
+                    </>
+                  ) : simInterestSaved > 0 ? (
+                    <>
+                      {simSavedInterestParts[0]}
+                      <MoneyValue amount={simulation.interestSaved} currency={debt.currency} className="font-bold text-success font-mono" />
+                      {simSavedInterestParts[1] ?? ''}
+                    </>
+                  ) : simPeriodsSaved > 0 ? (
+                    t.debts.simulatorSavedPeriods.replace('{months}', String(simPeriodsSaved))
+                  ) : (
+                    t.debts.simulatorNoEffect
+                  )}
                   {simulation.payoffDateSimulated && (
                     <span className="block mt-0.5 font-semibold text-foreground">{formatDate(simulation.payoffDateSimulated, 'MMM yyyy', language)}</span>
                   )}
@@ -505,11 +541,16 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
               <Button
                 variant="outline"
                 onClick={() => { setWriteOffAmount(''); setWriteOffError(null); setIsWriteOffOpen(true) }}
-                className="h-10 flex-1 rounded-xl gap-1.5 min-w-0 text-xs px-2 whitespace-nowrap"
-                title={t.debts.writeOffBtn}
+                className="h-10 sm:flex-1 rounded-xl gap-1.5 min-w-0 text-xs px-3 sm:px-2 whitespace-nowrap shrink-0"
+                title={isDebt ? t.debts.writeOffTitleDebt : t.debts.writeOffTitleReceivable}
               >
                 <Eraser className="w-3.5 h-3.5 shrink-0" />
-                {t.debts.writeOffBtn}
+                <span className="hidden sm:inline">
+                  {isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}
+                </span>
+                <span className="sr-only">
+                  {isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}
+                </span>
               </Button>
             ) : (
               <span className="flex-1" />
@@ -738,12 +779,12 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
       <Modal
         isOpen={isWriteOffOpen}
         onClose={() => setIsWriteOffOpen(false)}
-        title={t.debts.writeOffTitle}
+        title={isDebt ? t.debts.writeOffTitleDebt : t.debts.writeOffTitleReceivable}
         maxWidth="sm"
         mobileSheet
       >
         <form onSubmit={handleWriteOff} className="flex flex-col gap-3.5">
-          <p className="text-xs text-foreground-secondary leading-relaxed">{t.debts.writeOffDesc}</p>
+          <p className="text-xs text-foreground-secondary leading-relaxed">{isDebt ? t.debts.writeOffDescDebt : t.debts.writeOffDescReceivable}</p>
           <div className="p-3 rounded-lg glass-strong flex items-center justify-between gap-2 text-xs font-mono">
             <span className="text-foreground-secondary font-sans">{t.debts.totalRemaining}:</span>
             <MoneyValue amount={summary.totalRemaining} currency={debt.currency} className="font-bold break-words [overflow-wrap:anywhere]" />
@@ -767,7 +808,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
               {t.common.cancel}
             </Button>
             <Button type="submit" isLoading={isWritingOff}>
-              {t.debts.writeOffBtn}
+              {isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}
             </Button>
           </div>
         </form>

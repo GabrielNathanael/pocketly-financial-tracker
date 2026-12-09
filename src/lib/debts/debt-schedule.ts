@@ -15,6 +15,102 @@ import { roundMoney } from "@/lib/utils/currency";
 
 export type DebtScheduleFrequency = "monthly" | "weekly" | "biweekly";
 
+/** Unit of a (possibly custom) schedule interval: every N days/weeks/months. */
+export type DebtScheduleIntervalUnit = "day" | "week" | "month";
+
+export interface ScheduleInterval {
+  count: number;
+  unit: DebtScheduleIntervalUnit;
+}
+
+/** Max interval count per unit (mirrors the action/Zod validation ranges). */
+export const SCHEDULE_INTERVAL_MAX: Record<DebtScheduleIntervalUnit, number> = {
+  day: 90,
+  week: 26,
+  month: 12,
+};
+
+export function isValidScheduleInterval(
+  interval: ScheduleInterval,
+): boolean {
+  return (
+    Number.isInteger(interval.count) &&
+    interval.count >= 1 &&
+    interval.count <= SCHEDULE_INTERVAL_MAX[interval.unit]
+  );
+}
+
+/** Legacy preset name -> interval (monthly=1mo, weekly=1wk, biweekly=2wk). */
+export function intervalFromLegacyFrequency(
+  frequency: string | null | undefined,
+): ScheduleInterval {
+  switch (frequency) {
+    case "weekly":
+      return { count: 1, unit: "week" };
+    case "biweekly":
+      return { count: 2, unit: "week" };
+    default:
+      return { count: 1, unit: "month" };
+  }
+}
+
+export interface ScheduleIntervalSource {
+  schedule_interval_count?: number | string | null;
+  schedule_interval_unit?: string | null;
+  schedule_frequency?: string | null;
+}
+
+/**
+ * Resolve the effective schedule interval for a debt row. Prefers the
+ * migration-042 interval columns; falls back to the legacy preset column
+ * for rows written before it (or fetched from a pre-migration database).
+ */
+export function resolveScheduleInterval(
+  source: ScheduleIntervalSource | null | undefined,
+): ScheduleInterval {
+  const unit = source?.schedule_interval_unit;
+  const rawCount = Number(source?.schedule_interval_count);
+  if (
+    (unit === "day" || unit === "week" || unit === "month") &&
+    Number.isFinite(rawCount) &&
+    rawCount >= 1
+  ) {
+    const count = Math.min(
+      SCHEDULE_INTERVAL_MAX[unit],
+      Math.max(1, Math.floor(rawCount)),
+    );
+    return { count, unit };
+  }
+  return intervalFromLegacyFrequency(source?.schedule_frequency);
+}
+
+/** Interval -> legacy preset name, or "custom" when it is not a preset. */
+export function scheduleIntervalToLegacyFrequency(
+  interval: ScheduleInterval,
+): DebtScheduleFrequency | "custom" {
+  if (interval.unit === "month" && interval.count === 1) return "monthly";
+  if (interval.unit === "week" && interval.count === 1) return "weekly";
+  if (interval.unit === "week" && interval.count === 2) return "biweekly";
+  return "custom";
+}
+
+function normalizeInterval(
+  input: ScheduleInterval | DebtScheduleFrequency | string | null | undefined,
+): ScheduleInterval {
+  if (input && typeof input === "object") {
+    const unit = input.unit;
+    if (unit === "day" || unit === "week" || unit === "month") {
+      const count = Math.min(
+        SCHEDULE_INTERVAL_MAX[unit],
+        Math.max(1, Math.floor(Number(input.count) || 1)),
+      );
+      return { count, unit };
+    }
+    return { count: 1, unit: "month" };
+  }
+  return intervalFromLegacyFrequency(input ?? undefined);
+}
+
 export interface InstallmentLike {
   id?: string;
   sequence: number;
@@ -32,7 +128,8 @@ export interface InstallmentLike {
 
 export interface ScheduleRowInput {
   sequence: number;
-  due_date: string;
+  /** Null only for single-row "no schedule" obligations without a deadline. */
+  due_date: string | null;
   principal_amount: number;
   interest_amount: number;
   fee_amount: number;
@@ -69,19 +166,20 @@ export function daysInMonth(year: number, month1Based: number): number {
 /** Add `periods` schedule periods to a YYYY-MM-DD date (month-end clamped). */
 export function addSchedulePeriods(
   dateStr: string,
-  frequency: DebtScheduleFrequency,
+  frequency: DebtScheduleFrequency | ScheduleInterval,
   periods: number,
 ): string {
+  const interval = normalizeInterval(frequency);
   const clean = dateOnly(dateStr) ?? dateStr.slice(0, 10);
   const { y, m, d } = parseDateOnlyParts(clean);
-  if (frequency === "monthly") {
-    const idx = y * 12 + (m - 1) + periods;
+  if (interval.unit === "month") {
+    const idx = y * 12 + (m - 1) + periods * interval.count;
     const ny = Math.floor(idx / 12);
     const nm = (idx % 12) + 1;
     const nd = Math.min(d, daysInMonth(ny, nm));
     return `${ny}-${String(nm).padStart(2, "0")}-${String(nd).padStart(2, "0")}`;
   }
-  const stepDays = frequency === "weekly" ? 7 : 14;
+  const stepDays = (interval.unit === "week" ? 7 : 1) * interval.count;
   const base = new Date(Date.UTC(y, m - 1, d + periods * stepDays));
   const yy = base.getUTCFullYear();
   const mm = String(base.getUTCMonth() + 1).padStart(2, "0");
@@ -89,10 +187,10 @@ export function addSchedulePeriods(
   return `${yy}-${mm}-${dd}`;
 }
 
-function periodsPerYear(frequency: DebtScheduleFrequency): number {
-  if (frequency === "weekly") return 52;
-  if (frequency === "biweekly") return 26;
-  return 12;
+function periodsPerYear(interval: ScheduleInterval): number {
+  if (interval.unit === "day") return 365 / interval.count;
+  if (interval.unit === "week") return 52 / interval.count;
+  return 12 / interval.count;
 }
 
 /** Calendar-day difference between two YYYY-MM-DD dates (b - a). */
@@ -115,7 +213,10 @@ export interface BuildScheduleParams {
   /** Fixed payment per period. When given with count, the last row adjusts. */
   plannedPayment?: number | null;
   firstDueDate: string;
-  frequency: DebtScheduleFrequency;
+  /** Legacy preset frequency; ignored when `interval` is given. */
+  frequency?: DebtScheduleFrequency;
+  /** Custom/effective interval (every N days/weeks/months). Wins over `frequency`. */
+  interval?: ScheduleInterval;
 }
 
 export interface BuiltSchedule {
@@ -136,7 +237,8 @@ export function buildSchedule(params: BuildScheduleParams): BuiltSchedule {
   const principal = roundMoney(params.principal, currency);
   const fee = roundMoney(Math.max(0, params.upfrontFee ?? 0), currency);
   const annualRate = Math.max(0, params.annualRatePercent ?? 0);
-  const r = (annualRate / 100) / periodsPerYear(params.frequency);
+  const interval = normalizeInterval(params.interval ?? params.frequency);
+  const r = (annualRate / 100) / periodsPerYear(interval);
   const planned = params.plannedPayment ? roundMoney(params.plannedPayment, currency) : null;
 
   if (!(principal > 0)) throw new Error("INVALID_PRINCIPAL");
@@ -186,7 +288,7 @@ export function buildSchedule(params: BuildScheduleParams): BuiltSchedule {
     const rowFee = seq === 1 ? fee : 0;
     rows.push({
       sequence: seq,
-      due_date: addSchedulePeriods(firstDue, params.frequency, seq - 1),
+      due_date: addSchedulePeriods(firstDue, interval, seq - 1),
       principal_amount: roundMoney(principalPart, currency),
       interest_amount: interest,
       fee_amount: rowFee,
@@ -441,6 +543,28 @@ export function summarizeDebt(debt: DebtScheduleSource, today: Date = new Date()
   };
 }
 
+/**
+ * Base (per-period) payment used by both payoff simulators, in priority
+ * order: planned payment amount -> next installment's remaining total ->
+ * remaining principal spread over the remaining installment count.
+ * Planned-first matters when the first unpaid installment is only partly
+ * settled: its leftover stump understates every following period.
+ */
+export function deriveBasePayment(
+  debt: DebtScheduleSource & { planned_payment_amount?: number | string | null },
+  summary?: Pick<
+    DebtSummary,
+    "nextDueAmount" | "principalRemaining" | "installmentCount" | "settledCount"
+  >,
+): number {
+  const planned = toNum(debt.planned_payment_amount);
+  if (planned > 0) return planned;
+  const s = summary ?? summarizeDebt(debt);
+  if (s.nextDueAmount > 0) return s.nextDueAmount;
+  const remainingCount = Math.max(1, s.installmentCount - s.settledCount);
+  return s.principalRemaining > 0 ? s.principalRemaining / remainingCount : 0;
+}
+
 export type AgingBucket = "overdue90" | "overdue31_90" | "overdue1_30" | "due_soon" | "current" | "no_date";
 
 /** Aging bucket from days until due (negative = overdue). */
@@ -494,14 +618,18 @@ export function simulatePayoff(params: {
   annualRatePercent?: number | null;
   basePayment: number;
   extraPerPeriod: number;
-  frequency: DebtScheduleFrequency;
+  /** Legacy preset frequency; ignored when `interval` is given. */
+  frequency?: DebtScheduleFrequency;
+  /** Custom/effective interval (every N days/weeks/months). Wins over `frequency`. */
+  interval?: ScheduleInterval;
   firstDueDate: string | null;
 }): PayoffSimulation | null {
   const principal = roundMoney(params.principalRemaining, params.currency);
   const basePayment = roundMoney(params.basePayment, params.currency);
   const extra = roundMoney(Math.max(0, params.extraPerPeriod), params.currency);
   if (!(principal > 0) || !(basePayment > 0)) return null;
-  const r = ((Math.max(0, params.annualRatePercent ?? 0) / 100) / periodsPerYear(params.frequency));
+  const interval = normalizeInterval(params.interval ?? params.frequency);
+  const r = ((Math.max(0, params.annualRatePercent ?? 0) / 100) / periodsPerYear(interval));
   const original = simulatePeriods(principal, r, basePayment, params.currency);
   if (!original) return null;
   const simulated = extra > 0
@@ -516,8 +644,8 @@ export function simulatePayoff(params: {
     interestSimulated: simulated.interest,
     interestSaved: roundMoney(original.interest - simulated.interest, params.currency),
     periodsSaved: original.periods - simulated.periods,
-    payoffDateOriginal: firstDue ? addSchedulePeriods(firstDue, params.frequency, original.periods - 1) : null,
-    payoffDateSimulated: firstDue ? addSchedulePeriods(firstDue, params.frequency, simulated.periods - 1) : null,
+    payoffDateOriginal: firstDue ? addSchedulePeriods(firstDue, interval, original.periods - 1) : null,
+    payoffDateSimulated: firstDue ? addSchedulePeriods(firstDue, interval, simulated.periods - 1) : null,
   };
 }
 

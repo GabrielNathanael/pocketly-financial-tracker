@@ -23,9 +23,13 @@ import {
   allocatePayment,
   buildSchedule,
   dateOnly,
+  intervalFromLegacyFrequency,
+  isValidScheduleInterval,
+  scheduleIntervalToLegacyFrequency,
   summarizeDebt,
   toNum,
   type DebtSummary,
+  type ScheduleInterval,
   type ScheduleRowInput,
 } from '@/lib/debts/debt-schedule'
 import { getCachedAuthClient } from '@/lib/supabase/auth-cache'
@@ -247,6 +251,7 @@ async function recomputeDebt(
 
   let remainingPrincipal: number
   let nextDue: string | null = null
+  let nextDueFound = false
   let isFullySettled = false
 
   if (available && installments.length > 0) {
@@ -274,8 +279,11 @@ async function recomputeDebt(
       const remPrincipal = Math.max(0, toNum(inst.principal_amount) - paid.p - toNum(inst.written_off_principal_amount))
       interestRemaining += remInterest
       feeRemaining += remFee
-      if (!nextDue && remPrincipal + remInterest + remFee > 0) {
+      // First unpaid row wins even when its due_date is null (undated
+      // "no schedule" debts): never borrow a later row's date.
+      if (!nextDueFound && remPrincipal + remInterest + remFee > 0) {
         nextDue = dateOnly(inst.due_date)
+        nextDueFound = true
       }
     }
     const allocPrincipal = [...allocByInst.values()].reduce((s, v) => s + v.p, 0)
@@ -300,7 +308,9 @@ async function recomputeDebt(
         remaining_amount: roundMoney(remainingPrincipal, currency),
         written_off_amount: roundMoney(writtenPrincipal, currency),
         status,
-        due_date: nextDue ?? debt.due_date,
+        // Undated first-unpaid rows (nextDueFound && !nextDue) must clear
+        // the header date instead of resurrecting the previous one.
+        due_date: nextDueFound ? nextDue : debt.due_date,
       })
       .eq('id', debtId)
       .eq('user_id', userId)
@@ -753,6 +763,8 @@ export async function createDebt(input: {
     mode?: 'once' | 'installments'
     installmentCount?: number | null
     frequency?: 'monthly' | 'weekly' | 'biweekly'
+    intervalCount?: number | null
+    intervalUnit?: 'day' | 'week' | 'month' | null
     annualRatePercent?: number | null
     upfrontFeeAmount?: number | null
     plannedPaymentAmount?: number | null
@@ -788,13 +800,27 @@ export async function createDebt(input: {
   // --- Build the schedule -------------------------------------------------
   const sched = validation.data.schedule
   const mode = sched?.mode ?? 'once'
-  const frequency = sched?.frequency ?? 'monthly'
+  const interval: ScheduleInterval =
+    sched?.intervalCount != null && sched?.intervalUnit
+      ? { count: sched.intervalCount, unit: sched.intervalUnit }
+      : intervalFromLegacyFrequency(sched?.frequency)
+  if (!isValidScheduleInterval(interval)) {
+    return { error: 'Interval jadwal tidak valid untuk satuan ini.' }
+  }
+  const legacyFrequency = scheduleIntervalToLegacyFrequency(interval)
   const annualRate = Math.round((sched?.annualRatePercent ?? 0) * 100) / 100 // percent, 2dp
   const upfrontFee = roundMoney(sched?.upfrontFeeAmount ?? 0, currency)
   const plannedPayment = sched?.plannedPaymentAmount ?? null
   const todayStr = new Date().toISOString().slice(0, 10)
+  // Scheduled installments need an anchor date (decision: required, the UI
+  // blocks empty submissions too). "No schedule" debts may stay undated:
+  // firstDue is then null and the single schedule row carries no deadline
+  // instead of silently defaulting to today.
   const firstDue =
-    dateOnly(sched?.firstDueDate) ?? dateOnly(validation.data.dueDate) ?? todayStr
+    dateOnly(sched?.firstDueDate) ?? dateOnly(validation.data.dueDate)
+  if (mode === 'installments' && !firstDue) {
+    return { error: 'Tanggal cicilan pertama wajib diisi untuk cicilan terjadwal.' }
+  }
 
   let scheduleRows: ScheduleRowInput[]
   let plannedStored: number | null = null
@@ -807,8 +833,8 @@ export async function createDebt(input: {
         upfrontFee,
         count: sched?.installmentCount ?? null,
         plannedPayment,
-        firstDueDate: firstDue,
-        frequency,
+        firstDueDate: firstDue as string,
+        interval,
       })
       scheduleRows = built.rows
       plannedStored = roundMoney(built.paymentPerPeriod, currency)
@@ -878,7 +904,9 @@ export async function createDebt(input: {
     upfront_fee_amount: upfrontFee,
     written_off_amount: 0,
     promise_date: dateOnly(validation.data.promiseDate),
-    schedule_frequency: frequency,
+    schedule_frequency: legacyFrequency,
+    schedule_interval_count: interval.count,
+    schedule_interval_unit: interval.unit,
     planned_payment_amount: plannedStored,
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -888,7 +916,7 @@ export async function createDebt(input: {
     .single()
   let scheduleAvailable = true
   const NEW_COLUMN_PATTERN =
-    /start_date|interest_rate_percent|upfront_fee_amount|written_off_amount|promise_date|schedule_frequency|planned_payment_amount/
+    /start_date|interest_rate_percent|upfront_fee_amount|written_off_amount|promise_date|schedule_frequency|schedule_interval|planned_payment_amount/
   if (error && NEW_COLUMN_PATTERN.test(error.message || '')) {
     // Migration 037 not applied yet: fall back to the legacy column set so
     // creating a record still works (schedule simply is not persisted).
@@ -998,6 +1026,25 @@ export async function updateDebt(
 
   if (error) {
     return { error: error.message }
+  }
+
+  // Single-row ("no schedule") debts: the header due_date is the only
+  // schedule row's date — keep them in sync, otherwise recomputeDebt
+  // resurrects the row's old date over an edited/cleared header. Multi-row
+  // schedules keep their per-installment dates (rescheduling lives in the
+  // detail view). Best-effort: pre-migration databases reject NULL here.
+  if (input.dueDate !== undefined) {
+    const { rows } = await fetchInstallmentsForDebts(supabase, [id])
+    if (rows.length === 1 && rows[0].id) {
+      await supabase
+        .from('debt_installments')
+        .update({
+          due_date: dateOnly(input.dueDate),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', rows[0].id)
+        .eq('user_id', user.id)
+    }
   }
 
   revalidateDebtPaths(id)

@@ -4,15 +4,29 @@ import { defaultedCurrencyCodeSchema } from '@/lib/validations/currency'
 const optionalAmount = (max = 1_000_000_000_000) =>
   z.number().positive().max(max).optional().nullable()
 
-export const debtScheduleSchema = z.object({
-  mode: z.enum(['once', 'installments']).optional(),
-  installmentCount: z.number().int().min(1).max(600).optional().nullable(),
-  frequency: z.enum(['monthly', 'weekly', 'biweekly']).optional(),
-  annualRatePercent: z.number().min(0).max(1000).optional().nullable(),
-  upfrontFeeAmount: z.number().min(0).max(1_000_000_000_000).optional().nullable(),
-  plannedPaymentAmount: optionalAmount(),
-  firstDueDate: z.string().optional().nullable(),
-})
+export const debtScheduleSchema = z
+  .object({
+    mode: z.enum(['once', 'installments']).optional(),
+    installmentCount: z.number().int().min(1).max(600).optional().nullable(),
+    frequency: z.enum(['monthly', 'weekly', 'biweekly']).optional(),
+    intervalCount: z.number().int().min(1).max(90).optional().nullable(),
+    intervalUnit: z.enum(['day', 'week', 'month']).optional().nullable(),
+    annualRatePercent: z.number().min(0).max(1000).optional().nullable(),
+    upfrontFeeAmount: z.number().min(0).max(1_000_000_000_000).optional().nullable(),
+    plannedPaymentAmount: optionalAmount(),
+    firstDueDate: z.string().optional().nullable(),
+  })
+  .refine(
+    (s) => {
+      if (s.intervalCount == null || s.intervalUnit == null) return true
+      const max = s.intervalUnit === 'day' ? 90 : s.intervalUnit === 'week' ? 26 : 12
+      return s.intervalCount <= max
+    },
+    {
+      message: 'Invalid schedule interval for this unit.',
+      path: ['intervalCount'],
+    },
+  )
 
 export const debtSchema = z.object({
   type: z.enum(['debt', 'receivable']),

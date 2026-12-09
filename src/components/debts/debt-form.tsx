@@ -20,14 +20,23 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { toast } from "sonner";
-import { Trash2, AlertCircle } from "lucide-react";
+import { Trash2, AlertCircle, ChevronDown } from "lucide-react";
 import {
   useDraftState,
   clearFormDraft,
 } from "@/lib/storage/form-draft";
-import { buildSchedule, type DebtScheduleFrequency } from "@/lib/debts/debt-schedule";
+import {
+  buildSchedule,
+  intervalFromLegacyFrequency,
+  isValidScheduleInterval,
+  scheduleIntervalToLegacyFrequency,
+  type DebtScheduleIntervalUnit,
+  type ScheduleInterval,
+} from "@/lib/debts/debt-schedule";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
-import { formatDate, getLocalDateString } from "@/lib/utils/date";
+import { formatDate } from "@/lib/utils/date";
+
+type FrequencyPreset = "monthly" | "weekly" | "biweekly" | "custom";
 
 interface DebtFormProps {
   initialData?: Debt | null;
@@ -109,11 +118,18 @@ export function DebtForm({
     "installmentCount",
     "",
   );
-  const [frequency, setFrequency] = useDraftState<DebtScheduleFrequency>(
+  const [frequencyPreset, setFrequencyPreset] = useDraftState<FrequencyPreset>(
     formKey,
-    "frequency",
+    "frequencyPreset",
     "monthly",
   );
+  const [customIntervalCount, setCustomIntervalCount] = useDraftState<string>(
+    formKey,
+    "customIntervalCount",
+    "",
+  );
+  const [customIntervalUnit, setCustomIntervalUnit] =
+    useDraftState<DebtScheduleIntervalUnit>(formKey, "customIntervalUnit", "week");
   const [annualRate, setAnnualRate] = useDraftState<string>(formKey, "annualRate", "");
   const [upfrontFee, setUpfrontFee] = useDraftState<string>(formKey, "upfrontFee", "");
   const [plannedPayment, setPlannedPayment] = useDraftState<string>(
@@ -132,16 +148,33 @@ export function DebtForm({
     initialData?.promise_date ? String(initialData.promise_date).slice(0, 10) : "",
   );
 
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteTransactions, setDeleteTransactions] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const scheduleInterval = useMemo<ScheduleInterval>(() => {
+    if (frequencyPreset === "custom") {
+      const n = parseInt(customIntervalCount, 10);
+      return { count: Number.isFinite(n) ? n : 0, unit: customIntervalUnit };
+    }
+    return intervalFromLegacyFrequency(frequencyPreset);
+  }, [frequencyPreset, customIntervalCount, customIntervalUnit]);
+  const intervalValid = isValidScheduleInterval(scheduleInterval);
+
   const schedulePreview = useMemo(() => {
     if (isEditing || scheduleMode !== "installments") return null;
     const principal = parseFloat(initialAmount);
     if (isNaN(principal) || principal <= 0) return null;
+    // No anchor date yet: scheduled installments require the first due
+    // date, so there is nothing honest to preview (previously the preview
+    // silently started today).
+    if (!firstDueDate) return null;
+    if (frequencyPreset === "custom" && !intervalValid) {
+      return { built: null, errorCode: "INVALID_INTERVAL" as string | null };
+    }
     const countRaw = parseInt(installmentCount, 10);
     const plannedRaw = parseFloat(plannedPayment);
     try {
@@ -152,8 +185,8 @@ export function DebtForm({
         upfrontFee: upfrontFee ? parseFloat(upfrontFee) || 0 : 0,
         count: Number.isFinite(countRaw) && countRaw > 0 ? countRaw : null,
         plannedPayment: Number.isFinite(plannedRaw) && plannedRaw > 0 ? plannedRaw : null,
-        firstDueDate: firstDueDate || dueDate || getLocalDateString(),
-        frequency,
+        firstDueDate,
+        interval: scheduleInterval,
       });
       return { built, errorCode: null as string | null };
     } catch (err) {
@@ -169,8 +202,9 @@ export function DebtForm({
     installmentCount,
     plannedPayment,
     firstDueDate,
-    dueDate,
-    frequency,
+    frequencyPreset,
+    intervalValid,
+    scheduleInterval,
   ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -184,6 +218,17 @@ export function DebtForm({
     if (!isEditing && (isNaN(numericAmount) || numericAmount <= 0)) {
       setError(t.debts.principalLabel + " must be > 0");
       return;
+    }
+
+    if (!isEditing && scheduleMode === "installments") {
+      if (!firstDueDate) {
+        setError(t.debts.firstDueRequired);
+        return;
+      }
+      if (!intervalValid) {
+        setError(t.debts.intervalInvalid);
+        return;
+      }
     }
 
     const shouldRecordTransaction = !isEditing && recordTransaction && accounts.length > 0;
@@ -215,9 +260,7 @@ export function DebtForm({
         }
       } else {
         const effectiveFirstDue =
-          scheduleMode === "installments"
-            ? firstDueDate || dueDate || null
-            : dueDate || null;
+          scheduleMode === "installments" ? firstDueDate : dueDate || null;
         const countRaw = parseInt(installmentCount, 10);
         const plannedRaw = parseFloat(plannedPayment);
         const rateRaw = parseFloat(annualRate);
@@ -238,7 +281,15 @@ export function DebtForm({
               scheduleMode === "installments" && Number.isFinite(countRaw) && countRaw > 0
                 ? countRaw
                 : null,
-            frequency,
+            frequency:
+              scheduleIntervalToLegacyFrequency(scheduleInterval) === "custom"
+                ? undefined
+                : (scheduleIntervalToLegacyFrequency(scheduleInterval) as
+                    | "monthly"
+                    | "weekly"
+                    | "biweekly"),
+            intervalCount: scheduleInterval.count,
+            intervalUnit: scheduleInterval.unit,
             annualRatePercent: Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : null,
             upfrontFeeAmount: Number.isFinite(feeRaw) && feeRaw > 0 ? feeRaw : null,
             plannedPaymentAmount:
@@ -430,65 +481,142 @@ export function DebtForm({
 
           {scheduleMode === "installments" && (
             <>
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  label={t.debts.installmentCountLabel}
-                  type="number"
-                  numberMode="decimal"
-                  placeholder="6"
-                  value={installmentCount}
-                  onChange={(e) => setInstallmentCount(e.target.value)}
-                  className="font-mono tnum"
-                />
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                    {t.debts.frequencyLabel}
-                  </label>
-                  <Select value={frequency} onValueChange={(v) => setFrequency(v as DebtScheduleFrequency)}>
-                    <SelectTrigger className="w-full min-w-0 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="monthly">{t.debts.freqMonthly}</SelectItem>
-                      <SelectItem value="weekly">{t.debts.freqWeekly}</SelectItem>
-                      <SelectItem value="biweekly">{t.debts.freqBiweekly}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  label={t.debts.annualRateLabel}
-                  type="number"
-                  numberMode="decimal"
-                  step="any"
-                  placeholder="0"
-                  value={annualRate}
-                  onChange={(e) => setAnnualRate(e.target.value)}
-                  className="font-mono tnum"
-                />
-                <Input
-                  label={t.debts.plannedPaymentLabel}
-                  type="number"
-                  numberMode="decimal"
-                  step="any"
-                  placeholder="0"
-                  value={plannedPayment}
-                  onChange={(e) => setPlannedPayment(e.target.value)}
-                  currency={currency}
-                  className="font-mono tnum"
-                />
-              </div>
-              <p className="text-[10px] text-foreground-secondary -mt-1">
-                {t.debts.annualRateHint} {t.debts.plannedPaymentHint}
-              </p>
+              <Input
+                label={t.debts.installmentCountLabel}
+                type="number"
+                numberMode="decimal"
+                placeholder="6"
+                value={installmentCount}
+                onChange={(e) => setInstallmentCount(e.target.value)}
+                className="font-mono tnum"
+              />
 
               <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                  {t.debts.firstDueLabel}
+                  {t.debts.frequencyLabel}
+                </label>
+                <Select
+                  value={frequencyPreset}
+                  onValueChange={(v) => setFrequencyPreset(v as FrequencyPreset)}
+                >
+                  <SelectTrigger className="w-full min-w-0 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="monthly">{t.debts.freqMonthly}</SelectItem>
+                    <SelectItem value="weekly">{t.debts.freqWeekly}</SelectItem>
+                    <SelectItem value="biweekly">{t.debts.freqBiweekly}</SelectItem>
+                    <SelectItem value="custom">{t.debts.freqCustom}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {frequencyPreset === "custom" && (
+                <>
+                  <div className="flex items-end gap-2">
+                    <span className="text-xs font-bold text-foreground-secondary shrink-0 pb-2.5">
+                      {t.debts.freqEvery}
+                    </span>
+                    <div className="w-20 shrink-0 pt-1.5">
+                      <Input
+                        type="number"
+                        numberMode="decimal"
+                        placeholder="3"
+                        aria-label={t.debts.freqEvery}
+                        value={customIntervalCount}
+                        onChange={(e) => setCustomIntervalCount(e.target.value)}
+                        className="font-mono tnum"
+                      />
+                    </div>
+                    <Select
+                      value={customIntervalUnit}
+                      onValueChange={(v) =>
+                        setCustomIntervalUnit(v as DebtScheduleIntervalUnit)
+                      }
+                    >
+                      <SelectTrigger
+                        className="flex-1 min-w-0 text-xs"
+                        aria-label={t.debts.frequencyLabel}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="day">{t.debts.intervalUnitDay}</SelectItem>
+                        <SelectItem value="week">{t.debts.intervalUnitWeek}</SelectItem>
+                        <SelectItem value="month">{t.debts.intervalUnitMonth}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {!intervalValid && customIntervalCount && (
+                    <p className="text-[11px] font-semibold text-destructive">
+                      {t.debts.intervalInvalid}
+                    </p>
+                  )}
+                </>
+              )}
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  {t.debts.firstDueLabel} *
                 </label>
                 <DatePicker value={firstDueDate} onChange={setFirstDueDate} />
+                {!firstDueDate && (
+                  <p className="text-[10px] text-foreground-secondary">
+                    {t.debts.firstDueRequired}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2.5 pt-2.5 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  aria-expanded={showAdvanced}
+                  className="flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                    {t.debts.advancedOptionsLabel}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-foreground-secondary transition-transform ${showAdvanced ? "rotate-180" : ""}`}
+                  />
+                </button>
+                {showAdvanced && (
+                  <>
+                    <Input
+                      label={t.debts.annualRateLabel}
+                      type="number"
+                      numberMode="decimal"
+                      step="any"
+                      placeholder="0"
+                      value={annualRate}
+                      onChange={(e) => setAnnualRate(e.target.value)}
+                      className="font-mono tnum"
+                    />
+                    <p className="text-[10px] text-foreground-secondary -mt-1">
+                      {t.debts.annualRateHint}
+                    </p>
+                    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                      <span className="h-px flex-1 bg-border" />
+                      {t.debts.orDividerLabel}
+                      <span className="h-px flex-1 bg-border" />
+                    </div>
+                    <Input
+                      label={t.debts.plannedPaymentLabel}
+                      type="number"
+                      numberMode="decimal"
+                      step="any"
+                      placeholder="0"
+                      value={plannedPayment}
+                      onChange={(e) => setPlannedPayment(e.target.value)}
+                      currency={currency}
+                      className="font-mono tnum"
+                    />
+                    <p className="text-[10px] text-foreground-secondary -mt-1">
+                      {t.debts.plannedPaymentHint}
+                    </p>
+                  </>
+                )}
               </div>
 
               {schedulePreview?.errorCode && (
@@ -497,7 +625,9 @@ export function DebtForm({
                     ? t.debts.countOrPlannedRequired
                     : schedulePreview.errorCode === "PAYMENT_NOT_COVER_INTEREST"
                       ? t.debts.paymentNotCoverInterest
-                      : t.debts.invalidSchedule}
+                      : schedulePreview.errorCode === "INVALID_INTERVAL"
+                        ? t.debts.intervalInvalid
+                        : t.debts.invalidSchedule}
                 </p>
               )}
               {schedulePreview?.built && (
@@ -525,7 +655,7 @@ export function DebtForm({
                       <li key={r.sequence} className="flex items-center justify-between gap-2 min-w-0">
                         <span className="flex items-center gap-1.5 min-w-0">
                           <span className="font-sans font-bold text-foreground-secondary shrink-0">#{r.sequence}</span>
-                          <span className="text-foreground-secondary font-mono truncate">{formatDate(r.due_date, "dd MMM yyyy")}</span>
+                          <span className="text-foreground-secondary font-mono truncate">{formatDate(r.due_date!, "dd MMM yyyy")}</span>
                         </span>
                         <MoneyValue amount={r.total_amount} currency={currency} className="font-bold shrink-0" />
                       </li>
@@ -540,7 +670,7 @@ export function DebtForm({
                               #{schedulePreview.built.rows[schedulePreview.built.rows.length - 1].sequence}
                             </span>
                             <span className="text-foreground-secondary font-mono truncate">
-                              {formatDate(schedulePreview.built.rows[schedulePreview.built.rows.length - 1].due_date, "dd MMM yyyy")}
+                              {formatDate(schedulePreview.built.rows[schedulePreview.built.rows.length - 1].due_date!, "dd MMM yyyy")}
                             </span>
                           </span>
                           <MoneyValue amount={schedulePreview.built.rows[schedulePreview.built.rows.length - 1].total_amount} currency={currency} className="font-bold shrink-0" />

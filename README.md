@@ -43,7 +43,7 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 - **Global audit log:** filterable activity trail across modules plus transaction-level audit views
 
 ### Debts, goals, and recurring obligations
-- **Debts & receivables:** obligation contracts with optional installment schedules (reducing-balance interest, upfront fees, weekly/biweekly/monthly), FIFO payment allocation split into principal/interest/fee, per-counterparty balances, receivables aging + promise-to-pay, payoff simulation, write-offs, per-installment rescheduling, and linked ledger effects (due-center driven by the next unpaid installment)
+- **Debts & receivables:** obligation contracts with optional installment schedules (reducing-balance interest, upfront fees, weekly/biweekly/monthly presets or a custom every-N-days/weeks/months interval; "no schedule" debts may have no due date at all), FIFO payment allocation split into principal/interest/fee, per-counterparty balances, receivables aging + promise-to-pay, payoff simulation, write-offs, per-installment rescheduling, and linked ledger effects (due-center driven by the next unpaid installment)
 - **Savings goals:** targets, progress tracking, deposits/withdrawals, and goal-linked transactions
 - **Recurring transactions:** schedules (daily/weekly/monthly/quarterly/annual), due handling, manual processing, and payment history
 - **Due center:** consolidated view of upcoming/overdue recurring items, debts, and goal-related due items

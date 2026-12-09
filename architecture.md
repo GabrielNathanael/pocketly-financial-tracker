@@ -242,7 +242,7 @@ This standard prevents misleading conversions (e.g. historical transactions reva
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`-`041` and represent the authoritative schema evolution.
+Migrations are ordered `001`-`042` and represent the authoritative schema evolution.
 
 ### 10.1 Evolution highlights
 - **001-005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
@@ -254,6 +254,7 @@ Migrations are ordered `001`-`041` and represent the authoritative schema evolut
 - **031-033:** savings goal color removal, multi-currency overhaul (ISO 4217 extensible currencies, money rounding helpers, `user_settings` timezone/preferred display currency, account currency immutability, tx=account trigger, transfer fee/snapshot/rate hardening, exchange rate source/as_of hardening, debt payment currency fields, balance recompute helpers), and currency expansion/recurring hardening
 - **034-037:** split-bill currency hardening, security/UUID hardening, utilities needs tables, and debt obligations redesign (`debts` contract terms, `debt_installments` schedules, `debt_payment_allocations` FIFO splits; legacy payment trigger replaced by allocation-driven recompute in server actions)
 - **038-041:** distinct user tags, budget aggregates, unified account-mutations RPC, and `exchange_rates` latest-only cache (one upserted row per pair instead of append-only history; transfer/net-worth snapshot rates remain the historical record)
+- **042:** debt schedule polish — `debt_installments.due_date` nullable for undated "no schedule" obligations (scheduled mode requires a first due date in the actions), and custom every-N day/week/month intervals on `debts.schedule_interval_count`/`schedule_interval_unit` backfilled from the legacy `schedule_frequency` presets (payoff simulators in debt detail + Utilities resolve via `resolveScheduleInterval` and only run for multi-installment schedules)
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)
