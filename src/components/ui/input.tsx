@@ -37,6 +37,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         numberMaxDigits,
         numberThousandsShortcuts,
         currency,
+        'aria-label': ariaLabel,
       } = props
       const stringValue = value === undefined || value === null ? '' : String(value)
       const stepText = step === undefined ? undefined : String(step)
@@ -77,6 +78,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           showThousandsShortcuts={numberThousandsShortcuts}
           max={max}
           autoFocus={autoFocus}
+          ariaLabel={ariaLabel}
           className={className}
         />
       )

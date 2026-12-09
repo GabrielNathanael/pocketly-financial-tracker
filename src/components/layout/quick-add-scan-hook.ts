@@ -57,6 +57,8 @@ export function useQuickAddScan({
   const [isScanFullOpen, setIsScanFullOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
+  // File currently open in the optional crop editor (null = crop closed).
+  const [cropSourceFile, setCropSourceFile] = useState<File | null>(null);
   const [highlightScan, setHighlightScan] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scanPreviewUrlRef = useRef<string | null>(null);
@@ -77,6 +79,7 @@ export function useQuickAddScan({
     setScanPreviewUrl(null);
     setScanPhase(null);
     setScanErrorMsg("");
+    setCropSourceFile(null);
   }, []);
 
   useEffect(() => {
@@ -109,6 +112,19 @@ export function useQuickAddScan({
     setScanErrorMsg("");
     setOcrProgress(0);
     setScanPhase("preview");
+  };
+
+  // Optional crop step between preview and scan: the cropped file simply
+  // replaces the pending photo, so the scan path below stays unchanged.
+  const openScanCrop = () => {
+    if (lastScanFileRef.current) setCropSourceFile(lastScanFileRef.current);
+  };
+
+  const cancelScanCrop = () => setCropSourceFile(null);
+
+  const applyScanCrop = (cropped: File) => {
+    setCropSourceFile(null);
+    prepareScanPreview(cropped);
   };
 
   // Step 2: scan the confirmed photo.
@@ -233,10 +249,14 @@ export function useQuickAddScan({
     cameraError,
     setCameraError,
     scanPreviewUrl,
+    cropSourceFile,
     highlightScan,
     fileInputRef,
     clearScanPreview,
     prepareScanPreview,
+    openScanCrop,
+    cancelScanCrop,
+    applyScanCrop,
     runReceiptScan,
     handleReceiptUpload,
   };

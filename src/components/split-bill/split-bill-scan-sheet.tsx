@@ -1,7 +1,7 @@
 "use client";
 
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { Camera, ImagePlus, ScanLine, X } from "lucide-react";
+import { Camera, Crop, ImagePlus, ScanLine, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { CameraLiveView } from "@/components/ui/camera-live-view";
 import { ReceiptScanOverlay } from "@/components/ui/receipt-scan-overlay";
@@ -39,6 +39,8 @@ export function SplitBillScanSheet({
   addScanFiles,
   removeScanImageEntry,
   requestScanAndMergeImages,
+  onCropSelectedImage,
+  cropPhotoLabel,
 }: {
   scanSheetOpen: boolean;
   scanImages: SplitBillScanImageEntry[];
@@ -61,6 +63,8 @@ export function SplitBillScanSheet({
   addScanFiles: (files: FileList | File[]) => string | null;
   removeScanImageEntry: (id: string) => void;
   requestScanAndMergeImages: () => void;
+  onCropSelectedImage: () => void;
+  cropPhotoLabel: string;
 }) {
   if (!scanSheetOpen) return null;
   const canAddMore = scanImages.length < 3;
@@ -183,7 +187,18 @@ export function SplitBillScanSheet({
       </div>
 
       {/* Preview (swipeable) */}
-      <div className="flex-1 min-h-0 bg-camera-scrim">
+      <div className="relative flex-1 min-h-0 bg-camera-scrim">
+        {!isScanning && capturedCount > 0 && (
+          <button
+            type="button"
+            onClick={onCropSelectedImage}
+            aria-label={cropPhotoLabel}
+            title={cropPhotoLabel}
+            className="absolute right-3 top-3 z-10 w-10 h-10 rounded-full bg-camera-scrim/35 backdrop-blur-md border border-camera-ink/40 text-camera-ink flex items-center justify-center hover:bg-camera-ink/15 active:scale-[0.98] transition-transform"
+          >
+            <Crop className="w-5 h-5" />
+          </button>
+        )}
         {capturedCount > 0 ? (
           isScanning ? (
             /* Scan happens in place: same preview layout, only the scan effect is added */

@@ -383,10 +383,14 @@ function QuickAddSheetContent({
     cameraError,
     setCameraError,
     scanPreviewUrl,
+    cropSourceFile,
     highlightScan,
     fileInputRef,
     clearScanPreview,
     prepareScanPreview,
+    openScanCrop,
+    cancelScanCrop,
+    applyScanCrop,
     runReceiptScan,
     handleReceiptUpload,
   } = useQuickAddScan({
@@ -1118,6 +1122,10 @@ function QuickAddSheetContent({
           setScanPhase("preview");
           setScanErrorMsg("");
         }}
+        cropSourceFile={cropSourceFile}
+        onCropPhoto={openScanCrop}
+        onCropCancel={cancelScanCrop}
+        onCropConfirm={applyScanCrop}
       />
     </div>
   );

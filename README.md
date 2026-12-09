@@ -39,7 +39,7 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 - **Categories:** default/system categories, category management, and canonicalization/dedupe logic
 - **Budgets:** monthly/category budgets with actuals, carryover behavior, and budget history
 - **Reports & analytics:** cashflow and breakdown views with charts, filters, and export/report outputs
-- **Tools:** need-based spending analysis (saved user-defined transaction groups with per-transaction/item exclusions) and purchase-interval analysis (keyword-based item purchase gaps with autocomplete)
+- **Tools (Utilities):** need-based spending analysis (saved user-defined transaction groups with per-transaction/item exclusions) and purchase-interval analysis (keyword-based item purchase gaps with autocomplete), plus 24 on-demand tools grouped as quick calculators (currency converter, bill/percentage/unit-price/loan/savings-target/investment/inflation/mortgage/salary calculators), data analyses (safe-to-spend, emergency fund, unit-price tracker, next shopping list, subscription scanner, duplicate/anomaly detector, small-spend leak, spending patterns, cashflow forecast), planners/simulators (spending-cut, debt payoff, round-up savings), and data-health checks (transaction completeness, auto-tag candidates). The Utilities home is a static launcher — tools fetch ledger data only on their own route when the user runs the analysis, aggregated per currency
 - **Global audit log:** filterable activity trail across modules plus transaction-level audit views
 
 ### Debts, goals, and recurring obligations
@@ -56,7 +56,7 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 
 ### Split bill and receipt OCR
 - **Split bill module:** create/manage drafts and balanced bills, participants/contacts/avatars, items and assignments, charges (tax/service/discount/other), item discounts (fixed/percent), proportional/equal split modes, history/detail flows
-- **Receipt scanning:** Gemini-backed receipt extraction for transaction drafts and structured split-bill drafts (merchant/date/currency/items/charges/totals normalization)
+- **Receipt scanning:** Gemini-backed receipt extraction for transaction drafts and structured split-bill drafts (merchant/date/currency/items/charges/totals normalization), with an optional client-side crop step (drag/resize box over the photo, runs in the browser) before sending, available in Quick Add, the transaction form, and per-photo in split bill
 - **Record your share:** record or sync the user's portion into transactions with linkage-aware behavior
 
 ### Experience and privacy

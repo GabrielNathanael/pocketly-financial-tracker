@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Account,
@@ -53,17 +54,20 @@ import {
   Check,
   AlertCircle,
   Camera,
+  Crop,
   Loader2,
   Eye,
   Pencil,
+  ScanLine,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
 import { savePinnedTemplate } from "@/lib/storage/pinned-templates";
-import { CameraCaptureModal } from "@/components/ui/camera-capture-modal";
-import { isMobileDevice } from "@/lib/utils/device";
+import { CameraLiveView } from "@/components/ui/camera-live-view";
 import { scanReceiptGemini } from "@/lib/ocr/receipt-gemini-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
+import { ReceiptCropSheet } from "@/components/ui/receipt-crop-sheet";
+import { ReceiptScanOverlay } from "@/components/ui/receipt-scan-overlay";
 import {
   useDraftState,
   clearFormDraft,
@@ -301,21 +305,103 @@ export function TransactionForm({
     [tagSuggestions, tags],
   );
 
-  // OCR Scan State
+  // OCR Scan State — mirrors Quick Add: full-screen camera -> preview ->
+  // scanning (fake progress) -> error back to preview.
   const [isScanning, setIsScanning] = useState(false);
-  const [showScanMenu, setShowScanMenu] = useState(false);
-  const [showCameraModal, setShowCameraModal] = useState(false);
+  const [isScanFullOpen, setIsScanFullOpen] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<number>(0);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
-  const cameraInputRef = React.useRef<HTMLInputElement>(null);
+  // Pending receipt photo: shown in a preview first (same as Quick Add)
+  // so the user can retake / optionally crop before we spend a scan.
+  const [scanPreviewFile, setScanPreviewFile] = useState<File | null>(null);
+  const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
+  const scanPreviewUrlRef = React.useRef<string | null>(null);
+  const [scanPhase, setScanPhase] = useState<
+    "preview" | "scanning" | "error" | null
+  >(null);
+  const [scanErrorMsg, setScanErrorMsg] = useState("");
+  const [cropSourceFile, setCropSourceFile] = useState<File | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (scanPreviewUrlRef.current) {
+        URL.revokeObjectURL(scanPreviewUrlRef.current);
+      }
+    };
+  }, []);
+
+  const clearScanPreview = () => {
+    if (scanPreviewUrlRef.current) {
+      URL.revokeObjectURL(scanPreviewUrlRef.current);
+      scanPreviewUrlRef.current = null;
+    }
+    setScanPreviewFile(null);
+    setScanPreviewUrl(null);
+    setScanPhase(null);
+    setScanErrorMsg("");
+    setCropSourceFile(null);
+    setOcrProgress(0);
+  };
+
+  const closeScan = () => {
+    setIsScanFullOpen(false);
+    clearScanPreview();
+  };
+
+  const openScanCamera = () => {
+    clearScanPreview();
+    setCameraError(null);
+    setIsScanFullOpen(true);
+  };
+
+  const prepareScanPreview = (file: File) => {
+    if (!file) return;
+    if (scanPreviewUrlRef.current) {
+      URL.revokeObjectURL(scanPreviewUrlRef.current);
+    }
+    const previewUrl = URL.createObjectURL(file);
+    scanPreviewUrlRef.current = previewUrl;
+    setScanPreviewFile(file);
+    setScanPreviewUrl(previewUrl);
+    setScanErrorMsg("");
+    setOcrProgress(0);
+    setScanPhase("preview");
+  };
+
+  // Optional crop step between preview and scan: the cropped file simply
+  // replaces the pending photo, so the scan path below stays unchanged.
+  const openScanCrop = () => {
+    if (scanPreviewFile) setCropSourceFile(scanPreviewFile);
+  };
+
+  const applyScanCrop = (cropped: File) => {
+    setCropSourceFile(null);
+    prepareScanPreview(cropped);
+  };
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Receipt OCR File Handler
-  const handleReceiptFile = async (file: File) => {
-    if (!file) return;
+  // Receipt OCR entry point (camera capture / file pick): show the
+  // preview first instead of scanning immediately.
+  const handleReceiptFile = (file: File) => {
+    prepareScanPreview(file);
+  };
+
+  // Scan the confirmed photo and fill the form. Returns false on failure
+  // so the caller can keep the preview open for retry/crop/retake.
+  const runReceiptScan = async (file: File): Promise<boolean> => {
+    if (!file) return false;
 
     setIsScanning(true);
+    setOcrProgress(6);
+
+    // Naik cepat di awal, lalu mendekati 90% sambil menunggu AI (sama
+    // seperti Quick Add). Hasil masuk => 100%.
+    const progressTimer = setInterval(() => {
+      setOcrProgress((prev) => Math.min(90, prev + (90 - prev) * 0.14));
+    }, 260);
 
     try {
       const parsed = await scanReceiptGemini(file, currentCurrency);
@@ -372,13 +458,30 @@ export function TransactionForm({
         setItemsViewMode("edit");
       }
 
+      clearInterval(progressTimer);
+      setOcrProgress(100);
       toast.success(t.quickAdd.scanSuccess);
+      return true;
     } catch (err: unknown) {
+      clearInterval(progressTimer);
       console.error("OCR Error:", err);
-      toast.error(friendlyScanError(err, language));
+      setScanErrorMsg(friendlyScanError(err, language));
+      setScanPhase("error");
+      setOcrProgress(0);
+      return false;
     } finally {
+      clearInterval(progressTimer);
       setIsScanning(false);
     }
+  };
+
+  const confirmScanPreview = async () => {
+    const file = scanPreviewFile;
+    if (!file || isScanning) return;
+    setScanErrorMsg("");
+    setScanPhase("scanning");
+    const ok = await runReceiptScan(file);
+    if (ok) closeScan();
   };
 
   const handleReceiptUpload = async (
@@ -386,7 +489,7 @@ export function TransactionForm({
   ) => {
     const file = e.target.files?.[0];
     if (e.target) e.target.value = "";
-    if (file) await handleReceiptFile(file);
+    if (file) handleReceiptFile(file);
   };
 
   const activeAccount =
@@ -936,13 +1039,15 @@ export function TransactionForm({
         >
           <Pin className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
         </button>
-        {/* Scan receipt — beside Calculator in the amount card, like quick-add */}
+        {/* Scan receipt — beside Calculator in the amount card, like quick-add:
+            opens the same full-screen live camera (gallery pick inside it) */}
         <div className="absolute right-[72px] top-2 z-20">
           <button
             type="button"
             disabled={isScanning}
-            onClick={() => setShowScanMenu((v) => !v)}
+            onClick={openScanCamera}
             title={t.quickAdd.scanReceiptBtn}
+            aria-label={t.quickAdd.scanReceiptBtn}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground disabled:opacity-60"
           >
             {isScanning ? (
@@ -951,44 +1056,6 @@ export function TransactionForm({
               <Camera className="h-4 w-4 text-info" />
             )}
           </button>
-          {showScanMenu && !isScanning && (
-            <>
-              <div
-                className="fixed inset-0 z-10"
-                onClick={() => setShowScanMenu(false)}
-              />
-              <div className="glass absolute right-0 top-full z-20 mt-1 w-44 overflow-hidden rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowScanMenu(false);
-                    // Mobile: native camera (no permission prompt).
-                    // Desktop: webcam modal (capture is ignored there).
-                    if (isMobileDevice()) {
-                      cameraInputRef.current?.click();
-                    } else {
-                      setShowCameraModal(true);
-                    }
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-foreground hover:glass-soft"
-                >
-                  <Camera className="h-3.5 w-3.5" />
-                  {t.transactions.takePhoto}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowScanMenu(false);
-                    fileInputRef.current?.click();
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-foreground hover:glass-soft"
-                >
-                  <AlignLeft className="h-3.5 w-3.5" />
-                  {t.transactions.uploadFromDevice}
-                </button>
-              </div>
-            </>
-          )}
         </div>
       </div>
       {/* The amount is edited through NumberInput's calculator bottom sheet
@@ -1079,15 +1146,6 @@ export function TransactionForm({
           className="hidden"
           onChange={handleReceiptUpload}
         />
-        <input
-          type="file"
-          ref={cameraInputRef}
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={handleReceiptUpload}
-        />
-
         {/* OCR Scanning Status Banner */}
         {isScanning && (
           <div className="p-2.5 rounded-xl bg-info-muted text-info border border-info/20 flex items-center gap-2 animate-pulse">
@@ -1767,11 +1825,111 @@ export function TransactionForm({
           <span>{t.common.save}</span>
         </button>
       </div>
-      <CameraCaptureModal
-        isOpen={showCameraModal}
-        onClose={() => setShowCameraModal(false)}
-        onCapture={handleReceiptFile}
-      />
+      {/* Full-screen receipt scan, same flow as Quick Add:
+          live camera -> preview (retake / optional crop / use) -> scanning/error */}
+      {isScanFullOpen &&
+        createPortal(
+          <>
+            {scanPhase === null ? (
+              <CameraLiveView
+                isOpen={isScanFullOpen}
+                onClose={closeScan}
+                onCapture={handleReceiptFile}
+                onPickImage={() => fileInputRef.current?.click()}
+                error={cameraError}
+                onError={setCameraError}
+                onRetry={() => setCameraError(null)}
+              />
+            ) : scanPhase === "preview" ? (
+              <>
+                <ReceiptScanOverlay
+                  imageUrl={scanPreviewUrl}
+                  showStatus={false}
+                  onClose={closeScan}
+                  closeLabel={t.common.close}
+                />
+                <button
+                  type="button"
+                  onClick={openScanCrop}
+                  aria-label={t.quickAdd.cropPhoto}
+                  title={t.quickAdd.cropPhoto}
+                  className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-[90] w-10 h-10 rounded-full bg-camera-scrim/35 backdrop-blur-md border border-camera-ink/40 text-camera-ink flex items-center justify-center active:scale-[0.98] transition-transform"
+                >
+                  <Crop className="w-5 h-5" />
+                </button>
+                <div className="fixed inset-x-0 bottom-0 z-[90] px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-camera-scrim/85 via-camera-scrim/50 to-transparent">
+                  <p className="text-sm font-semibold text-camera-ink text-center">
+                    {t.quickAdd.scanPreviewTitle}
+                  </p>
+                  <p className="text-[11px] text-camera-ink text-center mt-0.5 mb-3">
+                    {t.quickAdd.scanPreviewHint}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearScanPreview();
+                        setCameraError(null);
+                      }}
+                      className="h-12 flex-1 rounded-xl border border-camera-ink/50 text-camera-ink text-xs font-semibold bg-camera-scrim/25 active:scale-[0.98] transition-transform"
+                    >
+                      {t.quickAdd.retakePhoto}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void confirmScanPreview()}
+                      className="h-12 flex-2 rounded-xl bg-camera-ink text-camera-void text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+                    >
+                      <ScanLine className="w-4 h-4" />
+                      {t.quickAdd.useThisPhoto}
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <ReceiptScanOverlay
+                imageUrl={scanPreviewUrl}
+                scanning={scanPhase === "scanning"}
+                progress={scanPhase === "scanning" ? ocrProgress : undefined}
+                status={
+                  scanPhase === "error"
+                    ? language === "id"
+                      ? "Gagal membaca struk"
+                      : "Failed to read receipt"
+                    : ocrProgress < 30
+                      ? t.quickAdd.scanPreparing
+                      : ocrProgress < 72
+                        ? t.quickAdd.scanReading
+                        : t.quickAdd.scanBuilding
+                }
+                error={scanPhase === "error" ? scanErrorMsg : null}
+                onClose={closeScan}
+                onRetry={
+                  scanPhase === "error"
+                    ? () => {
+                        setScanPhase("preview");
+                        setScanErrorMsg("");
+                        setOcrProgress(0);
+                      }
+                    : undefined
+                }
+                retryLabel={language === "id" ? "Coba lagi" : "Retry scan"}
+                closeLabel={language === "id" ? "Tutup" : "Close"}
+              />
+            )}
+
+            {/* Optional crop step on top of the preview (client-side only) */}
+            {cropSourceFile && scanPreviewUrl && (
+              <ReceiptCropSheet
+                file={cropSourceFile}
+                imageUrl={scanPreviewUrl}
+                onCancel={() => setCropSourceFile(null)}
+                onConfirm={applyScanCrop}
+              />
+            )}
+          </>,
+          document.body,
+        )}
     </form>
   );
 }

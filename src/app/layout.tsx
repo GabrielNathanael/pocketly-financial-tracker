@@ -106,16 +106,23 @@ export default async function RootLayout({
 }>) {
   const cookieStore = await cookies();
   const appLockHint = cookieStore.get("pocketly_app_lock")?.value === "1";
+  // Language cookie (written by LanguageProvider.setLanguage) so SSR and
+  // the first client render use the same translations — see
+  // language-context.tsx. Absent for first-time / pre-cookie users; the
+  // provider migrates their localStorage value and writes the cookie.
+  const langHint = cookieStore.get("pocketly_lang")?.value;
+  const initialLanguage =
+    langHint === "id" || langHint === "en" ? langHint : undefined;
 
   return (
     <html
-      lang="id"
+      lang={initialLanguage ?? "id"}
       className={`${jakartaSans.variable} ${geistMono.variable}`}
       suppressHydrationWarning
     >
       <body className="min-h-dvh bg-canvas text-foreground font-sans antialiased selection:bg-primary selection:text-primary-foreground">
         <ThemeProvider>
-          <LanguageProvider>
+          <LanguageProvider initialLanguage={initialLanguage}>
             <UndoProvider>
               <AppLockGate initialLocked={appLockHint}>
                 {children}

@@ -96,7 +96,12 @@ public/           # Static assets
   - `/goals`, `/goals/[id]`, `/goals/[id]/history`
   - `/recurring`, `/recurring/[id]`, `/recurring/[id]/history` (detail and history on separate pages)
   - `/reports`
-  - `/utilities`, `/utilities/need-analysis`, `/utilities/purchase-interval` (Tools launcher + need-based spending & purchase-interval utilities; need definitions & interval dismissals synced in DB tables `spending_needs`/`purchase_interval_dismissals` (migration 036), transactions fetched on demand)
+  - `/utilities` (static grouped launcher — no per-tool queries on the home page; new-tool links use `prefetch={false}`) plus tool routes, all `force-dynamic` server pages rendering client views under `src/components/utilities/tools/`:
+    - `/utilities/need-analysis`, `/utilities/purchase-interval` (need-based spending & purchase-interval utilities; need definitions & interval dismissals synced in DB tables `spending_needs`/`purchase_interval_dismissals` (migration 036), transactions fetched on demand)
+    - Quick calculators (pure client math, no fetching): `/utilities/currency-converter` (fetches stored forex meta on its own route only), `/discount-bill`, `/percentage-calculator`, `/unit-price-compare`, `/loan-simulator`, `/savings-target`, `/investment-simulator`, `/inflation-calculator`, `/mortgage-calculator`, `/salary-calculator`
+    - Data analyses (fetch only on the tool's Analyze click via `getUtilityAnalysisTransactions`/`getAccounts`/recurring/debts reads in `src/actions/utilities-tools.ts`, bounded windows, per-currency aggregation): `/utilities/safe-to-spend`, `/emergency-fund`, `/price-tracker`, `/next-shopping`, `/subscription-scanner`, `/duplicate-detector`, `/micro-spending`, `/spending-patterns`, `/cashflow-forecast`
+    - Planners/simulators: `/utilities/spending-cut-simulator`, `/debt-payoff-simulator` (pure what-if over `simulatePayoff`, never mutates the real schedule), `/roundup-savings`
+    - Data health: `/utilities/data-health`, `/tag-candidates` (deep-link to `/tags?tab=rules`)
   - `/tags` (`?tag=...` opens per-tag analytics; tabs for analytics, auto rules, management, bulk)
   - `/investments`
   - `/net-worth`
@@ -198,6 +203,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 - `ocr/receipt-gemini-client.ts`, `ocr/split-bill-scan-client.ts`: client-side scan helpers
 - `ocr/scan-error.ts`: maps provider/runtime failures to user-safe messages (no Tesseract fallback; AI failure => retry later)
 - Actions `receipt-ai.ts` and `split-bill-scan.ts` produce normalized draft structures for transaction and split-bill flows; transaction scan may return detected `currency`, split-bill scan returns/normalizes `currency`
+- Optional client-side crop (`components/ui/receipt-crop-sheet.tsx` + `ocr/crop-image.ts`, canvas/EXIF-aware): shown from the preview step in Quick Add, Transaction Form, and per-photo in Split Bill scan; the cropped `File` replaces the pending photo before the existing resize/compress + AI call, so server actions are unchanged. In Split Bill the replaced entry file is also the photo uploaded to storage after a successful scan
 
 ### 8.6 Client storage and context
 - `storage/*`: preferred currency, privacy mode, app-lock config, default-account cache (legacy), pinned templates (DB-first store synced from the `pinned_templates` table; in-memory cache only, no localStorage)

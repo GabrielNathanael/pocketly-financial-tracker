@@ -59,6 +59,8 @@ interface NumberInputProps {
   variant?: "input" | "card";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Accessible name for the trigger button when no visible label exists. */
+  ariaLabel?: string;
 }
 
 export function NumberInput({
@@ -87,6 +89,7 @@ export function NumberInput({
   variant = "input",
   open: controlledOpen,
   onOpenChange,
+  ariaLabel,
 }: NumberInputProps) {
   const { t } = useLanguage();
   const instanceId = useRef(Symbol("number-input"));
@@ -216,6 +219,7 @@ export function NumberInput({
             type="button"
             disabled={disabled}
             data-required={required || undefined}
+            aria-label={ariaLabel ?? label}
             onClick={() => setOpen(!isOpen)}
             className="group w-full cursor-pointer p-4 text-left transition-all focus:outline-none"
           >
@@ -247,6 +251,7 @@ export function NumberInput({
         type="button"
         disabled={disabled}
         data-required={required || undefined}
+        aria-label={ariaLabel ?? label}
         autoFocus={autoFocus}
         onClick={() => setOpen(!isOpen)}
         className={cn(

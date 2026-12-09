@@ -77,6 +77,10 @@ export const quickAdd = {
     scanPreviewHint: "Kalau buram atau terpotong, ambil ulang dulu ya.",
     useThisPhoto: "Pakai foto ini",
     retakePhoto: "Ganti foto",
+    cropPhoto: "Potong foto",
+    cropTitle: "Potong area struk",
+    cropApply: "Pakai hasil potongan",
+    cropFailed: "Gagal memproses foto potongan",
   },
   en: {
     title: "Log Transaction",
@@ -156,5 +160,9 @@ export const quickAdd = {
     scanPreviewHint: "If it's blurry or cut off, retake it first.",
     useThisPhoto: "Use this photo",
     retakePhoto: "Retake photo",
+    cropPhoto: "Crop photo",
+    cropTitle: "Crop receipt area",
+    cropApply: "Use cropped photo",
+    cropFailed: "Failed to process the cropped photo",
   },
 };

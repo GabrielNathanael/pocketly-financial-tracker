@@ -1,8 +1,9 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { ScanLine } from "lucide-react";
+import { Crop, ScanLine } from "lucide-react";
 import { ReceiptScanOverlay } from "@/components/ui/receipt-scan-overlay";
+import { ReceiptCropSheet } from "@/components/ui/receipt-crop-sheet";
 import { CameraLiveView } from "@/components/ui/camera-live-view";
 import { useLanguage } from "@/lib/i18n/language-context";
 
@@ -28,6 +29,10 @@ interface QuickAddScanPortalProps {
   onRetakePhoto: () => void;
   onConfirmScan: () => void;
   onRetryScan: () => void;
+  cropSourceFile: File | null;
+  onCropPhoto: () => void;
+  onCropCancel: () => void;
+  onCropConfirm: (file: File) => void;
 }
 
 export function QuickAddScanPortal({
@@ -45,6 +50,10 @@ export function QuickAddScanPortal({
   onRetakePhoto,
   onConfirmScan,
   onRetryScan,
+  cropSourceFile,
+  onCropPhoto,
+  onCropCancel,
+  onCropConfirm,
 }: QuickAddScanPortalProps) {
   const { language, t } = useLanguage();
 
@@ -78,6 +87,15 @@ export function QuickAddScanPortal({
             onClose={onCloseScan}
             closeLabel={t.common.close}
           />
+          <button
+            type="button"
+            onClick={onCropPhoto}
+            aria-label={t.quickAdd.cropPhoto}
+            title={t.quickAdd.cropPhoto}
+            className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-[90] w-10 h-10 rounded-full bg-camera-scrim/35 backdrop-blur-md border border-camera-ink/40 text-camera-ink flex items-center justify-center active:scale-[0.98] transition-transform"
+          >
+            <Crop className="w-5 h-5" />
+          </button>
           <div className="absolute inset-x-0 bottom-0 z-90 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-camera-scrim/85 via-camera-scrim/50 to-transparent">
             <p className="text-sm font-semibold text-camera-ink text-center">
               {t.quickAdd.scanPreviewTitle}
@@ -129,6 +147,16 @@ export function QuickAddScanPortal({
           }
           retryLabel={language === "id" ? "Coba lagi" : "Retry scan"}
           closeLabel={language === "id" ? "Tutup" : "Close"}
+        />
+      )}
+
+      {/* Optional crop step on top of the preview (client-side only) */}
+      {cropSourceFile && scanPreviewUrl && (
+        <ReceiptCropSheet
+          file={cropSourceFile}
+          imageUrl={scanPreviewUrl}
+          onCancel={onCropCancel}
+          onConfirm={onCropConfirm}
         />
       )}
     </>,

@@ -101,6 +101,7 @@ import {
 } from "@/actions/split-bills";
 import { scanSplitBillReceipt } from "@/lib/ocr/split-bill-scan-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
+import { ReceiptCropSheet } from "@/components/ui/receipt-crop-sheet";
 import { getLocalDateString, localDateToISO } from "@/lib/utils/date";
 
 export function SplitBillDetailClient({
@@ -260,6 +261,8 @@ export function SplitBillDetailClient({
   const [scanSheetOpen, setScanSheetOpen] = useState(false);
   const [scanImages, setScanImages] = useState<ScanImageEntry[]>([]);
   const [scanSelectedId, setScanSelectedId] = useState<string | null>(null);
+  // Entry currently open in the optional crop editor (null = closed).
+  const [croppingEntryId, setCroppingEntryId] = useState<string | null>(null);
   const [scanProgress, setScanProgress] = useState(0);
   const [scanStatusText, setScanStatusText] = useState("");
   const scanImagesRef = useRef<ScanImageEntry[]>([]);
@@ -359,6 +362,7 @@ export function SplitBillDetailClient({
     scanImagesRef.current = [];
     setScanImages([]);
     setScanSelectedId(null);
+    setCroppingEntryId(null);
     setScanSheetOpen(false);
     setIsScanning(false);
     setScanProgress(0);
@@ -938,6 +942,38 @@ export function SplitBillDetailClient({
     const id = addScanFiles([file]);
     setCameraActive(false);
     if (id) setScanSelectedId(id);
+  };
+
+  // Optional per-photo crop: the cropped file replaces the entry's file,
+  // so both the AI scan input and the photo stored after a successful
+  // scan are the cropped version. Previous scan result is dropped so a
+  // re-scan uses the new file.
+  const openScanCrop = () => {
+    if (scanSelectedId && !isScanning) setCroppingEntryId(scanSelectedId);
+  };
+
+  const applyCroppedScanImage = (cropped: File) => {
+    const entryId = croppingEntryId;
+    setCroppingEntryId(null);
+    if (!entryId) return;
+    const entry = scanImagesRef.current.find((e) => e.id === entryId);
+    if (!entry) return;
+    URL.revokeObjectURL(entry.previewUrl);
+    const previewUrl = URL.createObjectURL(cropped);
+    setScanImages((prev) =>
+      prev.map((e) =>
+        e.id === entryId
+          ? {
+              ...e,
+              file: cropped,
+              previewUrl,
+              status: "ready" as const,
+              result: undefined,
+              error: undefined,
+            }
+          : e,
+      ),
+    );
   };
 
   // Tutup sheet scan: kalau datang dari halaman utama (mode scan/manual),
@@ -1988,31 +2024,49 @@ export function SplitBillDetailClient({
     }
   };
 
-  const renderScanSheet = () => (
-    <SplitBillScanSheet
-      scanSheetOpen={scanSheetOpen}
-      scanImages={scanImages}
-      scanSelectedId={scanSelectedId}
-      setScanSelectedId={setScanSelectedId}
-      cameraActive={cameraActive}
-      setCameraActive={setCameraActive}
-      cameraError={cameraError}
-      setCameraError={setCameraError}
-      isScanning={isScanning}
-      scanProgress={scanProgress}
-      scanStatusText={scanStatusText}
-      language={language}
-      previewScrollRef={previewScrollRef}
-      previewScrollSyncRef={previewScrollSyncRef}
-      scanInputRef={scanInputRef}
-      closeScanSheet={closeScanSheet}
-      handleCameraCapture={handleCameraCapture}
-      startCamera={startCamera}
-      addScanFiles={addScanFiles}
-      removeScanImageEntry={removeScanImageEntry}
-      requestScanAndMergeImages={requestScanAndMergeImages}
-    />
-  );
+  const renderScanSheet = () => {
+    const croppingEntry =
+      scanImages.find((e) => e.id === croppingEntryId) ?? null;
+    return (
+      <>
+        <SplitBillScanSheet
+          scanSheetOpen={scanSheetOpen}
+          scanImages={scanImages}
+          scanSelectedId={scanSelectedId}
+          setScanSelectedId={setScanSelectedId}
+          cameraActive={cameraActive}
+          setCameraActive={setCameraActive}
+          cameraError={cameraError}
+          setCameraError={setCameraError}
+          isScanning={isScanning}
+          scanProgress={scanProgress}
+          scanStatusText={scanStatusText}
+          language={language}
+          previewScrollRef={previewScrollRef}
+          previewScrollSyncRef={previewScrollSyncRef}
+          scanInputRef={scanInputRef}
+          closeScanSheet={closeScanSheet}
+          handleCameraCapture={handleCameraCapture}
+          startCamera={startCamera}
+          addScanFiles={addScanFiles}
+          removeScanImageEntry={removeScanImageEntry}
+          requestScanAndMergeImages={requestScanAndMergeImages}
+          onCropSelectedImage={openScanCrop}
+          cropPhotoLabel={t.quickAdd.cropPhoto}
+        />
+        {/* Optional per-photo crop step (client-side only) */}
+        {croppingEntry && (
+          <ReceiptCropSheet
+            key={croppingEntryId ?? undefined}
+            file={croppingEntry.file}
+            imageUrl={croppingEntry.previewUrl}
+            onCancel={() => setCroppingEntryId(null)}
+            onConfirm={applyCroppedScanImage}
+          />
+        )}
+      </>
+    );
+  };
 
   // Gesture: geser ke atas pada kartu hasil = catat porsi saya (mobile)
   const resultTouchStartRef = useRef<{ x: number; y: number } | null>(null);

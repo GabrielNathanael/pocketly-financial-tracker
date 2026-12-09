@@ -15,7 +15,7 @@ This file provides practical guidance for AI coding agents and contributors work
 ## 1. Project snapshot
 - **App:** Pocketly (multi-currency personal finance tracker)
 - **Stack:** Next.js 16 App Router, React 19, TypeScript (strict), Tailwind CSS 4, Supabase (Postgres/Auth/Storage/RLS/triggers), Zod 4
-- **Key domains:** accounts, transactions, transfers, categories, budgets, debts, goals, recurring, investments (stock/crypto/ETF), net worth, reports/export, utilities (need-based spending + purchase-interval analysis; needs/dismissals synced in DB, migration 036), audit, split bill, OCR receipt scanning, smart tags (analytics/rules/bulk/management)
+- **Key domains:** accounts, transactions, transfers, categories, budgets, debts, goals, recurring, investments (stock/crypto/ETF), net worth, reports/export, utilities (need-based spending + purchase-interval analysis; needs/dismissals synced in DB, migration 036; plus 24 on-demand tools under `src/components/utilities/tools/` — quick calculators are pure client math, ledger analyses fetch only on their own route's Analyze click via `getUtilityAnalysisTransactions` in `src/actions/utilities-tools.ts`, aggregated per currency; the Utilities home must stay a static launcher with no per-tool queries), audit, split bill, OCR receipt scanning, smart tags (analytics/rules/bulk/management)
 
 ## 2. Where things live
 - `src/app/`: routes/layouts/loading UI (route groups `(auth)` and `(main)`), API cron routes
@@ -62,6 +62,7 @@ Reuse existing utilities (`lib/utils/*`, `lib/net-worth/*`, `lib/ocr/*`, `lib/re
   - **Split-bill receipt scan:** `split-bill-scan` flow (Gemini, different structured output/normalization). Can detect/set split-bill currency; recording "porsi saya" requires an account with the same currency.
 - No Tesseract/local OCR fallback. If AI scan fails, show a user-safe retry-later/failure message.
 - Normalize user-visible failures via `src/lib/ocr/scan-error.ts` patterns; avoid leaking raw provider/internal errors.
+- Optional crop before scan (client-side only, `src/components/ui/receipt-crop-sheet.tsx` + `src/lib/ocr/crop-image.ts`): available from the preview step in Quick Add and Transaction Form, and per-photo in the Split Bill scan sheet. Skipping keeps the original file. In Split Bill the cropped file replaces the scan entry's `file`, so both the AI input and the stored/uploaded photo are the cropped version (original not retained for that entry).
 
 ## 7. Routing, shell, and special UX flows
 - `(main)/layout.tsx` bootstraps shared data for app shell/nav (accounts, categories, recent transactions, debts, most-used categories)—account for this when changing shell/quick-add behavior.

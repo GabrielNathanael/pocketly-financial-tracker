@@ -11,19 +11,77 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined)
 
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [language, setLanguageState] = useState<Language>('en')
+// Same name for the localStorage key and the cookie: the root layout reads
+// the cookie and passes it as `initialLanguage`, so the server render and
+// the first client render agree. Reading localStorage only in an effect
+// (the previous behavior) flipped the language after mount, which is a
+// hydration mismatch for any streamed subtree — e.g. BottomNav behind the
+// layout <Suspense> — that hydrates after the effect has run.
+const LANGUAGE_STORAGE_KEY = 'pocketly_lang'
+const LANGUAGE_COOKIE_MAX_AGE = 31536000
 
-  React.useEffect(() => {
-    const saved = localStorage.getItem('pocketly_lang') as Language | null
-    if (saved === 'id' || saved === 'en') {
-      setLanguageState(saved)
+function isLanguage(value: string | null): value is Language {
+  return value === 'id' || value === 'en'
+}
+
+function persistLanguage(lang: Language) {
+  try {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, lang)
+  } catch {
+    // Ignored (privacy mode, SSR, etc.)
+  }
+  try {
+    document.cookie = `${LANGUAGE_STORAGE_KEY}=${lang}; path=/; max-age=${LANGUAGE_COOKIE_MAX_AGE}; SameSite=Lax`
+  } catch {
+    // Ignored (privacy mode, SSR, etc.)
+  }
+}
+
+const subscribeNoop = () => () => {}
+
+export function LanguageProvider({
+  children,
+  initialLanguage,
+}: {
+  children: React.ReactNode
+  initialLanguage?: Language
+}) {
+  const [override, setOverride] = useState<Language | null>(null)
+
+  // Server snapshot (SSR + hydration first render) is the cookie-derived
+  // language. The client snapshot additionally falls back to a legacy
+  // localStorage-only value for users who predate the cookie;
+  // useSyncExternalStore re-renders after hydration in that case instead
+  // of mismatching.
+  const getServerSnapshot = React.useCallback((): Language => initialLanguage ?? 'en', [initialLanguage])
+  const getClientSnapshot = React.useCallback((): Language => {
+    if (initialLanguage) return initialLanguage
+    try {
+      const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY)
+      return isLanguage(saved) ? saved : 'en'
+    } catch {
+      return 'en'
     }
-  }, [])
+  }, [initialLanguage])
+
+  const storedLanguage = React.useSyncExternalStore(
+    subscribeNoop,
+    getClientSnapshot,
+    getServerSnapshot,
+  )
+
+  // Keep localStorage and the cookie in sync with the resolved language
+  // (one-time migration writes the cookie for localStorage-only users so
+  // later server renders match on the first paint).
+  React.useEffect(() => {
+    persistLanguage(storedLanguage)
+  }, [storedLanguage])
+
+  const language = override ?? storedLanguage
 
   const setLanguage = (lang: Language) => {
-    setLanguageState(lang)
-    localStorage.setItem('pocketly_lang', lang)
+    setOverride(lang)
+    persistLanguage(lang)
   }
 
   const t = translations[language]
