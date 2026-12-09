@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createManualSplitBillDraft } from "@/actions/split-bills";
-import { DetailHeaderSkeleton, DetailStepperSkeleton, SplitBillDetailStepSkeleton } from "@/components/split-bill/split-bill-step-skeleton";
+import { DetailHeaderSkeleton, SplitBillDetailFormSkeleton } from "@/components/split-bill/split-bill-step-skeleton";
 import { getStorageScopeUserId } from "@/lib/storage/form-draft";
 
 const MANUAL_DRAFT_ATTEMPT_KEY_PREFIX = "split-bill:manual-draft-attempt-key";
@@ -45,12 +45,9 @@ function clearManualDraftAttemptKey() {
 
 function Step1Skeleton() {
   return (
-    <div className="max-w-3xl mx-auto w-full flex flex-col bg-canvas animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="max-w-3xl mx-auto w-full flex flex-col animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
       <DetailHeaderSkeleton />
-      <DetailStepperSkeleton active={1} />
-      <div className="px-1 py-2">
-        <SplitBillDetailStepSkeleton step={1} editing={true} />
-      </div>
+      <SplitBillDetailFormSkeleton step={1} editing={true} />
     </div>
   );
 }

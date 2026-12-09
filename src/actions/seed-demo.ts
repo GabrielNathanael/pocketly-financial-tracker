@@ -92,6 +92,7 @@ async function wipeDemoData(
   const splitBillIds = (splitBills || []).map((r: { id: string }) => r.id);
   if (splitBillIds.length > 0) {
     await del(supabase, "split_bill_item_assignments", "split_bill_id", splitBillIds);
+    await del(supabase, "split_bill_item_share_participants", "split_bill_id", splitBillIds);
     await del(supabase, "split_bill_items", "split_bill_id", splitBillIds);
     await del(supabase, "split_bill_charges", "split_bill_id", splitBillIds);
     await del(supabase, "split_bill_images", "split_bill_id", splitBillIds);

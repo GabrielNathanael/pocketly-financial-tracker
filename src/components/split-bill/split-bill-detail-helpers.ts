@@ -48,6 +48,7 @@ export function payloadSignature(p: {
     line_subtotal: number;
     item_discount?: number;
     item_discount_mode?: "percent" | "fixed";
+    distribution_mode?: "qty" | "share";
   }>;
   charges: Array<{
     id?: string;
@@ -60,6 +61,10 @@ export function payloadSignature(p: {
     item_key: string;
     participant_key: string;
     share_quantity: number;
+  }>;
+  share_participants?: Array<{
+    item_key: string;
+    participant_key: string;
   }>;
 }): string {
   return JSON.stringify({
@@ -83,6 +88,7 @@ export function payloadSignature(p: {
       x.line_subtotal,
       x.item_discount ?? 0,
       x.item_discount_mode ?? "fixed",
+      x.distribution_mode ?? "qty",
     ]),
     ch: p.charges.map((x) => [
       x.id,
@@ -95,6 +101,10 @@ export function payloadSignature(p: {
       x.item_key,
       x.participant_key,
       x.share_quantity,
+    ]),
+    sp: (p.share_participants || []).map((x) => [
+      x.item_key,
+      x.participant_key,
     ]),
   });
 }
@@ -115,6 +125,8 @@ export type LocalItem = {
   line_subtotal: number;
   item_discount: number;
   item_discount_mode?: "percent" | "fixed";
+  distribution_mode?: "qty" | "share";
+  share_participant_keys?: string[];
 };
 export type LocalCharge = {
   key: string;

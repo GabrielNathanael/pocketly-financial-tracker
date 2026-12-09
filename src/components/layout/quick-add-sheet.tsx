@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Account, Category, TransactionType } from "@/types/database";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/utils/transaction-items";
 import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import { createTransaction, getAllUserTags } from "@/actions/transactions";
+import { bulkCreateTransactions } from "@/actions/bulk-transactions";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   usePinnedTemplates,
@@ -56,9 +57,29 @@ import {
   roundToCurrency as calcRoundToCurrency,
 } from "./quick-add-calc";
 import { useQuickAddScan } from "./quick-add-scan-hook";
+import {
+  useQuickAddTextParse,
+  type TextParseField,
+} from "./quick-add-text-parse-hook";
+import { QuickAddTextParseSheet } from "./quick-add-text-parse-sheet";
+import {
+  QuickAddBulkReviewView,
+  type BulkSaveSummary,
+} from "./quick-add-bulk-review-view";
+import type {
+  BulkDraftData,
+  BulkDraftItem,
+} from "@/lib/text-transaction/types";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
 import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
+import { ArrowLeft, Layers, ListPlus, Plus, Trash2, X } from "lucide-react";
+type BulkView = "form" | "list";
+
+interface BulkHeaderApi {
+  onBackEdit: () => void;
+}
+
 interface QuickAddSheetProps {
   isOpen: boolean;
   onClose: () => void;
@@ -90,6 +111,17 @@ interface QuickAddSheetContentProps {
   initialAllTags?: string[];
   initialRates?: ForexRatesMap | null;
   initialRatesAsOf?: string | null;
+  bulkMode: boolean;
+  setBulkMode: React.Dispatch<React.SetStateAction<boolean>>;
+  bulkDrafts: BulkDraftItem[];
+  setBulkDrafts: React.Dispatch<React.SetStateAction<BulkDraftItem[]>>;
+  editingDraftId: string | null;
+  setEditingDraftId: React.Dispatch<React.SetStateAction<string | null>>;
+  bulkView: BulkView;
+  setBulkView: React.Dispatch<React.SetStateAction<BulkView>>;
+  isSavingBulk: boolean;
+  setIsSavingBulk: React.Dispatch<React.SetStateAction<boolean>>;
+  headerApiRef: React.RefObject<BulkHeaderApi | null>;
 }
 
 export function QuickAddSheet({
@@ -104,13 +136,121 @@ export function QuickAddSheet({
   initialRatesAsOf,
 }: QuickAddSheetProps) {
   const { t } = useLanguage();
+  // Bulk state diangkat ke sini supaya header sheet bisa menampilkan chip
+  // antrean dan judul sesuai tampilan aktif (form / daftar / edit draf).
+  const [bulkMode, setBulkMode] = useDraftState<boolean>(
+    "quick-add-bulk",
+    "mode",
+    false,
+  );
+  const [bulkDrafts, setBulkDrafts] = useDraftState<BulkDraftItem[]>(
+    "quick-add-bulk",
+    "drafts",
+    [],
+  );
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [bulkView, setBulkView] = useState<BulkView>("form");
+  const [isSavingBulk, setIsSavingBulk] = useState(false);
+  const headerApiRef = useRef<BulkHeaderApi | null>(null);
+
+  const editingIndex = editingDraftId
+    ? bulkDrafts.findIndex((d) => d.id === editingDraftId)
+    : -1;
+  const headerTitle =
+    bulkView === "list"
+      ? t.quickAdd.bulkQueueTitle
+      : editingDraftId
+        ? t.quickAdd.bulkEditTitle
+            .replace("{i}", String(editingIndex + 1))
+            .replace("{n}", String(bulkDrafts.length))
+        : t.quickAdd.title;
+  const showBack = bulkView === "list" || !!editingDraftId;
 
   return (
     <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
-      title={t.quickAdd.title}
       className="!glass-strong"
+      renderHeader={(closeSheet) => (
+        <div className="flex items-center gap-2 px-5 py-3 border-b border-border">
+          {showBack && (
+            <button
+              type="button"
+              aria-label={t.common.back}
+              onClick={() => {
+                if (editingDraftId) headerApiRef.current?.onBackEdit();
+                else setBulkView("form");
+              }}
+              className="p-1.5 -ml-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
+          <h3 className="flex-1 min-w-0 truncate font-bold text-sm sm:text-base text-foreground">
+            {headerTitle}
+          </h3>
+
+          {bulkView === "list" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setBulkMode(true);
+                setBulkView("form");
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-bold text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {t.quickAdd.bulkAddMore}
+            </button>
+          ) : editingDraftId ? null : bulkDrafts.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setBulkView("list")}
+              aria-label={`${t.quickAdd.bulkQueueTitle} (${bulkDrafts.length})`}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full gloss-strong border border-primary/20 px-2.5 py-1 text-[11px] font-bold shadow-2xs transition-all hover:brightness-105 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              {t.quickAdd.bulkChipQueue}
+              <span className="rounded-full bg-foreground px-1.5 py-px text-[10px] font-bold leading-none text-canvas tabular-nums">
+                {bulkDrafts.length}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-pressed={bulkMode}
+              title={t.quickAdd.bulkModeTip}
+              aria-label={
+                bulkMode
+                  ? `${t.quickAdd.bulkChipMany} (${t.quickAdd.bulkExitMode})`
+                  : t.quickAdd.bulkChipMany
+              }
+              onClick={() => setBulkMode((v) => !v)}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer",
+                bulkMode
+                  ? "gloss-strong border border-primary/20 shadow-2xs hover:brightness-105"
+                  : "border-border text-foreground-secondary hover:border-primary/40 hover:bg-primary/10 hover:text-primary",
+              )}
+            >
+              <ListPlus className="w-3.5 h-3.5" />
+              {t.quickAdd.bulkChipMany}
+              {bulkMode && <X className="w-3 h-3" aria-hidden="true" />}
+            </button>
+          )}
+
+          {bulkView === "form" && !editingDraftId && (
+            <button
+              type="button"
+              onClick={closeSheet}
+              aria-label={t.common.close}
+              className="p-1 text-foreground-secondary hover:text-foreground rounded-md hover:glass-soft transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
     >
       {isOpen ? (
         <QuickAddSheetContent
@@ -122,6 +262,17 @@ export function QuickAddSheet({
           initialAllTags={initialAllTags}
           initialRates={initialRates}
           initialRatesAsOf={initialRatesAsOf}
+          bulkMode={bulkMode}
+          setBulkMode={setBulkMode}
+          bulkDrafts={bulkDrafts}
+          setBulkDrafts={setBulkDrafts}
+          editingDraftId={editingDraftId}
+          setEditingDraftId={setEditingDraftId}
+          bulkView={bulkView}
+          setBulkView={setBulkView}
+          isSavingBulk={isSavingBulk}
+          setIsSavingBulk={setIsSavingBulk}
+          headerApiRef={headerApiRef}
         />
       ) : null}
     </BottomSheet>
@@ -137,6 +288,17 @@ function QuickAddSheetContent({
   initialAllTags,
   initialRates,
   initialRatesAsOf,
+  bulkMode,
+  setBulkMode,
+  bulkDrafts,
+  setBulkDrafts,
+  editingDraftId,
+  setEditingDraftId,
+  bulkView,
+  setBulkView,
+  isSavingBulk,
+  setIsSavingBulk,
+  headerApiRef,
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
@@ -411,6 +573,67 @@ function QuickAddSheetContent({
     setSelectedCategoryId,
   });
 
+  // Bulk add: state antrean diangkat ke QuickAddSheet (header sheet
+  // menampilkan chip antrean); di sini hanya state tampilan lokalnya.
+  const [highlightedDraftId, setHighlightedDraftId] = useState<string | null>(
+    null,
+  );
+  const [bulkSaveSummary, setBulkSaveSummary] =
+    useState<BulkSaveSummary | null>(null);
+
+  // Text parse-to-draft: kalimat bebas -> state form yang sama dengan scan.
+  const {
+    isTextParseOpen,
+    textInput: textParseInput,
+    setTextInput: setTextParseInput,
+    isParsing: isParsingText,
+    parseErrorMsg: textParseErrorMsg,
+    parseHighlight,
+    marks: textParseMarks,
+    setParseMarks: setTextParseMarks,
+    clearFieldMark: clearTextParseMark,
+    clearAllMarks: clearAllTextParseMarks,
+    toggleTextParseOpen,
+    handleMarkPress: handleTextMarkPress,
+    runTextParse,
+  } = useQuickAddTextParse({
+    selectedAccountId,
+    type,
+    language,
+    t,
+    resolveDefaultCategory,
+    setType,
+    setAmountStr,
+    setDescription,
+    setTxDate,
+    setItems,
+    setShowItemsBreakdown,
+    setItemsViewMode,
+    setSelectedAccountId,
+    setSelectedCategoryId,
+    setTags,
+    setShowTags,
+    setFreeTextMemo,
+    setShowFreeMemo,
+    setBulkDrafts,
+    onBulkDraftsAdded: () => setEditingDraftId(null),
+    onOpenBulkReview: () => {
+      setBulkMode(true);
+      setBulkView("list");
+    },
+  });
+
+  // Scan sukses menimpa field form — tanda parse lama tidak lagi relevan.
+  React.useEffect(() => {
+    if (highlightScan) clearAllTextParseMarks();
+  }, [highlightScan, clearAllTextParseMarks]);
+
+  // Antrean kosong tidak punya tampilan sendiri: deck hanya masuk akal
+  // bila ada draft yang difokuskan, jadi kembali ke form.
+  React.useEffect(() => {
+    if (bulkView === "list" && bulkDrafts.length === 0) setBulkView("form");
+  }, [bulkView, bulkDrafts.length, setBulkView]);
+
   const filteredCategories = categories.filter((c) => c.type === type);
 
   // Line total for one row: prefer the printed subtotal copied from the
@@ -508,6 +731,7 @@ function QuickAddSheetContent({
     if (nextAmountStr === null) return;
     triggerHaptic();
     setAmountStr(nextAmountStr);
+    clearTextParseMark("amount");
   };
 
   const handleKeypadBackspace = () => {
@@ -517,11 +741,15 @@ function QuickAddSheetContent({
       amountStr,
       currentCurrency,
     );
-    if (nextAmountStr !== null) setAmountStr(nextAmountStr);
+    if (nextAmountStr !== null) {
+      setAmountStr(nextAmountStr);
+      clearTextParseMark("amount");
+    }
   };
 
   // Type change
   const handleTypeChange = (newType: TransactionType) => {
+    clearTextParseMark("category");
     setType(newType);
     const defaultCategoryId = resolveDefaultCategory(
       selectedAccountId,
@@ -694,6 +922,7 @@ function QuickAddSheetContent({
   };
 
   const handleApplyTemplate = (tpl: PinnedTemplate) => {
+    clearAllTextParseMarks();
     setType(tpl.type);
     setSelectedAccountId(tpl.accountId);
     setSelectedCategoryId(tpl.categoryId);
@@ -701,6 +930,282 @@ function QuickAddSheetContent({
     setDescription(tpl.description || tpl.name);
     setTxDate(getLocalDateString());
     setIsPinned(true);
+  };
+
+  // --- Bulk add: snapshot form ke antrean, edit draf, simpan massal. ---
+  const snapshotCurrentForm = (): BulkDraftData => {
+    const finalTags = [...tags];
+    if (tagInput.trim()) {
+      const clean = tagInput.replace(/^#/, "").toLowerCase().trim();
+      if (clean && !finalTags.includes(clean)) finalTags.push(clean);
+    }
+    return {
+      type,
+      amount: numericAmount,
+      accountId: selectedAccountId,
+      categoryId: selectedCategoryId,
+      description,
+      date: txDate,
+      tags: finalTags,
+      memo: showFreeMemo ? freeTextMemo : "",
+      items: showItemsBreakdown ? items : [],
+    };
+  };
+
+  const resetEntryFields = () => {
+    setAmountStr("0");
+    setDescription("");
+    setItems([]);
+    setShowItemsBreakdown(false);
+    setItemsViewMode("edit");
+    setTags([]);
+    setTagInput("");
+    setFreeTextMemo("");
+    setShowFreeMemo(false);
+    setShowTags(false);
+    setError(null);
+    clearAllTextParseMarks();
+  };
+
+  const openDraftForEdit = (item: BulkDraftItem) => {
+    setEditingDraftId(item.id);
+    setHighlightedDraftId(null);
+    setBulkView("form");
+    setType(item.data.type);
+    setAmountStr(String(item.data.amount || 0));
+    setSelectedAccountId(item.data.accountId);
+    setSelectedCategoryId(item.data.categoryId);
+    setDescription(item.data.description);
+    setTxDate(item.data.date);
+    setTags(item.data.tags);
+    setTagInput("");
+    setShowTags(item.data.tags.length > 0);
+    setFreeTextMemo(item.data.memo);
+    setShowFreeMemo(!!item.data.memo);
+    setItems(item.data.items);
+    setShowItemsBreakdown(item.data.items.length > 0);
+    setItemsViewMode("edit");
+    setTextParseMarks(item.marks);
+    setError(null);
+  };
+
+  // Kembali dari edit draf: perubahan form tersimpan otomatis ke draf
+  // (tanpa dialog buang), lalu tampilkan daftar dengan kartu itu tersorot.
+  const handleBackFromEdit = () => {
+    if (!editingDraftId) return;
+    const targetId = editingDraftId;
+    const data = snapshotCurrentForm();
+    const currentMarks = textParseMarks;
+    setBulkDrafts((prev) =>
+      prev.map((d) =>
+        d.id === targetId
+          ? { ...d, data, marks: currentMarks, blocked: undefined, saveError: undefined, included: true }
+          : d,
+      ),
+    );
+    setEditingDraftId(null);
+    setHighlightedDraftId(targetId);
+    setBulkView("list");
+  };
+
+  React.useEffect(() => {
+    headerApiRef.current = { onBackEdit: handleBackFromEdit };
+  });
+
+  const handleFooterClose = () => {
+    if (editingDraftId) {
+      handleBackFromEdit();
+      return;
+    }
+    onClose();
+  };
+
+  const showDraftMarkReason = (item: BulkDraftItem, field: TextParseField) => {
+    if (item.blocked) {
+      toast.warning(t.quickAdd.textParseUnsupported);
+      return;
+    }
+    const mark = item.marks[field];
+    if (!mark) return;
+    const qa = t.quickAdd;
+    const message =
+      mark.code === "amountCurrency"
+        ? qa.textParseMarkAmountCurrency
+        : mark.code === "amountMissing"
+          ? qa.textParseMarkAmountMissing
+          : mark.code === "accountUnmatched"
+            ? qa.textParseMarkAccountUnmatched
+            : mark.code === "accountAmbiguous"
+              ? qa.textParseMarkAccountAmbiguous
+              : qa.textParseMarkCategoryGuessed;
+    if (mark.kind === "warning") toast.warning(message);
+    else toast.info(message);
+  };
+
+  const isReadyBulkDraft = (d: BulkDraftItem) =>
+    !d.blocked &&
+    d.data.amount > 0 &&
+    !!d.data.accountId &&
+    !!d.data.categoryId;
+
+  const buildBulkPayload = (item: BulkDraftItem) => {
+    const account = accounts.find((a) => a.id === item.data.accountId);
+    const currency = account?.currency ?? "IDR";
+    const category = categories.find((c) => c.id === item.data.categoryId);
+    const validItems = item.data.items.filter(
+      (i) => i.name.trim() && parseFloat(i.price) > 0,
+    );
+    const baseDesc = (
+      item.data.description.trim() ||
+      category?.name ||
+      (item.data.type === "expense"
+        ? t.quickAdd.expense
+        : t.quickAdd.income)
+    ).slice(0, 120);
+    const itemsSummary = validItems.length
+      ? formatItemsSummary(validItems, currency)
+      : "";
+    const description = `${baseDesc}${itemsSummary ? ` [Items: ${itemsSummary}]` : ""}${
+      item.data.memo.trim()
+        ? ` [Memo: ${item.data.memo.trim().slice(0, 200)}]`
+        : ""
+    }`.slice(0, 2000);
+    return {
+      accountId: item.data.accountId,
+      categoryId: item.data.categoryId,
+      type: item.data.type,
+      amount: item.data.amount,
+      currency,
+      description,
+      tags: item.data.tags,
+      items: validItems.map((it) => ({
+        name: it.name,
+        quantity: it.quantity || "1",
+        price: it.price,
+        ...(it.subtotal ? { subtotal: it.subtotal } : {}),
+        ...(it.shareCount ? { shareCount: it.shareCount } : {}),
+        ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
+      })),
+      transactionDate: localDateToISO(item.data.date),
+    };
+  };
+
+  const handleBulkSaveAll = async () => {
+    const saveable = bulkDrafts.filter(isReadyBulkDraft);
+    if (saveable.length === 0 || isSavingBulk) return;
+    setIsSavingBulk(true);
+    setBulkSaveSummary(null);
+    try {
+      const payloads = saveable.map(buildBulkPayload);
+
+      const res = await bulkCreateTransactions(payloads);
+      if (!res.success) {
+        toast.error(t.quickAdd.bulkSaveFailed);
+        return;
+      }
+      const failedByIndex = new Map(
+        res.results
+          .filter((r) => r.error)
+          .map((r) => [r.index, r.error as string]),
+      );
+      setBulkDrafts((prev) =>
+        prev.flatMap((d) => {
+          const idx = saveable.findIndex((s) => s.id === d.id);
+          if (idx === -1) return [d];
+          const err = failedByIndex.get(idx);
+          return err ? [{ ...d, saveError: err }] : [];
+        }),
+      );
+      if (failedByIndex.size === 0) {
+        toast.success(
+          t.quickAdd.bulkSaveSuccess.replace("{n}", String(res.created)),
+        );
+        setBulkSaveSummary(null);
+        setBulkView("form");
+        setBulkMode(false);
+      } else {
+        setBulkSaveSummary({
+          created: res.created,
+          failed: failedByIndex.size,
+        });
+        const firstFailedId =
+          saveable[Math.min(...failedByIndex.keys())]?.id;
+        if (firstFailedId) setHighlightedDraftId(firstFailedId);
+        toast.warning(
+          t.quickAdd.bulkSavePartial
+            .replace("{created}", String(res.created))
+            .replace("{failed}", String(failedByIndex.size)),
+        );
+      }
+    } catch {
+      toast.error(t.quickAdd.bulkSaveFailed);
+    } finally {
+      setIsSavingBulk(false);
+    }
+  };
+
+  const handleBulkDelete = (item: BulkDraftItem) => {
+    const index = bulkDrafts.findIndex((d) => d.id === item.id);
+    if (index === -1) return;
+    setBulkDrafts((prev) => prev.filter((d) => d.id !== item.id));
+    toast.info(t.quickAdd.bulkDraftDeleted, {
+      action: {
+        label: t.undo.undoBtn,
+        onClick: () =>
+          setBulkDrafts((prev) => {
+            const next = [...prev];
+            next.splice(Math.min(index, next.length), 0, item);
+            return next;
+          }),
+      },
+      classNames: {
+        actionButton: "!bg-info !text-info-foreground !border-info",
+      },
+    });
+  };
+
+  const handleBulkRetry = async (item: BulkDraftItem) => {
+    if (isSavingBulk) return;
+    setIsSavingBulk(true);
+    try {
+      const res = await bulkCreateTransactions([buildBulkPayload(item)]);
+      if (!res.success) {
+        toast.error(t.quickAdd.bulkSaveFailed);
+        return;
+      }
+      const result = res.results[0];
+      if (result?.error) {
+        setBulkDrafts((prev) =>
+          prev.map((d) =>
+            d.id === item.id ? { ...d, saveError: result.error } : d,
+          ),
+        );
+        toast.error(result.error);
+        return;
+      }
+      setBulkDrafts((prev) => prev.filter((d) => d.id !== item.id));
+      toast.success(
+        t.quickAdd.bulkSaveSuccess.replace("{n}", String(res.created)),
+      );
+      if (bulkDrafts.length <= 1) {
+        setBulkSaveSummary(null);
+        setBulkView("form");
+        setBulkMode(false);
+      }
+    } catch {
+      toast.error(t.quickAdd.bulkSaveFailed);
+    } finally {
+      setIsSavingBulk(false);
+    }
+  };
+
+  const handleDeleteEditingDraft = () => {
+    const item = bulkDrafts.find((d) => d.id === editingDraftId);
+    if (!item) return;
+    handleBulkDelete(item);
+    setEditingDraftId(null);
+    resetEntryFields();
+    setBulkView("list");
   };
 
   // Save Transaction
@@ -729,6 +1234,42 @@ function QuickAddSheetContent({
       setError(
         `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(myPortionTotal - numericAmount, currentCurrency), isPrivate)}`,
       );
+      return;
+    }
+
+    // Mode antrean bulk / edit draf: snapshot form ke antrean dulu.
+    // Belum menyentuh database — penyimpanan massal terjadi dari sheet
+    // tinjauan, dengan guard saldo divalidasi server per item saat itu.
+    if (editingDraftId || bulkMode) {
+      const data = snapshotCurrentForm();
+      if (editingDraftId) {
+        const targetId = editingDraftId;
+        const currentMarks = textParseMarks;
+        setBulkDrafts((prev) =>
+          prev.map((d) =>
+            d.id === targetId
+              ? { ...d, data, marks: currentMarks, blocked: undefined, saveError: undefined, included: true }
+              : d,
+          ),
+        );
+        setEditingDraftId(null);
+        resetEntryFields();
+        setHighlightedDraftId(targetId);
+        setBulkView("list");
+      } else {
+        setBulkDrafts((prev) => [
+          ...prev,
+          {
+            id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            source: "manual" as const,
+            included: true,
+            marks: {},
+            data,
+          },
+        ]);
+        resetEntryFields();
+        toast.success(t.quickAdd.bulkDraftAdded);
+      }
       return;
     }
 
@@ -908,6 +1449,8 @@ function QuickAddSheetContent({
           }
         }
       `}</style>
+      {bulkView !== "list" && (
+      <>
       {/* Pinned Templates Shortcuts (hidden while numpad is open to free up vertical space) */}
       <QuickAddPinnedTemplates
         templates={pinnedTemplates}
@@ -927,7 +1470,7 @@ function QuickAddSheetContent({
       <QuickAddAmountCard
         isNumpadOpen={isNumpadOpen}
         isAmountShaking={isAmountShaking}
-        highlightScan={highlightScan}
+        highlightScan={highlightScan || parseHighlight}
         amountStr={amountStr}
         numericAmount={numericAmount}
         currentCurrency={currentCurrency}
@@ -940,8 +1483,34 @@ function QuickAddSheetContent({
           clearScanPreview();
           setIsScanFullOpen(true);
         }}
+        onOpenTextParse={() => {
+          setIsNumpadOpen(false);
+          toggleTextParseOpen();
+        }}
+        isTextParseOpen={isTextParseOpen}
+        isTextParsing={isParsingText}
+        amountMark={textParseMarks.amount ?? null}
+        onAmountMarkPress={() => handleTextMarkPress("amount")}
       />
+      </>
+      )}
 
+      {bulkView === "list" ? (
+        <QuickAddBulkReviewView
+          drafts={bulkDrafts}
+          accounts={accounts}
+          categories={categories}
+          isSaving={isSavingBulk}
+          highlightedId={highlightedDraftId}
+          saveSummary={bulkSaveSummary}
+          onDelete={handleBulkDelete}
+          onEdit={openDraftForEdit}
+          onRetry={(item) => void handleBulkRetry(item)}
+          onMarkPress={showDraftMarkReason}
+          onSaveAll={() => void handleBulkSaveAll()}
+        />
+      ) : (
+      <>
       {/*
         Numpad view and Form view are stacked in the SAME grid cell (both
         col-start-1 row-start-1) instead of being conditionally mounted.
@@ -959,6 +1528,7 @@ function QuickAddSheetContent({
           onClearAmount={() => {
             triggerHaptic();
             setAmountStr("0");
+            clearTextParseMark("amount");
           }}
           onConfirm={() => {
             triggerHaptic();
@@ -980,6 +1550,8 @@ function QuickAddSheetContent({
             accounts={accounts}
             selectedAccountId={selectedAccountId}
             onAccountChange={(val) => {
+              clearTextParseMark("account");
+              clearTextParseMark("category");
               setSelectedAccountId(val);
               const defaultCategoryId = resolveDefaultCategory(val, type);
               if (defaultCategoryId) {
@@ -988,14 +1560,21 @@ function QuickAddSheetContent({
             }}
             filteredCategories={filteredCategories}
             selectedCategoryId={selectedCategoryId}
-            onCategoryChange={setSelectedCategoryId}
+            onCategoryChange={(val) => {
+              clearTextParseMark("category");
+              setSelectedCategoryId(val);
+            }}
             type={type}
+            accountMark={textParseMarks.account ?? null}
+            categoryMark={textParseMarks.category ?? null}
+            onAccountMarkPress={() => handleTextMarkPress("account")}
+            onCategoryMarkPress={() => handleTextMarkPress("category")}
           />
 
           <QuickAddDescriptionToolbar
             description={description}
             onDescriptionChange={setDescription}
-            highlightScan={highlightScan}
+            highlightScan={highlightScan || parseHighlight}
             fileInputRef={fileInputRef}
             onReceiptUpload={handleReceiptUpload}
             showItemsBreakdown={showItemsBreakdown}
@@ -1067,6 +1646,7 @@ function QuickAddSheetContent({
                   isItemsExceeding={isItemsExceeding}
                   onSyncTotal={() => {
                     setAmountStr(String(Number(myPortionTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
+                    clearTextParseMark("amount");
                     setError(null);
                   }}
                 />
@@ -1087,15 +1667,56 @@ function QuickAddSheetContent({
             onTagInputChange={setTagInput}
           />
 
+          {editingDraftId && (
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[11px] text-foreground-secondary">
+                {bulkDrafts.find((d) => d.id === editingDraftId)?.source ===
+                "ai"
+                  ? t.quickAdd.bulkSourceAi
+                  : t.quickAdd.bulkSourceManual}
+              </span>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={handleDeleteEditingDraft}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-destructive transition-colors hover:bg-destructive/10 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {t.quickAdd.bulkDeleteDraft}
+              </button>
+            </div>
+          )}
+
           <QuickAddFooterBar
             error={error}
             isLoading={isLoading}
             saveDisabled={numericAmount <= 0 || isLoading}
-            onClose={onClose}
+            onClose={handleFooterClose}
             onSave={handleSave}
+            saveLabel={
+              editingDraftId
+                ? t.quickAdd.bulkEditDraft
+                : bulkMode
+                  ? t.quickAdd.bulkAddToQueue
+                  : undefined
+            }
           />
         </div>
       </div>
+      </>
+      )}
+
+      {/* Parse-to-draft sebagai bottom sheet tersendiri (bukan inline di form). */}
+      {isTextParseOpen && (
+        <QuickAddTextParseSheet
+          text={textParseInput}
+          onTextChange={setTextParseInput}
+          isParsing={isParsingText}
+          errorMsg={textParseErrorMsg}
+          onSubmit={() => void runTextParse()}
+          onClose={toggleTextParseOpen}
+        />
+      )}
 
       <QuickAddScanPortal
         isScanFullOpen={isScanFullOpen}

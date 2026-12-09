@@ -11,7 +11,7 @@ export function TransactionDetailSkeleton() {
       </div>
 
       {/* Hero Detail Card Skeleton */}
-      <div className="glass-strong p-5 sm:p-6 rounded-xl flex flex-col gap-4">
+      <div className="glass p-5 sm:p-6 rounded-xl flex flex-col gap-4">
         {/* Amount & Type */}
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-3">
@@ -51,11 +51,49 @@ export function TransactionDetailSkeleton() {
           <Skeleton className="h-3.5 w-44 rounded-md glass" />
         </div>
 
+        {/* Notes item */}
+        <div className="flex flex-col gap-1.5 p-3 rounded-lg glass-soft">
+          <Skeleton className="h-2.5 w-16 rounded-md glass" />
+          <Skeleton className="h-3.5 w-full max-w-56 rounded-md glass" />
+        </div>
+
+        {/* Tags item */}
+        <div className="flex flex-col gap-1.5 p-3 rounded-lg glass-soft">
+          <Skeleton className="h-2.5 w-14 rounded-md glass" />
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <Skeleton className="h-6 w-16 rounded-lg glass" />
+            <Skeleton className="h-6 w-24 rounded-lg glass" />
+            <Skeleton className="h-6 w-12 rounded-lg glass" />
+          </div>
+        </div>
+
+        {/* Items breakdown item */}
+        <div className="flex flex-col gap-2 p-3.5 rounded-lg glass-soft">
+          <Skeleton className="h-2.5 w-28 rounded-md glass" />
+          <div className="flex flex-col gap-1.5">
+            {[0, 1].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-2 p-2 rounded glass-soft">
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Skeleton className="h-3.5 w-28 rounded-md" />
+                  <Skeleton className="h-3 w-20 rounded-md" />
+                </div>
+                <Skeleton className="h-3.5 w-16 shrink-0 rounded-md" />
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-col gap-1 border-t border-border pt-1">
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-3 w-24 rounded-md" />
+              <Skeleton className="h-3 w-16 rounded-md" />
+            </div>
+          </div>
+        </div>
+
         {/* Action Buttons Toolbar Skeleton */}
         <div className="flex items-center gap-2 pt-3 border-t border-border">
-          <Skeleton className="h-9 flex-1 rounded-xl" />
-          <Skeleton className="h-9 flex-1 rounded-xl" />
-          <Skeleton className="h-9 w-10 rounded-xl" />
+          <Skeleton className="h-8 flex-1 rounded-lg" />
+          <Skeleton className="h-8 flex-1 rounded-lg" />
+          <Skeleton className="h-8 w-10 shrink-0 rounded-lg" />
         </div>
       </div>
     </div>

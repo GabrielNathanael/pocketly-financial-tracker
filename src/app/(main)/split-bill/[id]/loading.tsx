@@ -3,7 +3,7 @@
 import React, { useMemo } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { parseSplitBillUiCookie } from "@/lib/utils/split-bill";
-import { DetailHeaderSkeleton, DetailStepperSkeleton, SplitBillDetailStepSkeleton } from "@/components/split-bill/split-bill-step-skeleton";
+import { DetailHeaderSkeleton, SplitBillDetailFormSkeleton } from "@/components/split-bill/split-bill-step-skeleton";
 
 function getUiFromPath(pathname: string | null, isManual: boolean): { step: 1 | 2 | 3 | 4; editing: boolean } {
   const fallback = isManual ? { step: 1 as const, editing: true } : { step: 1 as const, editing: false };
@@ -31,15 +31,12 @@ export default function SplitBillDetailLoading() {
 
   return (
     <div
-      className="max-w-3xl mx-auto w-full flex flex-col bg-canvas animate-in fade-in-50 duration-150"
+      className={`${ui.editing ? "max-w-3xl" : "max-w-4xl"} mx-auto w-full flex flex-col animate-in fade-in-50 duration-150`}
       aria-busy="true"
       aria-live="polite"
     >
       <DetailHeaderSkeleton />
-      <DetailStepperSkeleton active={ui.step} />
-      <div className="px-1 py-2">
-        <SplitBillDetailStepSkeleton step={ui.step} editing={ui.editing} />
-      </div>
+      <SplitBillDetailFormSkeleton step={ui.step} editing={ui.editing} />
     </div>
   );
 }

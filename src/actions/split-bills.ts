@@ -22,6 +22,7 @@ import type {
   SplitBillParticipant,
   SplitBillItem,
   SplitBillItemAssignment,
+  SplitBillItemShareParticipant,
   SplitBillCharge,
   SplitBillImage,
 } from "@/types/split-bill";
@@ -285,10 +286,11 @@ export async function getSplitBillById(id: string): Promise<SplitBillFull | null
     }
   })();
 
-  const [participantsRes, itemsRes, assignmentsRes, chargesRes, imagesRes] = await Promise.all([
+  const [participantsRes, itemsRes, assignmentsRes, shareParticipantsRes, chargesRes, imagesRes] = await Promise.all([
     sb.from("split_bill_participants").select("*").eq("split_bill_id", id).eq("user_id", user.id).order("sort_order"),
     sb.from("split_bill_items").select("*").eq("split_bill_id", id).eq("user_id", user.id).order("sort_order"),
     sb.from("split_bill_item_assignments").select("*").eq("split_bill_id", id).eq("user_id", user.id),
+    sb.from("split_bill_item_share_participants").select("*").eq("split_bill_id", id).eq("user_id", user.id),
     sb.from("split_bill_charges").select("*").eq("split_bill_id", id).eq("user_id", user.id).order("sort_order"),
     sb.from("split_bill_images").select("*").eq("split_bill_id", id).eq("user_id", user.id).order("sort_order"),
     staleCleanup,
@@ -307,6 +309,7 @@ export async function getSplitBillById(id: string): Promise<SplitBillFull | null
     participants: (participantsRes.data || []) as SplitBillParticipant[],
     items: (itemsRes.data || []) as SplitBillItem[],
     assignments: (assignmentsRes.data || []) as SplitBillItemAssignment[],
+    share_participants: (shareParticipantsRes.data || []) as SplitBillItemShareParticipant[],
     charges: (chargesRes.data || []) as SplitBillCharge[],
     images: imagesWithUrls,
   };
@@ -334,9 +337,10 @@ type SaveSplitBillInput = {
     avatar_seed?: string | null;
     sort_order?: number;
   }>;
-  items: Array<{ id?: string; name: string; quantity: number; unit_price: number; line_subtotal: number; item_discount?: number; item_discount_mode?: "percent" | "fixed"; sort_order?: number; notes?: string | null }>;
+  items: Array<{ id?: string; name: string; quantity: number; unit_price: number; line_subtotal: number; item_discount?: number; item_discount_mode?: "percent" | "fixed"; distribution_mode?: "qty" | "share"; sort_order?: number; notes?: string | null }>;
   charges: Array<{ id?: string; name: string; kind: "tax" | "service" | "discount" | "other"; amount_mode: "percent" | "fixed"; amount_value: number; sort_order?: number }>;
   assignments: Array<{ item_key: string; participant_key: string; share_quantity: number }>;
+  share_participants?: Array<{ item_key: string; participant_key: string }>;
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -399,7 +403,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
   let isNew = !billId;
   let cleanupSupabase: any = null;
   let cleanupUser: { id: string } | null = null;
-  let oldSnapshot: { participants: any[]; items: any[]; charges: any[]; assignments: any[]; my_participant_id: string | null } | null = null;
+  let oldSnapshot: { participants: any[]; items: any[]; charges: any[]; assignments: any[]; shareParticipants: any[]; my_participant_id: string | null } | null = null;
   let validContactIds: Set<string> | null = null;
   let recordedTxId: string | null = null;
 
@@ -444,11 +448,12 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
       }
 
       // Snapshot old children for best-effort restore if replace fails mid-way.
-      const [pRes, iRes, cRes, aRes, bRes, contactRes] = await Promise.all([
+      const [pRes, iRes, cRes, aRes, spRes, bRes, contactRes] = await Promise.all([
         sb.from("split_bill_participants").select("*").eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bill_items").select("*").eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bill_charges").select("*").eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bill_item_assignments").select("*").eq("split_bill_id", billId).eq("user_id", user.id),
+        sb.from("split_bill_item_share_participants").select("*").eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bills").select("my_participant_id,my_recorded_transaction_id").eq("id", billId).eq("user_id", user.id).maybeSingle(),
         sb.from("split_bill_contacts").select("id").eq("user_id", user.id),
       ]);
@@ -457,6 +462,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
         items: iRes.data || [],
         charges: cRes.data || [],
         assignments: aRes.data || [],
+        shareParticipants: spRes.data || [],
         my_participant_id: bRes.data?.my_participant_id || null,
       };
       // Transaksi "porsi saya" yang sudah tercatat (dipakai buat auto-sync).
@@ -469,6 +475,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
       const [updateRes] = await Promise.all([
         sb.from("split_bills").update(billPayload).eq("id", billId).eq("user_id", user.id).select("id"),
         sb.from("split_bill_item_assignments").delete().eq("split_bill_id", billId).eq("user_id", user.id),
+        sb.from("split_bill_item_share_participants").delete().eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bill_items").delete().eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bill_charges").delete().eq("split_bill_id", billId).eq("user_id", user.id),
         sb.from("split_bill_participants").delete().eq("split_bill_id", billId).eq("user_id", user.id),
@@ -575,6 +582,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
         line_subtotal: lineSubtotal,
         item_discount: itemDiscount,
         item_discount_mode: itemDiscountMode,
+        distribution_mode: it.distribution_mode === "share" ? "share" : "qty",
         sort_order: it.sort_order ?? i,
         notes: (it.notes || null)?.slice(0, 500) ?? null,
       });
@@ -608,13 +616,22 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
       }
     }
 
+    const shareItemIds = new Set(
+      itemRows
+        .map((r: any, i: number) =>
+          r.distribution_mode === "share" ? itemIdMap.get(itemKeys[i]) || itemKeys[i] : null,
+        )
+        .filter(Boolean) as string[],
+    );
+
     // assignments (dedupe by item+participant; cap share per item and total per item)
+    // Item mode share tidak ikut jalur ini: pesertanya disimpan terpisah di bawah.
     const assignmentByKey = new Map<string, { itemId: string; participantId: string; share: number }>();
     const usedByItem = new Map<string, number>();
     for (const a of input.assignments || []) {
       const itemId = itemIdMap.get(a.item_key) || a.item_key;
       const participantId = participantIdMap.get(a.participant_key) || a.participant_key;
-      if (!itemId || !participantId) continue;
+      if (!itemId || !participantId || shareItemIds.has(itemId)) continue;
       const itemQty = itemQtyMap.get(itemId) ?? Number.MAX_SAFE_INTEGER;
       const dedupeKey = `${itemId}__${participantId}`;
       const requested = Math.min(Math.max(Number(a.share_quantity) || 0, 0), itemQty);
@@ -644,6 +661,26 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
       if (error) throw new Error(error.message || "Gagal simpan pembagian");
     }
 
+    // Peserta mode share (hanya untuk item distribution_mode='share').
+    const shareParticipantByKey = new Map<string, { itemId: string; participantId: string }>();
+    for (const s of input.share_participants || []) {
+      const itemId = itemIdMap.get(s.item_key) || s.item_key;
+      const participantId = participantIdMap.get(s.participant_key) || s.participant_key;
+      if (!itemId || !participantId || !shareItemIds.has(itemId)) continue;
+      if (!participantIdMap.has(s.participant_key) && !Array.from(participantIdMap.values()).includes(participantId)) continue;
+      shareParticipantByKey.set(`${itemId}__${participantId}`, { itemId, participantId });
+    }
+    const shareParticipantRows = Array.from(shareParticipantByKey.values()).map((s) => ({
+      split_bill_id: billId,
+      item_id: s.itemId,
+      participant_id: s.participantId,
+      user_id: user.id,
+    }));
+    if (shareParticipantRows.length) {
+      const { error } = await sb.from("split_bill_item_share_participants").insert(shareParticipantRows);
+      if (error) throw new Error(error.message || "Gagal simpan peserta share");
+    }
+
     // --- Auto-sync transaksi "porsi saya" -------------------------------
     // Kalau patungan ini sudah punya transaksi tercatat, dan porsi "Saya"
     // berubah, transaksinya ikut di-update (transaksi YANG SAMA, bukan baru).
@@ -664,6 +701,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
             id: participantIdMap.get(participantKeys[i]) || participantKeys[i],
           })) as any,
           assignments: assignmentRows as any,
+          shareParticipants: shareParticipantRows as any,
           charges: chargeRows as any,
           splitMode: billPayload.split_mode === "equal" ? "equal" : "proportional",
         });
@@ -679,30 +717,38 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
           assignments: assignmentRows as any,
           myId: meId,
         });
-        // Rincian item porsi (untuk kolom JSONB transactions.items)
-        const myItems: TransactionItem[] = (assignmentRows as any[])
-          .filter((a) => a.participant_id === meId)
-          .map((a) => {
+        // Rincian item porsi (untuk kolom JSONB transactions.items).
+        // Dibangun dari item_lines hasil kalkulasi supaya item mode share
+        // ikut terbawa, bukan hanya assignment qty biasa.
+        const myLines = meId
+          ? calc.per_person.find((p: any) => p.participant_id === meId)?.item_lines || []
+          : [];
+        const myItems: TransactionItem[] = (myLines as any[])
+          .map((l: any) => {
             const idx = itemRows.findIndex(
               (_r: any, i: number) =>
-                (itemIdMap.get(itemKeys[i]) || itemKeys[i]) === a.item_id,
+                (itemIdMap.get(itemKeys[i]) || itemKeys[i]) === l.item_id,
             );
             const it = idx >= 0 ? itemRows[idx] : null;
             if (!it) return null;
-            const qty = Number(it.quantity) || 0;
-            const share = Number(a.share_quantity) || 0;
-            const grossLine = qty > 0 ? (Number(it.line_subtotal) * share) / qty : 0;
-            const itemDiscountNominal = it.item_discount_mode === "percent"
-              ? (Number(it.line_subtotal) * Math.min(Math.max(Number(it.item_discount) || 0, 0), 100)) / 100
-              : Math.min(Math.max(Number(it.item_discount) || 0, 0), Number(it.line_subtotal) || 0);
-            const discShare = qty > 0 ? (itemDiscountNominal * share) / qty : 0;
-            const netAmount = Math.max(0, grossLine - discShare);
+            if (l.distribution_mode === "share") {
+              return {
+                name: String(it.name || "Item"),
+                quantity: String(Number(it.quantity) || 0),
+                price: String(Number(it.unit_price) || 0),
+                subtotal: String(Number(it.line_subtotal) || 0),
+                shareCount: String(Number(l.share_count) || 0),
+                mySubtotal: String(Number(l.amount) || 0),
+              };
+            }
+            const share = Number(l.share_quantity) || 0;
+            const netAmount = Number(l.amount) || 0;
             const effectivePrice = share > 0 ? netAmount / share : 0;
             return {
               name: String(it.name || "Item"),
               quantity: String(share),
               price: String(effectivePrice),
-              subtotal: String(Math.round(netAmount)),
+              subtotal: String(netAmount),
             };
           })
           .filter(Boolean) as TransactionItem[];
@@ -768,6 +814,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
     if (!isNew && billId && cleanupSupabase && cleanupUser && oldSnapshot) {
       try {
         await cleanupSupabase.from("split_bill_item_assignments").delete().eq("split_bill_id", billId).eq("user_id", cleanupUser.id);
+        await cleanupSupabase.from("split_bill_item_share_participants").delete().eq("split_bill_id", billId).eq("user_id", cleanupUser.id);
         await cleanupSupabase.from("split_bill_items").delete().eq("split_bill_id", billId).eq("user_id", cleanupUser.id);
         await cleanupSupabase.from("split_bill_charges").delete().eq("split_bill_id", billId).eq("user_id", cleanupUser.id);
         await cleanupSupabase.from("split_bill_participants").delete().eq("split_bill_id", billId).eq("user_id", cleanupUser.id);
@@ -775,6 +822,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
         if (oldSnapshot.items.length) await cleanupSupabase.from("split_bill_items").insert(oldSnapshot.items);
         if (oldSnapshot.charges.length) await cleanupSupabase.from("split_bill_charges").insert(oldSnapshot.charges);
         if (oldSnapshot.assignments.length) await cleanupSupabase.from("split_bill_item_assignments").insert(oldSnapshot.assignments);
+        if (oldSnapshot.shareParticipants?.length) await cleanupSupabase.from("split_bill_item_share_participants").insert(oldSnapshot.shareParticipants);
         await cleanupSupabase.from("split_bills").update({ my_participant_id: oldSnapshot.my_participant_id }).eq("id", billId).eq("user_id", cleanupUser.id);
       } catch (restoreErr) {
         console.error("Failed to restore split bill snapshot", restoreErr);

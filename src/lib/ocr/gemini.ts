@@ -1,8 +1,9 @@
 /**
- * Helper Gemini Vision (server-side).
+ * Helper Gemini (server-side), vision maupun teks-saja.
  * Dipakai oleh:
- *  - src/actions/receipt-ai.ts      (Quick Add: scan struk)
- *  - src/actions/split-bill-scan.ts (Split Bill: scan struk patungan)
+ *  - src/actions/receipt-ai.ts               (Quick Add: scan struk)
+ *  - src/actions/split-bill-scan.ts          (Split Bill: scan struk patungan)
+ *  - src/actions/transaction-text-parse.ts   (Quick Add: kalimat -> draft)
  *
  * Semua request langsung ke Google Generative Language API.
  * Model dicoba berurutan (fallback) kalau satu gagal / rate-limited.
@@ -10,9 +11,9 @@
 
 const DEFAULT_MODELS = [
   process.env.GEMINI_MODEL || "",
+  "gemini-3.5-flash-lite",
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
-  "gemini-3-flash-preview",
 ].filter(
   (m): m is string =>
     Boolean(m) && !/gemini-(1\.|2\.0)/.test(m) && !/pro/i.test(m),
@@ -158,13 +159,15 @@ const RETRYABLE =
   /429|500|502|503|504|404|UNAVAILABLE|RESOURCE_EXHAUSTED|not found|bukan JSON|mengembalikan kosong|timeout|aborted/i;
 
 /**
- * Panggil Gemini Vision dengan prompt + gambar (base64) dan kembalikan JSON parsed.
+ * Panggil Gemini dengan prompt + gambar opsional (base64) dan kembalikan
+ * JSON parsed. Tanpa gambar, request murni teks (dipakai parse-to-draft
+ * transaksi, src/actions/transaction-text-parse.ts).
  * Otomatis coba model lain kalau model pertama error sementara / limit / respons rusak.
  */
 export async function callGeminiJson(opts: {
   prompt: string;
-  imageBase64: string;
-  mimeType: string;
+  imageBase64?: string;
+  mimeType?: string;
   models?: string[];
   maxOutputTokens?: number;
 }): Promise<{
@@ -199,12 +202,16 @@ export async function callGeminiJson(opts: {
               {
                 parts: [
                   { text: opts.prompt },
-                  {
-                    inline_data: {
-                      mime_type: opts.mimeType || "image/jpeg",
-                      data: opts.imageBase64,
-                    },
-                  },
+                  ...(opts.imageBase64
+                    ? [
+                        {
+                          inline_data: {
+                            mime_type: opts.mimeType || "image/jpeg",
+                            data: opts.imageBase64,
+                          },
+                        },
+                      ]
+                    : []),
                 ],
               },
             ],

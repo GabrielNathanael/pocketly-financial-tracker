@@ -1,7 +1,15 @@
 "use client";
 
 import type { ChangeEventHandler } from "react";
-import { AlignLeft, Check, Hash, ListPlus, Loader2 } from "lucide-react";
+import {
+  AlignLeft,
+  Check,
+  CircleAlert,
+  Hash,
+  ListPlus,
+  Loader2,
+  TriangleAlert,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -10,6 +18,37 @@ import type { Account, Category, TransactionType } from "@/types/database";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
+import type { TextParseFieldMark } from "@/lib/text-transaction/types";
+
+/** Icon penanda field parse-to-draft: diketuk untuk penjelasan satu baris. */
+function FieldMarkIcon({
+  mark,
+  label,
+  onPress,
+}: {
+  mark: TextParseFieldMark;
+  label: string;
+  onPress?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPress}
+      title={label}
+      aria-label={label}
+      className={cn(
+        "p-0.5 cursor-pointer transition-opacity hover:opacity-75 shrink-0",
+        mark.kind === "warning" ? "text-warning" : "text-info",
+      )}
+    >
+      {mark.kind === "warning" ? (
+        <TriangleAlert className="w-3.5 h-3.5" />
+      ) : (
+        <CircleAlert className="w-3.5 h-3.5" />
+      )}
+    </button>
+  );
+}
 
 interface QuickAddAccountCategoryFieldsProps {
   txDate: string;
@@ -21,6 +60,10 @@ interface QuickAddAccountCategoryFieldsProps {
   selectedCategoryId: string;
   onCategoryChange: (value: string) => void;
   type: TransactionType;
+  accountMark?: TextParseFieldMark | null;
+  categoryMark?: TextParseFieldMark | null;
+  onAccountMarkPress?: () => void;
+  onCategoryMarkPress?: () => void;
 }
 
 export function QuickAddAccountCategoryFields({
@@ -33,6 +76,10 @@ export function QuickAddAccountCategoryFields({
   selectedCategoryId,
   onCategoryChange,
   type,
+  accountMark,
+  categoryMark,
+  onAccountMarkPress,
+  onCategoryMarkPress,
 }: QuickAddAccountCategoryFieldsProps) {
   const { language, t } = useLanguage();
 
@@ -43,9 +90,18 @@ export function QuickAddAccountCategoryFields({
 
       {/* 4. Account Selector */}
       <div className="flex flex-col gap-1">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {t.quickAdd.account}
-        </label>
+        <div className="flex items-center justify-between">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.quickAdd.account}
+          </label>
+          {accountMark && (
+            <FieldMarkIcon
+              mark={accountMark}
+              label={t.quickAdd.textParseAttention}
+              onPress={onAccountMarkPress}
+            />
+          )}
+        </div>
         <SearchableSelect
           value={selectedAccountId}
           onValueChange={onAccountChange}
@@ -58,15 +114,30 @@ export function QuickAddAccountCategoryFields({
           placeholder={t.quickAdd.selectAccount}
           searchPlaceholder={t.quickAdd.searchAccount}
           emptyText={t.quickAdd.noAccountFound}
-          triggerClassName="py-2.5 rounded-xl"
+          triggerClassName={cn(
+            "py-2.5 rounded-xl",
+            accountMark?.kind === "warning" &&
+              "!border-warning/60 ring-2 ring-warning/25",
+            accountMark?.kind === "guess" &&
+              "!border-info/40 ring-2 ring-info/20",
+          )}
         />
       </div>
 
       {/* 5. Category Selector */}
       <div className="flex flex-col gap-1">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {t.quickAdd.category}
-        </label>
+        <div className="flex items-center justify-between">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.quickAdd.category}
+          </label>
+          {categoryMark && (
+            <FieldMarkIcon
+              mark={categoryMark}
+              label={t.quickAdd.textParseAttention}
+              onPress={onCategoryMarkPress}
+            />
+          )}
+        </div>
         <SearchableSelect
           value={selectedCategoryId}
           onValueChange={onCategoryChange}
@@ -80,7 +151,13 @@ export function QuickAddAccountCategoryFields({
           placeholder={t.quickAdd.selectCategory}
           searchPlaceholder={t.quickAdd.searchCategory}
           emptyText={t.quickAdd.noCategoryFound}
-          triggerClassName="py-2.5 rounded-xl"
+          triggerClassName={cn(
+            "py-2.5 rounded-xl",
+            categoryMark?.kind === "warning" &&
+              "!border-warning/60 ring-2 ring-warning/25",
+            categoryMark?.kind === "guess" &&
+              "!border-info/40 ring-2 ring-info/20",
+          )}
         />
       </div>
     </>
@@ -277,6 +354,8 @@ interface QuickAddFooterBarProps {
   saveDisabled: boolean;
   onClose: () => void;
   onSave: () => void;
+  /** Label tombol utama; default label simpan lama. Diubah mengikuti mode bulk/edit draf. */
+  saveLabel?: string;
 }
 
 export function QuickAddFooterBar({
@@ -285,6 +364,7 @@ export function QuickAddFooterBar({
   saveDisabled,
   onClose,
   onSave,
+  saveLabel,
 }: QuickAddFooterBarProps) {
   const { t } = useLanguage();
 
@@ -318,7 +398,7 @@ export function QuickAddFooterBar({
           ) : (
             <Check className="w-3.5 h-3.5 mr-1 stroke-3" />
           )}
-          <span>{t.quickAdd.recordBtn}</span>
+          <span>{saveLabel ?? t.quickAdd.recordBtn}</span>
         </Button>
       </div>
     </>

@@ -56,13 +56,16 @@ import {
 } from "@/components/split-bill/split-bill-scan-sheet";
 import { SplitBillResultView } from "@/components/split-bill/split-bill-result-view";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { defaultAvatarFor, type AvatarRef } from "@/lib/utils/avatar";
+import { randomAvatarFor, type AvatarRef } from "@/lib/utils/avatar";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
   formatItemsSummary,
   type TransactionItem,
 } from "@/lib/utils/transaction-items";
-import { getItemNetSubtotal } from "@/lib/utils/split-bill";
+import {
+  allocateAmountToMinorUnits,
+  getItemNetSubtotal,
+} from "@/lib/utils/split-bill";
 import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import {
   Plus,
@@ -77,6 +80,7 @@ import {
   PenLine,
   ChevronRight,
   Loader2,
+  Users,
 } from "lucide-react";
 import type { Account, Category } from "@/types/database";
 import type {
@@ -86,6 +90,8 @@ import type {
 } from "@/types/split-bill";
 import {
   calculateSplitBill,
+  computeBillChargesNet,
+  computeChargeAmounts,
   formatSplitSummaryText,
 } from "@/lib/utils/split-bill";
 import {
@@ -165,11 +171,7 @@ export function SplitBillDetailClient({
       (sum, it) => sum + getItemNetSubtotal(it),
       0,
     );
-    const chargesNet = (bill.charges || []).reduce((sum, ch) => {
-      const raw = Number(ch.amount_value) || 0;
-      const val = ch.amount_mode === "percent" ? (itemsNet * raw) / 100 : raw;
-      return sum + (ch.kind === "discount" ? -Math.abs(val) : Math.abs(val));
-    }, 0);
+    const chargesNet = computeBillChargesNet(itemsNet, bill.charges || []).net;
     const computed = Math.round((itemsNet + chargesNet) * 100) / 100;
     return saved > 0 && Math.abs(saved - computed) >= 0.01;
   });
@@ -188,16 +190,28 @@ export function SplitBillDetailClient({
   );
   const [items, setItems] = useState<LocalItem[]>(
     bill?.items?.length
-      ? bill.items.map((i) => ({
-          key: i.id,
-          name: i.name,
-          quantity: toNum(i.quantity, 1),
-          unit_price: toNum(i.unit_price, 0),
-          line_subtotal: toNum(i.line_subtotal, 0),
-          item_discount: toNum(i.item_discount, 0),
-          item_discount_mode:
-            i.item_discount_mode === "percent" ? "percent" : "fixed",
-        }))
+      ? bill.items.map((i) => {
+          const shareIds = new Set(
+            (bill.share_participants || [])
+              .filter((s) => s.item_id === i.id)
+              .map((s) => s.participant_id),
+          );
+          return {
+            key: i.id,
+            name: i.name,
+            quantity: toNum(i.quantity, 1),
+            unit_price: toNum(i.unit_price, 0),
+            line_subtotal: toNum(i.line_subtotal, 0),
+            item_discount: toNum(i.item_discount, 0),
+            item_discount_mode:
+              i.item_discount_mode === "percent" ? "percent" : "fixed",
+            distribution_mode:
+              i.distribution_mode === "share" ? "share" : "qty",
+            share_participant_keys: (bill.participants || [])
+              .filter((p) => shareIds.has(p.id))
+              .map((p) => p.id),
+          } as LocalItem;
+        })
       : [],
   );
   const [expandedDiscountItems, setExpandedDiscountItems] = useState<
@@ -271,6 +285,8 @@ export function SplitBillDetailClient({
   const [showRescanConfirm, setShowRescanConfirm] = useState(false);
   const [showEqualConfirm, setShowEqualConfirm] = useState(false);
   const [showRecord, setShowRecord] = useState(false);
+  const [shareItemKey, setShareItemKey] = useState<string | null>(null);
+  const [shareDraftKeys, setShareDraftKeys] = useState<string[]>([]);
   const [showContacts, setShowContacts] = useState(false);
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
   const [avatarPickerFor, setAvatarPickerFor] = useState<
@@ -307,6 +323,10 @@ export function SplitBillDetailClient({
         assignments: bill.assignments as unknown as Parameters<
           typeof calculateSplitBill
         >[0]["assignments"],
+        shareParticipants: (bill.share_participants ||
+          []) as unknown as Parameters<
+          typeof calculateSplitBill
+        >[0]["shareParticipants"],
         charges: bill.charges as unknown as Parameters<
           typeof calculateSplitBill
         >[0]["charges"],
@@ -516,6 +536,8 @@ export function SplitBillDetailClient({
         item_discount_mode: (i.item_discount_mode === "percent"
           ? "percent"
           : "fixed") as "percent" | "fixed",
+        distribution_mode:
+          i.distribution_mode === "share" ? "share" : "qty",
         sort_order: idx,
         notes: null as string | null,
         created_at: "",
@@ -550,6 +572,22 @@ export function SplitBillDetailClient({
       })),
     [assignments, billId],
   );
+  const calcShareParticipants = useMemo(
+    () =>
+      items.flatMap((it) =>
+        it.distribution_mode === "share"
+          ? (it.share_participant_keys || []).map((participantKey) => ({
+              id: `${it.key}_${participantKey}`,
+              item_id: it.key,
+              participant_id: participantKey,
+              split_bill_id: billId || "",
+              user_id: "",
+              created_at: "",
+            }))
+          : [],
+      ),
+    [items, billId],
+  );
 
   const calc = useMemo(
     () =>
@@ -565,6 +603,9 @@ export function SplitBillDetailClient({
         assignments: calcAssignments as unknown as Parameters<
           typeof calculateSplitBill
         >[0]["assignments"],
+        shareParticipants: calcShareParticipants as unknown as Parameters<
+          typeof calculateSplitBill
+        >[0]["shareParticipants"],
         charges: calcCharges as unknown as Parameters<
           typeof calculateSplitBill
         >[0]["charges"],
@@ -576,6 +617,7 @@ export function SplitBillDetailClient({
       calcItems,
       calcParticipants,
       calcAssignments,
+      calcShareParticipants,
       calcCharges,
       splitMode,
     ],
@@ -613,13 +655,14 @@ export function SplitBillDetailClient({
     discount: t.splitBill.discount,
     other: t.splitBill.other,
   };
+  const chargeAmounts = computeChargeAmounts(
+    calc.items_subtotal,
+    calcCharges,
+  ).amounts;
   const chargeSummaryRows = charges
-    .map((charge) => {
+    .map((charge, idx) => {
       const rawAmount = toNum(charge.amount_value, 0);
-      const amount =
-        charge.amount_mode === "percent"
-          ? (calc.items_subtotal * rawAmount) / 100
-          : rawAmount;
+      const amount = chargeAmounts[idx] ?? rawAmount;
       const label = charge.name.trim() || chargeKindLabels[charge.kind];
       return {
         key: charge.key,
@@ -684,6 +727,16 @@ export function SplitBillDetailClient({
         const it = items.find((i) => i.key === l.item_id);
         const shareQty = Number(l.share_quantity) || 0;
         const amount = Number(l.amount) || 0;
+        if (l.distribution_mode === "share") {
+          return {
+            name: l.name || it?.name || "",
+            quantity: String(toNum(it?.quantity, 0)),
+            price: String(toNum(it?.unit_price, 0)),
+            subtotal: String(toNum(it?.line_subtotal, 0)),
+            shareCount: String(l.share_count || 0),
+            mySubtotal: String(amount),
+          };
+        }
         const effectivePrice = shareQty > 0 ? amount / shareQty : 0;
         return {
           name: l.name || it?.name || "",
@@ -707,7 +760,7 @@ export function SplitBillDetailClient({
     share: number,
   ) => {
     const item = items.find((current) => current.key === itemKey);
-    if (!item) return;
+    if (!item || item.distribution_mode === "share") return;
 
     setAssignments((prev) => {
       const assignedToOthers = prev
@@ -747,6 +800,104 @@ export function SplitBillDetailClient({
       .filter((a) => a.item_key === itemKey)
       .reduce((s, a) => s + toNum(a.share_quantity), 0);
 
+  const openShareSheet = (itemKey: string) => {
+    const item = items.find((current) => current.key === itemKey);
+    if (!item) return;
+    const initialKeys =
+      item.distribution_mode === "share"
+        ? item.share_participant_keys || []
+        : Array.from(
+            new Set(
+              assignments
+                .filter(
+                  (a) => a.item_key === itemKey && toNum(a.share_quantity) > 0,
+                )
+                .map((a) => a.participant_key),
+            ),
+          );
+    setShareDraftKeys(
+      participants
+        .filter((p) => initialKeys.includes(p.key))
+        .map((p) => p.key),
+    );
+    setShareItemKey(itemKey);
+  };
+
+  const saveShareItem = () => {
+    if (!shareItemKey) return;
+    const orderedKeys = participants
+      .filter((p) => shareDraftKeys.includes(p.key))
+      .map((p) => p.key);
+    if (orderedKeys.length < 2) return;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.key === shareItemKey
+          ? {
+              ...it,
+              distribution_mode: "share" as const,
+              share_participant_keys: orderedKeys,
+            }
+          : it,
+      ),
+    );
+    setAssignments((prev) =>
+      prev.filter((a) => a.item_key !== shareItemKey),
+    );
+    setShareItemKey(null);
+  };
+
+  const cancelShareMode = () => {
+    if (!shareItemKey) return;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.key === shareItemKey
+          ? {
+              ...it,
+              distribution_mode: "qty" as const,
+              share_participant_keys: [],
+            }
+          : it,
+      ),
+    );
+    setShareItemKey(null);
+  };
+
+  const shareSheetItem = shareItemKey
+    ? items.find((it) => it.key === shareItemKey) || null
+    : null;
+  const shareSheetNet = shareSheetItem
+    ? getItemNetSubtotal({
+        line_subtotal: toNum(shareSheetItem.line_subtotal, 0),
+        item_discount: toNum(shareSheetItem.item_discount, 0),
+        item_discount_mode:
+          shareSheetItem.item_discount_mode === "percent"
+            ? "percent"
+            : "fixed",
+      })
+    : 0;
+  const shareSheetSelectedInBillOrder = participants.filter((p) =>
+    shareDraftKeys.includes(p.key),
+  );
+  const shareSheetPriorityKeys = (() => {
+    const ordered = shareSheetSelectedInBillOrder.map((p) => p.key);
+    const meKey = shareSheetSelectedInBillOrder.find((p) => p.is_me)?.key;
+    return meKey
+      ? [meKey, ...ordered.filter((key) => key !== meKey)]
+      : ordered;
+  })();
+  const shareSheetAllocations = allocateAmountToMinorUnits(
+    shareSheetNet,
+    shareSheetPriorityKeys,
+    getCurrencyMinorUnit(currency),
+  );
+  const shareSheetHasQtyAssignments = shareSheetItem
+    ? assignments.some(
+        (a) =>
+          a.item_key === shareSheetItem.key &&
+          toNum(a.share_quantity) > 0,
+      )
+    : false;
+
   const addParticipant = (
     name: string,
     contact_id?: string | null,
@@ -755,8 +906,16 @@ export function SplitBillDetailClient({
     const trimmed = name.trim();
     if (!trimmed) return;
     const key = uid("p");
-    const ref = avatar ?? defaultAvatarFor(trimmed);
     setParticipants((prev) => {
+      // Avatar peserta baru di-random dari opsi yang belum dipakai peserta lain
+      // (kalau kontak sudah punya avatar tersimpan, pakai itu). Dihitung di dalam
+      // updater supaya tambah banyak kontak sekaligus tetap dapat avatar beda-beda.
+      const ref =
+        avatar?.style && avatar?.seed
+          ? avatar
+          : randomAvatarFor(
+              prev.map((p) => ({ style: p.avatar_style, seed: p.avatar_seed })),
+            );
       // New participants are never auto-marked as "me"; the user chooses explicitly.
       return [
         ...prev,
@@ -776,6 +935,13 @@ export function SplitBillDetailClient({
   /** Bagi rata: hapus assignment per-item, semua orang bayar sama. */
   const applyEqualSplit = () => {
     setAssignments([]);
+    setItems((prev) =>
+      prev.map((it) => ({
+        ...it,
+        distribution_mode: "qty" as const,
+        share_participant_keys: [],
+      })),
+    );
     setSplitMode("equal");
     toast.success(t.splitBill.splitEvenlyApplied);
   };
@@ -783,7 +949,10 @@ export function SplitBillDetailClient({
   /** Switch ke mode Merata — kalau ada assignment, konfirmasi dulu. */
   const requestEqualSplit = () => {
     if (splitMode === "equal") return;
-    if (assignments.length > 0) {
+    if (
+      assignments.length > 0 ||
+      items.some((it) => it.distribution_mode === "share")
+    ) {
       setShowEqualConfirm(true);
       return;
     }
@@ -865,6 +1034,19 @@ export function SplitBillDetailClient({
   const removeParticipant = (key: string) => {
     setParticipants((prev) => prev.filter((p) => p.key !== key));
     setAssignments((prev) => prev.filter((a) => a.participant_key !== key));
+    setItems((prev) =>
+      prev.map((it) =>
+        it.share_participant_keys?.includes(key)
+          ? {
+              ...it,
+              share_participant_keys: it.share_participant_keys.filter(
+                (participantKey) => participantKey !== key,
+              ),
+            }
+          : it,
+      ),
+    );
+    setShareDraftKeys((prev) => prev.filter((draftKey) => draftKey !== key));
     setActiveAssigneeKey((cur) => (cur === key ? null : cur));
   };
 
@@ -886,7 +1068,11 @@ export function SplitBillDetailClient({
   const addCharge = () => {
     setEditingDetails(true);
     const lastCharge = charges[charges.length - 1];
-    if (lastCharge && !lastCharge.name.trim()) {
+    if (
+      lastCharge &&
+      lastCharge.kind === "other" &&
+      !lastCharge.name.trim()
+    ) {
       const input = chargeNameRefs.current[lastCharge.key];
       if (input) {
         input.focus({ preventScroll: true });
@@ -1004,15 +1190,7 @@ export function SplitBillDetailClient({
   const computeMergedChargesTotal = (
     itemsSubtotal: number,
     list: LocalCharge[],
-  ) => {
-    return list.reduce((sum, c) => {
-      const val =
-        c.amount_mode === "percent"
-          ? (itemsSubtotal * toNum(c.amount_value)) / 100
-          : toNum(c.amount_value);
-      return c.kind === "discount" ? sum - Math.abs(val) : sum + val;
-    }, 0);
-  };
+  ) => computeBillChargesNet(itemsSubtotal, list).net;
 
   const executeScanAndMergeImages = async () => {
     if (scanImages.length === 0) return;
@@ -1141,7 +1319,12 @@ export function SplitBillDetailClient({
         chargeSeen.add(sig);
         mergedCharges.push({
           key: uid("c"),
-          name: c.name,
+          name:
+            c.kind === "other"
+              ? c.name?.trim()
+                ? c.name
+                : chargeKindLabels.other
+              : chargeKindLabels[c.kind],
           kind: c.kind,
           amount_mode: c.amount_mode,
           amount_value: toNum(c.amount_value, 0),
@@ -1208,6 +1391,9 @@ export function SplitBillDetailClient({
         item_discount_mode: (it.item_discount_mode === "percent"
           ? "percent"
           : "fixed") as "percent" | "fixed",
+        distribution_mode: (it.distribution_mode === "share"
+          ? "share"
+          : "qty") as "qty" | "share",
         sort_order: i,
       })),
       charges: mergedCharges.map((c, i) => ({
@@ -1222,6 +1408,10 @@ export function SplitBillDetailClient({
         item_key: string;
         participant_key: string;
         share_quantity: number;
+      }[],
+      share_participants: [] as {
+        item_key: string;
+        participant_key: string;
       }[],
     };
 
@@ -1353,21 +1543,40 @@ export function SplitBillDetailClient({
       item_discount_mode: (it.item_discount_mode === "percent"
         ? "percent"
         : "fixed") as "percent" | "fixed",
+      distribution_mode:
+        it.distribution_mode === "share"
+          ? ("share" as const)
+          : ("qty" as const),
       sort_order: i,
     })),
     charges: charges.map((c, i) => ({
       id: c.key,
-      name: c.name,
+      name: c.name?.trim() ? c.name : chargeKindLabels[c.kind],
       kind: c.kind,
       amount_mode: c.amount_mode,
       amount_value: toNum(c.amount_value, 0),
       sort_order: i,
     })),
-    assignments: assignments.map((a) => ({
-      item_key: a.item_key,
-      participant_key: a.participant_key,
-      share_quantity: toNum(a.share_quantity, 0),
-    })),
+    assignments: assignments
+      .filter((a) => {
+        const item = items.find((it) => it.key === a.item_key);
+        return item?.distribution_mode !== "share";
+      })
+      .map((a) => ({
+        item_key: a.item_key,
+        participant_key: a.participant_key,
+        share_quantity: toNum(a.share_quantity, 0),
+      })),
+    share_participants: items.flatMap((it) =>
+      it.distribution_mode === "share"
+        ? participants
+            .filter((p) => it.share_participant_keys?.includes(p.key))
+            .map((p) => ({
+              item_key: it.key,
+              participant_key: p.key,
+            }))
+        : [],
+    ),
   });
 
   const enqueueSerializedSave = <T,>(fn: () => Promise<T>): Promise<T> => {
@@ -1619,6 +1828,16 @@ export function SplitBillDetailClient({
         const item = items.find((i) => i.key === l.item_id);
         const shareQty = Number(l.share_quantity) || 0;
         const amount = Number(l.amount) || 0;
+        if (l.distribution_mode === "share") {
+          return {
+            name: l.name || item?.name || "",
+            quantity: String(toNum(item?.quantity, 0)),
+            price: String(toNum(item?.unit_price, 0)),
+            subtotal: String(toNum(item?.line_subtotal, 0)),
+            shareCount: String(l.share_count || 0),
+            mySubtotal: String(amount),
+          };
+        }
         const effectivePrice = shareQty > 0 ? amount / shareQty : 0;
         return {
           name: l.name || item?.name || "",
@@ -2239,10 +2458,12 @@ export function SplitBillDetailClient({
   const renderResultView = (opts?: {
     showShare?: boolean;
     enableRecordSwipe?: boolean;
+    bare?: boolean;
   }) => (
     <SplitBillResultView
       showShare={opts?.showShare}
       enableRecordSwipe={opts?.enableRecordSwipe}
+      bare={opts?.bare}
       title={title}
       billDate={billDate}
       currency={currency}
@@ -2275,7 +2496,7 @@ export function SplitBillDetailClient({
         "flex flex-col w-full",
         billId && !isEditing
           ? "max-w-4xl mx-auto gap-4"
-          : "max-w-3xl mx-auto bg-canvas",
+          : "max-w-3xl mx-auto",
       )}
       onTouchStart={isEditing ? handleStepTouchStart : undefined}
       onTouchEnd={isEditing ? handleStepTouchEnd : undefined}
@@ -2356,7 +2577,7 @@ export function SplitBillDetailClient({
                 <button
                   type="button"
                   onClick={() => setEditingDetails(false)}
-                  className="w-10 h-10 rounded-full glass-soft flex items-center justify-center hover:text-primary shrink-0"
+                  className="w-10 h-10 rounded-full flex items-center justify-center hover:text-primary shrink-0 transition-colors"
                   aria-label={language === "id" ? "Kembali" : "Back"}
                 >
                   <ArrowLeft className="w-4 h-4" />
@@ -2364,7 +2585,7 @@ export function SplitBillDetailClient({
               ) : (
                 <Link
                   href="/split-bill"
-                  className="w-10 h-10 rounded-full glass-soft flex items-center justify-center hover:text-primary shrink-0"
+                  className="w-10 h-10 rounded-full flex items-center justify-center hover:text-primary shrink-0 transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </Link>
@@ -2416,7 +2637,7 @@ export function SplitBillDetailClient({
                   disabled={isScanning}
                   title={t.splitBill.scanReceipt}
                   aria-label={t.splitBill.scanReceipt}
-                  className="w-10 h-10 rounded-full glass-soft flex items-center justify-center hover:text-primary disabled:opacity-50"
+                  className="w-10 h-10 rounded-full flex items-center justify-center hover:text-primary disabled:opacity-50 transition-colors"
                 >
                   <Camera className="w-4 h-4" />
                 </button>
@@ -2449,7 +2670,7 @@ export function SplitBillDetailClient({
                         ? "Ubah item"
                         : "Edit item"
                   }
-                  className="w-10 h-10 rounded-full glass-soft flex items-center justify-center hover:text-primary"
+                  className="w-10 h-10 rounded-full flex items-center justify-center hover:text-primary transition-colors"
                 >
                   {editingDetails ? (
                     <Check className="w-4 h-4" />
@@ -2461,8 +2682,11 @@ export function SplitBillDetailClient({
             </div>
           </div>
 
+          {/* Stepper + form dalam satu container */}
+          <div className="px-1 py-2">
+          <div className="glass rounded-xl">
           {/* Stepper (sticky) */}
-          <div className="glass-soft sticky top-0 z-20 border-b border-border/70 px-1 py-2">
+          <div className="sticky top-0 z-20 rounded-t-xl border-b border-border/70 bg-glass-fill px-4 py-2 backdrop-blur-[var(--token-glass-blur)]">
             <div className="flex items-center gap-1 overflow-x-auto scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
               {steps.map((s, i) => (
                 <React.Fragment key={s.id}>
@@ -2498,11 +2722,11 @@ export function SplitBillDetailClient({
           {/* Step content (1 step bergantian, scroll halaman normal) */}
           <div
             key={`${step}-${editingDetails}`}
-            className="px-1 py-2 split-step-enter"
+            className="p-4 split-step-enter"
           >
             {/* Step 1: Review items/prices (read-only by default), edit only when needed */}
             {step === 1 && (
-              <div className="glass rounded-xl p-4 flex flex-col gap-4">
+              <div className="flex flex-col gap-4">
                 {/* Receipt photos - hanya muncul kalau patungan ini punya foto */}
                 {images.length > 0 && (
                   <ReceiptPhotos
@@ -2522,7 +2746,7 @@ export function SplitBillDetailClient({
                       <input
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
-                        className="px-3 py-2.5 rounded-lg border border-border bg-transparent text-sm"
+                        className="px-3 py-2.5 glass rounded-lg text-sm"
                         placeholder={t.splitBill.merchantPlaceholder}
                       />
                     </div>
@@ -2582,14 +2806,14 @@ export function SplitBillDetailClient({
                       {t.splitBill.addItemHint}
                     </p>
                   ) : !editingDetails ? (
-                    <div className="flex flex-col">
+                    <div className="flex flex-col gap-2">
                       {items.map((it, idx) => {
                         const disc = toNum(it.item_discount);
                         const net = Math.max(0, toNum(it.line_subtotal) - disc);
                         return (
                           <div
                             key={it.key}
-                            className="glass rounded-lg p-3 flex items-start justify-between gap-3"
+                            className="gloss-strong rounded-lg p-3 flex items-start justify-between gap-3"
                           >
                             <div className="min-w-0">
                               <p className="text-sm font-semibold truncate">
@@ -2638,7 +2862,7 @@ export function SplitBillDetailClient({
                                   )
                                 }
                                 placeholder={`${t.splitBill.item} ${idx + 1}`}
-                                className="flex-1 min-w-0 px-3 py-2.5 glass-soft rounded-lg text-sm font-medium"
+                                className="flex-1 min-w-0 px-3 py-2.5 glass rounded-lg text-sm font-medium"
                               />
                               <button
                                 type="button"
@@ -2689,7 +2913,7 @@ export function SplitBillDetailClient({
                                         ),
                                       );
                                     }}
-                                    className="flex h-9 w-9 shrink-0 items-center justify-center glass-soft rounded-lg text-foreground-secondary text-sm hover:text-primary"
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center glass rounded-lg text-foreground-secondary text-sm hover:text-primary"
                                   >
                                     −
                                   </button>
@@ -2712,7 +2936,7 @@ export function SplitBillDetailClient({
                                         ),
                                       );
                                     }}
-                                    className="h-9 w-full min-w-0 glass-soft rounded-lg text-sm text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                    className="h-9 w-full min-w-0 glass rounded-lg text-sm text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                   />
                                   <button
                                     type="button"
@@ -2731,7 +2955,7 @@ export function SplitBillDetailClient({
                                         ),
                                       );
                                     }}
-                                    className="flex h-9 w-9 shrink-0 items-center justify-center glass-soft rounded-lg text-foreground-secondary text-sm hover:text-primary"
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center glass rounded-lg text-foreground-secondary text-sm hover:text-primary"
                                   >
                                     +
                                   </button>
@@ -2786,7 +3010,7 @@ export function SplitBillDetailClient({
                             </div>
 
                             {showDiscount ? (
-                              <div className="flex flex-col gap-2 rounded-lg border border-success/20 bg-success-muted/40 p-3">
+                              <div className="flex flex-col gap-2 glass rounded-xl p-3">
                                 <div className="flex items-center justify-between gap-2">
                                   <label className="text-[11px] font-semibold text-success">
                                     {t.splitBill.perItemDiscount}
@@ -2811,7 +3035,7 @@ export function SplitBillDetailClient({
                                         return next;
                                       });
                                     }}
-                                    className="text-[11px] font-semibold text-destructive hover:underline"
+                                    className="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold glass text-foreground-secondary hover:text-foreground hover:glass-strong transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                                   >
                                     {t.splitBill.removeItemDiscount}
                                   </button>
@@ -2866,7 +3090,7 @@ export function SplitBillDetailClient({
                                           ),
                                         );
                                       }}
-                                      className="h-10 w-full min-w-0 glass-soft rounded-lg px-3 text-sm text-right"
+                                      className="h-10 w-full min-w-0 glass rounded-lg px-3 text-sm text-right"
                                     />
                                   ) : (
                                     <NumberInput
@@ -2901,7 +3125,7 @@ export function SplitBillDetailClient({
                                     new Set(prev).add(it.key),
                                   )
                                 }
-                                className="self-start inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/20"
+                                className="self-start inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold gloss-strong hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer shadow-xs"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 {t.splitBill.addItemDiscount}
@@ -2912,7 +3136,7 @@ export function SplitBillDetailClient({
                               className={cn(
                                 "text-xs font-mono",
                                 hasDiscount
-                                  ? "rounded-lg border border-success/20 bg-success-muted/50 px-3 py-2 text-success"
+                                  ? "glass rounded-lg px-3 py-2 text-success"
                                   : "border-t border-border/60 pt-2 text-foreground-secondary",
                               )}
                             >
@@ -2937,7 +3161,12 @@ export function SplitBillDetailClient({
                 </div>
 
                 {/* Subtotal */}
-                <div className="grid grid-cols-[1fr_auto] gap-3 text-sm items-start">
+                <div
+                  className={cn(
+                    "grid grid-cols-[1fr_auto] gap-3 text-sm items-start",
+                    !editingDetails && "gloss-strong rounded-lg px-3 py-2",
+                  )}
+                >
                   <span className="text-foreground-secondary min-w-0">
                     {t.splitBill.subtotal}
                   </span>
@@ -2959,8 +3188,8 @@ export function SplitBillDetailClient({
                         </p>
                       </div>
                       <Button
-                        variant="secondary"
-                        className="h-9 w-full sm:w-auto shrink-0 whitespace-nowrap border-primary/20 text-primary"
+                        variant="primary"
+                        className="h-9 w-full sm:w-auto shrink-0 whitespace-nowrap"
                         onClick={addCharge}
                       >
                         <Plus className="w-4 h-4 mr-1" />
@@ -2985,40 +3214,32 @@ export function SplitBillDetailClient({
                               key={c.key}
                               className="glass-soft rounded-lg p-3 flex flex-col gap-2"
                             >
-                              <div className="flex items-center gap-2">
-                                <input
-                                  ref={(el) => {
-                                    if (el) chargeNameRefs.current[c.key] = el;
-                                    else delete chargeNameRefs.current[c.key];
-                                  }}
-                                  type="text"
-                                  value={c.name}
-                                  onChange={(e) =>
-                                    setCharges((prev) =>
-                                      prev.map((x) =>
-                                        x.key === c.key
-                                          ? { ...x, name: e.target.value }
-                                          : x,
-                                      ),
-                                    )
-                                  }
-                                  className="flex-1 min-w-0 px-2.5 py-2 glass-soft rounded-md text-sm"
-                                  placeholder={t.splitBill.other}
-                                  enterKeyHint="next"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCharges((prev) =>
-                                      prev.filter((x) => x.key !== c.key),
-                                    )
-                                  }
-                                  className="p-1.5 rounded-md text-foreground-secondary hover:bg-destructive-muted hover:text-destructive shrink-0 transition-colors"
-                                  title={t.splitBill.delete}
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
+                              {c.kind === "other" && (
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    ref={(el) => {
+                                      if (el)
+                                        chargeNameRefs.current[c.key] = el;
+                                      else
+                                        delete chargeNameRefs.current[c.key];
+                                    }}
+                                    type="text"
+                                    value={c.name}
+                                    onChange={(e) =>
+                                      setCharges((prev) =>
+                                        prev.map((x) =>
+                                          x.key === c.key
+                                            ? { ...x, name: e.target.value }
+                                            : x,
+                                        ),
+                                      )
+                                    }
+                                    className="flex-1 min-w-0 px-2.5 py-2 glass rounded-md text-sm"
+                                    placeholder={t.splitBill.other}
+                                    enterKeyHint="next"
+                                  />
+                                </div>
+                              )}
                               <div className="grid grid-cols-1 sm:grid-cols-[140px_88px_minmax(0,1fr)] gap-2 items-center">
                                 <div className="min-w-0">
                                   <SearchableSelect
@@ -3030,6 +3251,8 @@ export function SplitBillDetailClient({
                                             ? {
                                                 ...x,
                                                 kind: v as LocalCharge["kind"],
+                                                name:
+                                                  v === "other" ? x.name : "",
                                               }
                                             : x,
                                         ),
@@ -3094,11 +3317,24 @@ export function SplitBillDetailClient({
                                     compact
                                     className="w-full min-w-0 flex-1"
                                   />
-                                  <span className="text-xs text-foreground-secondary w-10 shrink-0 text-right">
-                                    {c.amount_mode === "percent"
-                                      ? "%"
-                                      : currency}
-                                  </span>
+                                  {c.amount_mode === "percent" && (
+                                    <span className="text-xs text-foreground-secondary w-6 shrink-0 text-right">
+                                      %
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCharges((prev) =>
+                                        prev.filter((x) => x.key !== c.key),
+                                      )
+                                    }
+                                    className="p-1.5 rounded-md text-foreground-secondary hover:bg-destructive-muted hover:text-destructive shrink-0 transition-colors"
+                                    title={t.splitBill.delete}
+                                    aria-label={t.splitBill.delete}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
                                 </div>
                               </div>
                             </div>
@@ -3109,7 +3345,7 @@ export function SplitBillDetailClient({
                   </div>
                 ) : charges.length > 0 ? (
                   <div className="flex flex-col gap-1.5">
-                    {charges.map((c) => {
+                    {charges.map((c, idx) => {
                       const kindLabel =
                         c.kind === "tax"
                           ? t.splitBill.tax
@@ -3119,13 +3355,11 @@ export function SplitBillDetailClient({
                               ? t.splitBill.discount
                               : t.splitBill.other;
                       const computed =
-                        c.amount_mode === "percent"
-                          ? (calc.items_subtotal * toNum(c.amount_value)) / 100
-                          : toNum(c.amount_value);
+                        chargeAmounts[idx] ?? toNum(c.amount_value);
                       return (
                         <div
                           key={c.key}
-                          className="glass rounded-lg px-3 py-2 grid grid-cols-[1fr_auto] gap-3 text-sm items-start"
+                          className="gloss-strong rounded-lg px-3 py-2 grid grid-cols-[1fr_auto] gap-3 text-sm items-start"
                         >
                           <span className="text-foreground-secondary truncate min-w-0">
                             {c.name || kindLabel}
@@ -3204,7 +3438,7 @@ export function SplitBillDetailClient({
                       </div>
                     </div>
                   ) : (
-                    <div>
+                    <div className="gloss-strong rounded-lg px-3 py-2">
                       <p className="text-[10px] uppercase tracking-wide font-semibold text-foreground-secondary">
                         {t.splitBill.billTotalLabel}
                       </p>
@@ -3239,8 +3473,7 @@ export function SplitBillDetailClient({
 
             {/* Step 2: Participants */}
             {step === 2 && (
-              <div className="flex flex-col gap-4">
-                <div className="glass rounded-xl p-4 flex flex-col gap-3">
+              <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <span className="text-sm font-bold">
@@ -3267,7 +3500,7 @@ export function SplitBillDetailClient({
                       value={newParticipantName}
                       onChange={(e) => setNewParticipantName(e.target.value)}
                       placeholder={t.splitBill.contactName}
-                      className="px-3 py-2 rounded-lg border border-border bg-transparent text-sm w-full sm:w-56"
+                      className="px-3 py-2 glass rounded-lg text-sm w-full sm:w-56"
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           addParticipant(newParticipantName);
@@ -3367,14 +3600,12 @@ export function SplitBillDetailClient({
                       )}
                     </div>
                   </div>
-                </div>
               </div>
             )}
 
             {/* Step 3: Assign (person-first) */}
             {step === 3 && (
               <div className="flex flex-col gap-4">
-                <div className="glass rounded-xl p-4 flex flex-col gap-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <span className="text-sm font-bold">
@@ -3382,8 +3613,8 @@ export function SplitBillDetailClient({
                       </span>
                       <p className="text-[10px] text-foreground-secondary mt-0.5">
                         {language === "id"
-                          ? "Pilih orang dulu, lalu tentukan item & qty milik orang tersebut. Lanjut ke orang berikutnya sampai selesai."
-                          : "Pick a person first, then assign their items & quantities. Move to the next person until done."}
+                          ? "Pilih orang dulu, lalu tentukan item & qty milik orang tersebut. Untuk item yang dibagi bersama, gunakan tombol Berbagi item ini."
+                          : "Pick a person first, then assign their items & quantities. Shared items use the Share this item button."}
                       </p>
                     </div>
 
@@ -3498,7 +3729,19 @@ export function SplitBillDetailClient({
                             )}
                             <div className="flex flex-col gap-2">
                               {items.map((it, idx) => {
-                                const assignedQty = assignedQtyForItem(it.key);
+                                const isShareMode =
+                                  it.distribution_mode === "share";
+                                const shareParticipants = participants.filter(
+                                  (p) =>
+                                    it.share_participant_keys?.includes(p.key),
+                                );
+                                const isShareValid =
+                                  shareParticipants.length >= 2;
+                                const assignedQty = isShareMode
+                                  ? isShareValid
+                                    ? toNum(it.quantity)
+                                    : 0
+                                  : assignedQtyForItem(it.key);
                                 const remaining = Math.max(
                                   0,
                                   toNum(it.quantity) - assignedQty,
@@ -3508,9 +3751,10 @@ export function SplitBillDetailClient({
                                   activePerson.key,
                                 );
                                 const canTake = remaining > 0.0001;
-                                const ok =
-                                  Math.abs(remaining) < 0.0001 &&
-                                  toNum(it.quantity) > 0;
+                                const ok = isShareMode
+                                  ? isShareValid && toNum(it.quantity) > 0
+                                  : Math.abs(remaining) < 0.0001 &&
+                                    toNum(it.quantity) > 0;
                                 const isEqualMode = splitMode === "equal";
                                 return (
                                   <div
@@ -3537,30 +3781,52 @@ export function SplitBillDetailClient({
                                             "text-[10px] font-semibold px-2 py-0.5 rounded-full",
                                             isEqualMode
                                               ? "glass-soft text-foreground-secondary"
-                                              : ok
-                                                ? "bg-success-muted text-success border border-success/20"
-                                                : "bg-warning-muted text-warning border border-warning/20",
+                                              : isShareMode
+                                                ? ok
+                                                  ? "bg-primary/10 text-primary border border-primary/20"
+                                                  : "bg-warning-muted text-warning border border-warning/20"
+                                                : ok
+                                                  ? "bg-success-muted text-success border border-success/20"
+                                                  : "bg-warning-muted text-warning border border-warning/20",
                                           )}
                                         >
                                           {isEqualMode
                                             ? language === "id"
                                               ? "Dibagi rata"
                                               : "Split evenly"
-                                            : ok
-                                              ? t.splitBill.assigned
-                                              : `${t.splitBill.remaining} ${formatQty(remaining)}`}
+                                            : isShareMode
+                                              ? ok
+                                                ? t.splitBill.sharedByCount.replace(
+                                                    "{count}",
+                                                    String(
+                                                      shareParticipants.length,
+                                                    ),
+                                                  )
+                                                : t.splitBill.shareIncomplete
+                                              : ok
+                                                ? t.splitBill.assigned
+                                                : `${t.splitBill.remaining} ${formatQty(remaining)}`}
                                         </span>
                                         {/* Stack avatar pemilik item (tanpa nama) */}
                                         {(() => {
-                                          const owners = participants.filter(
-                                            (p) =>
-                                              (getAssignment(it.key, p.key) ||
-                                                0) > 0.0001,
-                                          );
+                                          const owners = isShareMode
+                                            ? shareParticipants
+                                            : participants.filter(
+                                                (p) =>
+                                                  (getAssignment(
+                                                    it.key,
+                                                    p.key,
+                                                  ) || 0) > 0.0001,
+                                              );
                                           if (owners.length === 0) return null;
+                                          const visibleOwners =
+                                            owners.slice(0, 4);
+                                          const overflowCount =
+                                            owners.length -
+                                            visibleOwners.length;
                                           return (
                                             <div className="flex items-center -space-x-1.5">
-                                              {owners.map((p) => (
+                                              {visibleOwners.map((p) => (
                                                 <span
                                                   key={p.key}
                                                   className="rounded-full ring-2 ring-surface"
@@ -3574,13 +3840,26 @@ export function SplitBillDetailClient({
                                                   />
                                                 </span>
                                               ))}
+                                              {overflowCount > 0 && (
+                                                <span
+                                                  className="flex h-6 w-6 items-center justify-center rounded-full bg-surface text-[9px] font-bold ring-2 ring-surface"
+                                                  title={owners
+                                                    .slice(4)
+                                                    .map((p) =>
+                                                      personLabel(p),
+                                                    )
+                                                    .join(", ")}
+                                                >
+                                                  +{overflowCount}
+                                                </span>
+                                              )}
                                             </div>
                                           );
                                         })()}
                                       </div>
                                     </div>
 
-                                    {isEqualMode ? null : (
+                                    {isEqualMode || isShareMode ? null : (
                                       <div className="flex flex-wrap items-center gap-2">
                                         <div className="flex items-center gap-1">
                                           <button
@@ -3592,7 +3871,7 @@ export function SplitBillDetailClient({
                                                 Math.max(0, toNum(mine) - 1),
                                               )
                                             }
-                                            className="flex h-8 w-8 shrink-0 items-center justify-center glass-soft rounded-md text-foreground-secondary text-sm hover:text-primary"
+                                            className="flex h-8 w-8 shrink-0 items-center justify-center glass rounded-md text-foreground-secondary text-sm hover:text-primary"
                                           >
                                             −
                                           </button>
@@ -3608,7 +3887,7 @@ export function SplitBillDetailClient({
                                                 toNum(e.target.value, 0),
                                               )
                                             }
-                                            className="h-8 w-14 glass-soft rounded-md text-xs text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                            className="h-8 w-14 glass rounded-md text-xs text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                           />
                                           <button
                                             type="button"
@@ -3620,7 +3899,7 @@ export function SplitBillDetailClient({
                                               )
                                             }
                                             disabled={!canTake}
-                                            className="flex h-8 w-8 shrink-0 items-center justify-center glass-soft rounded-md text-foreground-secondary text-sm hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                                            className="flex h-8 w-8 shrink-0 items-center justify-center glass rounded-md text-foreground-secondary text-sm hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed"
                                           >
                                             +
                                           </button>
@@ -3661,6 +3940,18 @@ export function SplitBillDetailClient({
                                         )}
                                       </div>
                                     )}
+                                    {!isEqualMode && (
+                                      <button
+                                        type="button"
+                                        onClick={() => openShareSheet(it.key)}
+                                        className="inline-flex w-fit shrink-0 items-center gap-1.5 self-start rounded-full border border-border/70 bg-surface/50 px-2.5 py-1.5 text-[11px] font-semibold text-foreground-secondary transition-colors hover:text-foreground"
+                                      >
+                                        <Users className="h-3.5 w-3.5 shrink-0" />
+                                        <span>
+                                          {t.splitBill.shareItem}
+                                        </span>
+                                      </button>
+                                    )}
                                   </div>
                                 );
                               })}
@@ -3699,7 +3990,6 @@ export function SplitBillDetailClient({
                       })()}
                     </>
                   )}
-                </div>
               </div>
             )}
 
@@ -3707,21 +3997,19 @@ export function SplitBillDetailClient({
             {step === 4 && (
               <div className="flex flex-col gap-4">
                 {images.length > 0 && (
-                  <div className="glass rounded-2xl p-4">
-                    <ReceiptPhotos
-                      language={language}
-                      images={images}
-                      billId={billId}
-                      onDelete={setImageToDelete}
-                    />
-                  </div>
+                  <ReceiptPhotos
+                    language={language}
+                    images={images}
+                    billId={billId}
+                    onDelete={setImageToDelete}
+                  />
                 )}
                 <div
                   onTouchStart={handleResultTouchStart}
                   onTouchEnd={handleResultTouchEnd}
                   onTouchCancel={handleResultTouchCancel}
                 >
-                  {renderResultView({ enableRecordSwipe: false })}
+                  {renderResultView({ enableRecordSwipe: false, bare: true })}
                   <MyPortionBlock
                     language={language}
                     meParticipant={meParticipant}
@@ -3729,6 +4017,8 @@ export function SplitBillDetailClient({
                 </div>
               </div>
             )}
+          </div>
+          </div>
           </div>
 
           {/* Floating actions saat actions bar di atas tidak terlihat */}
@@ -3832,7 +4122,7 @@ export function SplitBillDetailClient({
               value={newContactName}
               onChange={(e) => setNewContactName(e.target.value)}
               placeholder={t.splitBill.contactName}
-              className="flex-1 px-3 py-2 rounded-lg border border-border bg-transparent text-sm"
+              className="flex-1 px-3 py-2 glass rounded-lg text-sm"
             />
             <Button
               onClick={() => {
@@ -4026,6 +4316,167 @@ export function SplitBillDetailClient({
         </div>
       </BottomSheet>
 
+      {/* Share item ke beberapa orang */}
+      <BottomSheet
+        isOpen={!!shareSheetItem}
+        onClose={() => setShareItemKey(null)}
+        title={t.splitBill.shareItem}
+      >
+        {shareSheetItem && (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-start justify-between gap-3 glass rounded-xl px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold">
+                  {shareSheetItem.name || t.splitBill.item}
+                </p>
+                <p className="text-[11px] text-foreground-secondary">
+                  {formatQty(toNum(shareSheetItem.quantity))} ×{" "}
+                  {fmtMoney(toNum(shareSheetItem.unit_price), currency)}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="font-mono text-sm font-bold">
+                  {fmtMoney(shareSheetNet, currency)}
+                </p>
+                <p className="text-[10px] text-foreground-secondary">
+                  {t.splitBill.shareItemBeforeCharges}
+                </p>
+              </div>
+            </div>
+
+            {shareSheetHasQtyAssignments &&
+              shareSheetItem.distribution_mode !== "share" && (
+                <p className="rounded-lg border border-warning/30 bg-warning-muted px-2.5 py-2 text-[11px] font-semibold text-warning">
+                  {t.splitBill.shareItemReplaceQtyWarning}
+                </p>
+              )}
+
+            <div className="flex items-center justify-end gap-4">
+              <button
+                type="button"
+                onClick={() =>
+                  setShareDraftKeys(participants.map((p) => p.key))
+                }
+                className="text-[11px] font-semibold text-primary"
+              >
+                {t.splitBill.shareItemSelectAll}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShareDraftKeys([])}
+                className="text-[11px] font-semibold text-foreground-secondary"
+              >
+                {t.splitBill.shareItemClear}
+              </button>
+            </div>
+
+            <div className="flex max-h-[45vh] flex-col gap-2 overflow-y-auto pr-0.5">
+              {participants.map((p) => {
+                const checked = shareDraftKeys.includes(p.key);
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    onClick={() =>
+                      setShareDraftKeys((prev) =>
+                        prev.includes(p.key)
+                          ? prev.filter((key) => key !== p.key)
+                          : [...prev, p.key],
+                      )
+                    }
+                    className={cn(
+                      "flex w-full items-center gap-2.5 glass rounded-xl px-2.5 py-2 text-left transition-colors",
+                      checked ? "border-primary" : "border-border",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border",
+                        checked
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-surface text-transparent",
+                      )}
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-3" />
+                    </span>
+                    <span className="relative shrink-0">
+                      <DiceAvatar
+                        name={personLabel(p)}
+                        style={p.avatar_style}
+                        seed={p.avatar_seed}
+                        size="sm"
+                        className={cn(
+                          p.is_me &&
+                            "ring-2 ring-success ring-offset-2 ring-offset-surface",
+                        )}
+                      />
+                      {p.is_me && (
+                        <span
+                          className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-surface bg-success"
+                          title={
+                            language === "id" ? "Saya" : "Me"
+                          }
+                        >
+                          <Check className="h-2 w-2 stroke-3 text-success-foreground" />
+                        </span>
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                      {personLabel(p)}
+                    </span>
+                    <span className="shrink-0 font-mono text-xs text-foreground-secondary">
+                      {checked
+                        ? fmtMoney(
+                            shareSheetAllocations.get(p.key) || 0,
+                            currency,
+                          )
+                        : "—"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {shareDraftKeys.length < 2 && (
+              <p className="text-[11px] font-semibold text-warning">
+                {t.splitBill.shareItemMin}
+              </p>
+            )}
+            {shareSheetItem.distribution_mode === "share" && (
+              <Button
+                type="button"
+                variant="danger"
+                onClick={cancelShareMode}
+                className="h-11 w-full"
+              >
+                {t.splitBill.shareItemCancelMode}
+              </Button>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setShareItemKey(null)}
+                className="h-11"
+              >
+                {language === "id" ? "Batal" : "Cancel"}
+              </Button>
+              <Button
+                type="button"
+                onClick={saveShareItem}
+                disabled={shareDraftKeys.length < 2}
+                className="h-11 disabled:opacity-40"
+              >
+                {t.splitBill.save}
+              </Button>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
       {/* Record My Portion */}
       <BottomSheet
         isOpen={showRecord}
@@ -4085,7 +4536,7 @@ export function SplitBillDetailClient({
               onChange={(v) => setRecordState((s) => ({ ...s, date: v }))}
             />
           </div>
-          <div className="glass-soft p-3 rounded-lg">
+          <div className="glass rounded-xl p-3">
             <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary mb-1">
               {(t.splitBill as { note?: string; notes?: string }).note ||
                 t.splitBill.notes ||
@@ -4103,7 +4554,7 @@ export function SplitBillDetailClient({
                     {t.quickAdd?.itemizedBreakdownTitle || "Rincian Item"}
                   </span>
                 </div>
-                <div className="flex flex-col">
+                <div className="flex flex-col gap-2">
                   {myPersonCalc.item_lines
                     .filter((l) => {
                       const it = items.find((i) => i.key === l.item_id);
@@ -4119,7 +4570,7 @@ export function SplitBillDetailClient({
                       return (
                         <div
                           key={`${l.item_id}-${idx}`}
-                          className="glass-soft rounded-lg px-2.5 py-2 flex flex-col gap-1"
+                          className="glass rounded-xl px-2.5 py-2 flex flex-col gap-1"
                         >
                           <div className="grid grid-cols-[1fr_auto] gap-2 items-start">
                             <span className="min-w-0 text-sm font-medium text-foreground truncate">
@@ -4130,10 +4581,19 @@ export function SplitBillDetailClient({
                             </span>
                           </div>
                           <div className="flex flex-col gap-0.5 text-xs text-foreground-secondary">
-                            <span className="break-words [overflow-wrap:anywhere]">
-                              {String(l.share_quantity)} ×{" "}
-                              {fmtMoney(unitPrice, currency)}
-                            </span>
+                            {l.distribution_mode === "share" ? (
+                              <span className="break-words [overflow-wrap:anywhere]">
+                                {t.splitBill.sharedByCount.replace(
+                                  "{count}",
+                                  String(l.share_count || 0),
+                                )}
+                              </span>
+                            ) : (
+                              <span className="break-words [overflow-wrap:anywhere]">
+                                {String(l.share_quantity)} ×{" "}
+                                {fmtMoney(unitPrice, currency)}
+                              </span>
+                            )}
                             {itemDiscount > 0.0001 && (
                               <span className="text-destructive break-words [overflow-wrap:anywhere]">
                                 {language === "id"
@@ -4149,7 +4609,7 @@ export function SplitBillDetailClient({
                   {Math.abs(
                     Number(myPersonCalc.charges_breakdown?.discount) || 0,
                   ) > 0.0001 && (
-                    <div className="glass-soft rounded-lg px-2.5 py-2 grid grid-cols-[1fr_auto] gap-2 items-start">
+                    <div className="glass rounded-xl px-2.5 py-2 grid grid-cols-[1fr_auto] gap-2 items-start">
                       <span className="min-w-0 text-sm font-medium text-foreground truncate">
                         {language === "id" ? "Diskon" : "Discount"}
                       </span>

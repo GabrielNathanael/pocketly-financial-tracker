@@ -129,10 +129,20 @@ export default async function RootLayout({
                 <UndoSnackbar />
                 <Toaster
                   position="top-center"
-                  richColors
                   closeButton
                   toastOptions={{
                     className: "!font-sans !text-xs !rounded-xl !shadow-xl",
+                    classNames: {
+                      success:
+                        "!bg-success-muted !text-foreground !border-success/40",
+                      warning:
+                        "!bg-warning-muted !text-foreground !border-warning/40",
+                      error:
+                        "!bg-destructive-muted !text-foreground !border-destructive/40",
+                      info: "!bg-info-muted !text-foreground !border-info/40",
+                      actionButton:
+                        "!bg-foreground !text-canvas !border-foreground",
+                    },
                   }}
                 />
               </AppLockGate>

@@ -2,7 +2,7 @@
 
 import type { TouchEvent as ReactTouchEvent } from "react";
 import { toast } from "sonner";
-import { ArrowUp, Copy, Share2 } from "lucide-react";
+import { ArrowUp, Copy, Share2, Users } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { Button } from "@/components/ui/button";
 import { DiceAvatar } from "@/components/ui/dice-avatar";
@@ -25,6 +25,7 @@ export type SplitBillChargeSummaryRow = {
 export function SplitBillResultView({
   showShare,
   enableRecordSwipe,
+  bare,
   title,
   billDate,
   currency,
@@ -51,6 +52,7 @@ export function SplitBillResultView({
 }: {
   showShare?: boolean;
   enableRecordSwipe?: boolean;
+  bare?: boolean;
   title: string;
   billDate: string;
   currency: string;
@@ -83,7 +85,12 @@ export function SplitBillResultView({
       }
       onTouchEnd={enableRecordSwipe ? handleResultTouchEnd : undefined}
     >
-      <div className="glass rounded-2xl border border-border p-4 sm:p-5 flex flex-col gap-4">
+      <div
+        className={cn(
+          "flex flex-col gap-4",
+          !bare && "glass rounded-2xl border border-border p-4 sm:p-5",
+        )}
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-lg font-bold text-foreground">
@@ -241,15 +248,52 @@ export function SplitBillResultView({
                   </span>
                 </div>
                 <div className="pl-1 flex flex-col gap-1">
-                  {p.item_lines.map((l, idx) => (
+                  {p.item_lines.map((l, idx) => {
+                    const isShared =
+                      splitMode !== "equal" &&
+                      l.distribution_mode === "share";
+                    const sharedNames = isShared
+                      ? (l.share_participant_ids || [])
+                          .filter((id) => id !== p.participant_id)
+                          .map((id) =>
+                            participants.find((x) => x.key === id),
+                          )
+                          .filter(
+                            (x): x is LocalParticipant => !!x,
+                          )
+                          .map((x) => personLabel(x))
+                      : [];
+                    return (
                     <div
                       key={`${l.item_id}-${idx}`}
-                      className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start"
+                      className={cn(
+                        "grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start",
+                        isShared &&
+                          "-mx-1 rounded-md border border-primary/15 bg-primary/5 px-1.5 py-1",
+                      )}
                     >
-                      <span className="truncate min-w-0">
-                        {l.name}
-                        {splitMode !== "equal" &&
-                          ` × ${formatQty(l.share_quantity)}`}
+                      <span className="flex min-w-0 flex-col">
+                        <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                          {isShared && (
+                            <Users className="h-3 w-3 shrink-0 text-primary" />
+                          )}
+                          <span className="truncate">
+                            {l.name}
+                            {splitMode !== "equal" &&
+                              !isShared &&
+                              ` × ${formatQty(l.share_quantity)}`}
+                          </span>
+                        </span>
+                        {isShared && (
+                          <span className="text-[10px] leading-snug text-primary break-words [overflow-wrap:anywhere]">
+                            {sharedNames.length > 0
+                              ? `${language === "id" ? "Berbagi dengan" : "Shared with"} ${sharedNames.join(", ")}`
+                              : t.splitBill.sharedByCount.replace(
+                                  "{count}",
+                                  String(l.share_count || 0),
+                                )}
+                          </span>
+                        )}
                       </span>
                       <span className="font-mono min-w-0 flex items-center justify-end gap-1.5 flex-wrap text-right break-words [overflow-wrap:anywhere]">
                         {Math.abs(l.discount_amount || 0) > 0.004 && (
@@ -266,7 +310,18 @@ export function SplitBillResultView({
                           fmtMoney(l.amount, currency)}
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
+                  {/* Ringkasan orang ini: subtotal item -> charges -> total */}
+                  <div className="mt-1 flex flex-col gap-1 border-t border-border/60 pt-1.5">
+                    <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
+                      <span className="truncate min-w-0">
+                        {t.splitBill.subtotal}
+                      </span>
+                      <span className="font-mono text-right min-w-0 break-words [overflow-wrap:anywhere]">
+                        {fmtMoney(p.items_subtotal, currency)}
+                      </span>
+                    </div>
                   {p.charges_breakdown.tax !== 0 && (
                     <div className="grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start">
                       <span className="truncate min-w-0">
@@ -307,6 +362,13 @@ export function SplitBillResultView({
                       </span>
                     </div>
                   )}
+                    <div className="mt-0.5 grid grid-cols-[1fr_auto] gap-3 border-t border-border/40 pt-1.5 text-xs font-bold text-foreground items-start">
+                      <span className="min-w-0">Total</span>
+                      <span className="font-mono text-primary text-right min-w-0 break-words [overflow-wrap:anywhere]">
+                        {fmtMoney(p.total, currency)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
             ))

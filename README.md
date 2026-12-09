@@ -55,8 +55,9 @@ The app uses **Next.js 16 App Router + Server Actions**, **Supabase (PostgreSQL,
 - **Background refresh:** cron/maintenance flows for forex rates, asset prices, recurring catch-up, and net-worth snapshots
 
 ### Split bill and receipt OCR
-- **Split bill module:** create/manage drafts and balanced bills, participants/contacts/avatars, items and assignments, charges (tax/service/discount/other), item discounts (fixed/percent), proportional/equal split modes, history/detail flows
+- **Split bill module:** create/manage drafts and balanced bills, participants/contacts/avatars, items and assignments, charges (tax/service/discount/other; percent charges applied after discounts with tax including service charge, fixed charges use printed nominal amounts), item discounts (fixed/percent), proportional/equal split modes, history/detail flows. Each item can use the regular per-person quantity assignment or the separate **Berbagi item ini** mode (checkbox participant list, total qty shared among selected participants, minor-unit remainder prioritized to “me” when included)
 - **Receipt scanning:** Gemini-backed receipt extraction for transaction drafts and structured split-bill drafts (merchant/date/currency/items/charges/totals normalization), with an optional client-side crop step (drag/resize box over the photo, runs in the browser) before sending, available in Quick Add, the transaction form, and per-photo in split bill
+- **Text-to-draft:** describe a transaction in a free-form sentence in Quick Add (icon-only MessageSquareText button in the amount-card icon row beside the scan button, opening a separate BottomSheet with a tall textarea — not inline in the sheet) and Gemini parses it into an editable draft (type/amount/account/category/description/date/tags/memo/items). A deterministic server resolver matches account/category names to the user's own rows, derives currency from the account (explicit Rp/$/SGD/unit evidence in the sentence only), and flags fields needing review with icon-only warning/guess marks that clear on manual edit. Never auto-saves — saving stays with the existing `createTransaction` path; transfers are out of scope for the sentence parser. **Bulk add:** the same parser accepts multi-line text (one transaction per line; blank-line segmentation cues) and lands in a reviewable draft queue shared with manual entry (ghost header chip "Beberapa entri" → "Entri (n)"; "Tambah entri" queues the current form). The in-sheet deck view shows one focused entry at a time with its full details, per-entry warning/guess marks, and edit-via-form; saving runs `bulkCreateTransactions`, which executes each item through the same `createTransaction` guards in list order and reports per-item results (failures stay in the queue)
 - **Record your share:** record or sync the user's portion into transactions with linkage-aware behavior
 
 ### Experience and privacy
@@ -94,7 +95,7 @@ pocketly/
 │  ├─ types/                     # DB and domain types
 │  └─ proxy.ts                   # Request proxy -> session/auth middleware helper
 ├─ supabase/
-│  ├─ migrations/                # Ordered SQL migrations (001..037)
+│  ├─ migrations/                # Ordered SQL migrations (001..043)
 │  └─ functions/                 # Edge Functions (e.g. fetch-exchange-rate)
 ├─ architecture.md               # Architecture overview
 ├─ agents.md                     # Repository/agent contributor guidance
@@ -144,7 +145,7 @@ CRON_SECRET=your-cron-secret
 ### 3. Apply database migrations
 Run the SQL files in `supabase/migrations/` **in numeric order** against your Supabase/Postgres database.
 
-Current migration range: **`001_initial_schema.sql` through `040_account_mutations.sql`** (`038` adds the `get_distinct_user_tags()` RPC used by `getAllUserTags()`; `039` adds `get_budget_actuals()` + `get_latest_prior_budgets()` DB-side aggregates for budget actuals/carryover; `040` adds the unified DB-paginated `get_account_mutations()` RPC).
+Current migration range: **`001_initial_schema.sql` through `043_split_bill_item_share_mode.sql`** (`038` adds the `get_distinct_user_tags()` RPC used by `getAllUserTags()`; `039` adds `get_budget_actuals()` + `get_latest_prior_budgets()` DB-side aggregates for budget actuals/carryover; `040` adds the unified DB-paginated `get_account_mutations()` RPC; `043` adds split-bill per-item share mode).
 
 Key milestones include:
 - `001`–`005`: core schema, multi-currency/budget updates, audit triggers/fixes
@@ -152,6 +153,7 @@ Key milestones include:
 - `012`–`019`: crypto/ETF support, fee/settlement/linkage fields, ledger precision and balance/audit fixes
 - `020`–`023`: net worth snapshots, asset prices, transfer guards, settlement currency
 - `024`–`027`: split bill domain (tables/RLS/storage), avatars/items enrichments, transaction items, split-bill discount modes
+- `043`: split-bill per-item share mode (`distribution_mode` + share participants)
 - `028`–`030`: category color removal, split-bill manual draft key, automatic tag rules table (`tag_rules` + RLS + audit)
 
 ### 4. Run the app

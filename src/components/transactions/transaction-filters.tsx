@@ -14,7 +14,7 @@ import {
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
-import { Search, Filter, X, ArrowDownRight, ArrowUpRight, Loader2, Square, CheckSquare } from "lucide-react";
+import { Search, Filter, X, ArrowDownRight, ArrowUpRight, Loader2, Check } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { TagMultiSelect } from "@/components/tags/tag-multi-select";
 
@@ -355,14 +355,18 @@ export function TransactionFilters({
             aria-label={t.tags.bulkTitle}
             aria-pressed={bulkMode}
             onClick={onToggleBulkMode}
-            className={cn(
-              "inline-flex h-7.5 sm:h-8 w-7.5 sm:w-8 items-center justify-center rounded-md border transition-colors cursor-pointer",
-              bulkMode
-                ? "gloss-strong border border-primary/20"
-                : "glass-soft text-foreground-secondary hover:text-foreground",
-            )}
+            className="inline-flex h-7.5 sm:h-8 w-7.5 sm:w-8 items-center justify-center rounded-md cursor-pointer"
           >
-            {bulkMode ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+            <span
+              className={cn(
+                "flex h-5 w-5 items-center justify-center rounded-md border transition-colors",
+                bulkMode
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border-strong bg-surface text-transparent",
+              )}
+            >
+              <Check className="h-3.5 w-3.5 stroke-3" />
+            </span>
           </button>
 
           {/* Radix UI Sort Selector */}

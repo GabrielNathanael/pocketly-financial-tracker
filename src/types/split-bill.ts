@@ -1,4 +1,5 @@
 export type SplitBillStatus = "draft" | "balanced";
+export type SplitBillDistributionMode = "qty" | "share";
 export type SplitChargeKind = "tax" | "service" | "discount" | "other";
 export type SplitAmountMode = "percent" | "fixed";
 
@@ -61,6 +62,8 @@ export interface SplitBillItem {
   item_discount: number;
   /** fixed = nominal, percent = persen dari line_subtotal */
   item_discount_mode?: SplitAmountMode;
+  /** qty = dibagi per unit lewat assignments; share = dipakai bareng peserta terpilih */
+  distribution_mode?: SplitBillDistributionMode;
   sort_order: number;
   notes: string | null;
   created_at: string;
@@ -73,6 +76,15 @@ export interface SplitBillItemAssignment {
   split_bill_id: string;
   user_id: string;
   share_quantity: number;
+  created_at: string;
+}
+
+export interface SplitBillItemShareParticipant {
+  id: string;
+  item_id: string;
+  participant_id: string;
+  split_bill_id: string;
+  user_id: string;
   created_at: string;
 }
 
@@ -105,6 +117,7 @@ export interface SplitBillFull extends SplitBill {
   participants: SplitBillParticipant[];
   items: SplitBillItem[];
   assignments: SplitBillItemAssignment[];
+  share_participants: SplitBillItemShareParticipant[];
   charges: SplitBillCharge[];
   images: SplitBillImage[];
 }
@@ -130,6 +143,9 @@ export interface SplitBillPersonTotal {
     amount: number; // bersih (setelah diskon item)
     gross_amount: number; // sebelum diskon item
     discount_amount: number; // potongan diskon item untuk bagian ini
+    distribution_mode?: SplitBillDistributionMode;
+    share_count?: number;
+    share_participant_ids?: string[];
   }>;
 }
 

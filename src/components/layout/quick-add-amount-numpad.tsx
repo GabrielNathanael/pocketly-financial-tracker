@@ -6,10 +6,13 @@ import {
   Calculator,
   Camera,
   Check,
+  CircleAlert,
   Delete,
   Loader2,
+  MessageSquareText,
   Pin,
   Star,
+  TriangleAlert,
 } from "lucide-react";
 import { MoneyValue, MoneyWithConversion } from "@/components/ui/money-display";
 import type { ForexRatesMap } from "@/lib/utils/currency";
@@ -18,6 +21,7 @@ import type { TransactionType } from "@/types/database";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+import type { TextParseFieldMark } from "@/lib/text-transaction/types";
 
 interface QuickAddPinnedTemplatesProps {
   templates: PinnedTemplate[];
@@ -133,6 +137,12 @@ interface QuickAddAmountCardProps {
   onToggleNumpad: () => void;
   onTogglePinned: () => void;
   onOpenScan: () => void;
+  /** Parse-to-draft: tombol icon-only (MessageSquareText, tanpa label terlihat). */
+  onOpenTextParse?: () => void;
+  isTextParseOpen?: boolean;
+  isTextParsing?: boolean;
+  amountMark?: TextParseFieldMark | null;
+  onAmountMarkPress?: () => void;
 }
 
 export function QuickAddAmountCard({
@@ -147,6 +157,11 @@ export function QuickAddAmountCard({
   onToggleNumpad,
   onTogglePinned,
   onOpenScan,
+  onOpenTextParse,
+  isTextParseOpen,
+  isTextParsing,
+  amountMark,
+  onAmountMarkPress,
 }: QuickAddAmountCardProps) {
   const { t } = useLanguage();
 
@@ -157,11 +172,13 @@ export function QuickAddAmountCard({
           "relative rounded-xl glass overflow-hidden transition-all group hover:glass-strong",
           isAmountShaking
             ? "!border-destructive/30 ring-2 ring-destructive/20 animate-[shake_0.3s_ease-in-out]"
-            : highlightScan
-              ? "!border-info/30 ring-2 ring-info/30"
-              : isNumpadOpen
-                ? "!border-border-strong ring-2 ring-ring/10"
-                : "",
+            : amountMark?.kind === "warning"
+              ? "!border-warning/60 ring-2 ring-warning/30"
+              : highlightScan
+                ? "!border-info/30 ring-2 ring-info/30"
+                : isNumpadOpen
+                  ? "!border-border-strong ring-2 ring-ring/10"
+                  : "",
         )}
       >
         <div
@@ -171,19 +188,112 @@ export function QuickAddAmountCard({
             isNumpadOpen ? "p-4 gap-1.5" : "p-3 gap-1",
           )}
         >
-          <div className="flex items-center justify-between pr-8">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-              {t.quickAdd.nominal}
-            </span>
-
-            <Calculator
-              className={cn(
-                "w-4 h-4 transition-colors",
-                isNumpadOpen
-                  ? "text-foreground"
-                  : "text-foreground-secondary group-hover:text-info",
+          {/* Header: label (+penanda) di kiri; empat icon sejajar di kanan —
+              kalkulator, parse teks, kamera scan, pin — semua in-flow
+              dalam satu cluster agar tidak saling menimpa. */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.quickAdd.nominal}
+              </span>
+              {amountMark && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAmountMarkPress?.();
+                  }}
+                  title={t.quickAdd.textParseAttention}
+                  aria-label={t.quickAdd.textParseAttention}
+                  className={cn(
+                    "p-0.5 cursor-pointer transition-opacity hover:opacity-75 shrink-0",
+                    amountMark.kind === "warning" ? "text-warning" : "text-info",
+                  )}
+                >
+                  {amountMark.kind === "warning" ? (
+                    <TriangleAlert className="w-4 h-4" />
+                  ) : (
+                    <CircleAlert className="w-4 h-4" />
+                  )}
+                </button>
               )}
-            />
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "flex h-7 w-7 items-center justify-center transition-colors",
+                  isNumpadOpen
+                    ? "text-foreground"
+                    : "text-foreground-secondary group-hover:text-info",
+                )}
+              >
+                <Calculator className="w-4 h-4" />
+              </span>
+
+              {onOpenTextParse && (
+                <button
+                  type="button"
+                  disabled={isTextParsing}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenTextParse();
+                  }}
+                  title={t.quickAdd.textParseBtn}
+                  aria-label={t.quickAdd.textParseBtn}
+                  aria-expanded={isTextParseOpen}
+                  className={cn(
+                    "flex h-7 w-7 items-center justify-center rounded-lg transition-colors disabled:opacity-60 cursor-pointer",
+                    isTextParseOpen
+                      ? "bg-foreground/10 text-foreground"
+                      : "text-foreground-secondary group-hover:text-info hover:glass-soft",
+                  )}
+                >
+                  {isTextParsing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <MessageSquareText className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={isScanning}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenScan();
+                }}
+                title={t.quickAdd.scanReceiptBtn}
+                aria-label={t.quickAdd.scanReceiptBtn}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-secondary group-hover:text-info transition-colors hover:glass-soft disabled:opacity-60 cursor-pointer"
+              >
+                {isScanning ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Camera className="h-4 w-4" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePinned();
+                }}
+                title={isPinned ? t.common.pinActive : t.common.pinInactive}
+                aria-label={isPinned ? t.common.pinActive : t.common.pinInactive}
+                className={cn(
+                  "flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer",
+                  isPinned
+                    ? "bg-primary/10 text-primary"
+                    : "text-foreground-secondary hover:text-foreground",
+                )}
+              >
+                <Pin className={cn("w-3.5 h-3.5", isPinned && "fill-current")} />
+              </button>
+            </div>
           </div>
 
           {isNumpadOpen && (
@@ -225,47 +335,6 @@ export function QuickAddAmountCard({
           </div>
         </div>
 
-        {/* Pin Toggle Button */}
-        <div className="absolute right-2 top-2 z-10">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onTogglePinned();
-            }}
-            title={isPinned ? t.common.pinActive : t.common.pinInactive}
-            className={cn(
-              "p-1.5 rounded-lg transition-colors cursor-pointer",
-              isPinned
-                ? "bg-primary/10 text-primary"
-                : "text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            <Pin className={cn("w-3.5 h-3.5", isPinned && "fill-current")} />
-          </button>
-        </div>
-      </div>
-      {/* Scan receipt — beside Calculator, OUTSIDE the overflow-hidden card
-        so the button isn't clipped at the card edge (like edit form).
-        Opens the full-screen camera view directly. */}
-      <div className="absolute right-18 top-2 z-20">
-        <button
-          type="button"
-          disabled={isScanning}
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenScan();
-          }}
-          title={t.quickAdd.scanReceiptBtn}
-          aria-label={t.quickAdd.scanReceiptBtn}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground disabled:opacity-60"
-        >
-          {isScanning ? (
-            <Loader2 className="h-4 w-4 animate-spin text-info" />
-          ) : (
-            <Camera className="h-4 w-4 text-info" />
-          )}
-        </button>
       </div>
     </div>
   );

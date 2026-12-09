@@ -1,10 +1,26 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { formatCurrency } from "@/lib/utils/currency";
+import { transactionSchema } from "@/lib/validations/transaction";
+import { createTransaction } from "./transactions";
 
 const MAX_BULK_IDS = 200;
+/** Batas item per sekali simpan massal dari antrean bulk add. */
+const MAX_BULK_CREATE = 50;
+
+const bulkCreateInputSchema = z
+  .array(transactionSchema)
+  .min(1)
+  .max(MAX_BULK_CREATE);
+
+export interface BulkCreateResultItem {
+  index: number;
+  success?: true;
+  error?: string;
+}
 
 function revalidateLedgerViews() {
   revalidatePath("/transactions");
@@ -144,4 +160,63 @@ export async function bulkDeleteTransactions(ids: string[]) {
 
   revalidateLedgerViews();
   return { success: true, updated: rows.length };
+}
+
+/**
+ * Simpan massal draft antrean bulk add. Setiap item dieksekusi lewat
+ * createTransaction yang sama (validasi kepemilikan, currency per akun,
+ * tag rules khusus create, guard saldo, cap demo), berurutan sesuai
+ * urutan daftar — jadi simulasi saldo per akun mengikuti urutan itu.
+ * Hasil dilaporkan per item: yang gagal tetap di antrean client untuk
+ * diperbaiki, yang berhasil sudah masuk ledger.
+ */
+export async function bulkCreateTransactions(inputs: unknown) {
+  const parsed = bulkCreateInputSchema.safeParse(inputs);
+  if (!parsed.success) {
+    return {
+      success: false as const,
+      created: 0,
+      results: [] as BulkCreateResultItem[],
+      error: "invalid_input",
+    };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return {
+      success: false as const,
+      created: 0,
+      results: [] as BulkCreateResultItem[],
+      error: "Unauthorized",
+    };
+  }
+
+  const results: BulkCreateResultItem[] = [];
+  let created = 0;
+  for (let i = 0; i < parsed.data.length; i++) {
+    const input = parsed.data[i];
+    const res = await createTransaction({
+      ...input,
+      items: input.items?.map((it) => ({
+        name: it.name,
+        quantity: it.quantity ?? "1",
+        price: it.price ?? "",
+        ...(it.subtotal ? { subtotal: it.subtotal } : {}),
+        ...(it.shareCount ? { shareCount: it.shareCount } : {}),
+        ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
+      })),
+    });
+    if (res.error) {
+      results.push({ index: i, error: res.error });
+    } else {
+      created += 1;
+      results.push({ index: i, success: true });
+    }
+  }
+
+  if (created > 0) revalidateLedgerViews();
+  return { success: true as const, created, results };
 }

@@ -228,7 +228,7 @@ export function TransactionDetailView({
       </div>
 
       {/* Hero Detail Card */}
-      <div className="glass-strong p-5 sm:p-6 rounded-xl flex flex-col gap-4">
+      <div className="glass p-5 sm:p-6 rounded-xl flex flex-col gap-4">
         {/* Amount & Type Header */}
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-3">

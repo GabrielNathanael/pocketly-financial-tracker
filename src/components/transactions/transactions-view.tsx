@@ -263,6 +263,41 @@ export function TransactionsView({
     })
   }
 
+  const renderSelectedTotalCard = ([currency, totals]: [string, { income: number; expense: number }]) => {
+    const net = totals.income - totals.expense
+    return (
+      <div key={currency} className="glass-soft rounded-md px-2.5 py-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {currency}
+          </span>
+          <MoneyValue
+            amount={net}
+            currency={currency}
+            showSign
+            className={`text-sm font-bold ${net >= 0 ? 'text-success' : 'text-destructive'}`}
+          />
+        </div>
+        {(totals.income > 0 || totals.expense > 0) && (
+          <div className="mt-1.5 flex flex-col gap-1 border-t border-border/60 pt-1.5 text-[11px]">
+            {totals.income > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-foreground-secondary">{t.quickAdd.income}</span>
+                <MoneyValue amount={totals.income} currency={currency} compact showSign truncate className="text-success" />
+              </div>
+            )}
+            {totals.expense > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-foreground-secondary">{t.quickAdd.expense}</span>
+                <MoneyValue amount={-totals.expense} currency={currency} compact truncate className="text-destructive" />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {/* Dynamic Bilingual Header */}
@@ -399,23 +434,7 @@ export function TransactionsView({
                   </div>
                 ) : (
                   <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto overscroll-contain pr-0.5">
-                    {currencyEntries.slice(0, 2).map(([currency, totals]) => {
-                      const net = totals.income - totals.expense
-                      return (
-                        <div key={currency} className="glass-soft rounded-md px-2.5 py-2">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                            {currency}
-                          </p>
-                          <p className={`break-words text-sm font-bold tnum [overflow-wrap:anywhere] ${net >= 0 ? 'text-success' : 'text-destructive'}`}>
-                            <MoneyValue amount={net} currency={currency} showSign />
-                          </p>
-                          <div className="flex flex-col text-[10px] text-foreground-secondary">
-                            <MoneyValue amount={totals.income} currency={currency} compact showSign truncate />
-                            <MoneyValue amount={-totals.expense} currency={currency} compact truncate />
-                          </div>
-                        </div>
-                      )
-                    })}
+                    {currencyEntries.slice(0, 2).map(renderSelectedTotalCard)}
                     {currencyEntries.length > 2 && (
                       <Popover>
                         <PopoverTrigger asChild>
@@ -428,21 +447,7 @@ export function TransactionsView({
                         </PopoverTrigger>
                         <PopoverContent align="start" className="w-[min(320px,calc(100vw-2rem))] max-h-[min(60vh,420px)] overflow-y-auto p-2">
                           <div className="flex flex-col gap-1.5">
-                            {currencyEntries.map(([currency, totals]) => {
-                              const net = totals.income - totals.expense
-                              return (
-                                <div key={currency} className="glass-soft rounded-md px-2.5 py-2">
-                                  <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">{currency}</p>
-                                  <p className={`break-words text-sm font-bold tnum [overflow-wrap:anywhere] ${net >= 0 ? 'text-success' : 'text-destructive'}`}>
-                                    <MoneyValue amount={net} currency={currency} showSign />
-                                  </p>
-                                  <div className="flex flex-col text-[10px] text-foreground-secondary">
-                                    <MoneyValue amount={totals.income} currency={currency} compact showSign truncate />
-                                    <MoneyValue amount={-totals.expense} currency={currency} compact truncate />
-                                  </div>
-                                </div>
-                              )
-                            })}
+                            {currencyEntries.map(renderSelectedTotalCard)}
                           </div>
                         </PopoverContent>
                       </Popover>

@@ -1051,9 +1051,9 @@ export function TransactionForm({
             className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground disabled:opacity-60"
           >
             {isScanning ? (
-              <Loader2 className="h-4 w-4 animate-spin text-info" />
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Camera className="h-4 w-4 text-info" />
+              <Camera className="h-4 w-4" />
             )}
           </button>
         </div>

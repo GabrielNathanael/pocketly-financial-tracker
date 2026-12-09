@@ -28,7 +28,7 @@ Pocketly is a multi-currency personal finance application built with **Next.js (
 | Styling/UI | Tailwind CSS 4, Radix UI primitives, Lucide icons, `cmdk`, `sonner`, `recharts` |
 | Backend/data | Supabase PostgreSQL, Auth, RLS, triggers/functions, Storage (split-bill images), Edge Function (forex) |
 | Validation | Zod 4 schemas in `src/lib/validations/*` and domain validation in actions |
-| OCR/AI | Gemini-based receipt extraction (`src/lib/ocr/gemini.ts`, scan actions/clients), scan error normalization, no local OCR fallback |
+| OCR/AI | Gemini-based receipt extraction (`src/lib/ocr/gemini.ts`, scan actions/clients), text-to-draft parsing (`src/actions/transaction-text-parse.ts` + deterministic resolver in `src/lib/text-transaction/`), scan error normalization, no local OCR fallback |
 | Export/reporting | `jspdf`, `jspdf-autotable`, `html2canvas`, `jszip`, CSV export action |
 | Other | `date-fns`, DiceBear avatars, Vercel Analytics |
 
@@ -134,7 +134,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | `auth.ts` | Login/logout/current user; registration disabled |
 | `accounts.ts` | Account CRUD/default/adjust-balance; merged account mutation history (transactions + transfers) |
 | `transactions.ts` | Transaction CRUD/filtering/sorting, tags/items JSONB, multi-tag AND/OR + multi-category OR filters, audit log reads, helper queries |
-| `bulk-transactions.ts` | Bulk category update and bulk delete with non-negative balance simulation |
+| `bulk-transactions.ts` | Bulk category update and bulk delete with non-negative balance simulation; `bulkCreateTransactions` executes queued drafts sequentially through `createTransaction` (same guards/tag rules per item) and returns per-item results |
 | `tag-rules.ts` | Tag rule CRUD, preview/apply to historical transactions |
 | `tag-analytics.ts` | Per-tag totals per currency, category/trend breakdown, recent transactions |
 | `tag-manager.ts` | Rename/merge/remove tag across all transactions, legacy hashtag backfill |
@@ -153,6 +153,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | `asset-prices.ts` | Trigger asset price refresh (admin client) and revalidation |
 | `export.ts` | CSV/JSON export with section/date filters and cached market valuation enrichment |
 | `receipt-ai.ts` | Gemini receipt scan → transaction draft (`ParsedReceipt`) |
+| `transaction-text-parse.ts` | Free-form sentence(s) → Quick Add draft(s) (read-only; single + bulk variants, bulk segmentation via prompt cues with per-item `sourceText` fed to the shared resolver; Zod-validated model output resolved deterministically to the user's account/category IDs, currency from account/explicit textual evidence, per-field attention flags) |
 | `split-bill-scan.ts` | Gemini receipt scan → structured split-bill draft (items/charges/totals) |
 | `split-bills.ts` | Split-bill CRUD, contacts/images/storage, calculations, record/sync "my portion" transaction |
 | `seed-demo.ts` | Demo-account reset/seeding helpers used by Settings (guarded to `demo@pocketly.app`; wipes and reseeds demo data) |
@@ -186,6 +187,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 ### 8.2 Utilities and validation
 - `utils/currency.ts`: formatting, conversion (`ForexRatesMap`, USD-base), cross/natural FX helpers
 - Date/timezone helpers, recurring date calculation, split-bill calculation utils, transaction item parsing/normalization, audit humanization, formatting helpers
+- Split-bill item distribution is exclusive per item: `qty` mode uses `split_bill_item_assignments` (`share_quantity` per participant), while `share` mode (`split_bill_items.distribution_mode = 'share'`, migration 043) uses `split_bill_item_share_participants`; shared qty stays exact (`qty / participants`) and money is allocated to currency minor units with remainder priority to “me” when included, then participants in bill order
 - Zod schemas in `validations/*` for accounts, transactions, transfers, budgets, debts, goals, recurring
 
 ### 8.3 Net worth & pricing

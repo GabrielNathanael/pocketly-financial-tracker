@@ -85,6 +85,23 @@ export function defaultAvatarFor(name: string): AvatarRef {
   return { style, seed };
 }
 
+/**
+ * Avatar random untuk peserta baru: pilih dari semua opsi yang belum dipakai.
+ * Kalau semua opsi sudah terpakai, bebas pilih mana saja (duplikasi tak terhindarkan).
+ */
+export function randomAvatarFor(
+  used: Iterable<{ style?: string | null; seed?: string | null }> = [],
+): AvatarRef {
+  const usedKeys = new Set<string>();
+  for (const u of used) {
+    if (u?.style && u?.seed) usedKeys.add(`${u.style}::${u.seed}`);
+  }
+  const options = buildAvatarOptions();
+  const pool = options.filter((o) => !usedKeys.has(`${o.style}::${o.seed}`));
+  const source = pool.length > 0 ? pool : options;
+  return source[Math.floor(Math.random() * source.length)];
+}
+
 const cache = new Map<string, string>();
 
 /** Generate SVG string untuk (style, seed). Metadata dibuang biar ringan. */

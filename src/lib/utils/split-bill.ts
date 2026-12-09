@@ -1,6 +1,7 @@
 import type {
   SplitBillItem,
   SplitBillItemAssignment,
+  SplitBillItemShareParticipant,
   SplitBillCharge,
   SplitBillParticipant,
   SplitBillCalculation,
@@ -17,6 +18,43 @@ function decimalsForCurrency(currency: string): number {
   return getCurrencyMinorUnit(currency);
 }
 
+/**
+ * Bagi nominal nonnegative ke satuan terkecil mata uang secara exact.
+ * Semua penerima menerima floor yang sama, lalu sisa satuan terkecil
+ * diberikan satu per satu mengikuti urutan `orderedIds`. Pemanggil
+ * bertanggung jawab menaruh penerima prioritas (mis. "saya") di depan.
+ */
+export function allocateAmountToMinorUnits(
+  amount: number,
+  orderedIds: string[],
+  decimals: number,
+): Map<string, number> {
+  const result = new Map<string, number>();
+  const ids = Array.from(new Set(orderedIds.filter(Boolean)));
+  if (ids.length === 0) return result;
+  const factor = 10 ** decimals;
+  const totalMinor = Math.max(0, Math.round((Number(amount) || 0) * factor));
+  const baseMinor = Math.floor(totalMinor / ids.length);
+  const remainder = totalMinor - baseMinor * ids.length;
+  ids.forEach((id, idx) => {
+    result.set(id, (baseMinor + (idx < remainder ? 1 : 0)) / factor);
+  });
+  return result;
+}
+
+function sharePriorityOrder(
+  participantIds: string[],
+  participants: SplitBillParticipant[],
+): string[] {
+  const valid = new Set(participants.map((p) => p.id));
+  const assignees = participantIds.filter((id) => valid.has(id));
+  const me = participants.find((p) => p.is_me && assignees.includes(p.id));
+  const orderedByBill = participants
+    .map((p) => p.id)
+    .filter((id) => assignees.includes(id));
+  return me ? [me.id, ...orderedByBill.filter((id) => id !== me.id)] : orderedByBill;
+}
+
 export function getItemDiscountAmount(item: Pick<SplitBillItem, "line_subtotal" | "item_discount" | "item_discount_mode">): number {
   const line = Math.max(0, Number(item.line_subtotal) || 0);
   const raw = Number(item.item_discount) || 0;
@@ -30,20 +68,92 @@ export function getItemNetSubtotal(item: Pick<SplitBillItem, "line_subtotal" | "
   return Math.max(0, line - getItemDiscountAmount(item));
 }
 
+type ChargeAmountInput = Pick<
+  SplitBillCharge,
+  "kind" | "amount_mode" | "amount_value"
+>;
+
+/**
+ * Nominal tiap charge dalam urutan berjenjang: diskon bill-level dulu,
+ * lalu service/other dari basis setelah diskon, dan pajak dari basis
+ * setelah diskon ditambah service charge. Charge fixed selalu memakai
+ * nominal tercantum, sama seperti yang tercetak di struk.
+ */
+export function computeChargeAmounts(
+  itemsSubtotalNet: number,
+  charges: ChargeAmountInput[],
+): {
+  amounts: number[];
+  discounts: number;
+  serviceTotal: number;
+  otherTotal: number;
+  taxTotal: number;
+  afterDiscountBase: number;
+  taxBase: number;
+  adds: number;
+  net: number;
+} {
+  const list = charges || [];
+  const amounts = list.map(() => 0);
+  const rawValue = (ch: ChargeAmountInput) => Number(ch.amount_value) || 0;
+
+  let discounts = 0;
+  list.forEach((ch, idx) => {
+    if (ch.kind !== "discount") return;
+    const amount =
+      ch.amount_mode === "percent"
+        ? (itemsSubtotalNet * rawValue(ch)) / 100
+        : rawValue(ch);
+    amounts[idx] = amount;
+    discounts += amount;
+  });
+
+  const afterDiscountBase = Math.max(0, itemsSubtotalNet - discounts);
+  let serviceTotal = 0;
+  let otherTotal = 0;
+  list.forEach((ch, idx) => {
+    if (ch.kind !== "service" && ch.kind !== "other") return;
+    const amount =
+      ch.amount_mode === "percent"
+        ? (afterDiscountBase * rawValue(ch)) / 100
+        : rawValue(ch);
+    amounts[idx] = amount;
+    if (ch.kind === "service") serviceTotal += amount;
+    else otherTotal += amount;
+  });
+
+  const taxBase = afterDiscountBase + Math.max(0, serviceTotal);
+  let taxTotal = 0;
+  list.forEach((ch, idx) => {
+    if (ch.kind !== "tax") return;
+    const amount =
+      ch.amount_mode === "percent"
+        ? (taxBase * rawValue(ch)) / 100
+        : rawValue(ch);
+    amounts[idx] = amount;
+    taxTotal += amount;
+  });
+
+  const adds = serviceTotal + otherTotal + taxTotal;
+  return {
+    amounts,
+    discounts,
+    serviceTotal,
+    otherTotal,
+    taxTotal,
+    afterDiscountBase,
+    taxBase,
+    adds,
+    net: adds - discounts,
+  };
+}
+
 export function computeBillChargesNet(
   itemsSubtotalNet: number,
-  charges: SplitBillCharge[],
+  charges: ChargeAmountInput[],
 ): { net: number; adds: number; discounts: number } {
-  let adds = 0;
-  let discounts = 0;
-  for (const ch of charges || []) {
-    const val = Number(ch.amount_value) || 0;
-    const amount =
-      ch.amount_mode === "percent" ? (itemsSubtotalNet * val) / 100 : val;
-    if (ch.kind === "discount") discounts += amount;
-    else adds += amount; // tax, service, other treated as additions
-  }
-  return { net: adds - discounts, adds, discounts };
+  const result = computeChargeAmounts(itemsSubtotalNet, charges);
+  return { net: result.net, adds: result.adds, discounts: result.discounts };
 }
 
 export function calculateSplitBill(params: {
@@ -52,6 +162,7 @@ export function calculateSplitBill(params: {
   items: SplitBillItem[];
   participants: SplitBillParticipant[];
   assignments: SplitBillItemAssignment[];
+  shareParticipants?: SplitBillItemShareParticipant[];
   charges: SplitBillCharge[];
   /** proportional = biaya dibagi sesuai nilai item; equal = semua orang bayar sama */
   splitMode?: "proportional" | "equal";
@@ -72,7 +183,8 @@ export function calculateSplitBill(params: {
     decimals,
   );
 
-  const { net: chargesNet } = computeBillChargesNet(itemsSubtotal, charges);
+  const chargeCalc = computeChargeAmounts(itemsSubtotal, charges);
+  const chargesNet = chargeCalc.net;
   const chargesTotal = roundMoney(chargesNet, decimals);
   const computedGrandTotal = roundMoney(itemsSubtotal + chargesTotal, decimals);
   // Build per-person base (item shares)
@@ -96,11 +208,67 @@ export function calculateSplitBill(params: {
     assignmentsByItem.get(a.item_id)!.push(a);
   }
 
+  const shareParticipantsByItem = new Map<string, string[]>();
+  for (const s of params.shareParticipants || []) {
+    if (!perPersonMap.has(s.participant_id)) continue;
+    if (!shareParticipantsByItem.has(s.item_id)) shareParticipantsByItem.set(s.item_id, []);
+    const list = shareParticipantsByItem.get(s.item_id)!;
+    if (!list.includes(s.participant_id)) list.push(s.participant_id);
+  }
+
   const unassigned_item_ids: string[] = [];
   const isEqual = params.splitMode === "equal";
 
   for (const item of items) {
     const qty = Number(item.quantity) || 0;
+    const isShareMode = item.distribution_mode === "share";
+    const shareParticipantIds = sharePriorityOrder(
+      shareParticipantsByItem.get(item.id) || [],
+      participants,
+    );
+
+    if (!isEqual && isShareMode) {
+      // Mode share memakai daftar peserta sebagai sumber kebenaran.
+      // Qty per orang tetap exact (qty / n); yang dirounding hanya uang
+      // ke satuan terkecil, dengan prioritas penerima sisa ke "saya"
+      // bila ikut terpilih, lalu peserta lain mengikuti urutan bill.
+      if (qty <= 0 || shareParticipantIds.length < 2) {
+        unassigned_item_ids.push(item.id);
+        continue;
+      }
+      if (isEqual) continue;
+      const grossAmounts = allocateAmountToMinorUnits(
+        Math.max(0, Number(item.line_subtotal) || 0),
+        shareParticipantIds,
+        decimals,
+      );
+      const netAmounts = allocateAmountToMinorUnits(
+        getItemNetSubtotal(item),
+        shareParticipantIds,
+        decimals,
+      );
+      const shareQty = qty / shareParticipantIds.length;
+      for (const participantId of shareParticipantIds) {
+        const person = perPersonMap.get(participantId);
+        if (!person) continue;
+        const gross = grossAmounts.get(participantId) || 0;
+        const amount = netAmounts.get(participantId) || 0;
+        person.items_subtotal += amount;
+        person.item_lines.push({
+          item_id: item.id,
+          name: item.name,
+          share_quantity: shareQty,
+          amount,
+          gross_amount: gross,
+          discount_amount: Math.max(0, gross - amount),
+          distribution_mode: "share",
+          share_count: shareParticipantIds.length,
+          share_participant_ids: [...shareParticipantIds],
+        });
+      }
+      continue;
+    }
+
     const itemAssignments = (assignmentsByItem.get(item.id) || []).filter(
       (a) => Number(a.share_quantity) > 0 && perPersonMap.has(a.participant_id),
     );
@@ -131,6 +299,7 @@ export function calculateSplitBill(params: {
         amount,
         gross_amount: gross,
         discount_amount: discount,
+        distribution_mode: "qty",
       });
     }
   }
@@ -139,11 +308,6 @@ export function calculateSplitBill(params: {
   const perPersons = Array.from(perPersonMap.values());
   const baseSum = perPersons.reduce((s, p) => s + p.items_subtotal, 0);
 
-  const chargeAmount = (ch: SplitBillCharge): number => {
-    const val = Number(ch.amount_value) || 0;
-    return ch.amount_mode === "percent" ? (itemsSubtotal * val) / 100 : val;
-  };
-
   if (params.splitMode === "equal") {
     // Bagi rata: semua orang bayar sama, tanpa bergantung pada item siapa.
     const n = perPersons.length || 1;
@@ -151,25 +315,102 @@ export function calculateSplitBill(params: {
     for (const p of perPersons) {
       p.items_subtotal = itemsEach;
       const bd = p.charges_breakdown;
-      for (const ch of charges || []) {
-        const share = chargeAmount(ch) / n;
+      charges.forEach((ch, idx) => {
+        const share = (chargeCalc.amounts[idx] || 0) / n;
         if (ch.kind === "tax") bd.tax += share;
         else if (ch.kind === "service") bd.service += share;
         else if (ch.kind === "discount") bd.discount -= share;
         else bd.other += share;
-      }
+      });
       p.charges_share = bd.tax + bd.service + bd.discount + bd.other;
     }
   } else if (baseSum > 0) {
+    // Alokasi per orang mengikuti urutan yang sama dengan total charge:
+    // diskon bill-level proporsional item, service/other dari basis
+    // setelah diskon orang tersebut, pajak dari basis itu + service-nya.
+    const afterDiscountByPerson = new Map<string, number>();
+    for (const p of perPersons) {
+      let discountShare = 0;
+      charges.forEach((ch, idx) => {
+        if (ch.kind !== "discount") return;
+        discountShare +=
+          ((chargeCalc.amounts[idx] || 0) * p.items_subtotal) / baseSum;
+      });
+      afterDiscountByPerson.set(
+        p.participant_id,
+        Math.max(0, p.items_subtotal - discountShare),
+      );
+    }
+    const afterDiscountSum = Array.from(
+      afterDiscountByPerson.values(),
+    ).reduce((s, v) => s + v, 0);
+
+    const fixedShare = (
+      amount: number,
+      personBase: number,
+      totalBase: number,
+      itemShare: number,
+    ) =>
+      totalBase > 0
+        ? (amount * personBase) / totalBase
+        : (amount * itemShare) / baseSum;
+
+    const serviceByPerson = new Map<string, number>();
+    for (const p of perPersons) {
+      const afterDiscount = afterDiscountByPerson.get(p.participant_id) || 0;
+      let serviceShare = 0;
+      charges.forEach((ch, idx) => {
+        if (ch.kind !== "service") return;
+        serviceShare +=
+          ch.amount_mode === "percent"
+            ? (afterDiscount * (Number(ch.amount_value) || 0)) / 100
+            : fixedShare(
+                chargeCalc.amounts[idx] || 0,
+                afterDiscount,
+                afterDiscountSum,
+                p.items_subtotal,
+              );
+      });
+      serviceByPerson.set(p.participant_id, serviceShare);
+    }
+    const taxBaseByPerson = new Map<string, number>();
+    for (const p of perPersons) {
+      taxBaseByPerson.set(
+        p.participant_id,
+        (afterDiscountByPerson.get(p.participant_id) || 0) +
+          (serviceByPerson.get(p.participant_id) || 0),
+      );
+    }
+    const taxBaseSum = Array.from(taxBaseByPerson.values()).reduce(
+      (s, v) => s + v,
+      0,
+    );
+
     for (const p of perPersons) {
       const bd = p.charges_breakdown;
-      for (const ch of charges || []) {
-        const share = (chargeAmount(ch) * p.items_subtotal) / baseSum;
-        if (ch.kind === "tax") bd.tax += share;
-        else if (ch.kind === "service") bd.service += share;
-        else if (ch.kind === "discount") bd.discount -= share;
-        else bd.other += share;
-      }
+      const afterDiscount = afterDiscountByPerson.get(p.participant_id) || 0;
+      const taxBase = taxBaseByPerson.get(p.participant_id) || 0;
+      charges.forEach((ch, idx) => {
+        const amount = chargeCalc.amounts[idx] || 0;
+        if (ch.kind === "discount") {
+          bd.discount -= (amount * p.items_subtotal) / baseSum;
+        } else if (ch.kind === "service") {
+          bd.service +=
+            ch.amount_mode === "percent"
+              ? (afterDiscount * (Number(ch.amount_value) || 0)) / 100
+              : fixedShare(amount, afterDiscount, afterDiscountSum, p.items_subtotal);
+        } else if (ch.kind === "tax") {
+          bd.tax +=
+            ch.amount_mode === "percent"
+              ? (taxBase * (Number(ch.amount_value) || 0)) / 100
+              : fixedShare(amount, taxBase, taxBaseSum, p.items_subtotal);
+        } else {
+          bd.other +=
+            ch.amount_mode === "percent"
+              ? (afterDiscount * (Number(ch.amount_value) || 0)) / 100
+              : fixedShare(amount, afterDiscount, afterDiscountSum, p.items_subtotal);
+        }
+      });
       p.charges_share = bd.tax + bd.service + bd.discount + bd.other;
     }
   } else if (perPersons.length > 0 && chargesTotal !== 0) {
@@ -177,13 +418,13 @@ export function calculateSplitBill(params: {
     const n = perPersons.length;
     for (const p of perPersons) {
       const bd = p.charges_breakdown;
-      for (const ch of charges || []) {
-        const share = chargeAmount(ch) / n;
+      charges.forEach((ch, idx) => {
+        const share = (chargeCalc.amounts[idx] || 0) / n;
         if (ch.kind === "tax") bd.tax += share;
         else if (ch.kind === "service") bd.service += share;
         else if (ch.kind === "discount") bd.discount -= share;
         else bd.other += share;
-      }
+      });
       p.charges_share = bd.tax + bd.service + bd.discount + bd.other;
     }
   }
@@ -329,7 +570,11 @@ export function formatSplitSummaryText(params: {
       const label =
         params.splitMode === "equal"
           ? l.name
-          : `${l.name} x${fmtQty(l.share_quantity)}`;
+          : l.distribution_mode === "share"
+            ? lang === "en"
+              ? `${l.name} (shared with ${l.share_count || 0} people)`
+              : `${l.name} (berbagi dengan ${l.share_count || 0} orang)`
+            : `${l.name} x${fmtQty(l.share_quantity)}`;
       lines.push(`  - ${label}: ${fmt(l.amount)}`);
     }
     if (Math.abs(p.charges_share) > 0.0001) {

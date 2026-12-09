@@ -3,6 +3,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { DEFAULT_CURRENCY, isSupportedAppCurrencyCode, normalizeCurrencyCode, normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import { callGeminiJson } from "@/lib/ocr/gemini";
+import { computeBillChargesNet } from "@/lib/utils/split-bill";
 
 function normalizeScanCurrency(value: unknown): string {
   const code = normalizeCurrencyCodeStrict(typeof value === "string" ? value : DEFAULT_CURRENCY);
@@ -72,8 +73,9 @@ export async function scanReceiptForSplitBill(formData: FormData): Promise<Split
     { "name": "Nasi Goreng Spesial", "quantity": 2, "unit_price": 35000, "line_subtotal": 70000, "item_discount": 0, "item_discount_mode": "fixed" }
   ],
   "charges": [
-    { "name": "Service", "kind": "service", "amount_mode": "percent", "amount_value": 5 },
-    { "name": "PB1", "kind": "tax", "amount_mode": "percent", "amount_value": 10 }
+    { "name": "", "kind": "discount", "amount_mode": "fixed", "amount_value": 29250 },
+    { "name": "", "kind": "service", "amount_mode": "fixed", "amount_value": 8288 },
+    { "name": "", "kind": "tax", "amount_mode": "fixed", "amount_value": 16575 }
   ]
 }
 
@@ -92,10 +94,11 @@ Aturan item:
 
 Aturan biaya (charges):
 - charges = pajak / service charge / diskon_struct / biaya lain yang tercetak sebagai baris terpisah di bagian bawah struk.
-- name = label yang tercetak (mis. "PPN 11%", "PB1", "Service Charge", "Discount").
+- name = label biaya KHUSUS untuk kind "other" (mis. "Parkir", "Tips"); untuk tax/service/discount isi string kosong karena labelnya ditentukan aplikasi dari kind.
 - kind = salah satu dari: "tax" (pajak), "service" (biaya layanan/restaurant), "discount" (potongan/diskon), "other".
-- amount_mode = "percent" kalau tertulis sebagai persen (mis. "10%") dan "fixed" kalau nominal rupiah (mis. "Rp 7.050").
-- amount_value = angkanya apa adanya (10 untuk 10%, 7050 untuk Rp 7.050).
+- amount_mode = "fixed" kalau nominal rupiah baris tersebut tercetak di struk, walaupun labelnya mengandung persen (mis. "Service Charge 5%" dengan nominal 8.288 menjadi fixed 8288). Pakai "percent" HANYA kalau hanya persen yang tercetak dan nominal barisnya tidak tercetak/tidak terbaca.
+- amount_value = nominal tercetak apa adanya untuk fixed (mis. 8288), atau angka persennya apa adanya untuk percent (mis. 10 untuk 10%).
+- Baris Pembulatan: kalau negatif, kirim sebagai kind "discount" fixed sebesar nilai mutlaknya; kalau positif, kirim sebagai kind "other" fixed sebesar nilainya.
 - Kalau tidak ada biaya sama sekali, array charges kosong.
 
 Aturan total:
@@ -165,9 +168,10 @@ Format angka:
       const kind = allowedKinds.has(String(c?.kind)) ? (String(c.kind) as SplitBillScanCharge["kind"]) : "other";
       const amountMode: SplitBillScanCharge["amount_mode"] = c?.amount_mode === "fixed" ? "fixed" : "percent";
       const rawValue = num(c?.amount_value, 0);
-      const amountValue = amountMode === "percent" ? Math.min(Math.max(rawValue, 0), 100) : Math.max(rawValue, 0);
+      const unsignedValue = kind === "discount" ? Math.abs(rawValue) : rawValue;
+      const amountValue = amountMode === "percent" ? Math.min(Math.max(unsignedValue, 0), 100) : Math.max(unsignedValue, 0);
       return {
-        name: String(c?.name || (kind === "tax" ? "Tax" : kind === "service" ? "Service" : "Discount")).slice(0, 100),
+        name: kind === "other" ? String(c?.name || "").slice(0, 100) : "",
         kind,
         amount_mode: amountMode,
         amount_value: amountValue,
@@ -183,11 +187,8 @@ Format angka:
   }, 0);
   const subtotal = num(parsed.subtotal, 0) > 0 ? num(parsed.subtotal, 0) : Math.round(itemsSubtotal * 100) / 100;
 
-  const chargesTotal = charges.reduce((s, c) => {
-    if (c.amount_mode === "percent") return s + (subtotal * c.amount_value) / 100;
-    return s + c.amount_value;
-  }, 0);
-  const computedGrand = Math.round((subtotal + chargesTotal) * 100) / 100;
+  const chargesNet = computeBillChargesNet(itemsSubtotal, charges).net;
+  const computedGrand = Math.round((itemsSubtotal + chargesNet) * 100) / 100;
   const grandTotal = num(parsed.grand_total, 0) > 0 ? num(parsed.grand_total, 0) : computedGrand;
 
   const date =
