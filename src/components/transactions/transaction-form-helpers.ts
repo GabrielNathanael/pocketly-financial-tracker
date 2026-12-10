@@ -1,6 +1,10 @@
 import { HASHTAG_REGEX, normalizeTag } from "@/lib/tags/tag-utils";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
 import { parseItemsSummary } from "@/lib/utils/transaction-items";
+import {
+  parseChargesSummary,
+  type TransactionChargeRow,
+} from "@/lib/utils/transaction-charges";
 
 export interface ItemRow {
   name: string;
@@ -17,11 +21,12 @@ export function parseTransactionDescription(
   rawTags?: string[],
 ) {
   if (!rawDesc && (!rawTags || rawTags.length === 0)) {
-    return { baseDescription: "", items: [], memo: "", tags: [] };
+    return { baseDescription: "", items: [], charges: [] as TransactionChargeRow[], memo: "", tags: [] };
   }
 
   let text = rawDesc || "";
   const items: ItemRow[] = [];
+  const charges: TransactionChargeRow[] = [];
   let memo = "";
   const tagsSet = new Set<string>();
   (rawTags || []).forEach((tag) => {
@@ -35,6 +40,14 @@ export function parseTransactionDescription(
   if (itemsTag) {
     items.push(...parseItemsSummary(itemsTag.inner));
     text = (text.slice(0, itemsTag.start) + text.slice(itemsTag.end)).trim();
+  }
+
+  // Extract [Charges: ...] — bill-level tax/service/discount/other as
+  // bracket metadata (same pattern as [Items] / [Memo]).
+  const chargesTag = findBracketTag(text, "Charges");
+  if (chargesTag) {
+    charges.push(...parseChargesSummary(chargesTag.inner));
+    text = (text.slice(0, chargesTag.start) + text.slice(chargesTag.end)).trim();
   }
 
   // Extract [Memo: ...] (balanced, like the items tag)
@@ -58,6 +71,7 @@ export function parseTransactionDescription(
   return {
     baseDescription: text.replace(/\s+/g, " ").trim(),
     items,
+    charges,
     memo,
     tags: Array.from(tagsSet),
   };

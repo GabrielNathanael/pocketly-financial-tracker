@@ -11,7 +11,7 @@ import {
 import { getDebtsForSearch } from "@/actions/debts";
 import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
 import { BottomNav } from "@/components/layout/bottom-nav";
-import { PockyCompanion } from "@/components/layout/pocky-companion";
+import { PockyCompanionGate } from "@/components/layout/pocky-companion";
 import { DemoNoticeBanner } from "@/components/dashboard/demo-notice-banner";
 
 export const dynamic = "force-dynamic";
@@ -90,7 +90,7 @@ export default async function MainLayout({
         <BottomNavLoader />
       </Suspense>
 
-      <PockyCompanion />
+      <PockyCompanionGate />
     </div>
   );
 }

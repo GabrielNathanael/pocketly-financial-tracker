@@ -5,15 +5,10 @@ import React, {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import lottie, { type AnimationItem } from "lottie-web";
 import { useLanguage } from "@/lib/i18n/language-context";
-import {
-  getPockyLevel,
-  recordPet,
-  type PockyLevel,
-} from "@/lib/pocky/presence";
+import { recordPet } from "@/lib/pocky/presence";
 
 export type MascotMood =
   | "happy"
@@ -27,7 +22,8 @@ export type MascotMood =
   | "shrug"
   | "alarm"
   | "pet"
-  | "carried";
+  | "carried"
+  | "trophy";
 
 /** Timeline order in the EffectCraft comp (30fps, 90 frames per mood, pet = 36). */
 const SEGMENTS: Record<MascotMood, [number, number]> = {
@@ -43,6 +39,7 @@ const SEGMENTS: Record<MascotMood, [number, number]> = {
   alarm: [810, 900],
   pet: [900, 936],
   carried: [936, 1026],
+  trophy: [1026, 1116],
 };
 
 const MOOD_CYCLE: MascotMood[] = [
@@ -52,6 +49,7 @@ const MOOD_CYCLE: MascotMood[] = [
   "worried",
   "proud",
   "celebrate",
+  "trophy",
   "sleepy",
   "search",
   "shrug",
@@ -65,21 +63,39 @@ const MOOD_TIPS: Record<MascotMood, Tip> = {
   idle: { id: "Santai. Aku temenin di sini.", en: "Easy does it. I'm right here." },
   surprised: { id: "Eh? Ada yang kosong nih.", en: "Huh? Something's missing here." },
   worried: { id: "Pelan-pelan ya, cek lagi angkanya.", en: "Easy now, let's recheck those numbers." },
-  proud: { id: "Lihat tabunganmu makin penuh. Bangga!", en: "Look at your savings grow. So proud!" },
-  celebrate: { id: "Target tercapai! Keren banget!", en: "Goal reached! Amazing work!" },
-  sleepy: { id: "Istirahat dulu ya. Datanya menyusul nanti.", en: "Rest a bit. The numbers will follow later." },
+  proud: { id: "Beres semua hari ini. Bangga deh.", en: "All sorted for today. So proud." },
+  celebrate: { id: "Beres! Keren banget!", en: "All done! Amazing!" },
+  sleepy: { id: "Istirahat dulu ya. Besok kita lanjut lagi.", en: "Rest a bit. We'll continue tomorrow." },
   search: { id: "Nggak ketemu nih. Coba kata lain?", en: "Not found. Try another keyword?" },
   shrug: { id: "Kosong melompong. Pelan-pelan saja.", en: "Totally empty. No rush at all." },
   alarm: { id: "Ada yang jatuh tempo. Cek satu-satu ya.", en: "Something's due. Let's check them one by one." },
   pet: { id: "Hehe, geli!", en: "Hehe, that tickles!" },
   carried: { id: "Hei, pelan-pelan dong...", en: "Hey, easy there..." },
+  trophy: { id: "Piala buat kamu! Kerja bagus!", en: "A trophy for you! Great work!" },
 };
 
 const PET_TIPS: Tip[] = [
   { id: "Hehe, geli!", en: "Hehe, that tickles!" },
   { id: "Lagi dong.", en: "Again please." },
   { id: "Pocky suka dielus.", en: "Pocky loves pets." },
-  { id: "Ehehe... cukup? Jangan ding lanjut.", en: "Ehehe... enough? Nope keep going." },
+  { id: "Ehehe... cukup? Jangan, lanjut aja!", en: "Ehehe... enough? Nope, keep going!" },
+  { id: "Sini-sini, terusin.", en: "Come here, keep going." },
+  { id: "Hihihi, merinding.", en: "Hehe, goosebumps." },
+  { id: "Pocky se-saku sama kamu.", en: "Pocky shares your pocket." },
+  { id: "Pelan-pelan ya... bohong, lanjut!", en: "Gently now... just kidding, keep going!" },
+];
+
+/** Stroke-direction tip pools: downward strokes read as headpats,
+ * upward strokes as tickles (chosen per retrigger by dy sign). */
+const HEADPAT_TIPS: Tip[] = [
+  { id: "Hehe, kepala dielus.", en: "Hehe, headpat zone." },
+  { id: "Pelan-pelan ya.", en: "Easy there." },
+  { id: "Hmm... nyaman di kepala.", en: "Hmm... cozy head." },
+];
+const TICKLE_TIPS: Tip[] = [
+  { id: "Hihihi, geli!", en: "Hehe, tickles!" },
+  { id: "Ehehe... geli!", en: "Ehehe... ticklish!" },
+  { id: "Tangan nakal ya!", en: "Sneaky hands!" },
 ];
 
 /** Cumulative-pet milestones get their own line instead of the rotation. */
@@ -89,27 +105,6 @@ const PET_MILESTONES: Record<number, Tip> = {
   50: { id: "50 elusan! Kamu favoritnya Pocky.", en: "50 pets! You're Pocky's favorite." },
   100: { id: "100 elusan!! Pocky nggak mau pergi dari sakumu.", en: "100 pets!! Pocky is never leaving your pocket." },
 };
-
-// Presence level as an external store: server snapshot is the "santai"
-// default, the client snapshot reads localStorage; "storage" covers other
-// tabs and "pocky:level-change" (dispatched by setPockyLevel) covers this tab.
-function subscribePockyLevel(onStoreChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("storage", onStoreChange);
-  window.addEventListener("pocky:level-change", onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStoreChange);
-    window.removeEventListener("pocky:level-change", onStoreChange);
-  };
-}
-
-function getPockyLevelSnapshot(): PockyLevel {
-  return getPockyLevel();
-}
-
-function getPockyLevelServerSnapshot(): PockyLevel {
-  return "santai";
-}
 
 interface MascotProps {
   /** Controlled mood. Omit for free-running (click cycles moods). */
@@ -132,7 +127,7 @@ interface MascotProps {
 
 /**
  * Pocky — Pocketly's ghost mascot, animated in EffectCraft and
- * exported as Lottie (/mascot/pocky-ghost.json, 12 segments).
+ * exported as Lottie (/mascot/pocky-ghost.json, 13 segments).
  * This component only plays the active mood's segment (looping
  * inside it), plays the one-shot `pet` squish segment on
  * pointer down / drag, cycles moods on click, and renders the
@@ -152,11 +147,6 @@ export function Mascot({
   const { language } = useLanguage();
   const [internalMood, setInternalMood] = useState<MascotMood>("happy");
   const [petTip, setPetTip] = useState<Tip | null>(null);
-  const pockyLevel = useSyncExternalStore(
-    subscribePockyLevel,
-    getPockyLevelSnapshot,
-    getPockyLevelServerSnapshot
-  );
 
   const hostRef = useRef<HTMLDivElement>(null);
   const animRef = useRef<AnimationItem | null>(null);
@@ -175,14 +165,62 @@ export function Mascot({
   const lastPetAtRef = useRef(0);
   const [pressed, setPressed] = useState(false);
   const lastPetPointRef = useRef<{ x: number; y: number } | null>(null);
+  const [boop, setBoop] = useState(false);
+  const boopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const [holdSquish, setHoldSquish] = useState(false);
+  const downPointRef = useRef<{ x: number; y: number } | null>(null);
+  const holdingRef = useRef(false);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+      if (boopTimerRef.current) clearTimeout(boopTimerRef.current);
+    },
+    []
+  );
+
+  const doBoop = () => {
+    setPetTip({ id: "Boop.", en: "Boop." });
+    setBoop(true);
+    if (boopTimerRef.current) clearTimeout(boopTimerRef.current);
+    boopTimerRef.current = setTimeout(() => setBoop(false), 150);
+    try {
+      navigator.vibrate?.(6);
+    } catch {
+      /* ignore */
+    }
+    lastPetAtRef.current = Date.now();
+  };
+
+  const cancelHold = useCallback(() => {
+    holdingRef.current = false;
+    downPointRef.current = null;
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    setHoldSquish(false);
+  }, []);
+
+  const startHoldWatch = (x: number, y: number) => {
+    downPointRef.current = { x, y };
+    holdingRef.current = true;
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = setTimeout(() => {
+      if (!holdingRef.current || dragCarriedRef.current) return;
+      setHoldSquish(true);
+      setPetTip({ id: "Hmm... nyaman.", en: "Hmm... cozy." });
+      if (readyRef.current && animRef.current && !reducedMotionRef.current) {
+        petPlayingRef.current = true;
+        segmentRef.current = SEGMENTS.pet;
+        animRef.current.playSegments(SEGMENTS.pet, true);
+      }
+    }, 900);
+  };
 
   const activeMood = mood ?? internalMood;
   const activeTip: Tip = petTip ?? MOOD_TIPS[activeMood];
   const tipText = tip ?? (language === "id" ? activeTip.id : activeTip.en);
-  // "diam" hides the ordinary bubble entirely. The pet reaction is the one
-  // exception: it is direct feedback for the user's own action, so the
-  // petTip bubble still renders in "diam" below.
-  const effectiveShowTip = showTip && pockyLevel !== "diam";
+  const effectiveShowTip = showTip;
 
   const playSegment = useCallback((range: [number, number]) => {
     segmentRef.current = range;
@@ -275,6 +313,13 @@ export function Mascot({
   // drag travel still cancels the pet and releasing always un-presses.
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
+      if (
+        holdingRef.current &&
+        downPointRef.current &&
+        Math.hypot(e.clientX - downPointRef.current.x, e.clientY - downPointRef.current.y) > 10
+      ) {
+        cancelHold();
+      }
       if (!petPlayingRef.current) return;
       // Inline mascots (carriedOnDrag=false) stroke-pet instead: travel
       // never cancels their squish into a carried pose.
@@ -295,6 +340,7 @@ export function Mascot({
       }
     };
     const onUp = () => {
+      cancelHold();
       setPressed(false);
       if (dragCarriedRef.current) {
         dragCarriedRef.current = false;
@@ -310,9 +356,14 @@ export function Mascot({
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [playSegment, carriedOnDrag]);
+  }, [playSegment, carriedOnDrag, cancelHold]);
 
-  const triggerPet = (x?: number, y?: number, pointerId?: number) => {
+  const triggerPet = (
+    x?: number,
+    y?: number,
+    pointerId?: number,
+    tipKind?: "down" | "up"
+  ) => {
     if (!interactive) return;
     // Never start a pet while being carried — drag pose owns playback.
     if (dragCarriedRef.current) return;
@@ -337,6 +388,12 @@ export function Mascot({
     tapTimesRef.current = [...tapTimesRef.current.filter((t) => now - t < 1600), now];
     const rotatingTip =
       count >= 10 ? PET_TIPS[(count - 1) % PET_TIPS.length] : PET_TIPS[0];
+    const directionalTip =
+      tipKind === "down"
+        ? HEADPAT_TIPS[(count - 1) % HEADPAT_TIPS.length]
+        : tipKind === "up"
+          ? TICKLE_TIPS[(count - 1) % TICKLE_TIPS.length]
+          : null;
 
     // Milestone (10/25/50/100 pets): unmissable — celebrate segment +
     // tip locked for 3s so spam taps right after can't bury it under
@@ -375,7 +432,7 @@ export function Mascot({
       } catch {
         /* ignore */
       }
-      setPetTip({ id: "Tiga kali berturut-turut! Party!", en: "Three in a row! Party time!" });
+      setPetTip({ id: "Saku Pocky sampai goyang nih.", en: "You're rattling Pocky's whole pocket." });
       segmentRef.current = SEGMENTS.celebrate;
       if (readyRef.current && animRef.current) {
         animRef.current.playSegments(SEGMENTS.celebrate, true);
@@ -386,7 +443,7 @@ export function Mascot({
       segmentRef.current = SEGMENTS.pet;
       // Rotate the tip on every restart tap; a locked milestone tip
       // outranks rotation until it expires or the pet completes.
-      if (!milestoneLocked) setPetTip(rotatingTip);
+      if (!milestoneLocked) setPetTip(directionalTip ?? rotatingTip);
       if (readyRef.current && animRef.current && !reducedMotionRef.current) {
         animRef.current.playSegments(SEGMENTS.pet, true);
       }
@@ -397,7 +454,7 @@ export function Mascot({
     setPetTip(
       milestoneLocked && milestoneLockTipRef.current
         ? milestoneLockTipRef.current
-        : rotatingTip
+        : (directionalTip ?? rotatingTip)
     );
     segmentRef.current = SEGMENTS.pet;
     if (readyRef.current && animRef.current) {
@@ -432,14 +489,42 @@ export function Mascot({
       onPointerDown={(e) => {
         if (interactive) {
           setPressed(true);
+          startHoldWatch(e.clientX, e.clientY);
+          const nowTap = Date.now();
+          const lt = lastTapRef.current;
+          const isBoop =
+            !!lt &&
+            nowTap - lt.at < 280 &&
+            Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 28;
+          lastTapRef.current = { x: e.clientX, y: e.clientY, at: nowTap };
+          if (isBoop && !dragCarriedRef.current) {
+            doBoop();
+            return;
+          }
           triggerPet(e.clientX, e.clientY, e.pointerId);
         }
       }}
-      onPointerUp={() => setPressed(false)}
-      onPointerLeave={() => setPressed(false)}
-      onPointerCancel={() => setPressed(false)}
+      onPointerUp={() => {
+        cancelHold();
+        setPressed(false);
+      }}
+      onPointerLeave={() => {
+        cancelHold();
+        setPressed(false);
+      }}
+      onPointerCancel={() => {
+        cancelHold();
+        setPressed(false);
+      }}
       onPointerMove={(e) => {
         if (!interactive) return;
+        if (
+          holdingRef.current &&
+          downPointRef.current &&
+          Math.hypot(e.clientX - downPointRef.current.x, e.clientY - downPointRef.current.y) > 10
+        ) {
+          cancelHold();
+        }
         // Drag intent wins over pet ONLY in carried mode (companion):
         // past ~14px of travel, cancel the squish and jump straight to
         // `carried` (same rule as the window-level cancel — never
@@ -466,7 +551,12 @@ export function Mascot({
         const dx = e.clientX - lastPetPointRef.current.x;
         const dy = e.clientY - lastPetPointRef.current.y;
         if (Math.hypot(dx, dy) > 24) {
-          triggerPet(e.clientX, e.clientY, e.pointerId);
+          triggerPet(
+            e.clientX,
+            e.clientY,
+            e.pointerId,
+            dy > 6 ? "down" : dy < -6 ? "up" : undefined
+          );
         }
       }}
       onClick={cycleMood}
@@ -520,11 +610,18 @@ export function Mascot({
           className="w-full transition-transform duration-150 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
           style={{
             aspectRatio: "1300 / 1400",
-            transform: pressed ? "scale(0.97, 0.93)" : undefined,
+            transform: holdSquish
+              ? "scale(0.93, 0.88)"
+              : pressed
+                ? "scale(0.97, 0.93)"
+                : boop
+                  ? "scale(0.94, 0.92)"
+                  : undefined,
           }}
           aria-hidden="true"
         />
       </div>
+
     </div>
   );
 }

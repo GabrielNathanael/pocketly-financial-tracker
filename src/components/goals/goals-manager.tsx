@@ -360,7 +360,7 @@ export function GoalsManager({
               {t.goals.completedCount}
             </span>
             {completedGoalsCount > 0 ? (
-              <Mascot mood="celebrate" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
+              <Mascot mood="trophy" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
             ) : (
               <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
             )}

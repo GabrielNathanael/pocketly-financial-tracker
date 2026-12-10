@@ -81,9 +81,25 @@ export function TransactionDetailSkeleton() {
               </div>
             ))}
           </div>
+          {/* Charges (pajak/service/diskon global) — hanya muncul di detail
+              bila struk punya charges; skeleton tetap memperkirakannya
+              supaya tinggi blok rincian tidak melonjak setelah termuat. */}
+          <div className="flex flex-col gap-1.5">
+            <Skeleton className="h-2.5 w-20 rounded-md glass" />
+            {[0, 1].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-2">
+                <Skeleton className="h-3 w-24 rounded-md" />
+                <Skeleton className="h-3 w-16 shrink-0 rounded-md" />
+              </div>
+            ))}
+          </div>
           <div className="flex flex-col gap-1 border-t border-border pt-1">
             <div className="flex items-center justify-between">
               <Skeleton className="h-3 w-24 rounded-md" />
+              <Skeleton className="h-3 w-16 rounded-md" />
+            </div>
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-3 w-28 rounded-md" />
               <Skeleton className="h-3 w-16 rounded-md" />
             </div>
           </div>

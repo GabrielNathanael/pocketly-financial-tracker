@@ -6,11 +6,15 @@ import { Mascot, type MascotMood } from "@/components/ui/mascot";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   canShowBubble,
+  getCompanionEnabled,
   getDaysTogether,
-  getPockyLevel,
+  getPockySize,
   markBubbleShown,
-  type PockyLevel,
+  recordDismiss,
+  POCKY_SIZE_DIMS,
+  type PockySize,
 } from "@/lib/pocky/presence";
+import { getPockySignals, type PockySignals } from "@/actions/pocky-signals";
 import { cn } from "@/lib/utils/cn";
 
 const ROUTE_MOODS: Array<[string, MascotMood]> = [
@@ -27,8 +31,68 @@ const ROUTE_MOODS: Array<[string, MascotMood]> = [
   ["/recurring", "idle"],
 ];
 
+// Pocky clock follows the app's account timezone (the `pocketly-tz`
+// cookie that TimezoneCookieSync keeps in sync with user_settings),
+// not raw device time — so greetings/night-sleepy agree with the
+// data signals server-side. Falls back to device time when unset.
+function readPockyTimeZone(): string | undefined {
+  if (typeof document === "undefined") return undefined;
+  try {
+    const match = document.cookie
+      .split("; ")
+      .find((c) => c.startsWith("pocketly-tz="));
+    if (!match) return undefined;
+    const tz = decodeURIComponent(match.slice("pocketly-tz=".length));
+    return tz && Intl.supportedValuesOf("timeZone").includes(tz) ? tz : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function pockyHour(tz?: string): number {
+  try {
+    const s = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hourCycle: "h23",
+      ...(tz ? { timeZone: tz } : {}),
+    }).format(new Date());
+    const h = parseInt(s, 10);
+    return Number.isFinite(h) ? h % 24 : new Date().getHours();
+  } catch {
+    return new Date().getHours();
+  }
+}
+
+function pockyYmd(tz?: string): { md: string; ymd: string } {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      ...(tz ? { timeZone: tz } : {}),
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    }).formatToParts(new Date());
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    const m = get("month");
+    const d = get("day");
+    const y = get("year");
+    if (m && d && y) {
+      return {
+        md: `${Number(m)}/${Number(d)}`,
+        ymd: `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`,
+      };
+    }
+  } catch {
+    // fall through to device-local date below
+  }
+  const n = new Date();
+  return {
+    md: `${n.getMonth() + 1}/${n.getDate()}`,
+    ymd: `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`,
+  };
+}
+
 function routeMood(pathname: string): MascotMood {
-  const hour = new Date().getHours();
+  const hour = pockyHour(readPockyTimeZone());
   const night = hour >= 23 || hour < 5;
   for (const [prefix, mood] of ROUTE_MOODS) {
     if (pathname.startsWith(prefix)) {
@@ -40,15 +104,46 @@ function routeMood(pathname: string): MascotMood {
 }
 
 const noopSubscribe = () => () => {};
-function subscribeLevel(onChange: () => void) {
-  window.addEventListener("pocky:level-change", onChange);
+function subscribeSize(onChange: () => void) {
+  window.addEventListener("pocky:size-change", onChange);
   window.addEventListener("storage", onChange);
   return () => {
-    window.removeEventListener("pocky:level-change", onChange);
+    window.removeEventListener("pocky:size-change", onChange);
     window.removeEventListener("storage", onChange);
   };
 }
-const getServerLevel = (): PockyLevel => "santai";
+const getServerSize = (): PockySize => "sedang";
+function subscribeCompanion(onChange: () => void) {
+  window.addEventListener("pocky:companion-change", onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener("pocky:companion-change", onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+const getServerCompanionEnabled = (): boolean => true;
+
+/**
+ * Hard-off gate: when the companion is disabled in Settings, the
+ * companion component is not mounted at all (its listeners, timers,
+ * and Lottie instance never start) — the whole presence is killed,
+ * not merely hidden.
+ */
+export function PockyCompanionGate() {
+  const enabled = useSyncExternalStore(
+    subscribeCompanion,
+    getCompanionEnabled,
+    getServerCompanionEnabled
+  );
+  if (!enabled) return null;
+  return <PockyCompanion />;
+}
+// Literal class strings (Tailwind must see them statically).
+const SIZE_CLASSES: Record<PockySize, string> = {
+  kecil: "w-12 md:w-14",
+  sedang: "w-16 md:w-20",
+  besar: "w-20 md:w-24",
+};
 
 function clampPos(x: number, y: number, w: number, h: number) {
   const vw = window.innerWidth;
@@ -66,8 +161,9 @@ function loadStoredPos(): { x: number; y: number } | null {
     const raw = localStorage.getItem("pocky:pos");
     if (!raw) return null;
     const { xr, yr } = JSON.parse(raw) as { xr: number; yr: number };
-    const w = 80;
-    const h = 86;
+    const dims = POCKY_SIZE_DIMS[getPockySize()];
+    const w = window.innerWidth >= 768 ? dims.md : dims.base;
+    const h = Math.round(w * 1.075);
     return clampPos(xr * (window.innerWidth - w), yr * (window.innerHeight - h), w, h);
   } catch {
     return null;
@@ -76,6 +172,87 @@ function loadStoredPos(): { x: number; y: number } | null {
 
 type BubbleState = { id: string; en: string } | null;
 
+type PendingBubble = {
+  tip: { id: string; en: string };
+  key: string;
+  mood?: MascotMood;
+};
+
+/**
+ * Highest-priority signal bubble whose per-key cooldown has expired.
+ * Read-only: picking a candidate never stamps the cooldown — that only
+ * happens when the bubble is actually displayed, so a pending bubble
+ * that never gets a safe moment costs nothing.
+ */
+function pickSignalBubble(sig: PockySignals): PendingBubble | null {
+  const slug = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "x";
+  const candidates: PendingBubble[] = [];
+  if (sig.overdueCount > 0) {
+    candidates.push({
+      tip: {
+        id: `Ada ${sig.overdueCount} tagihan terlewat. Cek Due Center ya.`,
+        en: `You have ${sig.overdueCount} overdue bill${sig.overdueCount > 1 ? "s" : ""}. Check Due Center.`,
+      },
+      key: "signal-overdue",
+      mood: "alarm",
+    });
+  }
+  const over = sig.overBudgets[0];
+  if (over) {
+    candidates.push({
+      tip: {
+        id: `Budget ${over} sudah lewat batas. Pelan-pelan ya.`,
+        en: `The ${over} budget is over. Easy now.`,
+      },
+      key: `signal-over-${slug(over)}`,
+      mood: "worried",
+    });
+  }
+  if (sig.dueTomorrowCount > 0) {
+    candidates.push({
+      tip: {
+        id: `Besok ada ${sig.dueTomorrowCount} tagihan.`,
+        en: `${sig.dueTomorrowCount} bill${sig.dueTomorrowCount > 1 ? "s are" : " is"} due tomorrow.`,
+      },
+      key: "signal-due-tomorrow",
+    });
+  }
+  const near = sig.nearBudgets[0];
+  if (near) {
+    candidates.push({
+      tip: {
+        id: `Budget ${near.name} sudah ${near.pct}% terpakai.`,
+        en: `The ${near.name} budget is already ${near.pct}% used.`,
+      },
+      key: `signal-near-${slug(near.name)}`,
+    });
+  }
+  const half = sig.goalHalf[0];
+  if (half) {
+    candidates.push({
+      tip: {
+        id: `Goal ${half} sudah setengah jalan!`,
+        en: `The ${half} goal is halfway there!`,
+      },
+      key: `signal-half-${slug(half)}`,
+      mood: "proud",
+    });
+  }
+  const done = sig.goalDone[0];
+  if (done) {
+    candidates.push({
+      tip: {
+        id: `Goal ${done} tercapai! Keren!`,
+        en: `The ${done} goal is reached! Amazing!`,
+      },
+      key: `signal-done-${slug(done)}`,
+      mood: "celebrate",
+    });
+  }
+  return candidates.find((c) => canShowBubble(c.key)) ?? null;
+}
+
 /**
  * Pocky floating companion — one instance for the whole (main) app.
  * Quiet by default: docked small at the screen edge, expression
@@ -83,8 +260,8 @@ type BubbleState = { id: string; en: string } | null;
  * budgeted (presence lib cooldowns + first-contact only); petting
  * triggers the baked squish segment. Hidden entirely when an inline
  * EmptyState mascot is on screen (one Pocky per viewport), while
- * typing, while the keyboard is open, on sensitive settings routes,
- * and at level "diam". Free-dragged anywhere (persisted, double-click
+ * typing, while the keyboard is open, and on sensitive settings routes.
+ * Free-dragged anywhere (persisted, double-click
  * resets to the dock); hem waves like cloth while carried (baked into
  * the Lottie); landing squishes once; bubbles center over the mascot
  * when they fit and hug the near edge otherwise.
@@ -95,7 +272,7 @@ export function PockyCompanion() {
   const isId = language === "id";
 
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
-  const level = useSyncExternalStore(subscribeLevel, getPockyLevel, getServerLevel);
+  const pockySize = useSyncExternalStore(subscribeSize, getPockySize, getServerSize);
 
   const [moodOverride, setMoodOverride] = useState<{ mood: MascotMood; pathname: string } | null>(null);
   const [bubble, setBubble] = useState<BubbleState>(null);
@@ -123,6 +300,23 @@ export function PockyCompanion() {
   const lastScrollAtRef = useRef(0);
   const lastInteractRef = useRef(0);
   const lastWaveRef = useRef(0);
+  // Session-scoped pending bubbles (bounded deferral): evaluated once at
+  // mount, held in refs only (never persisted), delivered at the first
+  // safe breakpoint. Session cap: greeting + one signal bubble; pet
+  // reactions bypass this entirely. Cooldowns stamp only on display.
+  const pendingGreetingRef = useRef<PendingBubble | null>(null);
+  const pendingSignalRef = useRef<PendingBubble | null>(null);
+  const greetingResolvedRef = useRef(false);
+  const greetingDeliveredRef = useRef(false);
+  const signalDeliveredRef = useRef(false);
+  const signalFetchInFlightRef = useRef(false);
+  const breakpointAfterGreetingRef = useRef(false);
+  const lastAutoBubbleAtRef = useRef(0);
+  const bubbleRef = useRef<BubbleState>(null);
+  const suppressedRef = useRef(false);
+  const hasInlineRef = useRef(false);
+  const pathnameRef = useRef(pathname);
+  const lastPathChangeRef = useRef(0);
 
   const isSensitiveRoute =
     pathname.startsWith("/settings") || pathname.startsWith("/audit-log");
@@ -130,13 +324,38 @@ export function PockyCompanion() {
   const baseMood = routeMood(pathname);
   const mood = moodOverride && moodOverride.pathname === pathname ? moodOverride.mood : baseMood;
 
-  const showBubble = useCallback((tip: { id: string; en: string }, key?: string) => {
-    if (key && !canShowBubble(key)) return;
-    if (key) markBubbleShown(key);
-    setBubble(tip);
+  // Display an auto bubble now: stamps its per-key cooldown at the moment
+  // it actually becomes visible, and auto-clears after 7s.
+  const displayBubble = useCallback((pending: PendingBubble) => {
+    markBubbleShown(pending.key);
+    bubbleRef.current = pending.tip;
+    setBubble(pending.tip);
+    lastAutoBubbleAtRef.current = Date.now();
     if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
-    bubbleTimerRef.current = setTimeout(() => setBubble(null), 7000);
+    bubbleTimerRef.current = setTimeout(() => {
+      bubbleRef.current = null;
+      setBubble(null);
+    }, 7000);
   }, []);
+
+  const clearBubble = useCallback(() => {
+    bubbleRef.current = null;
+    setBubble(null);
+    if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    suppressedRef.current = suppressed;
+  }, [suppressed]);
+
+  useEffect(() => {
+    hasInlineRef.current = hasInline;
+  }, [hasInline]);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+    lastPathChangeRef.current = Date.now();
+  }, [pathname]);
 
   // entrance slide-in
   useEffect(() => {
@@ -162,43 +381,192 @@ export function PockyCompanion() {
         setMoodOverride({ mood: "happy", pathname });
         if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
         moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
-        // Level "rame" adds a little speech to the wave; "santai" stays
-        // gesture-only. canShowBubble applies the per-level cooldown.
-        if (getPockyLevel() === "rame") {
-          showBubble(
-            { id: "Hai! Aku masih di sini.", en: "Hey! Still here." },
-            "idle-wave"
-          );
-        }
+        // Gesture only: pending greeting/signal bubbles are delivered by
+        // the deferral tick below at safe moments (idle included) — the
+        // wave itself never invents filler speech.
       }
     }, 1000);
     return () => {
       clearInterval(activity);
     };
-  }, [pathname, showBubble]);
+  }, [pathname]);
 
-  // Greeting on open: first contact ever, or a quiet return-visit note
-  // once we've actually shared a day or more. Both level/cooldown-gated.
+  // Greeting candidate, computed once at mount and parked as pending.
+  // The deferral tick delivers it at the first safe moment; if its
+  // cooldown has not expired the greeting slot is simply resolved.
   useEffect(() => {
-    const welcomeTimer = setTimeout(() => {
-      const days = getDaysTogether();
-      if (days >= 2) {
-        showBubble(
-          {
-            id: `Balik lagi! Kita udah bareng ${days} hari.`,
-            en: `Welcome back! We've been together ${days} days.`,
-          },
-          "return-visit"
-        );
-      } else {
-        showBubble(
-          { id: "Hai, aku Pocky. Aku tinggal di sakumu.", en: "Hi, I'm Pocky. I live in your pocket." },
-          "first-contact"
-        );
+    const days = getDaysTogether();
+    const tz = readPockyTimeZone();
+    const { md, ymd } = pockyYmd(tz);
+    // Holiday detection runs before the first-contact / return-visit
+    // split so a holiday can greet a brand-new user too. Holiday bubbles
+    // stand alone — no days-together suffix. Eid windows are approximate
+    // (moon-sighting can shift ±1 day) and intentionally span a few days
+    // around the expected dates.
+    let holiday: { id: string; en: string } | null = null;
+    if (md === "1/1") {
+      holiday = { id: "Selamat Tahun Baru!", en: "Happy New Year!" };
+    } else if (md === "12/24" || md === "12/25" || md === "12/26") {
+      holiday = { id: "Selamat Natal!", en: "Merry Christmas!" };
+    } else if (
+      ["2026-03-19", "2026-03-20", "2026-03-21", "2026-03-22", "2027-03-09", "2027-03-10", "2027-03-11", "2027-03-12"].includes(ymd)
+    ) {
+      holiday = {
+        id: "Selamat Idulfitri! Mohon maaf lahir dan batin.",
+        en: "Happy Eid! Warmest wishes to you and your family.",
+      };
+    } else if (
+      ["2026-05-25", "2026-05-26", "2026-05-27", "2026-05-28", "2027-05-15", "2027-05-16", "2027-05-17", "2027-05-18"].includes(ymd)
+    ) {
+      holiday = { id: "Selamat Idul Adha!", en: "Happy Eid al-Adha!" };
+    }
+    let pending: PendingBubble;
+    if (holiday && days < 2) {
+      // First contact on a holiday: greeting first, then the intro —
+      // the user should miss neither.
+      pending = {
+        tip: {
+          id: `${holiday.id} Hai, aku Pocky. Aku tinggal di sakumu.`,
+          en: `${holiday.en} Hi, I'm Pocky. I live in your pocket.`,
+        },
+        key: "first-contact",
+      };
+    } else if (days >= 2) {
+      const hour = pockyHour(tz);
+      const greetId =
+        holiday?.id ??
+        (hour >= 5 && hour < 11
+          ? "Selamat pagi!"
+          : hour >= 11 && hour < 15
+            ? "Selamat siang!"
+            : hour >= 15 && hour < 19
+              ? "Selamat sore!"
+              : "Selamat malam!");
+      const greetEn =
+        holiday?.en ??
+        (hour >= 5 && hour < 11
+          ? "Good morning!"
+          : hour >= 11 && hour < 19
+            ? "Good afternoon!"
+            : "Good evening!");
+      // Days-together is a milestone note, not an every-greeting suffix:
+      // a plain time greeting normally, the day count only on milestone
+      // days (7/30/100, and yearly anniversaries).
+      const isDayMilestone =
+        days === 7 || days === 30 || days === 100 || days % 365 === 0;
+      pending = {
+        tip: holiday ?? {
+          id: isDayMilestone
+            ? `${greetId} Kita udah bareng ${days} hari.`
+            : greetId,
+          en: isDayMilestone
+            ? `${greetEn} We've been together ${days} days.`
+            : greetEn,
+        },
+        key: "return-visit",
+      };
+    } else {
+      pending = {
+        tip: { id: "Hai, aku Pocky. Aku tinggal di sakumu.", en: "Hi, I'm Pocky. I live in your pocket." },
+        key: "first-contact",
+      };
+    }
+    if (canShowBubble(pending.key)) {
+      pendingGreetingRef.current = pending;
+    } else {
+      greetingResolvedRef.current = true;
+    }
+  }, []);
+
+  // Signal candidate, evaluated once per session (not per route): the
+  // fetch picks the highest-priority bubble whose cooldown has expired
+  // and parks it as pending. Re-evaluated on mutation breakpoints
+  // (pocky:react) and again right before delivery, so a stale snapshot
+  // never speaks. Counts/percentages only — never amounts.
+  const refreshSignalPending = useCallback(async () => {
+    if (signalDeliveredRef.current || signalFetchInFlightRef.current) return;
+    signalFetchInFlightRef.current = true;
+    try {
+      const sig = await getPockySignals();
+      if (!signalDeliveredRef.current) {
+        pendingSignalRef.current = pickSignalBubble(sig);
       }
-    }, 4500);
-    return () => clearTimeout(welcomeTimer);
-  }, [showBubble]);
+    } catch {
+      // keep any existing pending candidate
+    } finally {
+      signalFetchInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSignalPending();
+  }, [refreshSignalPending]);
+
+  // Bounded-deferral delivery tick: pending bubbles are shown only at a
+  // safe settled moment (no typing/keyboard/sensitive route/inline
+  // mascot, route settled, scroll settled, no bubble currently up).
+  // The greeting goes first; the signal follows at the next breakpoint
+  // (a pocky:react action after the greeting) or after a 10s gap.
+  // Cooldowns stamp inside displayBubble — only on actual display — so
+  // a pending bubble that never finds a safe moment costs nothing and
+  // is simply re-evaluated next session.
+  useEffect(() => {
+    const tick = async () => {
+      if (bubbleRef.current) return;
+      if (suppressedRef.current || hasInlineRef.current) return;
+      const now = Date.now();
+      if (now - lastPathChangeRef.current < 1500) return;
+      if (lastScrollAtRef.current && now - lastScrollAtRef.current < 1200) return;
+
+      const greeting = pendingGreetingRef.current;
+      if (greeting) {
+        if (!canShowBubble(greeting.key)) {
+          pendingGreetingRef.current = null;
+          greetingResolvedRef.current = true;
+          return;
+        }
+        pendingGreetingRef.current = null;
+        greetingResolvedRef.current = true;
+        greetingDeliveredRef.current = true;
+        displayBubble(greeting);
+        return;
+      }
+
+      if (!pendingSignalRef.current || !greetingResolvedRef.current) return;
+      const gapOk = now - lastAutoBubbleAtRef.current >= 10000;
+      if (!gapOk && !breakpointAfterGreetingRef.current) return;
+      if (signalFetchInFlightRef.current) return;
+
+      await refreshSignalPending();
+      const candidate = pendingSignalRef.current;
+      if (!candidate) return;
+      if (!canShowBubble(candidate.key)) {
+        pendingSignalRef.current = null;
+        return;
+      }
+      // Safety may have changed while refreshing — defer to a later tick.
+      if (
+        bubbleRef.current ||
+        suppressedRef.current ||
+        hasInlineRef.current ||
+        Date.now() - lastPathChangeRef.current < 1500
+      ) {
+        return;
+      }
+      pendingSignalRef.current = null;
+      signalDeliveredRef.current = true;
+      displayBubble(candidate);
+      if (candidate.mood) {
+        setMoodOverride({ mood: candidate.mood, pathname: pathnameRef.current });
+        if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+        moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
+      }
+    };
+    const interval = setInterval(() => {
+      void tick();
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [displayBubble, refreshSignalPending]);
 
   // suppress signals: inline mascot present / typing focus / keyboard open
   useEffect(() => {
@@ -266,22 +634,26 @@ export function PockyCompanion() {
       setMoodOverride({ mood: m, pathname });
       if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
       moodTimerRef.current = setTimeout(() => setMoodOverride(null), 2600);
+      // A completed action is a breakpoint: it can release a pending
+      // signal right after the greeting, and the pending snapshot is
+      // re-evaluated so resolved conditions never speak stale.
+      if (greetingDeliveredRef.current) breakpointAfterGreetingRef.current = true;
+      if (pendingSignalRef.current && !signalDeliveredRef.current) {
+        void refreshSignalPending();
+      }
     };
     window.addEventListener("pocky:react", onReact);
     return () => window.removeEventListener("pocky:react", onReact);
-  }, [pathname]);
+  }, [pathname, refreshSignalPending]);
 
   if (!mounted || suppressed || hasInline) return null;
-  // Level Diam: companion stays hidden entirely (pet bubble excluded by design here:
-  // the companion itself is the unprompted presence being opted out of).
-  if (level === "diam" && !bubble) return null;
 
   const freePos = pos !== null;
   // Adaptive bubble placement: centered over the mascot whenever the
   // 176px bubble fits on screen, otherwise hugging the nearer edge so
   // it never clips. (Mascot width mirrors the w-16 md:w-20 classes.)
   const vw = typeof window !== "undefined" ? window.innerWidth : 0;
-  const mascotW = vw >= 768 ? 80 : 64;
+  const mascotW = vw >= 768 ? POCKY_SIZE_DIMS[pockySize].md : POCKY_SIZE_DIMS[pockySize].base;
   const centerX = freePos
     ? pos.x + mascotW / 2
     : vw - (vw >= 768 ? 24 : 12) - mascotW / 2;
@@ -311,7 +683,12 @@ export function PockyCompanion() {
           ? { left: pos.x, top: pos.y, transform: dockTransform, transformOrigin: "50% 85%" }
           : { transform: dockTransform, transformOrigin: "50% 85%" }
       }
-      onPointerDownCapture={() => setBubble(null)}
+      onPointerDownCapture={() => {
+        if (bubbleRef.current) {
+          recordDismiss();
+          clearBubble();
+        }
+      }}
       onPointerDown={(e) => {
         lastInteractRef.current = Date.now();
         lastWaveRef.current = Date.now();
@@ -442,7 +819,7 @@ export function PockyCompanion() {
           bubbleAlign={bubbleMode}
           interactive
           carriedOnDrag
-          className="w-16 md:w-20"
+          className={SIZE_CLASSES[pockySize]}
         />
       </div>
     </div>

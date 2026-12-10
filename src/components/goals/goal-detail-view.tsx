@@ -204,7 +204,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             <span className="text-xl sm:text-2xl font-black font-mono tracking-tight text-foreground">
               {progressPct}%
             </span>
-            {isCompleted && <Mascot mood="celebrate" interactive={false} showTip={false} className="w-16 h-16 object-contain ml-auto mt-1" />}
+            {isCompleted && <Mascot mood="trophy" interactive={false} showTip={false} className="w-16 h-16 object-contain ml-auto mt-1" />}
           </div>
         </div>
 

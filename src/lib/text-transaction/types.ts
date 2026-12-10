@@ -8,6 +8,8 @@
  * `attention` — bukan tebakan model.
  */
 
+import type { TransactionChargeRow } from "@/lib/utils/transaction-charges";
+
 export type TextParseMarkKind = "warning" | "guess";
 
 export interface TextParseFieldMark {
@@ -110,6 +112,8 @@ export interface BulkDraftData {
   tags: string[];
   memo: string;
   items: BulkDraftItemRow[];
+  /** Bill-level charges dari scan struk (opsional: draft teks/manual tidak punya). */
+  charges?: TransactionChargeRow[];
 }
 
 /** Satu item antrean bulk (manual atau hasil AI) yang ditinjau sebelum disimpan. */

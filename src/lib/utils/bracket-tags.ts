@@ -76,7 +76,7 @@ export function stripBracketTag(text: string, tag: string): string {
 }
 
 /** All system metadata tags stored inside transaction descriptions. */
-export const SYSTEM_TAG_NAMES = ["Items", "Memo", "Tukar Valas", "Ref"] as const;
+export const SYSTEM_TAG_NAMES = ["Items", "Charges", "Memo", "Tukar Valas", "Ref"] as const;
 
 /** Strip every known system metadata tag from a description. */
 export function stripSystemTags(text: string): string {

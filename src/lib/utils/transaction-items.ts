@@ -156,6 +156,40 @@ export function getItemMyTotal(
 }
 
 /**
+ * Rescale an explicit `mySubtotal` after the line total changes (per-item
+ * discount applied/cleared, subtotal edited, qty/price edited). Without
+ * this the stored portion stays at the old gross share and blocks saving
+ * even after the amount is adjusted to the discounted portion.
+ *
+ * - Auto-suggested portions (exactly the share-count suggestion for the
+ *   old total) are recomputed as the share of the new total.
+ * - Manual overrides are scaled by the same ratio as the line total.
+ * Returns the new mySubtotal string, or undefined when the item has no
+ * explicit portion to adjust (getItemMyTotal then derives it live).
+ */
+export function rescaleMySubtotalForNewTotal(
+  item: TransactionItem,
+  newFullTotal: number,
+  currency: string = "IDR",
+): string | undefined {
+  const explicit = parseFloat(item.mySubtotal ?? "");
+  if (!Number.isFinite(explicit) || explicit <= 0) return undefined;
+  const oldFull = getItemTotal(item, currency);
+  if (oldFull <= 0) return undefined;
+
+  const factor = 10 ** getCurrencyMinorUnit(currency);
+  const roundMinor = (v: number) => Math.round(v * factor) / factor;
+  const shares = parseFloat(item.shareCount ?? "");
+  if (!isNaN(shares) && shares >= 2) {
+    const autoShare = getShareAmount(oldFull, shares, currency);
+    if (Math.abs(autoShare - explicit) <= 1 / factor) {
+      return String(getShareAmount(Math.max(0, newFullTotal), shares, currency));
+    }
+  }
+  return String(roundMinor((explicit * Math.max(0, newFullTotal)) / oldFull));
+}
+
+/**
  * Split "[Items: a (Rp 1.000), b (Rp 2.000,50)]" correctly.
  * - Commas inside parentheses (decimal/thousands) are not separators.
  * - Commas inside a `$1,340.50` style subtotal `= $1,340.50` are not separators

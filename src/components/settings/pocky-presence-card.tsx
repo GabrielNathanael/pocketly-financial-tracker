@@ -4,11 +4,14 @@ import React, { useSyncExternalStore } from "react";
 import { Ghost } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
-  getDaysTogether,
-  getPetCount,
+  getCompanionEnabled,
   getPockyLevel,
+  getPockySize,
+  setCompanionEnabled,
   setPockyLevel,
+  setPockySize,
   type PockyLevel,
+  type PockySize,
 } from "@/lib/pocky/presence";
 import { cn } from "@/lib/utils/cn";
 
@@ -21,9 +24,27 @@ function subscribeLevel(onChange: () => void) {
   };
 }
 const getServerLevel = (): PockyLevel => "santai";
+function subscribeSize(onChange: () => void) {
+  window.addEventListener("pocky:size-change", onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener("pocky:size-change", onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+const getServerSize = (): PockySize => "sedang";
+function subscribeCompanion(onChange: () => void) {
+  window.addEventListener("pocky:companion-change", onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener("pocky:companion-change", onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+const getServerCompanionEnabled = (): boolean => true;
 
-const LEVELS: PockyLevel[] = ["rame", "santai", "diam"];
-const MILESTONES = [10, 25, 50, 100];
+const LEVELS: PockyLevel[] = ["rame", "santai"];
+const SIZES: PockySize[] = ["kecil", "sedang", "besar"];
 
 /**
  * Pocky presence level (Rame/Santai/Diam) — the quiet/lively control
@@ -34,14 +55,21 @@ export function PockyPresenceCard() {
   const { language } = useLanguage();
   const isId = language === "id";
   const level = useSyncExternalStore(subscribeLevel, getPockyLevel, getServerLevel);
-
-  const days = useSyncExternalStore(subscribeLevel, getDaysTogether, () => 1);
-  const pets = useSyncExternalStore(subscribeLevel, getPetCount, () => 0);
+  const size = useSyncExternalStore(subscribeSize, getPockySize, getServerSize);
+  const companionEnabled = useSyncExternalStore(
+    subscribeCompanion,
+    getCompanionEnabled,
+    getServerCompanionEnabled
+  );
 
   const labels: Record<PockyLevel, string> = {
     rame: isId ? "Rame" : "Lively",
     santai: isId ? "Santai" : "Calm",
-    diam: isId ? "Diam" : "Silent",
+  };
+  const sizeLabels: Record<PockySize, string> = {
+    kecil: isId ? "Kecil" : "Small",
+    sedang: isId ? "Sedang" : "Regular",
+    besar: isId ? "Besar" : "Large",
   };
   const descriptions: Record<PockyLevel, string> = {
     rame: isId
@@ -50,23 +78,7 @@ export function PockyPresenceCard() {
     santai: isId
       ? "Tenang — Pocky sesekali muncul, tidak mengganggu."
       : "Calm — Pocky shows up now and then, never nagging.",
-    diam: isId
-      ? "Pocky bersembunyi total. Mascot inline di halaman tetap ada, tanpa bubble."
-      : "Pocky hides completely. Inline mascots stay, without bubbles.",
   };
-
-  const nextMilestone = MILESTONES.find((m) => m > pets);
-  const statsLine = [
-    isId ? `Bersama ${days} hari` : `Together ${days} days`,
-    isId ? `${pets} elusan` : `${pets} pets`,
-    nextMilestone
-      ? isId
-        ? `milestone berikutnya ${nextMilestone}`
-        : `next milestone ${nextMilestone}`
-      : isId
-        ? "semua milestone tercapai"
-        : "all milestones reached",
-  ].join(" · ");
 
   return (
     <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-3">
@@ -84,7 +96,7 @@ export function PockyPresenceCard() {
         </div>
 
         <div
-          className="grid grid-cols-3 w-full sm:w-auto p-1 bg-surface-subtle/60 border border-border/60 rounded-xl shrink-0"
+          className="grid grid-cols-2 w-full sm:w-auto p-1 bg-surface-subtle/60 border border-border/60 rounded-xl shrink-0"
           role="group"
           aria-label="Pocky"
         >
@@ -107,9 +119,70 @@ export function PockyPresenceCard() {
         </div>
       </div>
 
-      <p className="text-[11px] text-foreground-secondary border-t border-border/60 pt-3">
-        {statsLine}
-      </p>
+      <div
+        className={cn(
+          "flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border/60 pt-3",
+          !companionEnabled && "opacity-50 pointer-events-none"
+        )}
+      >
+        <p className="text-xs font-bold text-foreground">
+          {isId ? "Ukuran Pocky" : "Pocky size"}
+        </p>
+        <div
+          className="grid grid-cols-3 w-full sm:w-auto p-1 bg-surface-subtle/60 border border-border/60 rounded-xl shrink-0"
+          role="group"
+          aria-label={isId ? "Ukuran Pocky" : "Pocky size"}
+        >
+          {SIZES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={size === s}
+              onClick={() => setPockySize(s)}
+              className={cn(
+                "px-3.5 py-2 rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer font-medium text-center",
+                size === s
+                  ? "gloss-strong text-foreground font-bold shadow-sm"
+                  : "text-foreground-secondary hover:text-foreground",
+              )}
+            >
+              {sizeLabels[s]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-3">
+        <p className="text-xs font-bold text-foreground">
+          {isId ? "Pocky melayang" : "Floating Pocky"}
+        </p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={companionEnabled}
+          aria-label={isId ? "Pocky melayang" : "Floating Pocky"}
+          onClick={() => setCompanionEnabled(!companionEnabled)}
+          className="shrink-0 cursor-pointer"
+        >
+          <span
+            className={cn(
+              "relative block h-5 w-9 shrink-0 rounded-full border transition-colors",
+              companionEnabled
+                ? "gloss-strong border border-primary/20"
+                : "glass-soft",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all",
+                companionEnabled
+                  ? "left-[18px] bg-surface-inverse"
+                  : "left-0.5 bg-foreground-muted",
+              )}
+            />
+          </span>
+        </button>
+      </div>
     </div>
   );
 }

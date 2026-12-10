@@ -174,6 +174,7 @@ export function DebtPaymentModal({
         toast.error(t.debts.createPaymentFailed, { description: res.error });
       } else {
         toast.success(t.debts.createPaymentSuccess);
+        window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
         setAmount("");
         onSuccess?.();
         onClose();

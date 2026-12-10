@@ -275,7 +275,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
             <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'success'} className="shrink-0">
               {isPaid ? (isWrittenOff ? (isDebt ? t.debts.forgivenStatus : t.debts.writtenOffStatus) : t.debts.paidStatus) : t.debts.activeStatus}
             </Badge>
-            {isPaid && !isWrittenOff && <Mascot mood="proud" interactive={false} showTip={false} className="w-12 h-12 object-contain" />}
+            {isPaid && !isWrittenOff && <Mascot mood="trophy" interactive={false} showTip={false} className="w-12 h-12 object-contain" />}
           </div>
         </div>
 

@@ -10,6 +10,7 @@ import type {
 import { getLocalDateString } from "@/lib/utils/date";
 import type { Language, translations } from "@/lib/i18n/translations";
 import type { TransactionType } from "@/types/database";
+import type { TransactionChargeRow } from "@/lib/utils/transaction-charges";
 import type { ItemRow } from "./quick-add-items-breakdown";
 
 export type TextParseField = "amount" | "account" | "category";
@@ -28,6 +29,7 @@ interface UseQuickAddTextParseParams {
   setDescription: Dispatch<SetStateAction<string>>;
   setTxDate: Dispatch<SetStateAction<string>>;
   setItems: Dispatch<SetStateAction<ItemRow[]>>;
+  setCharges: Dispatch<SetStateAction<TransactionChargeRow[]>>;
   setShowItemsBreakdown: Dispatch<SetStateAction<boolean>>;
   setItemsViewMode: Dispatch<SetStateAction<"edit" | "preview">>;
   setSelectedAccountId: Dispatch<SetStateAction<string>>;
@@ -61,6 +63,7 @@ export function useQuickAddTextParse({
   setDescription,
   setTxDate,
   setItems,
+  setCharges,
   setShowItemsBreakdown,
   setItemsViewMode,
   setSelectedAccountId,
@@ -247,6 +250,9 @@ export function useQuickAddTextParse({
         setShowItemsBreakdown(true);
         setItemsViewMode("edit");
       }
+      // Draft teks menggantikan isi form: charges dari scan sebelumnya
+      // sudah tidak relevan dengan nominal/item baru.
+      setCharges([]);
       if (draft.tags.length > 0) {
         setTags(draft.tags);
         setShowTags(true);
@@ -287,6 +293,7 @@ export function useQuickAddTextParse({
     setTxDate,
     setSelectedCategoryId,
     setItems,
+    setCharges,
     setShowItemsBreakdown,
     setItemsViewMode,
     setTags,

@@ -21,6 +21,12 @@ import {
   normalizeStoredItems,
 } from "@/lib/utils/transaction-items";
 import { savePinnedTemplate } from "@/lib/storage/pinned-templates";
+import {
+  parseChargesFromDescription,
+  computeTransactionCharges,
+} from "@/lib/utils/transaction-charges";
+import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
+import { getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { clearFormDraft } from "@/lib/storage/form-draft";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
@@ -93,6 +99,33 @@ export function TransactionDetailView({
   const storedItems = normalizeStoredItems(transaction.items);
   const itemsList =
     storedItems.length > 0 ? storedItems : parseItemsFromDescription(rawDesc);
+
+  // Bill-level charges tersimpan sebagai bracket [Charges: ...] (tanpa
+  // migrasi). Dihitung berjenjang dari subtotal item neto.
+  const chargesList = parseChargesFromDescription(rawDesc);
+  const itemsTotalSum = itemsList.reduce(
+    (s, i) => s + getItemTotal(i, transaction.currency),
+    0,
+  );
+  const detailHasSharedItems = itemsList.some((i) => {
+    const shares = parseFloat(i.shareCount ?? "");
+    return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
+  });
+  const myPortionSum = itemsList.reduce(
+    (s, i) => s + getItemMyTotal(i, transaction.currency),
+    0,
+  );
+  const detailChargesCalc = computeTransactionCharges(itemsTotalSum, chargesList);
+  // Charges ikut membentuk total yang diharapkan: untuk transaksi OCR
+  // charges adalah total struk penuh, sedangkan transaksi dari catat
+  // porsi Split Bill menyimpan porsi charges saya sebagai nominal fixed —
+  // keduanya pulih ke amount yang sama.
+  const detailExpectedTotal =
+    (detailHasSharedItems ? myPortionSum : itemsTotalSum) + detailChargesCalc.net;
+  const detailMinorFactor = 10 ** getCurrencyMinorUnit(transaction.currency);
+  const outsideItemsDiff =
+    Math.round(((Number(transaction.amount) || 0) - detailExpectedTotal) * detailMinorFactor) /
+    detailMinorFactor;
 
   const cleanDescription = stripSystemTags(rawDesc)
     .replace(/#[a-zA-Z0-9_\-]+/g, "")
@@ -358,15 +391,17 @@ export function TransactionDetailView({
         )}
 
         {/* Sub-items List Breakdown */}
-        {itemsList.length > 0 && (
+        {(itemsList.length > 0 || chargesList.length > 0) && (
           <div className="flex flex-col gap-2 p-3.5 rounded-lg glass-soft">
             <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               <ListPlus className="w-3.5 h-3.5" />
               <span>
-                {t.transactions.itemBreakdownWithCount.replace(
-                  "{count}",
-                  String(itemsList.length),
-                )}
+                {itemsList.length > 0
+                  ? t.transactions.itemBreakdownWithCount.replace(
+                      "{count}",
+                      String(itemsList.length),
+                    )
+                  : t.quickAdd.chargesTitle}
               </span>
             </div>
             <div className="flex flex-col gap-1.5 max-h-36 overflow-y-auto pr-0.5">
@@ -430,6 +465,13 @@ export function TransactionDetailView({
                 );
               })}
             </div>
+            {chargesList.length > 0 && (
+              <TransactionChargesSection
+                charges={chargesList}
+                itemsNetSubtotal={itemsTotalSum}
+                currency={transaction.currency}
+              />
+            )}
             <div className="flex flex-col gap-1 pt-1 border-t border-border text-[11px] font-mono">
               <div className="flex items-center justify-between">
                 <span className="text-foreground-secondary">
@@ -445,6 +487,43 @@ export function TransactionDetailView({
                   />
                 </span>
               </div>
+              {chargesList.length > 0 && !detailHasSharedItems && (
+                <div className="flex items-center justify-between">
+                  <span className="text-foreground-secondary">
+                    {t.quickAdd.chargeComputedTotal}
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    <MoneyValue
+                      amount={itemsTotalSum + detailChargesCalc.net}
+                      currency={transaction.currency}
+                    />
+                  </span>
+                </div>
+              )}
+              {outsideItemsDiff !== 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-foreground-secondary">
+                    {t.quickAdd.outsideItemsLabel}
+                  </span>
+                  {outsideItemsDiff < 0 ? (
+                    <span className="font-semibold text-destructive">
+                      −
+                      <MoneyValue
+                        amount={Math.abs(outsideItemsDiff)}
+                        currency={transaction.currency}
+                      />
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-info">
+                      <MoneyValue
+                        amount={outsideItemsDiff}
+                        currency={transaction.currency}
+                        showSign
+                      />
+                    </span>
+                  )}
+                </div>
+              )}
               {itemsList.some((i) => {
                 const shares = parseFloat(i.shareCount ?? "");
                 return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;

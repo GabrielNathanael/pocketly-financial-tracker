@@ -165,6 +165,7 @@ function DebtPaymentEditForm({
         toast.error(t.debts.updatePaymentFailed, { description: res.error });
       } else {
         toast.success(t.debts.updatePaymentSuccess);
+        window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "happy" } }));
         onSuccess?.();
         onClose();
       }

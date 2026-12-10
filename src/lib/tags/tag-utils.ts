@@ -4,6 +4,8 @@
  * panjang, dan karakter selalu sama di semua jalur.
  */
 
+import { stripSystemTags } from "@/lib/utils/bracket-tags";
+
 export const HASHTAG_REGEX = /#[a-zA-Z0-9_-]+/g;
 export const TAG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 export const MAX_TAGS_PER_TRANSACTION = 10;
@@ -38,10 +40,18 @@ export function normalizeTagList(tags: unknown): string[] {
   return out.slice(0, MAX_TAGS_PER_TRANSACTION);
 }
 
-/** Gabungkan tag eksplisit dan hashtag di deskripsi menjadi satu array bersih. */
+/**
+ * Gabungkan tag eksplisit dan hashtag di deskripsi menjadi satu array bersih.
+ * Bracket sistem ([Items]/[Charges]/[Memo]/...) dibuang dulu supaya
+ * nama item/biaya di dalamnya (mis. "Kopi #1") tidak menjadi tag hantu —
+ * sama seperti parser form yang membuang bracket sebelum regex hashtag.
+ */
 export function buildTransactionTags(
   description?: string | null,
   explicitTags?: string[],
 ): string[] {
-  return normalizeTagList([...normalizeTagList(explicitTags), ...extractHashtags(description)]);
+  return normalizeTagList([
+    ...normalizeTagList(explicitTags),
+    ...extractHashtags(stripSystemTags(description ?? "")),
+  ]);
 }

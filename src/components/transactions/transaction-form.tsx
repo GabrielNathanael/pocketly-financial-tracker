@@ -33,7 +33,15 @@ import {
   getShareAmount,
   hasItemDiscount as hasSharedItemDiscount,
   normalizeStoredItems,
+  rescaleMySubtotalForNewTotal,
 } from "@/lib/utils/transaction-items";
+import {
+  computeTransactionCharges,
+  formatChargesBracket,
+  type TransactionChargeKind,
+  type TransactionChargeRow,
+} from "@/lib/utils/transaction-charges";
+import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
 import {
   parseTransactionDescription,
   type ItemRow,
@@ -202,10 +210,16 @@ export function TransactionForm({
     "items",
     initialItems,
   );
+  // Bill-level charges dari [Charges: ...] di description tersimpan / scan.
+  const [charges, setCharges] = useDraftState<TransactionChargeRow[]>(
+    formKey,
+    "charges",
+    parsed.charges,
+  );
   const [showItemsBreakdown, setShowItemsBreakdown] = useDraftState<boolean>(
     formKey,
     "showItemsBreakdown",
-    initialItems.length > 0,
+    initialItems.length > 0 || parsed.charges.length > 0,
   );
   // "edit" = kontrol isian rincian. "preview" = rincian bersih read-only
   // yang hanya muncul setelah user menekan "Cek Rincian" — bukan status
@@ -457,6 +471,15 @@ export function TransactionForm({
         setShowItemsBreakdown(true);
         setItemsViewMode("edit");
       }
+      // Struk baru menggantikan charges lama: kosongkan bila struk ini
+      // tidak membawa charges, jangan biarkan sisa scan sebelumnya.
+      if (
+        (parsed.charges && parsed.charges.length > 0) ||
+        (parsed.items && parsed.items.length > 0)
+      ) {
+        setCharges(parsed.charges ?? []);
+        setShowItemsBreakdown(true);
+      }
 
       clearInterval(progressTimer);
       setOcrProgress(100);
@@ -546,16 +569,29 @@ export function TransactionForm({
 
   // Numeric amount is strictly driven by the main amountStr input/keypad
   const numericAmount = parseFloat(amountStr) || 0;
-  const remainingAmount = numericAmount - myPortionTotal;
+  // Charges dari total item penuh; bila item dibagi, amount adalah porsi
+  // saya sehingga kecocokan tetap lawan porsi (charges tidak dialokasikan).
+  const chargesCalc = computeTransactionCharges(itemsTotal, charges);
+  const hasSharedItems = items.some((i) => {
+    const shares = parseFloat(i.shareCount ?? "");
+    return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
+  });
+  // Dibulatkan ke unit mata uang: charges persen menghasilkan desimal
+  // pecahan, dan perbandingan guard/tombol tidak boleh gagal hanya
+  // karena selisih sub-unit dari pembulatan POS.
+  const expectedTotal = roundToCurrency(
+    hasSharedItems ? myPortionTotal : itemsTotal + chargesCalc.net,
+  );
+  const remainingAmount = numericAmount - expectedTotal;
   const isItemsExceeding =
     showItemsBreakdown &&
     items.length > 0 &&
-    myPortionTotal > numericAmount &&
+    expectedTotal > numericAmount &&
     numericAmount > 0;
   const isItemsMatching =
     showItemsBreakdown &&
     items.length > 0 &&
-    myPortionTotal === numericAmount &&
+    expectedTotal === numericAmount &&
     numericAmount > 0;
   const hasRemainingUnitemized =
     showItemsBreakdown &&
@@ -578,7 +614,17 @@ export function TransactionForm({
     (sum, item) => sum + getItemMyTotal(item, currentCurrency),
     0,
   );
-  const previewRemainingAmount = numericAmount - previewMyPortionTotal;
+  const previewHasSharedItems = previewItems.some((i) => {
+    const shares = parseFloat(i.shareCount ?? "");
+    return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
+  });
+  const previewChargesCalc = computeTransactionCharges(previewItemsTotal, charges);
+  const previewExpectedTotal = roundToCurrency(
+    previewHasSharedItems
+      ? previewMyPortionTotal
+      : previewItemsTotal + previewChargesCalc.net,
+  );
+  const previewRemainingAmount = numericAmount - previewExpectedTotal;
 
   // Type change
   const handleTypeChange = (newType: TransactionType) => {
@@ -653,6 +699,21 @@ export function TransactionForm({
       if (field === "mySubtotal" && value.trim() === "") {
         current.mySubtotal = undefined;
       }
+      // Total baris berubah (qty/harga/subtotal diketik manual/di-clear):
+      // sesuaikan porsi saya yang tersimpan supaya tidak basi.
+      if (field === "quantity" || field === "price" || field === "subtotal") {
+        const prospective = {
+          ...current,
+          [field]: value,
+          subtotal: field === "subtotal" && value !== "" ? value : undefined,
+        };
+        const scaled = rescaleMySubtotalForNewTotal(
+          current,
+          getItemTotal(prospective, currentCurrency),
+          currentCurrency,
+        );
+        if (scaled !== undefined) current.mySubtotal = scaled;
+      }
 
       const clearSubtotal =
         field === "quantity" ||
@@ -692,8 +753,15 @@ export function TransactionForm({
       }
 
       if (current.subtotal === nextSubtotal) return prev;
+      const newFull =
+        nextSubtotal !== undefined ? parseFloat(nextSubtotal) || 0 : base;
+      const scaled = rescaleMySubtotalForNewTotal(current, newFull, currentCurrency);
       const updated = [...prev];
-      updated[index] = { ...current, subtotal: nextSubtotal };
+      updated[index] = {
+        ...current,
+        subtotal: nextSubtotal,
+        ...(scaled !== undefined ? { mySubtotal: scaled } : {}),
+      };
       return updated;
     });
   };
@@ -751,6 +819,15 @@ export function TransactionForm({
     setItems((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const chargeLabelFor = (kind: TransactionChargeKind, name: string) =>
+    kind === "tax"
+      ? t.quickAdd.chargeTax
+      : kind === "service"
+        ? t.quickAdd.chargeService
+        : kind === "discount"
+          ? t.quickAdd.discount
+          : name.trim() || t.quickAdd.chargeOther;
+
   // Save / Update Transaction
   const handleSave = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -773,11 +850,11 @@ export function TransactionForm({
     if (
       showItemsBreakdown &&
       items.length > 0 &&
-      myPortionTotal > numericAmount &&
+      expectedTotal > numericAmount &&
       numericAmount > 0
     ) {
       setError(
-        `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(myPortionTotal - numericAmount, currentCurrency), isPrivate)}`,
+        `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(expectedTotal - numericAmount, currentCurrency), isPrivate)}`,
       );
       return;
     }
@@ -820,6 +897,15 @@ export function TransactionForm({
       if (itemsSummary) {
         finalDesc += ` [Items: ${itemsSummary}]`;
       }
+    }
+
+    if (showItemsBreakdown && charges.length > 0) {
+      finalDesc += formatChargesBracket(
+        charges,
+        previewItemsTotal,
+        currentCurrency,
+        chargeLabelFor,
+      );
     }
 
     if (showFreeMemo && freeTextMemo.trim()) {
@@ -892,6 +978,7 @@ export function TransactionForm({
           return;
         }
         toast.success(t.transactions.updateSuccess);
+        window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "happy" } }));
       } else {
         const res = await createTransaction(payload);
         if (res.error) {
@@ -902,6 +989,7 @@ export function TransactionForm({
           return;
         }
         toast.success(t.transactions.createSuccess);
+        window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
       }
 
       // Quick Rule: tawarkan aturan sekali klik setelah transaksi diberi tag.
@@ -1346,6 +1434,13 @@ export function TransactionForm({
                   );
                 })}
               </div>
+              {charges.length > 0 && (
+                <TransactionChargesSection
+                  charges={charges}
+                  itemsNetSubtotal={previewItemsTotal}
+                  currency={currentCurrency}
+                />
+              )}
               <div className="flex flex-col gap-1 border-t border-border pt-2 text-[11px] font-mono">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-foreground-secondary">
@@ -1371,7 +1466,17 @@ export function TransactionForm({
                     </strong>
                   </div>
                 )}
-                {previewMyPortionTotal === numericAmount && numericAmount > 0 ? (
+                {charges.length > 0 && !previewHasSharedItems && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-foreground-secondary">
+                      {t.quickAdd.chargeComputedTotal}
+                    </span>
+                    <strong className="text-foreground tnum">
+                      <MoneyValue amount={previewItemsTotal + previewChargesCalc.net} currency={currentCurrency} />
+                    </strong>
+                  </div>
+                )}
+                {previewExpectedTotal === numericAmount && numericAmount > 0 ? (
                   <span className="flex items-center gap-1 text-[10px] font-bold text-success">
                     <Check className="w-3 h-3" />
                     <span>{t.transactions.matchedFull}</span>
@@ -1385,12 +1490,12 @@ export function TransactionForm({
                       showSign
                     />
                   </span>
-                ) : previewMyPortionTotal > numericAmount && numericAmount > 0 ? (
+                ) : previewExpectedTotal > numericAmount && numericAmount > 0 ? (
                   <span className="flex items-center gap-1 text-[10px] font-bold text-destructive">
                     <AlertCircle className="w-3 h-3" />
                     <span>
                       <MoneyValue
-                        amount={previewMyPortionTotal - numericAmount}
+                        amount={previewExpectedTotal - numericAmount}
                         currency={currentCurrency}
                         showSign
                       />{" "}
@@ -1685,6 +1790,19 @@ export function TransactionForm({
             </div>
           )}
 
+          {!isItemsPreview && (
+            <TransactionChargesSection
+              editable
+              charges={charges}
+              onChange={(next) => {
+                setCharges(next);
+                setItemsViewMode("edit");
+              }}
+              itemsNetSubtotal={itemsTotal}
+              currency={currentCurrency}
+            />
+          )}
+
           {/* Smart Allocation Summary Bar — mode edit saja;
               mode preview punya ringkasan sendiri di atas. */}
           {items.length > 0 && !isItemsPreview && (
@@ -1698,6 +1816,33 @@ export function TransactionForm({
                     <MoneyValue amount={itemsTotal} currency={currentCurrency} />
                   </strong>
                 </div>
+                {chargesCalc.net !== 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-foreground-secondary">
+                      {t.quickAdd.chargesTitle}
+                    </span>
+                    {chargesCalc.net < 0 ? (
+                      <strong className="text-destructive tnum">
+                        −
+                        <MoneyValue amount={Math.abs(chargesCalc.net)} currency={currentCurrency} />
+                      </strong>
+                    ) : (
+                      <strong className="text-foreground tnum">
+                        <MoneyValue amount={chargesCalc.net} currency={currentCurrency} showSign />
+                      </strong>
+                    )}
+                  </div>
+                )}
+                {chargesCalc.net !== 0 && !hasSharedItems && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-foreground-secondary">
+                      {t.quickAdd.chargeComputedTotal}
+                    </span>
+                    <strong className="text-foreground tnum">
+                      <MoneyValue amount={itemsTotal + chargesCalc.net} currency={currentCurrency} />
+                    </strong>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-foreground-secondary">
                     {t.quickAdd.myPortionTotalLabel}
@@ -1722,7 +1867,7 @@ export function TransactionForm({
                     <AlertCircle className="w-3 h-3" />
                     <span>
                       <MoneyValue
-                        amount={myPortionTotal - numericAmount}
+                        amount={expectedTotal - numericAmount}
                         currency={currentCurrency}
                         showSign
                       />{" "}
@@ -1733,11 +1878,11 @@ export function TransactionForm({
               </div>
 
               {/* Sync Button when total does not match */}
-              {myPortionTotal > 0 && myPortionTotal !== numericAmount && (
+              {expectedTotal > 0 && expectedTotal !== numericAmount && (
                 <button
                   type="button"
                   onClick={() => {
-                    setAmountStr(String(Number(myPortionTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
+                    setAmountStr(String(Number(expectedTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
                     setError(null);
                   }}
                   className="w-full py-1.5 px-2 rounded-lg glass-soft border border-dashed border-border-strong hover:border-foreground text-[11px] font-medium text-foreground-secondary flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -1746,7 +1891,7 @@ export function TransactionForm({
                   <span>
                     {t.quickAdd.syncTotalWithItems}:{" "}
                     <strong>
-                      <MoneyValue amount={myPortionTotal} currency={currentCurrency} />
+                      <MoneyValue amount={expectedTotal} currency={currentCurrency} />
                     </strong>
                   </span>
                 </button>
@@ -1812,7 +1957,7 @@ export function TransactionForm({
             !selectedCategoryId ||
             (showItemsBreakdown &&
               items.length > 0 &&
-              myPortionTotal > numericAmount &&
+              expectedTotal > numericAmount &&
               numericAmount > 0)
           }
           className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold gloss-strong hover:opacity-90 active:scale-95 transition-all shadow-sm cursor-pointer disabled:opacity-40 disabled:pointer-events-none"

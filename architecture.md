@@ -152,7 +152,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | `exchange-rate.ts` | Fetch/persist/read forex rates, net worth data/snapshots read APIs |
 | `asset-prices.ts` | Trigger asset price refresh (admin client) and revalidation |
 | `export.ts` | CSV/JSON export with section/date filters and cached market valuation enrichment |
-| `receipt-ai.ts` | Gemini receipt scan → transaction draft (`ParsedReceipt`) |
+| `receipt-ai.ts` | Gemini receipt scan → transaction draft (`ParsedReceipt` incl. per-item discounts netted into line subtotals and bill-level tax/service/discount/other charges) |
 | `transaction-text-parse.ts` | Free-form sentence(s) → Quick Add draft(s) (read-only; single + bulk variants, bulk segmentation via prompt cues with per-item `sourceText` fed to the shared resolver; Zod-validated model output resolved deterministically to the user's account/category IDs, currency from account/explicit textual evidence, per-field attention flags) |
 | `split-bill-scan.ts` | Gemini receipt scan → structured split-bill draft (items/charges/totals) |
 | `split-bills.ts` | Split-bill CRUD, contacts/images/storage, calculations, record/sync "my portion" transaction |
@@ -205,6 +205,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 - `ocr/receipt-gemini-client.ts`, `ocr/split-bill-scan-client.ts`: client-side scan helpers
 - `ocr/scan-error.ts`: maps provider/runtime failures to user-safe messages (no Tesseract fallback; AI failure => retry later)
 - Actions `receipt-ai.ts` and `split-bill-scan.ts` produce normalized draft structures for transaction and split-bill flows; transaction scan may return detected `currency`, split-bill scan returns/normalizes `currency`
+- Transaction-scan charges (tax/service/discount/other, nominal printed → `fixed` even when the label shows a percent) reuse the split-bill sequential computation (`computeChargeAmounts` in `lib/utils/split-bill.ts` via `lib/utils/transaction-charges.ts`) and persist as a `[Charges: ...]` bracket tag in `transactions.description` — no schema change; parsed back by the transaction form/detail and stripped from clean descriptions like `[Items]`
 - Optional client-side crop (`components/ui/receipt-crop-sheet.tsx` + `ocr/crop-image.ts`, canvas/EXIF-aware): shown from the preview step in Quick Add, Transaction Form, and per-photo in Split Bill scan; the cropped `File` replaces the pending photo before the existing resize/compress + AI call, so server actions are unchanged. In Split Bill the replaced entry file is also the photo uploaded to storage after a successful scan
 
 ### 8.6 Client storage and context

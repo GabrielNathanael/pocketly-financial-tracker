@@ -6,9 +6,20 @@
  * private-mode / unavailable storage degrades to in-memory defaults.
  */
 
-export type PockyLevel = "rame" | "santai" | "diam";
+export type PockyLevel = "rame" | "santai";
+
+export type PockySize = "kecil" | "sedang" | "besar";
+
+/** Companion pixel widths per size (base / md breakpoint). */
+export const POCKY_SIZE_DIMS: Record<PockySize, { base: number; md: number }> = {
+  kecil: { base: 48, md: 56 },
+  sedang: { base: 64, md: 80 },
+  besar: { base: 80, md: 96 },
+};
 
 const LEVEL_KEY = "pocky:level";
+const SIZE_KEY = "pocky:size";
+const COMPANION_KEY = "pocky:companion-enabled";
 const PETS_KEY = "pocky:pets";
 const DISMISSALS_KEY = "pocky:dismissals";
 const FIRST_SEEN_KEY = "pocky:firstSeen";
@@ -18,7 +29,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 function isPockyLevel(value: string | null): value is PockyLevel {
-  return value === "rame" || value === "santai" || value === "diam";
+  return value === "rame" || value === "santai";
 }
 
 function readStorage(key: string): string | null {
@@ -70,14 +81,51 @@ export function setPockyLevel(level: PockyLevel): void {
   }
 }
 
+function isPockySize(value: string | null): value is PockySize {
+  return value === "kecil" || value === "sedang" || value === "besar";
+}
+
+/** Current Pocky size. Defaults to "sedang" (also on SSR/no storage). */
+export function getPockySize(): PockySize {
+  const stored = readStorage(SIZE_KEY);
+  return isPockySize(stored) ? stored : "sedang";
+}
+
+export function setPockySize(size: PockySize): void {
+  writeStorage(SIZE_KEY, size);
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(new Event("pocky:size-change"));
+    } catch {
+      // Ignored (mocked/minimal window, etc.)
+    }
+  }
+}
+
+/**
+ * Hard on/off for the floating companion (separate from the presence
+ * level): when disabled the companion is not mounted at all — no
+ * listeners, timers, or animation. Inline mascots are unaffected.
+ * Defaults to enabled (also on SSR/no storage).
+ */
+export function getCompanionEnabled(): boolean {
+  return readStorage(COMPANION_KEY) !== "0";
+}
+
+export function setCompanionEnabled(enabled: boolean): void {
+  writeStorage(COMPANION_KEY, enabled ? "1" : "0");
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(new Event("pocky:companion-change"));
+    } catch {
+      // Ignored (mocked/minimal window, etc.)
+    }
+  }
+}
+
 /** Increments the cumulative pet count and returns the new count. */
 export function recordPet(): number {
   return incrementCount(PETS_KEY);
-}
-
-/** Current cumulative pet count (0 when nothing recorded yet). */
-export function getPetCount(): number {
-  return readCount(PETS_KEY);
 }
 
 /**
@@ -108,14 +156,12 @@ export function getDaysTogether(): number {
 
 /**
  * Whether a bubble may show for `triggerKey`:
- * - "diam" never shows.
  * - "rame": 6h cooldown per trigger.
  * - "santai": 3-day cooldown per trigger, doubled once dismissals >= 2.
  * No recorded timestamp (or an expired one) allows showing.
  */
 export function canShowBubble(triggerKey: string): boolean {
   const level = getPockyLevel();
-  if (level === "diam") return false;
 
   const cooldown =
     level === "rame"

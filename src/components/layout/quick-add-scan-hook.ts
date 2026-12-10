@@ -8,6 +8,7 @@ import type { Language, translations } from "@/lib/i18n/translations";
 import { scanReceiptGemini } from "@/lib/ocr/receipt-gemini-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
 import type { Account, TransactionType } from "@/types/database";
+import type { TransactionChargeRow } from "@/lib/utils/transaction-charges";
 import type { ItemRow } from "./quick-add-items-breakdown";
 import type { QuickAddScanPhase } from "./quick-add-scan-overlay";
 
@@ -26,6 +27,7 @@ interface UseQuickAddScanParams {
   setDescription: Dispatch<SetStateAction<string>>;
   setTxDate: Dispatch<SetStateAction<string>>;
   setItems: Dispatch<SetStateAction<ItemRow[]>>;
+  setCharges: Dispatch<SetStateAction<TransactionChargeRow[]>>;
   setShowItemsBreakdown: Dispatch<SetStateAction<boolean>>;
   setItemsViewMode: Dispatch<SetStateAction<"edit" | "preview">>;
   setSelectedAccountId: Dispatch<SetStateAction<string>>;
@@ -44,6 +46,7 @@ export function useQuickAddScan({
   setDescription,
   setTxDate,
   setItems,
+  setCharges,
   setShowItemsBreakdown,
   setItemsViewMode,
   setSelectedAccountId,
@@ -186,7 +189,8 @@ export function useQuickAddScan({
         parsed.amount > 0 ||
         !!parsed.description ||
         !!parsed.date ||
-        (parsed.items && parsed.items.length > 0);
+        (parsed.items && parsed.items.length > 0) ||
+        (parsed.charges && parsed.charges.length > 0);
 
       if (parsed.amount > 0) {
         setAmountStr(String(parsed.amount));
@@ -201,6 +205,15 @@ export function useQuickAddScan({
         setItems(parsed.items);
         setShowItemsBreakdown(true);
         setItemsViewMode("edit");
+      }
+      // Struk baru menggantikan charges lama: kosongkan bila struk ini
+      // tidak membawa charges, jangan biarkan sisa scan sebelumnya.
+      if (
+        (parsed.charges && parsed.charges.length > 0) ||
+        (parsed.items && parsed.items.length > 0)
+      ) {
+        setCharges(parsed.charges ?? []);
+        setShowItemsBreakdown(true);
       }
 
       if (filledSomething) {

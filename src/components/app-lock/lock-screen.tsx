@@ -16,6 +16,7 @@ export function AppLockScreen({ credentialId, onUnlocked }: AppLockScreenProps) 
   const { t } = useLanguage();
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failCount, setFailCount] = useState(0);
 
   const handleUnlock = async () => {
     if (isUnlocking) return;
@@ -34,6 +35,7 @@ export function AppLockScreen({ credentialId, onUnlocked }: AppLockScreenProps) 
       setError(t.settings.appLockUnsupported);
     } else {
       setError(t.settings.appLockFailed);
+      setFailCount((c) => c + 1);
     }
     setIsUnlocking(false);
   };
@@ -41,7 +43,7 @@ export function AppLockScreen({ credentialId, onUnlocked }: AppLockScreenProps) 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-canvas/95 backdrop-blur-sm p-4">
       <div className="w-full max-w-sm rounded-2xl glass-strong p-6 flex flex-col items-center text-center gap-4">
-        <Mascot mood={error ? "worried" : "sleepy"} interactive={false} showTip={false} className="w-20 h-20 object-contain" />
+        <Mascot mood={error ? (failCount >= 3 ? "alarm" : "worried") : "sleepy"} interactive={false} showTip={false} className="w-20 h-20 object-contain" />
 
         <div className="flex flex-col gap-1.5">
           <h1 className="text-lg font-bold text-foreground">{t.settings.appLockScreenTitle}</h1>

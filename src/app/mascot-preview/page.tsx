@@ -14,6 +14,7 @@ const MOODS: MascotMood[] = [
   "worried",
   "proud",
   "celebrate",
+  "trophy",
   "sleepy",
   "search",
   "shrug",

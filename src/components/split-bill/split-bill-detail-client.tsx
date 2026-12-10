@@ -63,6 +63,10 @@ import {
   type TransactionItem,
 } from "@/lib/utils/transaction-items";
 import {
+  formatChargesBracket,
+  type TransactionChargeRow,
+} from "@/lib/utils/transaction-charges";
+import {
   allocateAmountToMinorUnits,
   getItemNetSubtotal,
 } from "@/lib/utils/split-bill";
@@ -714,7 +718,6 @@ export function SplitBillDetailClient({
     meParticipant?.key,
     language,
   );
-  const myPortionSignature = `${currency}:${myTotal}:${myPortionDescription}`;
   // Rincian item porsi saya (untuk kolom JSONB transactions.items)
   const meParticipantKey = meParticipant?.key ?? null;
   const myPortionItems = (() => {
@@ -732,16 +735,30 @@ export function SplitBillDetailClient({
             name: l.name || it?.name || "",
             quantity: String(toNum(it?.quantity, 0)),
             price: String(toNum(it?.unit_price, 0)),
-            subtotal: String(toNum(it?.line_subtotal, 0)),
+            // Subtotal NETO penuh (setelah diskon item) supaya detail
+            // transaksi mendeteksi diskonnya dari base − subtotal,
+            // sama seperti item OCR — bukan memo teks terpisah.
+            subtotal: String(
+              getItemNetSubtotal({
+                line_subtotal: toNum(it?.line_subtotal, 0),
+                item_discount: toNum(it?.item_discount, 0),
+                item_discount_mode:
+                  it?.item_discount_mode === "percent" ? "percent" : "fixed",
+              }),
+            ),
             shareCount: String(l.share_count || 0),
             mySubtotal: String(amount),
           };
         }
         const effectivePrice = shareQty > 0 ? amount / shareQty : 0;
+        const origPrice = toNum(it?.unit_price, 0);
         return {
           name: l.name || it?.name || "",
           quantity: String(l.share_quantity),
-          price: String(effectivePrice),
+          // Harga satuan ASLI (bukan efektif setelah diskon) + subtotal
+          // neto: selisihnya adalah diskon item porsi saya, terdeteksi
+          // implisit oleh form/detail seperti item OCR.
+          price: String(origPrice > 0 ? origPrice : effectivePrice),
           subtotal: String(amount),
         };
       })
@@ -749,10 +766,77 @@ export function SplitBillDetailClient({
         (i) => i.name.trim() && (Number(i.subtotal) > 0 || Number(i.price) > 0),
       );
   })();
+  // Porsi charges saya per jenis dari calc, sebagai baris FIXED nominal
+  // porsi saya — inilah yang nanti tampil per baris di detail transaksi.
+  const myChargesRows: TransactionChargeRow[] = (() => {
+    if (!meParticipantKey) return [];
+    const bd = calc.per_person.find((p) => p.participant_id === meParticipantKey)
+      ?.charges_breakdown;
+    if (!bd) return [];
+    const rows: TransactionChargeRow[] = [];
+    const discountShare = Math.abs(Number(bd.discount) || 0);
+    if (discountShare > 0.004)
+      rows.push({ kind: "discount", amount_mode: "fixed", amount_value: discountShare, name: "" });
+    if ((Number(bd.service) || 0) > 0.004)
+      rows.push({ kind: "service", amount_mode: "fixed", amount_value: Number(bd.service) || 0, name: "" });
+    if ((Number(bd.other) || 0) > 0.004)
+      rows.push({ kind: "other", amount_mode: "fixed", amount_value: Number(bd.other) || 0, name: "" });
+    if ((Number(bd.tax) || 0) > 0.004)
+      rows.push({ kind: "tax", amount_mode: "fixed", amount_value: Number(bd.tax) || 0, name: "" });
+    return rows;
+  })();
+  const recordChargeLabelFor = (kind: TransactionChargeRow["kind"], name: string) =>
+    kind === "other" ? name.trim() || chargeKindLabels.other : chargeKindLabels[kind];
+  // Satu builder deskripsi untuk record awal DAN sync, supaya bracket
+  // [Items]/[Charges] tidak hilang tertimpa deskripsi polos sync. Diskon
+  // per item tidak lagi ditulis sebagai memo teks: item porsi disimpan
+  // dengan harga satuan asli + subtotal neto, jadi form/detail
+  // mendeteksinya implisit (base − subtotal) seperti item OCR.
+  const buildRecordDescription = (txItems: TransactionItem[]): string => {
+    const valid = txItems.filter((i) => i.name.trim() && Number(i.price) > 0);
+    const summary = valid.length ? formatItemsSummary(valid, currency) : "";
+    const chargesPart = formatChargesBracket(myChargesRows, 0, currency, recordChargeLabelFor);
+    let itemsPart = "";
+    if (summary) {
+      const overhead =
+        myPortionDescription.length + chargesPart.length + " [Items: ]".length;
+      const available = Math.max(0, 2000 - overhead);
+      const clipped =
+        summary.length > available ? summary.slice(0, available).trimEnd() + "…" : summary;
+      itemsPart = clipped ? ` [Items: ${clipped}]` : "";
+    }
+    return `${myPortionDescription}${itemsPart}${chargesPart}`.slice(0, 2000);
+  };
+  const myPortionSignature = `${currency}:${myTotal}:${buildRecordDescription(myPortionItems)}`;
   const needsSync =
     !!myRecordedTxId &&
     lastSyncedSig !== null &&
     myPortionSignature !== lastSyncedSig;
+
+  // Sinkronkan transaksi porsi tercatat bila isinya berubah dari yang
+  // terakhir ditulis. Dipanggil setelah save manual MAUPUN autosave —
+  // sebelumnya jalur ini tidak pernah terpicu (tidak ada pemanggil yang
+  // mengirim syncAfter, dan autosave melewati handleSave), sehingga
+  // transaksi tercatat tidak pernah terbarui.
+  const syncRecordedPortionIfNeeded = async (
+    savedId: string,
+    opts?: { silent?: boolean },
+  ) => {
+    if (!myRecordedTxId || !needsSync) return;
+    const syncRes = await syncMyPortionTransaction({
+      splitBillId: savedId,
+      amount: myTotal,
+      currency,
+      description: buildRecordDescription(myPortionItems),
+      items: myPortionItems,
+    });
+    if (!syncRes.error) {
+      setLastSyncedSig(myPortionSignature);
+      if (!opts?.silent) toast.success(t.splitBill.synced);
+    } else if (!opts?.silent) {
+      toast.error(syncRes.error);
+    }
+  };
 
   const setAssignment = (
     itemKey: string,
@@ -1592,7 +1676,6 @@ export function SplitBillDetailClient({
     nextStatus: "draft" | "balanced",
     opts?: {
       silent?: boolean;
-      syncAfter?: boolean;
       allowUnbalanced?: boolean;
       payload?: ReturnType<typeof buildPayload>;
       manualEntry?: boolean;
@@ -1640,21 +1723,7 @@ export function SplitBillDetailClient({
         setSaveStatus("saved");
         scheduleSaveStatusReset();
 
-        if (opts?.syncAfter && myRecordedTxId && needsSync) {
-          const syncRes = await syncMyPortionTransaction({
-            splitBillId: savedId,
-            amount: myTotal,
-            currency,
-            description: myPortionDescription,
-            items: myPortionItems,
-          });
-          if (!syncRes.error) {
-            setLastSyncedSig(myPortionSignature);
-            if (!opts?.silent) toast.success(t.splitBill.synced);
-          } else {
-            toast.error(syncRes.error);
-          }
-        }
+        await syncRecordedPortionIfNeeded(savedId, { silent: opts?.silent });
 
         if (!opts?.silent) toast.success(t.splitBill.saved);
         if (wasNew && !opts?.skipRouteReplace) {
@@ -1705,6 +1774,7 @@ export function SplitBillDetailClient({
           } as Parameters<typeof payloadSignature>[0]);
           setSaveStatus("saved");
           scheduleSaveStatusReset();
+          await syncRecordedPortionIfNeeded(savedId, { silent: true });
           if (wasNew && !isScanning) {
             const isManualEntry = initialMode === "manual";
             const targetUrl = `/split-bill/${savedId}${isManualEntry ? "?manual=1" : ""}`;
@@ -1833,16 +1903,24 @@ export function SplitBillDetailClient({
             name: l.name || item?.name || "",
             quantity: String(toNum(item?.quantity, 0)),
             price: String(toNum(item?.unit_price, 0)),
-            subtotal: String(toNum(item?.line_subtotal, 0)),
+            subtotal: String(
+              getItemNetSubtotal({
+                line_subtotal: toNum(item?.line_subtotal, 0),
+                item_discount: toNum(item?.item_discount, 0),
+                item_discount_mode:
+                  item?.item_discount_mode === "percent" ? "percent" : "fixed",
+              }),
+            ),
             shareCount: String(l.share_count || 0),
             mySubtotal: String(amount),
           };
         }
         const effectivePrice = shareQty > 0 ? amount / shareQty : 0;
+        const origPrice = toNum(item?.unit_price, 0);
         return {
           name: l.name || item?.name || "",
           quantity: String(l.share_quantity),
-          price: String(effectivePrice),
+          price: String(origPrice > 0 ? origPrice : effectivePrice),
           subtotal: String(amount),
         };
       })
@@ -1876,29 +1954,6 @@ export function SplitBillDetailClient({
   const myPersonCalc = meParticipantKey
     ? calc.per_person.find((p) => p.participant_id === meParticipantKey)
     : undefined;
-
-  const myDiscountMemo = useMemo(() => {
-    if (!myPersonCalc) return "";
-    const parts: string[] = [];
-    const globalDiscount = Math.abs(
-      Number(myPersonCalc.charges_breakdown?.discount) || 0,
-    );
-    if (globalDiscount > 0.0001) {
-      parts.push(
-        `${language === "id" ? "Diskon" : "Discount"}: -${fmtMoney(globalDiscount, currency)}`,
-      );
-    }
-    const itemDiscounts = (myPersonCalc.item_lines || [])
-      .filter((l) => (Number(l.discount_amount) || 0) > 0.0001)
-      .map(
-        (l) =>
-          `${language === "id" ? "Diskon" : "Discount"} ${l.name}: -${fmtMoney(Number(l.discount_amount) || 0, currency)}`,
-      );
-    if (itemDiscounts.length > 0) {
-      parts.push(...itemDiscounts);
-    }
-    return parts.join("\n");
-  }, [myPersonCalc, currency, language, fmtMoney]);
 
   const billCurrencyCode = normalizeCurrencyCodeStrict(currency);
   const recordCompatibleAccounts = accounts.filter(
@@ -1948,34 +2003,10 @@ export function SplitBillDetailClient({
         );
         return;
       }
-      const finalDesc = myPortionDescription.slice(0, 2000);
       const validRecordItems = recordItems.filter(
         (i) => i.name.trim() && Number(i.price) > 0,
       );
-      let descWithItems = finalDesc;
-      if (validRecordItems.length) {
-        const summary = formatItemsSummary(validRecordItems, currency);
-        if (summary) {
-          const memoPart = myDiscountMemo ? ` [Memo: ${myDiscountMemo}]` : "";
-          const overhead =
-            finalDesc.length + memoPart.length + " [Items: ]".length;
-          const available = Math.max(0, 2000 - overhead);
-          const clipped =
-            summary.length > available
-              ? summary.slice(0, available).trimEnd() + "…"
-              : summary;
-          if (clipped)
-            descWithItems = `${finalDesc} [Items: ${clipped}]${memoPart}`;
-          else descWithItems = `${finalDesc}${memoPart}`;
-        } else if (myDiscountMemo) {
-          descWithItems = `${finalDesc} [Memo: ${myDiscountMemo}]`.slice(
-            0,
-            2000,
-          );
-        }
-      } else if (myDiscountMemo) {
-        descWithItems = `${finalDesc} [Memo: ${myDiscountMemo}]`.slice(0, 2000);
-      }
+      const descWithItems = buildRecordDescription(recordItems);
       // Tanggal tetap mengikuti pilihan di sheet, jam memakai waktu nyata saat
       // tombol Catat ditekan (sama seperti form transaksi lain).
       const transactionDate = localDateToISO(
@@ -1997,7 +2028,7 @@ export function SplitBillDetailClient({
       }
       if (res.transactionId) {
         setMyRecordedTxId(res.transactionId);
-        setLastSyncedSig(`${currency}:${myTotal}:${finalDesc}`);
+        setLastSyncedSig(`${currency}:${myTotal}:${descWithItems}`);
       }
       toast.success(t.splitBill.recordSuccess);
       setShowRecord(false);

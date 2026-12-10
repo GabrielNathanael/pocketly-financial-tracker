@@ -26,14 +26,13 @@ import {
 } from "@/actions/exchange-rate";
 import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
 import {
-  formatCurrency,
   getNaturalPairInfo,
   type ForexRatesMap,
 } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 
-import { ArrowRightLeft, ArrowUpDown, RefreshCw, Loader2 } from "lucide-react";
+import { ArrowRightLeft, ArrowUpDown, RefreshCw, RotateCcw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
 interface TransferModalProps {
@@ -310,6 +309,22 @@ function TransferForm({
     }
   };
 
+  // Manual override (rate field or received amount edited by hand) vs the
+  // stored-rate default for this pair. Reset is purely local: it re-derives
+  // from the rates already loaded in state, no API fetch — Sync Rate stays
+  // the only path that pulls fresh rates from the provider.
+  const parsedNaturalRate = parseFloat(naturalRate);
+  const isRateOverridden =
+    isCrossCurrency &&
+    pairInfo.defaultRate > 0 &&
+    (!Number.isFinite(parsedNaturalRate) ||
+      Math.abs(parsedNaturalRate - Number(pairInfo.defaultRate.toFixed(2))) > 1e-9);
+
+  const handleResetRateToStored = () => {
+    if (!(pairInfo.defaultRate > 0)) return;
+    recalculateAmounts(fromAccountId, toAccountId, amount, rates);
+  };
+
   const [lastSyncTime, setLastSyncTime] = useState<number | null>(() => {
     const asOfMs = initialRatesAsOf ? Date.parse(initialRatesAsOf) : NaN;
     return Number.isFinite(asOfMs) ? asOfMs : null;
@@ -410,6 +425,7 @@ function TransferForm({
         toast.success(
           isCrossCurrency ? t.transfer.forexSuccess : t.transfer.transferSaved,
         );
+        window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "happy" } }));
         clearFormDraft("transfer");
         onSuccess?.();
         onClose();
@@ -590,19 +606,18 @@ function TransferForm({
               }
             />
 
-            {/* Natural Human-Readable Effective Forex Indicator */}
-            <div className="p-2.5 rounded-lg bg-success-muted border border-success/20 text-xs font-mono flex items-center justify-between">
-              <span className="text-foreground-secondary font-sans text-[11px]">
-                {t.transfer.effectiveRateLabel}
-              </span>
-              <span className="font-bold text-success">
-                1 {pairInfo.baseCurrency} ={" "}
-                {formatCurrency(
-                  parseFloat(naturalRate) || pairInfo.defaultRate,
-                  pairInfo.quoteCurrency,
-                )}
-              </span>
-            </div>
+            {isRateOverridden && (
+              <div className="flex justify-end -mt-1">
+                <button
+                  type="button"
+                  onClick={handleResetRateToStored}
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-foreground hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{t.transfer.resetRateLabel}</span>
+                </button>
+              </div>
+            )}
             {(rateMeta.asOf || rateMeta.source) && (
               <div className="text-[10px] text-foreground-secondary flex flex-col items-start gap-0.5 px-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                 <span className="truncate max-w-full">

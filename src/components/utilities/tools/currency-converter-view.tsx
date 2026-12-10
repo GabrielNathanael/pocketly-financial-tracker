@@ -1,8 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { format, parseISO } from "date-fns";
-import { id as idLocale, enUS } from "date-fns/locale";
+import { parseISO } from "date-fns";
 import { ArrowLeftRight, Check, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { fetchAndSaveForexRates } from "@/actions/exchange-rate";
@@ -19,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { formatNaturalForexRate, roundMoney } from "@/lib/utils/currency";
+import { formatDateTime } from "@/lib/utils/date";
 
 const CURRENCY_OPTIONS = ["IDR", "USD", "SGD"];
 
@@ -102,9 +102,8 @@ export function CurrencyConverterView({
     if (!asOf) return null;
     const parsed = parseISO(asOf);
     if (Number.isNaN(parsed.getTime())) return null;
-    const formatted = format(parsed, "d MMM yyyy", {
-      locale: language === "id" ? idLocale : enUS,
-    });
+    // formatDateTime: EN uses 12h AM/PM (`h:mm a`), ID uses 24h (`HH:mm`).
+    const formatted = formatDateTime(parsed, language);
     return t.utilities.currencyConverterAsOf.replace("{date}", formatted).trim();
   }, [asOf, language, t]);
 

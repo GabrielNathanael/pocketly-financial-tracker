@@ -11,7 +11,15 @@ import {
   getItemMyTotal,
   getShareAmount,
   formatItemsSummary,
+  rescaleMySubtotalForNewTotal,
 } from "@/lib/utils/transaction-items";
+import {
+  computeTransactionCharges,
+  formatChargesBracket,
+  type TransactionChargeKind,
+  type TransactionChargeRow,
+} from "@/lib/utils/transaction-charges";
+import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
 import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import { createTransaction, getAllUserTags } from "@/actions/transactions";
 import { bulkCreateTransactions } from "@/actions/bulk-transactions";
@@ -338,6 +346,13 @@ function QuickAddSheetContent({
 
   // Sub-items breakdown
   const [items, setItems] = useDraftState<ItemRow[]>("quick-add", "items", []);
+  // Bill-level charges dari scan struk (pajak/service/diskon global/lainnya).
+  // Disimpan sebagai bracket [Charges: ...] di description saat simpan.
+  const [charges, setCharges] = useDraftState<TransactionChargeRow[]>(
+    "quick-add",
+    "charges",
+    [],
+  );
   const [showItemsBreakdown, setShowItemsBreakdown] = useDraftState<boolean>(
     "quick-add",
     "showItemsBreakdown",
@@ -567,6 +582,7 @@ function QuickAddSheetContent({
     setDescription,
     setTxDate,
     setItems,
+    setCharges,
     setShowItemsBreakdown,
     setItemsViewMode,
     setSelectedAccountId,
@@ -607,6 +623,7 @@ function QuickAddSheetContent({
     setDescription,
     setTxDate,
     setItems,
+    setCharges,
     setShowItemsBreakdown,
     setItemsViewMode,
     setSelectedAccountId,
@@ -670,16 +687,30 @@ function QuickAddSheetContent({
 
   // Numeric amount is strictly driven by the main amountStr input/keypad
   const numericAmount = parseFloat(amountStr) || 0;
-  const remainingAmount = numericAmount - myPortionTotal;
+  // Charges dihitung dari total item penuh (net setelah diskon per item).
+  // Bila ada item dibagi, amount adalah porsi saya — charges tidak
+  // dialokasikan ke porsi, jadi kecocokan tetap lawan porsi saya.
+  const chargesCalc = computeTransactionCharges(itemsTotal, charges);
+  const hasSharedItems = items.some((i) => {
+    const shares = parseFloat(i.shareCount ?? "");
+    return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
+  });
+  // Dibulatkan ke unit mata uang: charges persen menghasilkan desimal
+  // pecahan, dan perbandingan guard/tombol tidak boleh gagal hanya
+  // karena selisih sub-unit dari pembulatan POS.
+  const expectedTotal = roundToCurrency(
+    hasSharedItems ? myPortionTotal : itemsTotal + chargesCalc.net,
+  );
+  const remainingAmount = numericAmount - expectedTotal;
   const isItemsExceeding =
     showItemsBreakdown &&
     items.length > 0 &&
-    myPortionTotal > numericAmount &&
+    expectedTotal > numericAmount &&
     numericAmount > 0;
   const isItemsMatching =
     showItemsBreakdown &&
     items.length > 0 &&
-    myPortionTotal === numericAmount &&
+    expectedTotal === numericAmount &&
     numericAmount > 0;
   const hasRemainingUnitemized =
     showItemsBreakdown &&
@@ -808,6 +839,21 @@ function QuickAddSheetContent({
       if (field === "mySubtotal" && value.trim() === "") {
         current.mySubtotal = undefined;
       }
+      // Total baris berubah (qty/harga/subtotal diketik manual/di-clear):
+      // sesuaikan porsi saya yang tersimpan supaya tidak basi.
+      if (field === "quantity" || field === "price" || field === "subtotal") {
+        const prospective = {
+          ...current,
+          [field]: value,
+          subtotal: field === "subtotal" && value !== "" ? value : undefined,
+        };
+        const scaled = rescaleMySubtotalForNewTotal(
+          current,
+          getItemTotal(prospective),
+          currentCurrency,
+        );
+        if (scaled !== undefined) current.mySubtotal = scaled;
+      }
 
       // Once the user edits qty/price, the OCR-copied printed subtotal
       // is stale — drop it so the total falls back to qty * price.
@@ -855,8 +901,15 @@ function QuickAddSheetContent({
       }
 
       if (current.subtotal === nextSubtotal) return prev;
+      const newFull =
+        nextSubtotal !== undefined ? parseFloat(nextSubtotal) || 0 : base;
+      const scaled = rescaleMySubtotalForNewTotal(current, newFull, currentCurrency);
       const updated = [...prev];
-      updated[index] = { ...current, subtotal: nextSubtotal };
+      updated[index] = {
+        ...current,
+        subtotal: nextSubtotal,
+        ...(scaled !== undefined ? { mySubtotal: scaled } : {}),
+      };
       return updated;
     });
     setError(null);
@@ -949,6 +1002,7 @@ function QuickAddSheetContent({
       tags: finalTags,
       memo: showFreeMemo ? freeTextMemo : "",
       items: showItemsBreakdown ? items : [],
+      charges: showItemsBreakdown ? charges : [],
     };
   };
 
@@ -956,6 +1010,7 @@ function QuickAddSheetContent({
     setAmountStr("0");
     setDescription("");
     setItems([]);
+    setCharges([]);
     setShowItemsBreakdown(false);
     setItemsViewMode("edit");
     setTags([]);
@@ -983,7 +1038,8 @@ function QuickAddSheetContent({
     setFreeTextMemo(item.data.memo);
     setShowFreeMemo(!!item.data.memo);
     setItems(item.data.items);
-    setShowItemsBreakdown(item.data.items.length > 0);
+    setCharges(item.data.charges ?? []);
+    setShowItemsBreakdown(item.data.items.length > 0 || (item.data.charges?.length ?? 0) > 0);
     setItemsViewMode("edit");
     setTextParseMarks(item.marks);
     setError(null);
@@ -1048,6 +1104,15 @@ function QuickAddSheetContent({
     !!d.data.accountId &&
     !!d.data.categoryId;
 
+  const chargeLabelFor = (kind: TransactionChargeKind, name: string) =>
+    kind === "tax"
+      ? t.quickAdd.chargeTax
+      : kind === "service"
+        ? t.quickAdd.chargeService
+        : kind === "discount"
+          ? t.quickAdd.discount
+          : name.trim() || t.quickAdd.chargeOther;
+
   const buildBulkPayload = (item: BulkDraftItem) => {
     const account = accounts.find((a) => a.id === item.data.accountId);
     const currency = account?.currency ?? "IDR";
@@ -1065,7 +1130,16 @@ function QuickAddSheetContent({
     const itemsSummary = validItems.length
       ? formatItemsSummary(validItems, currency)
       : "";
-    const description = `${baseDesc}${itemsSummary ? ` [Items: ${itemsSummary}]` : ""}${
+    const chargesPart =
+      item.data.charges && item.data.charges.length > 0
+        ? formatChargesBracket(
+            item.data.charges,
+            validItems.reduce((s, it) => s + calcGetItemTotal(it, currency), 0),
+            currency,
+            chargeLabelFor,
+          )
+        : "";
+    const description = `${baseDesc}${itemsSummary ? ` [Items: ${itemsSummary}]` : ""}${chargesPart}${
       item.data.memo.trim()
         ? ` [Memo: ${item.data.memo.trim().slice(0, 200)}]`
         : ""
@@ -1108,6 +1182,9 @@ function QuickAddSheetContent({
           .filter((r) => r.error)
           .map((r) => [r.index, r.error as string]),
       );
+      if (res.created > 0) {
+        window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
+      }
       setBulkDrafts((prev) =>
         prev.flatMap((d) => {
           const idx = saveable.findIndex((s) => s.id === d.id);
@@ -1187,6 +1264,7 @@ function QuickAddSheetContent({
       toast.success(
         t.quickAdd.bulkSaveSuccess.replace("{n}", String(res.created)),
       );
+      window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
       if (bulkDrafts.length <= 1) {
         setBulkSaveSummary(null);
         setBulkView("form");
@@ -1228,11 +1306,11 @@ function QuickAddSheetContent({
     if (
       showItemsBreakdown &&
       items.length > 0 &&
-      myPortionTotal > numericAmount &&
+      expectedTotal > numericAmount &&
       numericAmount > 0
     ) {
       setError(
-        `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(myPortionTotal - numericAmount, currentCurrency), isPrivate)}`,
+        `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(expectedTotal - numericAmount, currentCurrency), isPrivate)}`,
       );
       return;
     }
@@ -1314,10 +1392,20 @@ function QuickAddSheetContent({
     const validItems = items.filter(
       (i) => i.name.trim() && parseFloat(i.price) > 0,
     );
+    const chargesPart =
+      showItemsBreakdown && charges.length > 0
+        ? formatChargesBracket(
+            charges,
+            validItems.reduce((s, i) => s + getItemTotal(i), 0),
+            currentCurrency,
+            chargeLabelFor,
+          )
+        : "";
     let itemsPart = "";
     if (showItemsBreakdown && items.length > 0) {
       const maxDescLen = 2000;
-      const overhead = baseDesc.length + memoPart.length + " [Items: ]".length;
+      const overhead =
+        baseDesc.length + memoPart.length + chargesPart.length + " [Items: ]".length;
       const available = Math.max(0, maxDescLen - overhead);
 
       if (validItems.length > 0 && available > 0) {
@@ -1353,7 +1441,7 @@ function QuickAddSheetContent({
       }
     }
 
-    let finalDesc = `${baseDesc}${itemsPart}${memoPart}`;
+    let finalDesc = `${baseDesc}${itemsPart}${chargesPart}${memoPart}`;
     if (finalDesc.length > 2000) {
       finalDesc = finalDesc.slice(0, 2000);
     }
@@ -1400,6 +1488,7 @@ function QuickAddSheetContent({
         // sheet's open flag) before closing.
         clearFormDraft("quick-add");
         toast.success(t.quickAdd.recordSuccess);
+        window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
         // Save as pinned template if toggle is active
         if (isPinned) {
           const name =
@@ -1611,6 +1700,7 @@ function QuickAddSheetContent({
                   items={previewItems}
                   currentCurrency={currentCurrency}
                   numericAmount={numericAmount}
+                  charges={charges}
                   onEditItems={() => setItemsViewMode("edit")}
                 />
               ) : (
@@ -1632,6 +1722,19 @@ function QuickAddSheetContent({
                 />
               )}
 
+              {!isItemsPreview && (
+                <TransactionChargesSection
+                  editable
+                  charges={charges}
+                  onChange={(next) => {
+                    setCharges(next);
+                    setItemsViewMode("edit");
+                  }}
+                  itemsNetSubtotal={itemsTotal}
+                  currency={currentCurrency}
+                />
+              )}
+
               {/* Smart Allocation Summary Bar — mode edit saja;
                   mode preview punya ringkasan sendiri di atas. */}
               {items.length > 0 && !isItemsPreview && (
@@ -1641,11 +1744,13 @@ function QuickAddSheetContent({
                   myPortionTotal={myPortionTotal}
                   numericAmount={numericAmount}
                   remainingAmount={remainingAmount}
+                  chargesNet={chargesCalc.net}
+                  expectedTotal={expectedTotal}
                   isItemsMatching={isItemsMatching}
                   hasRemainingUnitemized={hasRemainingUnitemized}
                   isItemsExceeding={isItemsExceeding}
                   onSyncTotal={() => {
-                    setAmountStr(String(Number(myPortionTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
+                    setAmountStr(String(Number(expectedTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
                     clearTextParseMark("amount");
                     setError(null);
                   }}
@@ -1690,7 +1795,14 @@ function QuickAddSheetContent({
           <QuickAddFooterBar
             error={error}
             isLoading={isLoading}
-            saveDisabled={numericAmount <= 0 || isLoading}
+            saveDisabled={
+              numericAmount <= 0 ||
+              isLoading ||
+              (showItemsBreakdown &&
+                items.length > 0 &&
+                expectedTotal > numericAmount &&
+                numericAmount > 0)
+            }
             onClose={handleFooterClose}
             onSave={handleSave}
             saveLabel={

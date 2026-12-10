@@ -20,6 +20,11 @@ import {
 } from "@/lib/utils/transaction-items";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
+import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
+import {
+  computeTransactionCharges,
+  type TransactionChargeRow,
+} from "@/lib/utils/transaction-charges";
 
 export interface ItemRow {
   name: string;
@@ -111,6 +116,7 @@ interface QuickAddItemsPreviewProps {
   items: ItemRow[];
   currentCurrency: string;
   numericAmount: number;
+  charges?: TransactionChargeRow[];
   onEditItems: () => void;
 }
 
@@ -118,6 +124,7 @@ export function QuickAddItemsPreview({
   items: previewItems,
   currentCurrency,
   numericAmount,
+  charges,
   onEditItems,
 }: QuickAddItemsPreviewProps) {
   const { language, t } = useLanguage();
@@ -130,7 +137,18 @@ export function QuickAddItemsPreview({
     (sum, item) => sum + getItemMyTotal(item, currentCurrency),
     0,
   );
-  const previewRemainingAmount = numericAmount - previewMyPortionTotal;
+  const hasSharedItems = previewItems.some((i) => {
+    const shares = parseFloat(i.shareCount ?? "");
+    return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
+  });
+  // Charges are computed on the full receipt; when items are shared the
+  // transaction amount is the user's portion, so matching stays against
+  // the portion total instead.
+  const chargesCalc = computeTransactionCharges(previewItemsTotal, charges ?? []);
+  const expectedTotal = hasSharedItems
+    ? previewMyPortionTotal
+    : previewItemsTotal + chargesCalc.net;
+  const previewRemainingAmount = numericAmount - expectedTotal;
 
   return (
     <div className="flex flex-col gap-2">
@@ -215,6 +233,13 @@ export function QuickAddItemsPreview({
           );
         })}
       </div>
+      {charges && charges.length > 0 && (
+        <TransactionChargesSection
+          charges={charges}
+          itemsNetSubtotal={previewItemsTotal}
+          currency={currentCurrency}
+        />
+      )}
       <div className="flex flex-col gap-1 border-t border-border pt-2 text-[11px] font-mono">
         <div className="flex items-center justify-between gap-2">
           <span className="text-foreground-secondary">
@@ -226,10 +251,19 @@ export function QuickAddItemsPreview({
             className="font-bold text-foreground"
           />
         </div>
-        {previewItems.some((i) => {
-          const shares = parseFloat(i.shareCount ?? "");
-          return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
-        }) && (
+        {charges && charges.length > 0 && !hasSharedItems && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-foreground-secondary">
+              {t.quickAdd.chargeComputedTotal}
+            </span>
+            <MoneyValue
+              amount={previewItemsTotal + chargesCalc.net}
+              currency={currentCurrency}
+              className="font-bold text-foreground"
+            />
+          </div>
+        )}
+        {hasSharedItems && (
           <div className="flex items-center justify-between gap-2">
             <span className="text-foreground-secondary">
               {t.quickAdd.myPortionTotalLabel}
@@ -241,7 +275,7 @@ export function QuickAddItemsPreview({
             />
           </div>
         )}
-        {previewMyPortionTotal === numericAmount && numericAmount > 0 ? (
+        {expectedTotal === numericAmount && numericAmount > 0 ? (
           <span className="flex items-center gap-1 text-[10px] font-bold text-success">
             <Check className="w-3 h-3" />
             <span>{t.transactions.matchedFull}</span>
@@ -255,13 +289,13 @@ export function QuickAddItemsPreview({
               className="text-inherit"
             />
           </span>
-        ) : previewMyPortionTotal > numericAmount && numericAmount > 0 ? (
+        ) : expectedTotal > numericAmount && numericAmount > 0 ? (
           <span className="flex items-center gap-1 text-[10px] font-bold text-destructive">
             <AlertCircle className="w-3 h-3" />
             <span>
               +
               <MoneyValue
-                amount={previewMyPortionTotal - numericAmount}
+                amount={expectedTotal - numericAmount}
                 currency={currentCurrency}
                 className="text-inherit"
               />{" "}
@@ -606,6 +640,10 @@ interface QuickAddItemsSummaryBarProps {
   myPortionTotal: number;
   numericAmount: number;
   remainingAmount: number;
+  /** Net of bill-level charges (tax+service+other−discount); 0 when none. */
+  chargesNet?: number;
+  /** Total the breakdown should match: portion total when shared, else items + charges net. */
+  expectedTotal?: number;
   isItemsMatching: boolean;
   hasRemainingUnitemized: boolean;
   isItemsExceeding: boolean;
@@ -618,12 +656,16 @@ export function QuickAddItemsSummaryBar({
   myPortionTotal,
   numericAmount,
   remainingAmount,
+  chargesNet = 0,
+  expectedTotal,
   isItemsMatching,
   hasRemainingUnitemized,
   isItemsExceeding,
   onSyncTotal,
 }: QuickAddItemsSummaryBarProps) {
   const { t } = useLanguage();
+  const expected = expectedTotal ?? myPortionTotal;
+  const computedTotal = itemsTotal + chargesNet;
 
   return (
     <div className="pt-2 border-t border-border flex flex-col gap-2">
@@ -634,6 +676,29 @@ export function QuickAddItemsSummaryBar({
           </span>
           <MoneyValue amount={itemsTotal} currency={currentCurrency} className="font-bold text-foreground" />
         </div>
+        {chargesNet !== 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-foreground-secondary">
+              {t.quickAdd.chargesTitle}
+            </span>
+            {chargesNet < 0 ? (
+              <span className="font-bold text-destructive">
+                −
+                <MoneyValue amount={Math.abs(chargesNet)} currency={currentCurrency} className="font-bold text-inherit" />
+              </span>
+            ) : (
+              <MoneyValue amount={chargesNet} currency={currentCurrency} showSign className="font-bold text-foreground" />
+            )}
+          </div>
+        )}
+        {chargesNet !== 0 && expected === computedTotal && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-foreground-secondary">
+              {t.quickAdd.chargeComputedTotal}
+            </span>
+            <MoneyValue amount={computedTotal} currency={currentCurrency} className="font-bold text-foreground" />
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2">
           <span className="text-foreground-secondary">
             {t.quickAdd.myPortionTotalLabel}
@@ -656,7 +721,7 @@ export function QuickAddItemsSummaryBar({
             <AlertCircle className="w-3 h-3" />
             <span>
               +
-              <MoneyValue amount={myPortionTotal - numericAmount} currency={currentCurrency} className="text-inherit" />{" "}
+              <MoneyValue amount={expected - numericAmount} currency={currentCurrency} className="text-inherit" />{" "}
               ({t.transactions.exceedsLabel})
             </span>
           </span>
@@ -664,7 +729,7 @@ export function QuickAddItemsSummaryBar({
       </div>
 
       {/* Sync Button when total does not match */}
-      {myPortionTotal > 0 && myPortionTotal !== numericAmount && (
+      {expected > 0 && expected !== numericAmount && (
         <button
           type="button"
           onClick={onSyncTotal}
@@ -673,7 +738,7 @@ export function QuickAddItemsSummaryBar({
           <Check className="w-3 h-3 text-success" />
           <span>
             {t.quickAdd.syncTotalWithItems}:{" "}
-            <MoneyValue amount={myPortionTotal} currency={currentCurrency} className="font-bold text-inherit" />
+            <MoneyValue amount={expected} currency={currentCurrency} className="font-bold text-inherit" />
           </span>
         </button>
       )}

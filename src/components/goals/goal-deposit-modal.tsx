@@ -132,6 +132,18 @@ export function GoalDepositModal({
       toast.success(
         type === "deposit" ? t.goals.depositSuccess : t.goals.withdrawSuccess,
       );
+      window.dispatchEvent(
+        new CustomEvent("pocky:react", {
+          detail: {
+            mood:
+              type === "deposit" &&
+              "status" in res &&
+              res.status === "completed"
+                ? "trophy"
+                : "happy",
+          },
+        }),
+      );
       onSuccess?.(
         "newAmount" in res && typeof res.newAmount === "number" && res.status
           ? { newAmount: res.newAmount, status: res.status }
