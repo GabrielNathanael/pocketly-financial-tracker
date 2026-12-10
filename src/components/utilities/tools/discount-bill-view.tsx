@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
-import { cn } from "@/lib/utils/cn";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 
 type DiscountMode = "stacked" | "additive";
 
@@ -139,24 +139,16 @@ export function DiscountBillView() {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-1 p-1 glass-soft rounded-xl" role="group">
-          {modeOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={mode === option.value}
-              onClick={() => setMode(option.value)}
-              className={cn(
-                "px-3 py-2 rounded-lg text-xs font-bold cursor-pointer leading-tight transition-colors",
-                mode === option.value
-                  ? "bg-foreground text-foreground-inverse"
-                  : "text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedSwitch
+          ariaLabel={t.utilities.discountBillDiscountPercent}
+          layout="grid"
+          gridColumnsClassName="grid-cols-2"
+          containerClassName="glass-soft rounded-xl w-full"
+          buttonClassName="px-3 py-2 leading-tight"
+          value={mode}
+          onChange={(value) => setMode(value as DiscountMode)}
+          options={modeOptions}
+        />
 
         <div className="flex flex-col gap-2">
           <FieldLabel>{t.utilities.discountBillDiscountPercent}</FieldLabel>
@@ -196,7 +188,7 @@ export function DiscountBillView() {
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <PercentField
             label={t.utilities.discountBillTaxPercent}
             value={taxInput}

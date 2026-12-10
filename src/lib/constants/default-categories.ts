@@ -43,8 +43,17 @@ export const DEFAULT_INCOME_CATEGORIES: DefaultCategory[] = [
   { name: 'Other Income', type: 'income', icon: 'PlusCircle' },
 ]
 
-export const AVAILABLE_ICONS = [
-  // Food & Drinks & Groceries
+export interface AvailableIconGroup {
+  id: string
+  label: { en: string; id: string }
+  icons: string[]
+}
+
+export const AVAILABLE_ICON_GROUPS: AvailableIconGroup[] = [
+  {
+    id: 'food-drinks',
+    label: { en: 'Food & Drinks', id: 'Makanan & Minuman' },
+    icons: [
   'Utensils',
   'Coffee',
   'Pizza',
@@ -57,7 +66,12 @@ export const AVAILABLE_ICONS = [
   'Fish',
   'Egg',
   
-  // Shopping & Groceries
+    ],
+  },
+  {
+    id: 'shopping',
+    label: { en: 'Shopping', id: 'Belanja' },
+    icons: [
   'ShoppingCart',
   'ShoppingBag',
   'Store',
@@ -68,7 +82,12 @@ export const AVAILABLE_ICONS = [
   'Watch',
   'Smile',
   
-  // Transport & Travel
+    ],
+  },
+  {
+    id: 'transport-travel',
+    label: { en: 'Transport & Travel', id: 'Transportasi & Perjalanan' },
+    icons: [
   'Car',
   'Fuel',
   'Bus',
@@ -80,7 +99,12 @@ export const AVAILABLE_ICONS = [
   'Compass',
   'Luggage',
   
-  // Bills, Housing & Utilities
+    ],
+  },
+  {
+    id: 'bills-housing',
+    label: { en: 'Bills, Housing & Utilities', id: 'Tagihan, Rumah & Utilitas' },
+    icons: [
   'Home',
   'Receipt',
   'Zap',
@@ -94,7 +118,12 @@ export const AVAILABLE_ICONS = [
   'Bed',
   'WashingMachine',
   
-  // Health & Personal Care
+    ],
+  },
+  {
+    id: 'health-care',
+    label: { en: 'Health & Personal Care', id: 'Kesehatan & Perawatan Diri' },
+    icons: [
   'HeartPulse',
   'Stethoscope',
   'Pill',
@@ -104,7 +133,12 @@ export const AVAILABLE_ICONS = [
   'Heart',
   'Syringe',
   
-  // Education & Work
+    ],
+  },
+  {
+    id: 'education-work',
+    label: { en: 'Education & Work', id: 'Pendidikan & Kerja' },
+    icons: [
   'GraduationCap',
   'BookOpen',
   'Briefcase',
@@ -114,7 +148,12 @@ export const AVAILABLE_ICONS = [
   'Award',
   'PenTool',
   
-  // Finance, Giving & Transfer
+    ],
+  },
+  {
+    id: 'finance-transfer',
+    label: { en: 'Finance, Giving & Transfer', id: 'Keuangan, Berbagi & Transfer' },
+    icons: [
   'Banknote',
   'Wallet',
   'CreditCard',
@@ -131,7 +170,12 @@ export const AVAILABLE_ICONS = [
   'ArrowLeftRight',
   'RefreshCw',
   
-  // Family, Social & Religious
+    ],
+  },
+  {
+    id: 'family-social',
+    label: { en: 'Family, Social & Religious', id: 'Keluarga, Sosial & Keagamaan' },
+    icons: [
   'Users',
   'Baby',
   'Dog',
@@ -140,7 +184,12 @@ export const AVAILABLE_ICONS = [
   'Gift',
   'Church',
   
-  // Entertainment & Gaming
+    ],
+  },
+  {
+    id: 'entertainment',
+    label: { en: 'Entertainment & Gaming', id: 'Hiburan & Game' },
+    icons: [
   'Gamepad2',
   'Film',
   'Music',
@@ -150,10 +199,20 @@ export const AVAILABLE_ICONS = [
   'Dices',
   'Tv2',
   
-  // Maintenance & Misc
+    ],
+  },
+  {
+    id: 'maintenance-misc',
+    label: { en: 'Maintenance & Misc', id: 'Pemeliharaan & Lainnya' },
+    icons: [
   'Wrench',
   'Hammer',
   'Sliders',
   'HelpCircle',
   'MoreHorizontal',
+    ],
+  },
 ]
+
+/** Flat icon list derived from the groups (used by the simple grid pickers). */
+export const AVAILABLE_ICONS: string[] = AVAILABLE_ICON_GROUPS.flatMap((group) => group.icons)

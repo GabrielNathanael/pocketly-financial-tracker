@@ -9,6 +9,7 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   CurrencySelect,
   MetricTile,
@@ -196,7 +197,18 @@ export function RoundupSavingsView() {
       </ToolSection>
 
       <ToolSection title={t.utilities.toolResultLabel}>
-        {rows === null ? (
+        {loading && rows === null ? (
+          <div className="grid grid-cols-2 gap-2">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="glass-soft rounded-xl p-3.5 min-w-0">
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+                  <Skeleton className="h-4 w-24 max-w-full rounded-full" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : rows === null ? (
           <EmptyState
             title={t.utilities.toolResultLabel}
             description={t.utilities.toolNoCandidateYet}

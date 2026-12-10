@@ -1,6 +1,6 @@
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -15,7 +15,7 @@ This file provides practical guidance for AI coding agents and contributors work
 ## 1. Project snapshot
 - **App:** Pocketly (multi-currency personal finance tracker)
 - **Stack:** Next.js 16 App Router, React 19, TypeScript (strict), Tailwind CSS 4, Supabase (Postgres/Auth/Storage/RLS/triggers), Zod 4
-- **Key domains:** accounts, transactions, transfers, categories, budgets, debts, goals, recurring, investments (stock/crypto/ETF), net worth, reports/export, utilities (need-based spending + purchase-interval analysis; needs/dismissals synced in DB, migration 036; plus 24 on-demand tools under `src/components/utilities/tools/` — quick calculators are pure client math, ledger analyses fetch only on their own route's Analyze click via `getUtilityAnalysisTransactions` in `src/actions/utilities-tools.ts`, aggregated per currency; the Utilities home must stay a static launcher with no per-tool queries), audit, split bill, OCR receipt scanning, text-to-draft transaction parsing (Quick Add sentence → editable draft; `src/actions/transaction-text-parse.ts` + deterministic resolver `src/lib/text-transaction/resolver.ts` — fills form fields only, never saves; currency follows the account, auto-switch only on explicit Rp/$/SGD/unit evidence in the sentence; icon-only warning/guess marks clear on manual edit; bulk mode queues manual/AI drafts in Quick Add (ghost header chip Beberapa entri/Entri (n), persisted separately from the single-form draft; one sheet switches form/deck/edit-draft views) for in-sheet review, then `bulkCreateTransactions` executes each item through `createTransaction` in list order with per-item results — failed items stay queued), smart tags (analytics/rules/bulk/management)
+- **Key domains:** accounts, transactions, transfers, categories, budgets, debts, goals, recurring, investments (stock/crypto/ETF), net worth, reports/export, utilities (need-based spending + purchase-interval analysis; needs/dismissals synced in DB, migration 036; plus 33 on-demand tools under `src/components/utilities/tools/` — quick calculators are pure client math, ledger analyses fetch only on their own route's Analyze click via `getUtilityAnalysisTransactions` in `src/actions/utilities-tools.ts`, aggregated per currency; the Utilities home must stay a static launcher with no per-tool queries), audit, split bill, OCR receipt scanning, text-to-draft transaction parsing (Quick Add sentence → editable draft; `src/actions/transaction-text-parse.ts` + deterministic resolver `src/lib/text-transaction/resolver.ts` — fills form fields only, never saves; currency follows the account, auto-switch only on explicit Rp/$/SGD/unit evidence in the sentence; icon-only warning/guess marks clear on manual edit; bulk mode queues manual/AI drafts in Quick Add (ghost header chip Beberapa entri/Entri (n), persisted separately from the single-form draft; one sheet switches form/deck/edit-draft views) for in-sheet review, then `bulkCreateTransactions` executes each item through `createTransaction` in list order with per-item results — failed items stay queued), smart tags (analytics/rules/bulk/management)
 
 ## 2. Where things live
 - `src/app/`: routes/layouts/loading UI (route groups `(auth)` and `(main)`), API cron routes
@@ -52,7 +52,7 @@ When changing money flows, preserve:
 Reuse existing utilities (`lib/utils/*`, `lib/net-worth/*`, `lib/ocr/*`, `lib/recurring/*`) instead of ad-hoc logic.
 
 ## 5. Migrations, types, and schema changes
-- Add schema changes as **new ordered SQL migrations** in `supabase/migrations/` (current sequence reaches `043`; continue incrementally).
+- Add schema changes as **new ordered SQL migrations** in `supabase/migrations/` (current sequence reaches `047`; continue incrementally).
 - Update affected TypeScript contracts/types (`src/types/database.ts`, feature types like `src/types/split-bill.ts`) and dependent actions/components/lib code.
 - Be aware `database.ts` may not fully cover every newer table/feature; inspect actual migrations and usage before assuming type coverage.
 

@@ -25,6 +25,13 @@ import { getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/components/ui/number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { DiceAvatar } from "@/components/ui/dice-avatar";
 import { AvatarPicker } from "@/components/split-bill/avatar-picker";
@@ -3072,7 +3079,7 @@ export function SplitBillDetailClient({
                                   </button>
                                 </div>
                                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-2">
-                                  <SearchableSelect
+                                  <Select
                                     value={
                                       it.item_discount_mode === "percent"
                                         ? "percent"
@@ -3094,14 +3101,19 @@ export function SplitBillDetailClient({
                                         ),
                                       )
                                     }
-                                    options={[
-                                      { value: "percent", label: "%" },
-                                      {
-                                        value: "fixed",
-                                        label: t.splitBill.fixed,
-                                      },
-                                    ]}
-                                  />
+                                  >
+                                    <SelectTrigger
+                                      aria-label={t.splitBill.perItemDiscount}
+                                    >
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="percent">%</SelectItem>
+                                      <SelectItem value="fixed">
+                                        {t.splitBill.fixed}
+                                      </SelectItem>
+                                    </SelectContent>
+                                  </Select>
                                   {it.item_discount_mode === "percent" ? (
                                     <input
                                       type="number"
@@ -3273,7 +3285,7 @@ export function SplitBillDetailClient({
                               )}
                               <div className="grid grid-cols-1 sm:grid-cols-[140px_88px_minmax(0,1fr)] gap-2 items-center">
                                 <div className="min-w-0">
-                                  <SearchableSelect
+                                  <Select
                                     value={c.kind}
                                     onValueChange={(v) =>
                                       setCharges((prev) =>
@@ -3289,14 +3301,28 @@ export function SplitBillDetailClient({
                                         ),
                                       )
                                     }
-                                    options={kindOptions}
-                                    showSearch={false}
-                                    minSearchItems={99}
-                                    placeholder={t.splitBill.other}
-                                  />
+                                  >
+                                    <SelectTrigger
+                                      aria-label={t.splitBill.other}
+                                    >
+                                      <SelectValue
+                                        placeholder={t.splitBill.other}
+                                      />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {kindOptions.map((opt) => (
+                                        <SelectItem
+                                          key={opt.value}
+                                          value={opt.value}
+                                        >
+                                          {opt.label}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
                                 </div>
                                 <div className="w-full min-w-0">
-                                  <SearchableSelect
+                                  <Select
                                     value={c.amount_mode}
                                     onValueChange={(v) =>
                                       setCharges((prev) =>
@@ -3311,11 +3337,21 @@ export function SplitBillDetailClient({
                                         ),
                                       )
                                     }
-                                    options={modeOptions}
-                                    showSearch={false}
-                                    minSearchItems={99}
-                                    placeholder="%"
-                                  />
+                                  >
+                                    <SelectTrigger aria-label="%">
+                                      <SelectValue placeholder="%" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {modeOptions.map((opt) => (
+                                        <SelectItem
+                                          key={opt.value}
+                                          value={opt.value}
+                                        >
+                                          {opt.label}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
                                 </div>
                                 <div className="col-span-2 sm:col-span-1 flex items-center gap-2 min-w-0">
                                   <NumberInput

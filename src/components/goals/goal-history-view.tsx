@@ -10,6 +10,7 @@ import { useLanguage } from '@/lib/i18n/language-context'
 import { usePrivacyMode } from '@/lib/storage/privacy-mode'
 import { cn } from '@/lib/utils/cn'
 import { Modal } from '@/components/ui/modal'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft, ArrowDownLeft, ArrowUpRight, History } from 'lucide-react'
 
@@ -33,10 +34,12 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
     setDeposits(initialDeposits)
   }
   const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false)
 
   const handleLoadMore = async (showAll = false) => {
     if (isLoadingMore || deposits.length >= totalDeposits) return
     setIsLoadingMore(true)
+    setLoadMoreFailed(false)
     try {
       let offset = deposits.length
       for (;;) {
@@ -50,7 +53,7 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
         if (!showAll || offset >= totalDeposits || page.deposits.length < 25) break
       }
     } catch {
-      // Leave the button available for a retry.
+      setLoadMoreFailed(true)
     } finally {
       setIsLoadingMore(false)
     }
@@ -62,7 +65,7 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
       <div className="flex flex-col gap-1.5">
         <Link
           href={`/goals/${goal.id}`}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground-secondary hover:text-foreground transition-colors w-fit"
+          className="inline-flex items-center gap-1.5 min-h-10 py-2 text-xs font-bold text-foreground-secondary hover:text-foreground transition-colors w-fit"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           {t.goals.backToGoal}
@@ -76,24 +79,28 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
             {totalDeposits} {t.goals.historyEntriesLabel}
           </span>
         </div>
-        <p className="text-[11px] text-foreground-secondary truncate">{goal.name}</p>
+        <p title={goal.name} className="text-[11px] text-foreground-secondary truncate">{goal.name}</p>
       </div>
 
       {/* Deposit & Withdrawal History */}
       {deposits.length === 0 ? (
-        <div className="p-6 rounded-xl glass-soft border-dashed text-center text-xs text-foreground-secondary">
-          {t.goals.emptyHistoryLabel}
-        </div>
+        <EmptyState
+          mascot="sleepy"
+          mascotSize="sm"
+          title={t.goals.emptyHistoryLabel}
+          description=""
+        />
       ) : (
         <div className="flex flex-col gap-2">
           <div className="flex flex-col gap-2">
             {deposits.map((dep) => {
               const isDeposit = dep.type === 'deposit'
               return (
-                <div
+                <button
+                  type="button"
                   key={dep.id}
                   onClick={() => setSelectedDeposit(dep)}
-                  className="p-3 rounded-xl glass flex items-center gap-3 group transition-all cursor-pointer hover:ring-1 hover:ring-border-strong"
+                  className="w-full text-left p-3 rounded-xl glass flex items-center gap-3 group transition-all cursor-pointer hover:ring-1 hover:ring-border-strong focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <div
                     className={cn(
@@ -108,9 +115,18 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
 
                   <div className="flex-1 min-w-0 flex flex-col gap-0.5">
                     <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                      <span className="text-xs font-semibold text-foreground truncate group-hover:text-success transition-colors">
+                      <span
+                        className={cn(
+                          'text-xs font-semibold text-foreground truncate transition-colors',
+                          isDeposit && 'group-hover:text-success'
+                        )}
+                      >
                         {isDeposit ? t.goals.depositTypeLabel : t.goals.withdrawalTypeLabel}
-                        {dep.account && ` • ${dep.account.name}`}
+                        {dep.account && (
+                          <span className="ml-1.5 font-medium text-foreground-secondary">
+                            {dep.account.name}
+                          </span>
+                        )}
                       </span>
                       <span
                         className={cn(
@@ -123,14 +139,14 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 text-[10px] text-foreground-secondary">
+                    <div className="flex items-center gap-2 text-[11px] text-foreground-secondary">
                       <span className="whitespace-nowrap shrink-0">
                         {formatDate(dep.deposit_date, 'd MMM yyyy', language)}
                       </span>
-                      {dep.notes && <span className="truncate">({dep.notes})</span>}
+                      {dep.notes && <span className="truncate">{dep.notes}</span>}
                     </div>
                   </div>
-                </div>
+                </button>
               )
             })}
           </div>
@@ -145,6 +161,11 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
                 </span>{' '}
                 / {totalDeposits}
               </span>
+              {loadMoreFailed && (
+                <span className="text-[11px] font-semibold text-destructive">
+                  {t.goals.errorUnexpected}
+                </span>
+              )}
               <div className="flex items-center gap-1.5 w-full sm:w-auto">
                 <Button
                   variant="outline"
@@ -152,7 +173,7 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
                   onClick={() => void handleLoadMore(false)}
                   disabled={isLoadingMore}
                   isLoading={isLoadingMore}
-                  className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer h-7 px-2.5"
+                  className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer h-9 px-2.5"
                 >
                   {t.common.loadMore} (+{Math.min(25, totalDeposits - deposits.length)})
                 </Button>
@@ -161,7 +182,7 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
                   size="sm"
                   onClick={() => void handleLoadMore(true)}
                   disabled={isLoadingMore}
-                  className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer h-7 px-2"
+                  className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer h-9 px-2"
                 >
                   {t.common.showAll}
                 </Button>
@@ -181,7 +202,7 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
               ? t.goals.depositReceiptTitle
               : t.goals.withdrawalReceiptTitle
           }
-          description={`${goal.name} • ${formatDate(selectedDeposit.deposit_date, 'd MMMM yyyy', language)}`}
+          description={`${goal.name}, ${formatDate(selectedDeposit.deposit_date, 'd MMMM yyyy', language)}`}
           maxWidth="sm"
         >
           <div className="flex flex-col gap-4 pt-1">
@@ -205,26 +226,26 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
 
             {/* Info Grid */}
             <div className="flex flex-col gap-2 text-xs">
-              <div className="flex items-center justify-between p-2.5 rounded-lg glass">
+              <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg glass">
                 <span className="text-foreground-secondary">{t.goals.receiptGoalLabel}</span>
-                <span className="font-bold text-foreground">{goal.name}</span>
+                <span title={goal.name} className="font-bold text-foreground min-w-0 truncate">{goal.name}</span>
               </div>
-              <div className="flex items-center justify-between p-2.5 rounded-lg glass">
+              <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg glass">
                 <span className="text-foreground-secondary">{t.goals.sourceAccountShortLabel}</span>
-                <span className="font-bold text-foreground">
+                <span title={selectedDeposit.account?.name} className="font-bold text-foreground min-w-0 truncate">
                   {selectedDeposit.account?.name || '-'}
                 </span>
               </div>
-              <div className="flex items-center justify-between p-2.5 rounded-lg glass">
+              <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg glass">
                 <span className="text-foreground-secondary">{t.goals.receiptDateLabel}</span>
                 <span className="font-mono font-bold text-foreground">
-                  {formatDateTime(selectedDeposit.deposit_date, language, { style: 'short' })}
+                  {formatDateTime(selectedDeposit.created_at ?? selectedDeposit.deposit_date, language, { style: 'short' })}
                 </span>
               </div>
               {selectedDeposit.notes && (
                 <div className="flex flex-col gap-1 p-2.5 rounded-lg glass">
                   <span className="text-foreground-secondary">{t.goals.receiptNotesLabel}</span>
-                  <span className="font-medium text-foreground">{selectedDeposit.notes}</span>
+                  <span className="font-medium text-foreground break-words [overflow-wrap:anywhere]">{selectedDeposit.notes}</span>
                 </div>
               )}
             </div>

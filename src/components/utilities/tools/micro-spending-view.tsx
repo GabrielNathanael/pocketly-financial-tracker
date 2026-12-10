@@ -9,6 +9,7 @@ import {
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   getUtilityAnalysisTransactions,
@@ -242,10 +243,10 @@ export function MicroSpendingView() {
             {group.name}
           </p>
           <p className="text-[11px] text-foreground-secondary">
-            {group.currency} · {thresholdLabel}
+            {group.currency} / {thresholdLabel}
           </p>
           <p className="text-[11px] text-foreground-secondary">
-            {countLabel} · {annualizedLabel}
+            {countLabel} / {annualizedLabel}
           </p>
         </div>
         <div className="flex flex-col items-end gap-0.5 shrink-0">
@@ -259,6 +260,8 @@ export function MicroSpendingView() {
       </li>
     );
   };
+
+  const isFirstLoading = loading && !analyzed;
 
   const isEmpty =
     analyzed &&
@@ -299,52 +302,90 @@ export function MicroSpendingView() {
         </div>
       </ToolSection>
 
-      {!analyzed ? (
+      {isFirstLoading ? (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[1, 2].map((i) => (
+              <div
+                key={i}
+                className="glass-soft rounded-xl p-3.5 min-w-0 flex flex-col gap-2"
+              >
+                <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
+                <Skeleton className="h-4 w-32 max-w-full rounded-full" />
+                <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+              </div>
+            ))}
+          </div>
+          <ToolSection>
+            <Skeleton className="h-3 w-28 rounded-full" />
+            <ul className="flex flex-col gap-2.5">
+              {[1, 2, 3].map((i) => (
+                <li
+                  key={i}
+                  className="glass-soft rounded-xl px-3.5 py-3 flex items-start justify-between gap-3 min-w-0"
+                >
+                  <div className="flex flex-col gap-1.5 min-w-0">
+                    <Skeleton className="h-3 w-44 max-w-[40vw] rounded-full" />
+                    <Skeleton className="h-2 w-32 max-w-full rounded-full" />
+                    <Skeleton className="h-2.5 w-40 max-w-full rounded-full" />
+                  </div>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <Skeleton className="h-3.5 w-20 rounded-full" />
+                    <Skeleton className="h-2.5 w-10 rounded-full" />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </ToolSection>
+        </>
+      ) : !analyzed ? (
         <ToolSection>
           <p className="text-xs text-foreground-secondary">
             {t.utilities.toolNoCandidateYet}
           </p>
         </ToolSection>
-      ) : null}
+      ) : (
+        <>
+          {analyzed && result && result.summaries.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {result.summaries.map((summary) => (
+                <MetricTile
+                  key={summary.currency}
+                  label={`${t.utilities.totalLabel} (${summary.currency})`}
+                  value={formatMoney(summary.total, summary.currency)}
+                  sublabel={t.utilities.microSpendingTransactions.replace(
+                    "{count}",
+                    String(summary.count),
+                  )}
+                />
+              ))}
+            </div>
+          ) : null}
 
-      {analyzed && result && result.summaries.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {result.summaries.map((summary) => (
-            <MetricTile
-              key={summary.currency}
-              label={`${t.utilities.totalLabel} (${summary.currency})`}
-              value={formatMoney(summary.total, summary.currency)}
-              sublabel={t.utilities.microSpendingTransactions.replace(
-                "{count}",
-                String(summary.count),
-              )}
+          {analyzed && result && result.categories.length > 0 ? (
+            <ToolSection title={t.utilities.categoriesLabel}>
+              <ul className="flex flex-col gap-2.5">
+                {result.categories.map(renderGroup)}
+              </ul>
+            </ToolSection>
+          ) : null}
+
+          {analyzed && result && result.merchants.length > 0 ? (
+            <ToolSection title={t.utilities.microSpendingMerchants}>
+              <ul className="flex flex-col gap-2.5">
+                {result.merchants.map(renderGroup)}
+              </ul>
+            </ToolSection>
+          ) : null}
+
+          {isEmpty ? (
+            <EmptyState
+              title={t.utilities.toolNoCandidateYet}
+              description={t.utilities.microSpendingDesc}
             />
-          ))}
-        </div>
-      ) : null}
-
-      {analyzed && result && result.categories.length > 0 ? (
-        <ToolSection title={t.utilities.categoriesLabel}>
-          <ul className="flex flex-col gap-2.5">
-            {result.categories.map(renderGroup)}
-          </ul>
-        </ToolSection>
-      ) : null}
-
-      {analyzed && result && result.merchants.length > 0 ? (
-        <ToolSection title={t.utilities.microSpendingMerchants}>
-          <ul className="flex flex-col gap-2.5">
-            {result.merchants.map(renderGroup)}
-          </ul>
-        </ToolSection>
-      ) : null}
-
-      {isEmpty ? (
-        <EmptyState
-          title={t.utilities.toolNoCandidateYet}
-          description={t.utilities.microSpendingDesc}
-        />
-      ) : null}
+          ) : null}
+        </>
+      )}
     </ToolShell>
   );
 }

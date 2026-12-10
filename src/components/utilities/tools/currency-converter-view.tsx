@@ -159,15 +159,17 @@ export function CurrencyConverterView({
             options={CURRENCY_OPTIONS}
             className="flex-1"
           />
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="icon"
             onClick={swap}
             aria-label={t.utilities.currencyConverterSwap}
             title={t.utilities.currencyConverterSwap}
-            className="w-10 h-10 shrink-0 rounded-full glass text-foreground inline-flex items-center justify-center cursor-pointer hover:glass-strong transition-colors"
+            className="h-10 w-10 shrink-0 rounded-full"
           >
             <ArrowLeftRight className="w-4 h-4" />
-          </button>
+          </Button>
           <CurrencySelect
             label={t.utilities.currencyConverterTo}
             value={to}

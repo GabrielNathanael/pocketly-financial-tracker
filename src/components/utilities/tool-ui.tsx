@@ -7,6 +7,14 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { KNOWN_CURRENCY_CODES } from "@/lib/constants/currencies";
 import { formatCurrency } from "@/lib/utils/currency";
 import { maskCurrency, usePrivacyMode } from "@/lib/storage/privacy-mode";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils/cn";
 
 /**
@@ -130,6 +138,44 @@ export function FieldLabel({ children }: { children: ReactNode }) {
   );
 }
 
+const SEARCHABLE_THRESHOLD = 8;
+const EMPTY_SELECT_VALUE = "__empty__";
+
+function PlainSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: Array<{ value: string; label: string }>;
+  placeholder?: string;
+}) {
+  return (
+    <Select
+      value={value === "" ? EMPTY_SELECT_VALUE : value}
+      onValueChange={(next) =>
+        onChange(next === EMPTY_SELECT_VALUE ? "" : next)
+      }
+    >
+      <SelectTrigger className="w-full px-3 py-2.5 text-sm font-semibold">
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((opt) => {
+          const itemValue = opt.value === "" ? EMPTY_SELECT_VALUE : opt.value;
+          return (
+            <SelectItem key={itemValue} value={itemValue}>
+              {opt.label}
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function CurrencySelect({
   label,
   value,
@@ -143,21 +189,28 @@ export function CurrencySelect({
   options?: string[];
   className?: string;
 }) {
+  const selectOptions = options.map((code) => ({ value: code, label: code }));
   return (
-    <label className={cn("flex flex-col gap-1.5 min-w-0", className)}>
+    <div className={cn("flex flex-col gap-1.5 min-w-0", className)}>
       {label ? <FieldLabel>{label}</FieldLabel> : null}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full glass text-foreground rounded-lg px-3 py-2.5 text-sm font-semibold cursor-pointer focus:outline-none focus:border-border-strong"
-      >
-        {options.map((code) => (
-          <option key={code} value={code}>
-            {code}
-          </option>
-        ))}
-      </select>
-    </label>
+      {selectOptions.length > SEARCHABLE_THRESHOLD ? (
+        <SearchableSelect
+          value={value}
+          onValueChange={onChange}
+          options={selectOptions}
+          placeholder={label}
+          searchPlaceholder={label}
+          triggerClassName="w-full px-3 py-2.5 text-sm font-semibold"
+        />
+      ) : (
+        <PlainSelect
+          value={value}
+          onChange={onChange}
+          options={selectOptions}
+          placeholder={label}
+        />
+      )}
+    </div>
   );
 }
 
@@ -175,19 +228,25 @@ export function ToolSelect({
   className?: string;
 }) {
   return (
-    <label className={cn("flex flex-col gap-1.5 min-w-0", className)}>
+    <div className={cn("flex flex-col gap-1.5 min-w-0", className)}>
       {label ? <FieldLabel>{label}</FieldLabel> : null}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full glass text-foreground rounded-lg px-3 py-2.5 text-sm font-semibold cursor-pointer focus:outline-none focus:border-border-strong"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-    </label>
+      {options.length > SEARCHABLE_THRESHOLD ? (
+        <SearchableSelect
+          value={value}
+          onValueChange={onChange}
+          options={options}
+          placeholder={label}
+          searchPlaceholder={label}
+          triggerClassName="w-full px-3 py-2.5 text-sm font-semibold"
+        />
+      ) : (
+        <PlainSelect
+          value={value}
+          onChange={onChange}
+          options={options}
+          placeholder={label}
+        />
+      )}
+    </div>
   );
 }

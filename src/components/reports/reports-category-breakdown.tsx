@@ -526,14 +526,14 @@ export function ReportsCategoryBreakdown({
                       {delta && (
                         <span
                           title={`vs ${priorPeriodLabel}:`}
-                          className="flex w-full items-center justify-end gap-1 text-[10px]"
+                          className="flex w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[10px]"
                         >
-                          <span className="min-w-0 max-w-32 truncate font-medium text-foreground-secondary sm:max-w-36">
+                          <span className="min-w-0 max-w-28 truncate font-medium text-foreground-secondary sm:max-w-36">
                             vs {priorPeriodLabel}:
                           </span>
                           <span
                             className={cn(
-                              "shrink-0 whitespace-nowrap font-bold tnum",
+                              "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-bold tnum sm:gap-2",
                               delta.delta === 0
                                 ? "text-foreground-secondary"
                                 : isDeltaGood
@@ -541,16 +541,20 @@ export function ReportsCategoryBreakdown({
                                   : "text-destructive",
                             )}
                           >
-                            {delta.delta > 0 ? "+" : ""}
-                            {maskCurrency(
-                              formatCurrency(delta.delta, selectedDonutCurrency),
-                              isPrivate,
-                            )}{" "}
-                            {delta.isNew
-                              ? t.reports.whatChangedNew
-                              : delta.pct != null
-                                ? `${delta.pct >= 0 ? "+" : ""}${delta.pct.toFixed(1)}%`
-                                : "—"}
+                            <span>
+                              {delta.delta > 0 ? "+" : ""}
+                              {maskCurrency(
+                                formatCurrency(delta.delta, selectedDonutCurrency),
+                                isPrivate,
+                              )}
+                            </span>
+                            <span>
+                              {delta.isNew
+                                ? t.reports.whatChangedNew
+                                : delta.pct != null
+                                  ? `${delta.pct >= 0 ? "+" : ""}${delta.pct.toFixed(1)}%`
+                                  : "—"}
+                            </span>
                           </span>
                         </span>
                       )}

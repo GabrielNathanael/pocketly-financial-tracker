@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
-import { EnrichedSavingsGoal, EnrichedSavingsGoalDeposit, GoalStatus, SavingsGoal } from '@/types/database'
+import { EnrichedSavingsGoal, EnrichedSavingsGoalDeposit, GoalChallengeConfig, GoalStatus, SavingsGoal } from '@/types/database'
 import { savingsGoalSchema, goalDepositSchema, SavingsGoalInput, GoalDepositInput } from '@/lib/validations/goal'
 import { zonedDateToUtc } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
@@ -100,6 +100,10 @@ export interface DueCenterGoal {
   currency: string
   icon: string | null
   category: { name: string } | null
+  challenge_config: GoalChallengeConfig | null
+  challenge_start_date: string | null
+  paused_at: string | null
+  created_at: string
 }
 
 /**
@@ -114,7 +118,7 @@ export async function getGoalsForDueCenter(): Promise<DueCenterGoal[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase.from('savings_goals') as any)
     .select(`
-      id, name, status, target_date, target_amount, current_amount, currency, icon,
+      *,
       category:categories(name)
     `)
     .eq('user_id', user.id)
@@ -238,6 +242,28 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
     return { error: 'Target amount must be greater than 0' }
   }
 
+  // Savings challenge (optional): round amounts by goal currency. The
+  // client form already derives targetAmount/targetDate from the schedule;
+  // they are stored as sent, never recomputed here.
+  let challengeConfig: SavingsGoalInput['challengeConfig'] = null
+  if (validated.data.challengeConfig) {
+    const cc = validated.data.challengeConfig
+    const roundedStart = roundMoney(cc.startAmount, currency)
+    const roundedStep = roundMoney(cc.stepAmount, currency)
+    if (!Number.isFinite(roundedStart) || roundedStart <= 0 || !Number.isFinite(roundedStep)) {
+      return { error: 'Challenge amounts must be valid numbers' }
+    }
+    if (roundedStart + (cc.periods - 1) * roundedStep <= 0) {
+      return { error: 'Every challenge period amount must be greater than 0' }
+    }
+    challengeConfig = {
+      frequency: cc.frequency,
+      startAmount: roundedStart,
+      stepAmount: roundedStep,
+      periods: cc.periods,
+    }
+  }
+
   // Validasi kepemilikan kategori dari client sebelum INSERT.
   if (validated.data.categoryId) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -265,6 +291,15 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
       icon: validated.data.icon || 'Target',
       status: isCompleted ? 'completed' : validated.data.status || 'in_progress',
       notes: validated.data.notes || null,
+      // Only sent for challenge goals so plain goal creation keeps working
+      // on databases that have not applied migration 044/045 yet.
+      ...(challengeConfig
+        ? {
+            challenge_config: challengeConfig,
+            challenge_preset: validated.data.challengePreset ?? null,
+            challenge_start_date: validated.data.challengeStartDate ?? null,
+          }
+        : {}),
     })
     .select()
     .single()
@@ -315,11 +350,20 @@ export async function updateSavingsGoal(
     return { error: 'Unsupported or invalid currency code.' }
   }
 
+  const hasChallengeConfig = 'challengeConfig' in input
+
   // Currency changes are unsafe without explicit confirmation because amounts are not rescaled.
-  if (normalizedCurrency !== undefined || input.targetAmount !== undefined) {
+  // A non-null challenge config also fetches the goal here: its amounts must
+  // be rounded by the goal's (effective) currency.
+  if (
+    normalizedCurrency !== undefined ||
+    input.targetAmount !== undefined ||
+    input.status !== undefined ||
+    (hasChallengeConfig && input.challengeConfig != null)
+  ) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: existingGoal } = await (supabase.from('savings_goals') as any)
-      .select('currency, current_amount, target_amount')
+      .select('*')
       .eq('id', id)
       .eq('user_id', user.id)
       .single()
@@ -347,9 +391,98 @@ export async function updateSavingsGoal(
       updateData.currency = normalizedCurrency
     }
 
+    // Status transitions + completion recompute. The edit form resends its
+    // seeded status on every save, so only a *changed* status counts as an
+    // explicit transition; otherwise completion is derived from amounts.
+    const existingStatus = existingGoal.status as string | undefined
+    // Pre-046 databases have no paused_at column (select('*') simply omits
+    // it): only touch the column for challenge goals / when it exists, so
+    // regular-goal pause keeps working before the migration is applied.
+    const canTouchPausedAt = !!existingGoal.challenge_config || 'paused_at' in existingGoal
+    const explicitStatusChange = input.status !== undefined && input.status !== existingStatus
+    const effectiveTarget =
+      input.targetAmount !== undefined
+        ? roundMoney(input.targetAmount, isCurrencyChange ? normalizedCurrency! : normalizedExisting)
+        : Number(existingGoal.target_amount)
+    const amountsComplete =
+      Number.isFinite(effectiveTarget) && effectiveTarget > 0 && Number(existingGoal.current_amount) >= effectiveTarget
+    if (explicitStatusChange) {
+      if (input.status === 'paused') {
+        if (canTouchPausedAt) updateData.paused_at = new Date().toISOString()
+        updateData.status = 'paused'
+      } else if (existingStatus === 'paused') {
+        // Resume: shift the challenge anchor + deadline forward by the whole
+        // days spent paused so the schedule resumes where it froze.
+        const pausedAtMs = existingGoal.paused_at ? new Date(existingGoal.paused_at).getTime() : NaN
+        const daysPaused = Number.isFinite(pausedAtMs)
+          ? Math.max(0, Math.floor((Date.now() - pausedAtMs) / 86400000))
+          : 0
+        if (daysPaused > 0) {
+          const shiftDate = (value: string) => {
+            const d = new Date(`${value.slice(0, 10)}T00:00:00Z`)
+            d.setUTCDate(d.getUTCDate() + daysPaused)
+            return d.toISOString().slice(0, 10)
+          }
+          const anchor =
+            existingGoal.challenge_start_date ||
+            (existingGoal.created_at ? String(existingGoal.created_at).slice(0, 10) : null)
+          if (existingGoal.challenge_config && anchor) {
+            updateData.challenge_start_date = shiftDate(String(anchor))
+          }
+          if (existingGoal.challenge_config && existingGoal.target_date) {
+            updateData.target_date = shiftDate(String(existingGoal.target_date))
+          }
+        }
+        if (canTouchPausedAt) updateData.paused_at = null
+        updateData.status = amountsComplete ? 'completed' : 'in_progress'
+      } else {
+        updateData.status = input.status
+        if (input.status === 'completed' && canTouchPausedAt) updateData.paused_at = null
+      }
+    } else if (amountsComplete && existingStatus !== 'paused') {
+      if (existingStatus !== 'completed') {
+        updateData.status = 'completed'
+        if (canTouchPausedAt) updateData.paused_at = null
+      }
+    } else if (existingStatus === 'completed') {
+      updateData.status = 'in_progress'
+    }
+
     if (input.targetAmount !== undefined) {
       const amountCurrency = isCurrencyChange ? normalizedCurrency! : normalizedExisting
       updateData.target_amount = roundMoney(input.targetAmount, amountCurrency)
+    }
+
+    if (hasChallengeConfig && input.challengeConfig != null) {
+      const cc = input.challengeConfig
+      const challengeCurrency = isCurrencyChange ? normalizedCurrency! : normalizedExisting
+      const maxPeriods = cc.frequency === 'weekly' ? 260 : 366
+      if (
+        (cc.frequency !== 'weekly' && cc.frequency !== 'daily') ||
+        !Number.isFinite(cc.startAmount) ||
+        !Number.isFinite(cc.stepAmount) ||
+        !Number.isInteger(cc.periods) ||
+        cc.periods < 1 ||
+        cc.periods > maxPeriods
+      ) {
+        return { error: 'Invalid challenge config' }
+      }
+      const roundedStart = roundMoney(cc.startAmount, challengeCurrency)
+      const roundedStep = roundMoney(cc.stepAmount, challengeCurrency)
+      if (!Number.isFinite(roundedStart) || roundedStart <= 0 || !Number.isFinite(roundedStep)) {
+        return { error: 'Challenge amounts must be valid numbers' }
+      }
+      if (roundedStart + (cc.periods - 1) * roundedStep <= 0) {
+        return { error: 'Every challenge period amount must be greater than 0' }
+      }
+      updateData.challenge_config = {
+        frequency: cc.frequency,
+        startAmount: roundedStart,
+        stepAmount: roundedStep,
+        periods: cc.periods,
+      }
+      updateData.challenge_preset = input.challengePreset ?? null
+      updateData.challenge_start_date = input.challengeStartDate ?? null
     }
   }
 
@@ -370,8 +503,15 @@ export async function updateSavingsGoal(
   if (input.targetDate !== undefined) updateData.target_date = input.targetDate
   if (input.categoryId !== undefined) updateData.category_id = input.categoryId || null
   if (input.icon !== undefined) updateData.icon = input.icon
-  if (input.status !== undefined) updateData.status = input.status
+  if (input.status !== undefined && updateData.status === undefined) updateData.status = input.status
   if (input.notes !== undefined) updateData.notes = input.notes || null
+  // Challenge config present-but-null/undefined clears the schedule;
+  // absent key leaves the stored config unchanged.
+  if (hasChallengeConfig && input.challengeConfig == null) {
+    updateData.challenge_config = null
+    updateData.challenge_preset = null
+    updateData.challenge_start_date = null
+  }
   updateData.updated_at = new Date().toISOString()
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -417,21 +557,34 @@ export async function deleteSavingsGoal(id: string) {
     .select('id')
     .eq('user_id', user.id)
     .ilike('description', `%[Ref:goal-${id}]%`)
-  const nameSelect = goal
-    ? // Fallback: search by goal name pattern (legacy rows without Ref)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // Fallback: search by goal name pattern (legacy rows without Ref). The
+  // name is sanitized for the PostgREST or() syntax (commas/parens break it,
+  // %/_ act as wildcards), and matches are re-filtered by exact prefix below
+  // so goal "Trip" can never match "Trip Jepang" rows of another goal.
+  const safeGoalName = goal ? goal.name.replace(/[%_,()]/g, ' ').trim() : ''
+  const nameSelect = goal && safeGoalName
+    ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (supabase.from('transactions') as any)
-        .select('id')
+        .select('id, description')
         .eq('user_id', user.id)
-        .or(`description.ilike.%Alokasi Tabungan: ${goal.name}%,description.ilike.%Penarikan Tabungan: ${goal.name}%`)
+        .or(`description.ilike.%Alokasi Tabungan: ${safeGoalName}%,description.ilike.%Penarikan Tabungan: ${safeGoalName}%`)
     : null
   const [refResult, nameResult] = await Promise.all([
     refSelect,
     nameSelect ?? Promise.resolve({ data: null }),
   ])
   const linkedTxIds = new Set<string>()
-  for (const result of [refResult, nameResult]) {
-    for (const t of (result.data ?? []) as Array<{ id: string }>) linkedTxIds.add(t.id)
+  for (const t of (refResult.data ?? []) as Array<{ id: string }>) linkedTxIds.add(t.id)
+  if (goal) {
+    for (const t of (nameResult.data ?? []) as Array<{ id: string; description?: string }>) {
+      const desc = t.description ?? ''
+      if (
+        desc.startsWith(`Alokasi Tabungan: ${goal.name}`) ||
+        desc.startsWith(`Penarikan Tabungan: ${goal.name}`)
+      ) {
+        linkedTxIds.add(t.id)
+      }
+    }
   }
   if (linkedTxIds.size > 0) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -588,16 +741,20 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
 
   // 3. Insert record into savings_goal_deposits
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error: depositErr } = await (supabase.from('savings_goal_deposits') as any).insert({
-    user_id: user.id,
-    goal_id: goalId,
-    account_id: accountId,
-    type,
-    amount,
-    currency,
-    deposit_date: depositDate,
-    notes: notes || null,
-  })
+  const { data: depositRow, error: depositErr } = await (supabase.from('savings_goal_deposits') as any)
+    .insert({
+      user_id: user.id,
+      goal_id: goalId,
+      account_id: accountId,
+      type,
+      amount,
+      currency,
+      deposit_date: depositDate,
+      notes: notes || null,
+    })
+    .select('id')
+    .single()
+  const depositRowId = (depositRow as { id?: string } | null)?.id
 
   if (depositErr) {
     console.error('Error inserting savings goal deposit:', depositErr)
@@ -610,12 +767,22 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     .update({
       current_amount: newGoalAmount,
       status: newStatus,
+      ...(newStatus === 'completed' && 'paused_at' in goal ? { paused_at: null } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq('id', goalId)
     .eq('user_id', user.id)
   if (goalUpdErr) {
     console.error('Error updating savings goal after deposit:', goalUpdErr)
+    // Compensating rollback: remove the just-inserted deposit row so history
+    // never shows money the goal balance does not reflect.
+    if (depositRowId) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase.from('savings_goal_deposits') as any)
+        .delete()
+        .eq('id', depositRowId)
+        .eq('user_id', user.id)
+    }
     return { error: friendlyDbError(goalUpdErr, goalUpdErr.message) }
   }
 
@@ -659,6 +826,20 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
   })
   if (txErr) {
     console.error('Error inserting goal transaction:', txErr)
+    // Compensating rollback: the goal balance already moved, so revert it
+    // and drop the deposit row before surfacing the failure.
+    if (depositRowId) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase.from('savings_goal_deposits') as any)
+        .delete()
+        .eq('id', depositRowId)
+        .eq('user_id', user.id)
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (supabase.from('savings_goals') as any)
+      .update({ current_amount: currentGoalAmount, status: goal.status })
+      .eq('id', goalId)
+      .eq('user_id', user.id)
     return { error: friendlyDbError(txErr, txErr.message) }
   }
 

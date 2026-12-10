@@ -3,7 +3,14 @@
 import { Plus, Trash2 } from "lucide-react";
 import { MoneyValue } from "@/components/ui/money-display";
 import { NumberInput } from "@/components/ui/number-input";
-import { SearchableSelect } from "@/components/ui/searchable-select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
@@ -81,12 +88,6 @@ export function TransactionChargesSection({
 
   if (!editable && charges.length === 0) return null;
 
-  const segBtn = (active: boolean) =>
-    cn(
-      "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-      active ? "gloss-strong" : "text-foreground-secondary",
-    );
-
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
@@ -125,21 +126,27 @@ export function TransactionChargesSection({
         return (
           <div key={idx} className="glass rounded-lg px-2 py-1.5 flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
-              <SearchableSelect
+              <Select
                 value={charge.kind}
                 onValueChange={(val) => {
                   const kind = val as TransactionChargeKind;
                   updateCharge(idx, { kind, name: kind === "other" ? charge.name : "" });
                 }}
-                options={KIND_OPTIONS.map((kind) => ({
-                  value: kind,
-                  label: kindLabel(kind, ""),
-                }))}
-                placeholder={qa.chargesTitle}
-                showSearch={false}
-                className="w-auto shrink-0"
-                triggerClassName="w-auto shrink-0 px-2 py-1 text-[11px]"
-              />
+              >
+                <SelectTrigger
+                  aria-label={qa.chargesTitle}
+                  className="w-auto shrink-0 px-2 py-1 text-[11px]"
+                >
+                  <SelectValue placeholder={qa.chargesTitle} />
+                </SelectTrigger>
+                <SelectContent>
+                  {KIND_OPTIONS.map((kind) => (
+                    <SelectItem key={kind} value={kind}>
+                      {kindLabel(kind, "")}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {charge.kind === "other" && (
                 <input
                   type="text"
@@ -163,22 +170,27 @@ export function TransactionChargesSection({
               </button>
             </div>
             <div className="flex items-center gap-1.5">
-              <div className="flex shrink-0 rounded-md border border-border p-0.5">
-                <button
-                  type="button"
-                  onClick={() => changeMode(idx, "percent")}
-                  className={segBtn(charge.amount_mode === "percent")}
-                >
-                  %
-                </button>
-                <button
-                  type="button"
-                  onClick={() => changeMode(idx, "fixed")}
-                  className={segBtn(charge.amount_mode === "fixed")}
-                >
-                  {qa.discountNominal}
-                </button>
-              </div>
+              <SegmentedSwitch
+                ariaLabel={label}
+                layout="inline"
+                paddingPx={2}
+                gapPx={0}
+                containerClassName="shrink-0 rounded-md border border-border"
+                indicatorClassName="gloss-strong"
+                buttonClassName="rounded px-2 py-1"
+                options={[
+                  { value: "percent", label: "%", title: "%" },
+                  {
+                    value: "fixed",
+                    label: qa.discountNominal,
+                    title: qa.discountNominal,
+                  },
+                ]}
+                value={charge.amount_mode}
+                onChange={(value) =>
+                  changeMode(idx, value as "percent" | "fixed")
+                }
+              />
               <div className="flex-1 min-w-0">
                 <NumberInput
                   value={charge.amount_value ? String(charge.amount_value) : ""}

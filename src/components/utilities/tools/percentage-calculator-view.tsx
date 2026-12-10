@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { formatPercent, parseNumberInput, percentChange } from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
-import { cn } from "@/lib/utils/cn";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 
 type PercentageMode = "change" | "of" | "markup" | "margin";
 
@@ -138,24 +138,16 @@ export function PercentageCalculatorView() {
       description={t.utilities.percentageCalculatorDesc}
     >
       <ToolSection>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 glass-soft rounded-xl" role="group">
-          {modeOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={mode === option.value}
-              onClick={() => setMode(option.value)}
-              className={cn(
-                "px-2 py-2 rounded-lg text-xs font-bold cursor-pointer leading-tight transition-colors",
-                mode === option.value
-                  ? "bg-foreground text-foreground-inverse"
-                  : "text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedSwitch
+          ariaLabel={t.utilities.percentageCalculatorTitle}
+          layout="grid"
+          gridColumnsClassName="grid-cols-2 sm:grid-cols-4"
+          containerClassName="glass-soft rounded-xl w-full"
+          buttonClassName="px-2 py-2 leading-tight"
+          value={mode}
+          onChange={(value) => setMode(value as PercentageMode)}
+          options={modeOptions}
+        />
 
         {(mode === "markup" || mode === "margin") && (
           <div className="w-40 max-w-full">

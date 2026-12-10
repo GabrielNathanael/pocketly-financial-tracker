@@ -9,6 +9,7 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   ToolSection,
   ToolShell,
@@ -203,7 +204,31 @@ export function PriceTrackerView() {
       </ToolSection>
 
       <ToolSection title={t.utilities.toolResultLabel}>
-        {!transactions ? (
+        {loading && !transactions ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="glass-soft rounded-xl p-3.5 flex flex-col gap-2 min-w-0 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex-1 flex flex-col gap-2 min-w-0">
+                  <Skeleton className="h-3.5 w-36 max-w-full rounded-full" />
+                  <Skeleton className="h-2.5 w-28 max-w-full rounded-full" />
+                </div>
+                <div className="flex gap-5 shrink-0">
+                  <div className="flex flex-col gap-1.5 min-w-0">
+                    <Skeleton className="h-2.5 w-16 rounded-full" />
+                    <Skeleton className="h-3.5 w-20 rounded-full" />
+                  </div>
+                  <div className="flex flex-col gap-1.5 min-w-0">
+                    <Skeleton className="h-2.5 w-14 rounded-full" />
+                    <Skeleton className="h-3.5 w-14 rounded-full" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : !transactions ? (
           <EmptyState
             title={t.utilities.toolResultLabel}
             description={t.utilities.toolNoCandidateYet}
@@ -214,7 +239,7 @@ export function PriceTrackerView() {
             description={t.utilities.needNoData}
           />
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {groups.map((group) => {
               const changeLabel =
                 group.change == null

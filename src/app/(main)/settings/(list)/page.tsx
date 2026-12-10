@@ -1,4 +1,5 @@
 ﻿import React from "react";
+import { cookies } from "next/headers";
 import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { SettingsView } from "@/components/settings/settings-view";
 import { getUserSettings } from "@/actions/user-settings";
@@ -13,6 +14,10 @@ export default async function SettingsPage() {
     getUserActiveCurrencyCodes(),
   ]);
   const fxMeta = await getAllLatestForexRatesMeta();
+  // Cookie mirror of the fxShowAll toggle (see exchange-rate-preferences.ts)
+  // so SSR renders the stored list state without a post-hydration flip.
+  const cookieStore = await cookies();
+  const initialFxShowAll = cookieStore.get("pocketly_fx_show_all")?.value === "1";
 
   return (
     <div className="flex flex-col gap-4 max-w-xl mx-auto">
@@ -21,6 +26,7 @@ export default async function SettingsPage() {
         initialTimezone={userSettings.timezone}
         initialPreferredCurrency={userSettings.preferredDisplayCurrency}
         initialFxMeta={fxMeta}
+        initialFxShowAll={initialFxShowAll}
         activeCurrencies={activeCurrencies}
       />
     </div>

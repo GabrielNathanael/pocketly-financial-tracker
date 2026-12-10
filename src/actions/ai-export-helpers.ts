@@ -1177,7 +1177,7 @@ export function computeCashflowAdjusted(txRows: TxRow[], trRows: TransferRow[]) 
   // ---- cashflow_adjusted (best-effort, heuristic) ----
   const isLoanPrincipalCategory = (name: string) => name === "Loan & Debt";
   const isDiscrepancyCategory = (name: string) => name === "Discrepancy";
-  let excludedTradeMirrorExpense = 0, excludedTradeMirrorIncome = 0, excludedLoanPrincipalOut = 0, excludedLoanPrincipalIn = 0, excludedDiscrepancyOut = 0, excludedDiscrepancyIn = 0;
+  let excludedTradeMirrorExpense = 0, excludedTradeMirrorIncome = 0, excludedLoanPrincipalOut = 0, excludedLoanPrincipalIn = 0, excludedDiscrepancyOut = 0, excludedDiscrepancyIn = 0, excludedSavingsAllocOut = 0, excludedSavingsAllocIn = 0;
   let opIncome = 0, opExpense = 0;
   let cashflowAdjustedRateMissingCount = 0;
   for (const r of txRows) {
@@ -1189,6 +1189,17 @@ export function computeCashflowAdjusted(txRows: TxRow[], trRows: TransferRow[]) 
     const tradeMirror = isTradeLinkedTx(r);
     const loan = isLoanPrincipalCategory(r.category_name);
     const disc = isDiscrepancyCategory(r.category_name);
+    // Savings-goal allocations/withdrawals are internal earmarking, matching
+    // Reports/dashboard treatment (excluded from operating income/expense).
+    const savingsAlloc =
+      ["savings", "tabungan", "alokasi tabungan"].includes(r.category_name.toLowerCase()) ||
+      r.description_raw.includes("[Ref:goal-") ||
+      r.description_raw.startsWith("Alokasi Tabungan:") ||
+      r.description_raw.startsWith("Penarikan Tabungan:");
+    if (savingsAlloc) {
+      if (r.type === "expense") excludedSavingsAllocOut += amt; else excludedSavingsAllocIn += amt;
+      continue;
+    }
     if (tradeMirror) {
       if (r.type === "expense") excludedTradeMirrorExpense += amt; else excludedTradeMirrorIncome += amt;
       continue; // excluded from operating (already represented in trades/capital flows)
@@ -1232,11 +1243,13 @@ export function computeCashflowAdjusted(txRows: TxRow[], trRows: TransferRow[]) 
     excluded_loan_principal_out_normalized: round2(excludedLoanPrincipalOut),
     excluded_loan_principal_in_normalized: round2(excludedLoanPrincipalIn),
     excluded_discrepancy_net_normalized: round2(excludedDiscrepancyOut - excludedDiscrepancyIn),
-    basis: "Best-effort operating view from real Pocketly data. Excludes (a) trade-linked mirror transaction rows (stock_trade_id/crypto_trade_id/etf_trade_id -> related_trade_ref) to reduce double-counting with trades, (b) transactions in canonical system category 'Loan & Debt' treated as debt/principal movements, and (c) transactions in canonical system category 'Discrepancy' treated as balance adjustments. excluded_capital_* are heuristic: inter-account transfers to/from accounts with type 'investment' (separate non-ledger flow); investment<->investment transfers excluded from these buckets. Classification depends on stored categories, refs, and account types and is not a guaranteed accounting statement.",
+    basis: "Best-effort operating view from real Pocketly data. Excludes (a) trade-linked mirror transaction rows (stock_trade_id/crypto_trade_id/etf_trade_id -> related_trade_ref) to reduce double-counting with trades, (b) transactions in canonical system category 'Loan & Debt' treated as debt/principal movements, and (c) transactions in canonical system category 'Discrepancy' treated as balance adjustments, and (d) savings-goal allocation/withdrawal ledger rows ([Ref:goal-] / Savings category) matching Reports treatment. excluded_capital_* are heuristic: inter-account transfers to/from accounts with type 'investment' (separate non-ledger flow); investment<->investment transfers excluded from these buckets. Classification depends on stored categories, refs, and account types and is not a guaranteed accounting statement.",
     excluded_trade_mirror_expense_normalized: round2(excludedTradeMirrorExpense),
     excluded_trade_mirror_income_normalized: round2(excludedTradeMirrorIncome),
     excluded_discrepancy_out_normalized: round2(excludedDiscrepancyOut),
     excluded_discrepancy_in_normalized: round2(excludedDiscrepancyIn),
+    excluded_savings_alloc_out_normalized: round2(excludedSavingsAllocOut),
+    excluded_savings_alloc_in_normalized: round2(excludedSavingsAllocIn),
     rate_missing_tx_excluded_count: cashflowAdjustedRateMissingCount || undefined,
     excluded_capital_rate_missing_count: excludedCapitalRateMissingCount || undefined,
   };

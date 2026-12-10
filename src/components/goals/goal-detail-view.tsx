@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { deleteSavingsGoal, updateSavingsGoal } from '@/actions/goals'
 import { Account, Category } from '@/types/database'
 import type { GoalListItem } from '@/actions/goals'
-import { type ForexRatesMap } from '@/lib/utils/currency'
+import { formatCurrency, roundMoney, type ForexRatesMap } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
@@ -19,9 +19,22 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { GoalFormModal } from '@/components/goals/goal-form-modal'
 import { GoalDepositModal } from '@/components/goals/goal-deposit-modal'
 import { Mascot } from '@/components/ui/mascot'
+import {
+  challengeCurrentIndex,
+  challengeExpectedThrough,
+  challengeNextDue,
+  challengePeriodAmount,
+  challengePeriodDateIso,
+  challengePeriodStates,
+  classifyChallengePattern,
+  isValidChallengeConfig,
+  type ChallengePatternKind,
+  type ChallengePeriodState,
+} from '@/lib/goals/challenge'
 import { parseISO, differenceInCalendarDays, differenceInCalendarMonths } from 'date-fns'
 import {
   ArrowLeft,
+  Ban,
   Calendar,
   CheckCircle2,
   Clock,
@@ -31,9 +44,9 @@ import {
   Loader2,
   PauseCircle,
   PlayCircle,
+  Repeat,
   Target,
   Trash2,
-  Trophy,
 } from 'lucide-react'
 
 interface GoalDetailViewProps {
@@ -50,9 +63,11 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
   const displayCurrency = usePreferredCurrency()
 
   const [depositOpen, setDepositOpen] = useState(false)
+  const [depositInitialAmount, setDepositInitialAmount] = useState<string | undefined>(undefined)
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [busy, setBusy] = useState<'pause' | 'delete' | null>(null)
+  const [cancelChallengeOpen, setCancelChallengeOpen] = useState(false)
+  const [busy, setBusy] = useState<'pause' | 'delete' | 'cancel' | null>(null)
 
   // Local copy so toggle/deposit/edit patch instantly from action
   // results; reset whenever fresh server props arrive.
@@ -86,6 +101,92 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
       // ignore
     }
   }
+
+  const weeklyPace = roundMoney((monthlyNeeded * 12) / 52, goal.currency)
+  const dailyPace = roundMoney((monthlyNeeded * 12) / 365, goal.currency)
+  const showWeeklyDailyPace = !isCompleted && monthlyNeeded > 0
+
+  // Savings challenge (item 8): current-period schedule from challenge_config.
+  const challengeConfig = goal.challenge_config ?? null
+  const challengePeriodsTotal = challengeConfig ? Math.trunc(challengeConfig.periods) : 0
+  const challengeConfigValid = isValidChallengeConfig(challengeConfig)
+  const challengeAnchorIso = goal.challenge_start_date ?? goal.created_at
+  // While paused the schedule is evaluated as of the pause moment; resume
+  // shifts the anchor forward so it stays frozen.
+  const challengeEffectiveNow =
+    goal.status === 'paused' && goal.paused_at ? new Date(goal.paused_at) : undefined
+
+  let challengeData: {
+    index: number
+    dueThisPeriod: number
+    expectedCumulative: number
+    upcoming: { index: number; amount: number; dateIso: string | null }[]
+    states: ChallengePeriodState[]
+    patternKind: ChallengePatternKind
+  } | null = null
+  if (challengeConfigValid && challengeConfig) {
+    const rawIndex = challengeCurrentIndex(challengeConfig, challengeAnchorIso, challengeEffectiveNow)
+    if (Number.isFinite(rawIndex)) {
+      // Clamp to the final period so completed goals stay on the last period.
+      const challengeIndex = Math.min(Math.max(Math.trunc(rawIndex), 0), challengePeriodsTotal - 1)
+      const dueThisPeriod = challengePeriodAmount(challengeConfig, challengeIndex)
+      const expectedCumulative = challengeExpectedThrough(challengeConfig, challengeIndex)
+      if (Number.isFinite(dueThisPeriod) && Number.isFinite(expectedCumulative)) {
+        const upcoming = Array.from(
+          { length: Math.min(3, challengePeriodsTotal - challengeIndex) },
+          (_, i) => {
+            const idx = challengeIndex + i
+            return {
+              index: idx,
+              amount: challengePeriodAmount(challengeConfig, idx),
+              dateIso: challengePeriodDateIso(challengeConfig, challengeAnchorIso, idx),
+            }
+          },
+        ).filter((p) => Number.isFinite(p.amount))
+        challengeData = {
+          index: challengeIndex,
+          dueThisPeriod,
+          expectedCumulative,
+          upcoming,
+          states: challengePeriodStates(challengeConfig, challengeAnchorIso, currentAmt, challengeEffectiveNow),
+          patternKind: goal.challenge_preset ?? classifyChallengePattern(challengeConfig),
+        }
+      }
+    }
+  }
+  const challengeDiff = challengeData ? currentAmt - challengeData.expectedCumulative : 0
+  const challengeNext =
+    challengeData && challengeConfig
+      ? challengeNextDue(challengeConfig, challengeAnchorIso, currentAmt, challengeEffectiveNow)
+      : null
+  // Behind schedule: prefill the full shortfall through the current period.
+  // On/ahead: prefill what the next uncovered period needs.
+  const challengeDepositAmount = challengeNext
+    ? roundMoney(challengeDiff < 0 ? -challengeDiff : challengeNext.remaining, goal.currency)
+    : 0
+  const challengeDepositLabel = challengeNext?.isCurrent
+    ? t.goals.challengeDepositThisPeriod
+    : t.goals.challengeDepositNextPeriod
+  const challengePatternLabel = !challengeData
+    ? null
+    : challengeData.patternKind === 'weekly52Up'
+      ? t.goals.challengePreset52UpLabel
+      : challengeData.patternKind === 'weekly52Down'
+        ? t.goals.challengePreset52DownLabel
+        : challengeData.patternKind === 'daily365'
+          ? t.goals.challengePresetDaily365Label
+          : challengeData.patternKind === 'weeklyFlat'
+            ? t.goals.challengePresetFlatLabel
+            : t.goals.challengePresetCustomLabel
+  const challengeSegmentClass = (state: ChallengePeriodState['state']) =>
+    state === 'completed'
+      ? 'bg-success'
+      : state === 'current'
+        ? 'bg-primary'
+        : state === 'overdue'
+          ? 'bg-destructive/70'
+          : 'bg-border'
+
   const handleTogglePause = async () => {
     setBusy('pause')
     try {
@@ -97,12 +198,53 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
         return
       }
       if ("data" in res && res.data) {
-        const savedStatus = res.data.status
-        setGoalState((prev) => ({ ...prev, status: savedStatus }))
+        const saved = res.data
+        setGoalState((prev) => ({
+          ...prev,
+          status: saved.status,
+          challenge_start_date: saved.challenge_start_date ?? prev.challenge_start_date,
+          target_date: saved.target_date ?? prev.target_date,
+          paused_at: saved.paused_at ?? null,
+        }))
       }
       toast.success(isPaused ? t.goals.resumeSuccess : t.goals.pauseSuccess)
     } catch {
       toast.error(t.goals.errorUpdateStatus)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Convert a challenge goal back to a regular goal: clears schedule +
+  // preset + start anchor (server present-null semantics) while keeping
+  // money, target, deadline, and history untouched.
+  const handleCancelChallenge = async () => {
+    setBusy('cancel')
+    try {
+      const res = await updateSavingsGoal(goal.id, { challengeConfig: null })
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      if ("data" in res && res.data) {
+        const saved = res.data
+        setGoalState((prev) => ({
+          ...prev,
+          challenge_config: saved.challenge_config ?? null,
+          challenge_preset: saved.challenge_preset ?? null,
+          challenge_start_date: saved.challenge_start_date ?? null,
+          paused_at: saved.paused_at ?? null,
+          target_date: saved.target_date ?? prev.target_date,
+          target_amount: saved.target_amount ?? prev.target_amount,
+          status: saved.status ?? prev.status,
+        }))
+      } else {
+        router.refresh()
+      }
+      setCancelChallengeOpen(false)
+      toast.success(t.goals.challengeCancelSuccess)
+    } catch {
+      toast.error(t.goals.errorUnexpected)
     } finally {
       setBusy(null)
     }
@@ -132,14 +274,14 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/goals"
-            className="p-2 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0"
+            className="h-10 w-10 flex items-center justify-center rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={t.common.back}
             title={t.common.back}
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground truncate">
+            <h1 title={goal.name} className="text-lg sm:text-xl font-bold tracking-tight text-foreground truncate">
               {goal.name}
             </h1>
             <p className="text-[11px] text-foreground-secondary">
@@ -152,7 +294,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
         </div>
         <Link
           href={`/goals/${goal.id}/history`}
-          className="h-9 w-9 p-2 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0 flex items-center justify-center"
+          className="h-10 w-10 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0 flex items-center justify-center focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={t.goals.viewFullHistory}
           title={t.goals.viewFullHistory}
         >
@@ -169,9 +311,6 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             </div>
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-bold text-foreground truncate">
-                  {goal.name}
-                </h2>
                 <span
                   className={cn(
                     'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1',
@@ -179,7 +318,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
                       ? 'bg-success-muted text-success border border-success/20'
                       : isPaused
                         ? 'glass-soft text-foreground-secondary'
-                        : 'bg-success-muted text-success border border-success/20',
+                        : 'bg-primary/10 text-primary border border-primary/20',
                   )}
                 >
                   {isCompleted ? (
@@ -200,41 +339,87 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             </div>
           </div>
 
-          <div className="text-right shrink-0">
-            <span className="text-xl sm:text-2xl font-black font-mono tracking-tight text-foreground">
-              {progressPct}%
+          <div className="flex flex-col items-end shrink-0">
+            <div className="flex items-center gap-1.5">
+              {isCompleted && (
+                <Mascot mood="trophy" interactive={false} showTip={false} className="w-12 h-12 object-contain shrink-0" />
+              )}
+              <span className="text-xl sm:text-2xl font-black font-mono tracking-tight text-foreground">
+                {progressPct}%
+              </span>
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.goals.overallProgress}
             </span>
-            {isCompleted && <Mascot mood="trophy" interactive={false} showTip={false} className="w-16 h-16 object-contain ml-auto mt-1" />}
           </div>
         </div>
 
         {/* Progress Bar */}
         <div className="flex flex-col gap-1.5">
-          <div className="h-3 w-full rounded-full bg-border overflow-hidden p-0.5">
-            <div
-              className="h-full rounded-full bg-success transition-all duration-700 ease-out"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
+          {challengeData ? (
+            <div className="flex flex-col gap-1.5">
+              <div
+                aria-label={t.goals.challengeSectionTitle}
+                className="flex flex-wrap gap-1"
+              >
+                {challengeData.states.map((segment) => (
+                  <span
+                    key={segment.index}
+                    title={`${formatCurrency(segment.amount, goal.currency)}${segment.dateIso ? ` ${formatDate(segment.dateIso, 'd MMM yyyy', language)}` : ''}`}
+                    className={cn(
+                      'rounded-[4px]',
+                      challengeData.states.length <= 60
+                        ? 'h-3 flex-1'
+                        : 'h-2.5 w-2.5',
+                      challengeSegmentClass(segment.state)
+                    )}
+                  />
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] font-semibold text-foreground-secondary">
+                <span>
+                  {t.goals.challengePeriod
+                    .replace('{current}', String(challengeData.index + 1))
+                    .replace('{total}', String(challengePeriodsTotal))}
+                </span>
+                <span className="font-mono font-bold text-foreground">
+                  {t.goals.challengeDueThisPeriod} {formatCurrency(challengeData.dueThisPeriod, goal.currency)}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="h-3 w-full rounded-full bg-border overflow-hidden p-0.5">
+              <div
+                className="h-full rounded-full bg-success transition-all duration-700 ease-out"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          )}
           <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between text-xs font-mono font-bold">
             <div className="flex flex-col min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.goals.totalSaved}
+              </span>
               <MoneyWithConversion
                 amount={currentAmt}
                 currency={goal.currency}
                 displayCurrency={displayCurrency}
                 rates={rates}
-                amountClassName="text-success break-words [overflow-wrap:anywhere]"
+                amountClassName="text-sm sm:text-base font-bold text-success break-words [overflow-wrap:anywhere]"
                 approxClassName="text-[10px] font-normal text-foreground-secondary break-words [overflow-wrap:anywhere]"
                 className="min-w-0"
               />
             </div>
             <div className="flex flex-col min-w-0 sm:items-end">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.goals.targetAmountLabel}
+              </span>
               <MoneyWithConversion
                 amount={targetAmt}
                 currency={goal.currency}
                 displayCurrency={displayCurrency}
                 rates={rates}
-                amountClassName="text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                amountClassName="text-sm sm:text-base font-bold text-foreground-secondary break-words [overflow-wrap:anywhere]"
                 approxClassName="text-[10px] font-normal text-foreground-secondary break-words [overflow-wrap:anywhere]"
                 className="min-w-0 sm:items-end"
               />
@@ -245,7 +430,8 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
 
       {/* Target / Schedule info */}
       <div className="flex flex-col gap-2.5">
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+        <div className="rounded-2xl glass divide-y divide-border/60">
+        <div className="px-3 py-3 sm:px-3.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.goals.remainingNeededLabel}
           </span>
@@ -260,7 +446,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
           />
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
+        <div className="px-3 py-3 sm:px-3.5 flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.goals.targetDateDetailLabel}
           </span>
@@ -272,7 +458,8 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
           </div>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+        {!challengeData && (
+        <div className="px-3 py-3 sm:px-3.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.goals.estMonthlySavingLabel}
           </span>
@@ -295,7 +482,45 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
           </div>
         </div>
 
-        {!isCompleted && goal.target_date && (
+        )}
+
+        {showWeeklyDailyPace && !challengeData && (
+          <>
+            <div className="px-3 py-3 sm:px-3.5 grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1 min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  {t.goals.paceWeeklyLabel}
+                </span>
+                <MoneyWithConversion
+                  amount={weeklyPace}
+                  currency={goal.currency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  amountClassName="text-xs sm:text-sm font-bold font-mono text-success break-words [overflow-wrap:anywhere]"
+                  approxClassName="text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                  className="min-w-0"
+                />
+              </div>
+              <div className="flex flex-col gap-1 min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  {t.goals.paceDailyLabel}
+                </span>
+                <MoneyWithConversion
+                  amount={dailyPace}
+                  currency={goal.currency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  amountClassName="text-xs sm:text-sm font-bold font-mono text-success break-words [overflow-wrap:anywhere]"
+                  approxClassName="text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                  className="min-w-0"
+                />
+              </div>
+            </div>
+          </>
+        )}
+        </div>
+
+        {!isCompleted && !challengeData && goal.target_date && (
           <div
             className={cn(
               'p-2 rounded-lg text-xs leading-relaxed flex items-center gap-2 glass-soft',
@@ -304,7 +529,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
                 : 'text-foreground-secondary',
             )}
           >
-            {daysUntil < 0 ? <Trophy className="w-3.5 h-3.5 shrink-0" /> : <Target className="w-3.5 h-3.5 shrink-0" />}
+            {daysUntil < 0 ? <Clock className="w-3.5 h-3.5 shrink-0" /> : <Target className="w-3.5 h-3.5 shrink-0" />}
             <span>
               {daysUntil < 0
                 ? t.goals.overdueTarget.replace('{days}', String(Math.abs(daysUntil)))
@@ -314,53 +539,207 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
         )}
       </div>
 
-      {/* Actions */}
-      <div className="flex flex-col gap-2 pt-3 border-t border-border w-full">
-        <Button
-          size="sm"
-          disabled={busy !== null}
-          onClick={() => setDepositOpen(true)}
-          className="w-full h-10 py-0 cursor-pointer text-xs font-bold !gloss-strong rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
-        >
-          <Coins className="w-4 h-4" />
-          {t.goals.depositWithdrawBtn}
-        </Button>
+      {/* Savings challenge schedule */}
+      {challengeData && (
+        <div className="p-4 sm:p-5 rounded-2xl glass ring-1 ring-primary/30 flex flex-col gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-lg gloss-strong border border-primary/20 text-primary flex items-center justify-center shrink-0">
+              <Repeat className="w-4 h-4" />
+            </span>
+            <div className="flex flex-col min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="text-sm font-bold text-foreground">{t.goals.challengeSectionTitle}</h3>
+                {challengePatternLabel && (
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20">
+                    {challengePatternLabel}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-foreground-secondary">
+                {t.goals.challengePeriod
+                  .replace('{current}', String(challengeData.index + 1))
+                  .replace('{total}', String(challengePeriodsTotal))}
+              </p>
+            </div>
+          </div>
 
-        <div className="grid grid-cols-3 gap-2 w-full">
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.goals.challengeDueThisPeriod}
+              </span>
+              <div className="flex flex-col min-w-0 sm:items-end">
+                <MoneyWithConversion
+                  amount={challengeData.dueThisPeriod}
+                  currency={goal.currency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  amountClassName="text-xs sm:text-sm font-bold font-mono text-success break-words [overflow-wrap:anywhere]"
+                  approxClassName="text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                  className="min-w-0 sm:items-end"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.goals.challengeExpectedCumulative}
+              </span>
+              <div className="flex flex-col min-w-0 sm:items-end">
+                <MoneyWithConversion
+                  amount={challengeData.expectedCumulative}
+                  currency={goal.currency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  amountClassName="text-xs sm:text-sm font-bold font-mono text-foreground break-words [overflow-wrap:anywhere]"
+                  approxClassName="text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                  className="min-w-0 sm:items-end"
+                />
+              </div>
+            </div>
+          </div>
+
+          <p
+            className={cn(
+              'text-xs font-bold break-words [overflow-wrap:anywhere]',
+              challengeDiff >= 0 ? 'text-success' : 'text-destructive',
+            )}
+          >
+            {challengeDiff > 0
+              ? t.goals.challengeAhead.replace('{amount}', formatCurrency(challengeDiff, goal.currency))
+              : challengeDiff < 0
+                ? t.goals.challengeBehind.replace('{amount}', formatCurrency(-challengeDiff, goal.currency))
+                : `${t.goals.challengeDueThisPeriod} ${formatCurrency(challengeData.dueThisPeriod, goal.currency)}`}
+          </p>
+
+          {challengeData.upcoming.length > 0 && (
+            <div className="flex flex-col gap-1.5 pt-2 border-t border-border/60">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.goals.challengeUpcomingTitle}
+              </span>
+              {challengeData.upcoming.map((period) => (
+                <div
+                  key={period.index}
+                  className="flex items-center justify-between gap-2 text-xs"
+                >
+                  <span className="text-foreground-secondary">
+                    {t.goals.challengePeriod
+                      .replace('{current}', String(period.index + 1))
+                      .replace('{total}', String(challengePeriodsTotal))}
+                  </span>
+                  {period.dateIso && (
+                    <span className="text-foreground-secondary">
+                      {formatDate(period.dateIso, 'd MMM yyyy', language)}
+                    </span>
+                  )}
+                  <span className="font-mono font-bold text-foreground">
+                    {formatCurrency(period.amount, goal.currency)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => setCancelChallengeOpen(true)}
+            className="w-full h-9 py-0 cursor-pointer text-xs justify-center rounded-xl text-destructive hover:bg-destructive-muted hover:text-destructive"
+          >
+            <Ban className="w-3.5 h-3.5" />
+            {t.goals.challengeCancelBtn}
+          </Button>
+        </div>
+      )}
+
+      {/* Actions: schedule-aware primary CTA for challenge goals, generic for regular goals */}
+      <div className="flex flex-col gap-2 pt-3 border-t border-border w-full">
+        {challengeData && !isCompleted && !isPaused && challengeDepositAmount > 0 ? (
+          <Button
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => {
+              setDepositInitialAmount(String(challengeDepositAmount))
+              setDepositOpen(true)
+            }}
+            className="w-full h-10 py-0 cursor-pointer text-xs font-bold !gloss-strong rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
+          >
+            <Repeat className="w-4 h-4" />
+            <span>{challengeDepositLabel}</span>
+            <span className="font-mono">{formatCurrency(challengeDepositAmount, goal.currency)}</span>
+          </Button>
+        ) : challengeData ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => {
+              setDepositInitialAmount(undefined)
+              setDepositOpen(true)
+            }}
+            className="w-full h-10 py-0 cursor-pointer text-xs rounded-xl flex items-center justify-center gap-1.5"
+          >
+            <Coins className="w-4 h-4" />
+            {t.goals.depositWithdrawBtn}
+          </Button>
+        ) : (
+          <Button
+            variant={isPaused ? 'outline' : 'primary'}
+            disabled={busy !== null}
+            onClick={() => {
+              setDepositInitialAmount(undefined)
+              setDepositOpen(true)
+            }}
+            className={cn(
+              'w-full h-10 cursor-pointer text-xs font-bold rounded-xl flex items-center justify-center gap-1.5',
+              !isPaused && '!gloss-strong shadow-sm'
+            )}
+          >
+            <Coins className="w-4 h-4" />
+            {t.goals.depositWithdrawBtn}
+          </Button>
+        )}
+
+        <div className="flex gap-2 w-full">
           <Button
             variant="outline"
             size="sm"
             disabled={busy !== null}
             onClick={() => setEditOpen(true)}
-            className="gap-1.5 h-10 py-0 cursor-pointer text-xs justify-center rounded-xl w-full"
+            className="gap-1.5 h-10 flex-1 cursor-pointer text-xs justify-center rounded-xl"
           >
             <Edit2 className="w-3.5 h-3.5" />
             {t.common.edit}
           </Button>
+          {!isCompleted && (
+            <Button
+              variant="outline"
+              disabled={busy !== null}
+              onClick={handleTogglePause}
+              className="gap-1.5 h-10 flex-1 cursor-pointer text-xs justify-center rounded-xl"
+            >
+              {busy === 'pause' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : isPaused ? (
+                <PlayCircle className="w-3.5 h-3.5" />
+              ) : (
+                <PauseCircle className="w-3.5 h-3.5" />
+              )}
+              {isPaused ? t.goals.resumeLabel : t.goals.pauseLabel}
+            </Button>
+          )}
           <Button
-            variant="outline"
-            size="sm"
-            disabled={busy !== null}
-            onClick={handleTogglePause}
-            className="gap-1.5 h-10 py-0 cursor-pointer text-xs justify-center rounded-xl w-full"
-          >
-            {busy === 'pause' ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : isPaused ? (
-              <PlayCircle className="w-3.5 h-3.5" />
-            ) : (
-              <PauseCircle className="w-3.5 h-3.5" />
-            )}
-            {isPaused ? t.goals.resumeLabel : t.goals.pauseLabel}
-          </Button>
-          <Button
-            variant="danger"
-            size="sm"
+            variant="ghost"
             disabled={busy !== null}
             onClick={() => setDeleteOpen(true)}
-            className="gap-1.5 h-10 py-0 cursor-pointer text-xs justify-center rounded-xl w-full"
+            className="gap-1.5 h-10 flex-1 cursor-pointer text-xs justify-center rounded-xl text-destructive hover:bg-destructive-muted hover:text-destructive"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            {busy === 'delete' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="w-3.5 h-3.5" />
+            )}
             {t.common.delete}
           </Button>
         </div>
@@ -372,6 +751,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
         onClose={() => setDepositOpen(false)}
         goal={goal}
         accounts={accounts}
+        initialAmount={depositInitialAmount}
         onSuccess={(result) => {
           if (result) {
             setGoalState((prev) => ({
@@ -418,6 +798,17 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
         message={t.goals.deleteConfirm}
         isLoading={busy === 'delete'}
         variant="danger"
+      />
+
+      <ConfirmDialog
+        isOpen={cancelChallengeOpen}
+        onClose={() => setCancelChallengeOpen(false)}
+        onConfirm={async () => {
+          await handleCancelChallenge()
+        }}
+        title={t.goals.challengeCancelConfirmTitle}
+        message={t.goals.challengeCancelConfirmMsg}
+        isLoading={busy === 'cancel'}
       />
     </div>
   )

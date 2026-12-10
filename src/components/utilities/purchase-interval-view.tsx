@@ -47,6 +47,7 @@ import { searchItemSuggestions, type ItemSuggestion } from "@/actions/utilities"
 import { getIntervalDismissals, saveIntervalDismissals } from "@/actions/utilities-needs";
 import { readRecentItems, recordRecentItem } from "@/components/utilities/recent-items";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
 
 interface PurchaseIntervalViewProps {
   initialItem?: string;
@@ -190,12 +191,19 @@ export function PurchaseIntervalView({
 
   const [dismissedTxIds, setDismissedTxIds] = useState<string[]>([]);
   const [savedTxIds, setSavedTxIds] = useState<string[]>([]);
+  const [dismissedItemKeys, setDismissedItemKeys] = useState<
+    Record<string, string[]>
+  >({});
+  const [savedItemKeys, setSavedItemKeys] = useState<
+    Record<string, string[]>
+  >({});
 
   const fmt = (value: number, cur: string) =>
     maskCurrency(formatCurrency(value, cur), isPrivate);
 
   const isDirty =
-    JSON.stringify(dismissedTxIds) !== JSON.stringify(savedTxIds);
+    JSON.stringify(dismissedTxIds) !== JSON.stringify(savedTxIds) ||
+    JSON.stringify(dismissedItemKeys) !== JSON.stringify(savedItemKeys);
 
   useEffect(() => {
     let cancelled = false;
@@ -270,6 +278,8 @@ export function PurchaseIntervalView({
       setMatches(data);
       setDismissedTxIds(dismissals.transactionIds);
       setSavedTxIds(dismissals.transactionIds);
+      setDismissedItemKeys(dismissals.itemExclusions);
+      setSavedItemKeys(dismissals.itemExclusions);
       setScreen("detail");
     } finally {
       if (applyRequestRef.current === requestId) setIsLoading(false);
@@ -298,15 +308,22 @@ export function PurchaseIntervalView({
     if (!appliedKw || isSaving) return;
     setIsSaving(true);
     try {
+      // Item exclusions on wholly-dismissed transactions are redundant.
+      const itemExclusions = Object.fromEntries(
+        Object.entries(dismissedItemKeys).filter(
+          ([txId]) => !dismissedTxIds.includes(txId),
+        ),
+      );
       const ok = await saveIntervalDismissals(appliedKw, {
         transactionIds: dismissedTxIds,
-        itemExclusions: {},
+        itemExclusions,
       });
       if (!ok) {
         toast.error(t.utilities.saveFailed);
         return;
       }
       setSavedTxIds(dismissedTxIds);
+      setSavedItemKeys(itemExclusions);
       toast.success(t.utilities.groupSavedToast);
     } finally {
       setIsSaving(false);
@@ -315,6 +332,7 @@ export function PurchaseIntervalView({
 
   const discardDismissals = () => {
     setDismissedTxIds(savedTxIds);
+    setDismissedItemKeys(savedItemKeys);
   };
 
   const analyzed = useMemo<AnalyzedTx[]>(() => {
@@ -327,7 +345,10 @@ export function PurchaseIntervalView({
       const matchingIndexes = lines
         .map((item, i) => (item.name.toLowerCase().includes(appliedKw) ? i : -1))
         .filter((i) => i >= 0);
-      const activeMatching = matchingIndexes;
+      const excludedKeys = dismissedItemKeys[tx.id] ?? [];
+      const activeMatching = matchingIndexes.filter(
+        (i) => !excludedKeys.includes(lineKey(i, lines[i])),
+      );
 
       if (matchingIndexes.length > 0) {
         if (activeMatching.length === 0) return;
@@ -348,7 +369,7 @@ export function PurchaseIntervalView({
     return out.sort((a, b) =>
       a.tx.transaction_date.localeCompare(b.tx.transaction_date),
     );
-  }, [matches, appliedKw, dismissedTxIds]);
+  }, [matches, appliedKw, dismissedTxIds, dismissedItemKeys]);
 
   const dismissedMatches = useMemo(
     () =>
@@ -357,6 +378,28 @@ export function PurchaseIntervalView({
         .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)),
     [matches, dismissedTxIds],
   );
+
+  const excludedItemEntries = useMemo(() => {
+    const out: Array<{
+      tx: UtilityExpenseTransaction;
+      item: TransactionItem;
+      key: string;
+    }> = [];
+    matches.forEach((tx) => {
+      if (dismissedTxIds.includes(tx.id)) return;
+      const lines = linesOf(tx);
+      (dismissedItemKeys[tx.id] ?? []).forEach((key) => {
+        const index = Number(key.split(":")[0]);
+        const item = lines[index];
+        if (item && lineKey(index, item) === key) {
+          out.push({ tx, item, key });
+        }
+      });
+    });
+    return out.sort((a, b) =>
+      b.tx.transaction_date.localeCompare(a.tx.transaction_date),
+    );
+  }, [matches, dismissedTxIds, dismissedItemKeys]);
 
   const stats = useMemo(() => {
     const days = analyzed.map((a) => dateKeyOf(a.tx)).sort();
@@ -390,6 +433,25 @@ export function PurchaseIntervalView({
   };
   const restoreTx = (id: string) => {
     setDismissedTxIds((prev) => prev.filter((x) => x !== id));
+  };
+  const dismissItem = (txId: string, key: string) => {
+    setDismissedItemKeys((prev) => {
+      const current = prev[txId] ?? [];
+      if (current.includes(key)) return prev;
+      return { ...prev, [txId]: [...current, key] };
+    });
+  };
+  const restoreItem = (txId: string, key: string) => {
+    setDismissedItemKeys((prev) => {
+      const next = (prev[txId] ?? []).filter((k) => k !== key);
+      const copy = { ...prev };
+      if (next.length === 0) {
+        delete copy[txId];
+      } else {
+        copy[txId] = next;
+      }
+      return copy;
+    });
   };
 
   const toggleExpanded = (id: string) =>
@@ -438,24 +500,22 @@ export function PurchaseIntervalView({
     >
       {searchOpen ? (
         <div className="flex flex-col gap-3 min-w-0">
-          <div className="relative">
-            <Search className="z-10 w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-            <input
-              type="text"
-              value={draft}
-              autoFocus
-              autoComplete="off"
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void applyKeyword(draft, range);
-                }
-              }}
-              placeholder={t.utilities.searchItemPlaceholder}
-              className="glass-soft w-full pl-10 pr-4 py-2.5 rounded-full text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
-            />
-          </div>
+          <Input
+            type="text"
+            value={draft}
+            autoFocus
+            autoComplete="off"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void applyKeyword(draft, range);
+              }
+            }}
+            placeholder={t.utilities.searchItemPlaceholder}
+            leftIcon={<Search className="w-4 h-4" />}
+            className="glass-soft pl-10 pr-4 py-2.5 rounded-full text-sm font-medium"
+          />
           <div className="flex flex-col">
           {draft.trim().length >= 2 && suggestionsLoading ? (
             <div className="flex flex-col gap-1.5">
@@ -875,7 +935,7 @@ export function PurchaseIntervalView({
             >
               {t.utilities.tabExcluded.replace(
                 "{count}",
-                String(dismissedMatches.length),
+                String(dismissedMatches.length + excludedItemEntries.length),
               )}
             </button>
           </div>
@@ -894,8 +954,14 @@ export function PurchaseIntervalView({
                 const matchingLines = indexedLines.filter(({ item }) =>
                   item.name.toLowerCase().includes(appliedKw),
                 );
+                const excludedKeysForTx = dismissedItemKeys[tx.id] ?? [];
                 const visibleLines =
-                  matchingLines.length > 0 ? matchingLines : indexedLines;
+                  matchingLines.length > 0
+                    ? matchingLines.filter(
+                        ({ item, i }) =>
+                          !excludedKeysForTx.includes(lineKey(i, item)),
+                      )
+                    : indexedLines;
                 return (
                   <div key={tx.id} className="py-2.5">
                     <div
@@ -957,9 +1023,24 @@ export function PurchaseIntervalView({
                             <span className="truncate text-[11px] font-bold text-foreground min-w-0">
                               {item.name}
                             </span>
-                            <span className="font-mono text-[10px] tnum text-foreground-secondary shrink-0">
-                              x{formatQty(parseFloat(item.quantity) || 0)}{" "}
-                              {fmt(getItemTotal(item, tx.currency), tx.currency)}
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-mono text-[10px] tnum text-foreground-secondary">
+                                x{formatQty(parseFloat(item.quantity) || 0)}{" "}
+                                {fmt(getItemTotal(item, tx.currency), tx.currency)}
+                              </span>
+                              {matchingLines.length > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    dismissItem(tx.id, lineKey(i, item))
+                                  }
+                                  title={t.utilities.excludeItem}
+                                  aria-label={t.utilities.excludeItem}
+                                  className="w-7 h-7 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-destructive cursor-pointer shrink-0"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              ) : null}
                             </span>
                           </div>
                         ))}
@@ -997,6 +1078,41 @@ export function PurchaseIntervalView({
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>
+                </div>
+              ))}
+              {excludedItemEntries.map(({ tx, item, key }) => (
+                <div
+                  key={`${tx.id}:${key}`}
+                  className="flex items-center justify-between gap-2 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-foreground-secondary">
+                      {item.name}
+                    </div>
+                    <div className="text-[10px] font-mono text-foreground-secondary truncate">
+                      {getCleanDescription(tx.description) ||
+                        tx.category?.name ||
+                        t.reports.uncategorized}
+                      {" / "}
+                      {format(parseISO(dateKeyOf(tx)), "d MMM yyyy", {
+                        locale: dateFnsLocale,
+                      })}
+                    </div>
+                  </div>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono text-[10px] tnum text-foreground-secondary">
+                      {fmt(getItemTotal(item, tx.currency), tx.currency)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => restoreItem(tx.id, key)}
+                      title={t.utilities.restoreItem}
+                      aria-label={t.utilities.restoreItem}
+                      className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </button>
+                  </span>
                 </div>
               ))}
             </div>

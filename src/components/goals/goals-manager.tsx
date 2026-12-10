@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { Account, Category, SavingsGoal } from '@/types/database'
-import { formatCurrency, convertAmountSafe, ForexRatesMap } from '@/lib/utils/currency'
+import { formatCurrency, convertAmountSafe, roundMoney, ForexRatesMap } from '@/lib/utils/currency'
 import { DEFAULT_CURRENCY } from '@/lib/constants/currencies'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
@@ -17,7 +17,7 @@ import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Mascot, type MascotMood } from '@/components/ui/mascot'
+import { type MascotMood } from '@/components/ui/mascot'
 import { cn } from '@/lib/utils/cn'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { parseISO, differenceInCalendarDays, differenceInCalendarMonths, format } from 'date-fns'
@@ -38,7 +38,16 @@ import {
   PauseCircle,
   PlayCircle,
   Coins,
+  Repeat,
 } from 'lucide-react'
+import {
+  challengeCurrentIndex,
+  challengeNextDue,
+  challengePeriodStates,
+  isValidChallengeConfig,
+  sampleChallengePeriodStates,
+  type GoalChallengeConfig,
+} from '@/lib/goals/challenge'
 
 interface GoalsManagerProps {
   savingsGoals: GoalListItem[]
@@ -66,6 +75,7 @@ export function GoalsManager({
   const [searchQuery, setSearchQuery] = useState('')
   const [formModalOpen, setFormModalOpen] = useState(false)
   const [depositModalOpen, setDepositModalOpen] = useState(false)
+  const [depositInitialAmount, setDepositInitialAmount] = useState<string | undefined>(undefined)
   const [selectedGoal, setSelectedGoal] = useState<GoalListItem | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -158,6 +168,7 @@ export function GoalsManager({
     description: string
     action: boolean
     mascot: MascotMood
+    mascotSize?: 'sm' | 'md'
   } = searchQuery.trim()
     ? {
         icon: 'Search',
@@ -172,7 +183,7 @@ export function GoalsManager({
           title: t.goals.emptyInProgressTitle,
           description: t.goals.emptyInProgressDesc,
           action: true,
-          mascot: 'sleepy',
+          mascot: 'idle',
         }
       : activeTab === 'completed'
         ? {
@@ -180,7 +191,8 @@ export function GoalsManager({
             title: t.goals.emptyCompletedTitle,
             description: t.goals.emptyCompletedDesc,
             action: false,
-            mascot: 'sleepy',
+            mascot: 'idle',
+            mascotSize: 'sm',
           }
         : activeTab === 'paused'
           ? {
@@ -188,7 +200,7 @@ export function GoalsManager({
               title: t.goals.emptyPausedTitle,
               description: t.goals.emptyPausedDesc,
               action: false,
-              mascot: 'sleepy',
+              mascot: 'proud',
             }
           : {
               icon: 'Target',
@@ -208,9 +220,19 @@ export function GoalsManager({
         toast.error(res.error)
       } else {
         if ("data" in res && res.data) {
-          const savedStatus = res.data.status
+          const saved = res.data
           setSavingsGoalsState((current) =>
-            current.map((g) => (g.id === goal.id ? { ...g, status: savedStatus } : g)),
+            current.map((g) =>
+              g.id === goal.id
+                ? {
+                    ...g,
+                    status: saved.status,
+                    challenge_start_date: saved.challenge_start_date ?? g.challenge_start_date,
+                    target_date: saved.target_date ?? g.target_date,
+                    paused_at: saved.paused_at ?? null,
+                  }
+                : g,
+            ),
           )
         }
         toast.success(
@@ -276,7 +298,7 @@ export function GoalsManager({
       {/* Scorecard (4 Metric Cards) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {/* Card 1: Total Target */}
-        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.totalTarget}
@@ -290,19 +312,14 @@ export function GoalsManager({
               currency={displayCurrency}
               className="text-sm sm:text-base font-bold text-foreground tracking-tight block"
             />
-            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
+            <span className="text-[10px] text-foreground-secondary mt-0.5 block truncate">
               {savingsGoals.length} {t.goals.milestonesLabel}
             </span>
-            {hasMissingGoalRate && (
-              <span className="text-[10px] text-foreground-secondary block">
-                {language === 'en' ? 'Some rates unavailable' : 'Sebagian kurs tidak tersedia'}
-              </span>
-            )}
           </div>
         </div>
 
         {/* Card 2: Total Saved */}
-        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.totalSaved}
@@ -316,58 +333,44 @@ export function GoalsManager({
               currency={displayCurrency}
               className="text-sm sm:text-base font-bold text-success tracking-tight block"
             />
-            <span className="text-[10px] font-mono text-foreground-secondary mt-0.5 block truncate">
+            <span className="text-[10px] text-foreground-secondary mt-0.5 block truncate">
               {t.goals.allocatedFundsLabel}
             </span>
-            {hasMissingGoalRate && (
-              <span className="text-[10px] text-foreground-secondary block">
-                {language === 'en' ? 'Some rates unavailable' : 'Sebagian kurs tidak tersedia'}
-              </span>
-            )}
           </div>
         </div>
 
         {/* Card 3: Overall Progress */}
-        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.overallProgress}
             </span>
-            <Percent className="w-3.5 h-3.5 text-info shrink-0" />
+            <Percent className="w-3.5 h-3.5 text-success shrink-0" />
           </div>
           <div>
-            <h3 className="text-sm sm:text-base font-bold font-mono text-info tracking-tight tnum">
+            <h3 className="text-sm sm:text-base font-bold font-mono text-foreground tracking-tight tnum">
               {overallProgressPct}%
             </h3>
             <div className="w-full bg-border h-1.5 rounded-full overflow-hidden mt-1">
               <div
-                className="bg-info h-full rounded-full transition-all duration-500"
+                className="bg-success h-full rounded-full transition-all duration-500"
                 style={{ width: `${overallProgressPct}%` }}
               />
             </div>
-            {hasMissingGoalRate && (
-              <span className="text-[10px] text-foreground-secondary block mt-1">
-                {language === 'en' ? 'Partial (missing rates)' : 'Parsial (kurs tidak tersedia)'}
-              </span>
-            )}
           </div>
         </div>
 
         {/* Card 4: Goals Achieved */}
-        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+        <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.completedCount}
             </span>
-            {completedGoalsCount > 0 ? (
-              <Mascot mood="trophy" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
-            ) : (
-              <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
-            )}
+            <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
           </div>
           <div>
             <div className="flex items-baseline gap-1">
-              <span className="text-base sm:text-lg font-bold font-mono tracking-tight text-foreground">
+              <span className="text-sm sm:text-base font-bold font-mono tracking-tight text-foreground">
                 {completedGoalsCount}
               </span>
               <span className="text-[11px] font-medium text-foreground-secondary">
@@ -383,18 +386,25 @@ export function GoalsManager({
           </div>
         </div>
       </div>
+      {hasMissingGoalRate && (
+        <p className="text-[11px] text-foreground-secondary">
+          {language === 'en'
+            ? 'Some rates unavailable — totals may be partial.'
+            : 'Sebagian kurs tidak tersedia — total mungkin parsial.'}
+        </p>
+      )}
 
       {/* Filter Tabs without Truncation & Search */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Segmented Tabs: 2x2 grid on mobile; single row of 4 from sm up. */}
         <SegmentedSwitch
-          ariaLabel="Filter"
+          ariaLabel={t.common.filter}
           layout="grid"
           gridColumnsClassName="grid-cols-2 sm:grid-cols-4"
           paddingPx={4}
           gapPx={4}
-          containerClassName="glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]"
-          buttonClassName="px-2 sm:px-3 py-1.5 text-xs min-w-0 leading-tight sm:whitespace-nowrap sm:overflow-hidden"
+          containerClassName="glass-soft rounded-xl w-full sm:w-auto sm:min-w-0 sm:flex-1"
+          buttonClassName="px-2 sm:px-3 py-1.5 min-h-10 text-xs min-w-0 leading-tight sm:whitespace-nowrap sm:overflow-hidden"
           options={[
             {
               value: 'all',
@@ -421,7 +431,7 @@ export function GoalsManager({
               label: t.goals.tabPaused,
               ariaLabel: t.goals.tabPaused,
               title: t.goals.tabPaused,
-              activeClassName: 'text-foreground-secondary',
+              activeClassName: 'text-foreground',
             },
           ]}
           value={activeTab}
@@ -429,7 +439,7 @@ export function GoalsManager({
         />
 
         {/* Search Bar */}
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full sm:w-56 lg:w-64 shrink-0">
           <Search className="z-10 absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-foreground-secondary pointer-events-none" />
           <Input
             value={searchQuery}
@@ -447,6 +457,7 @@ export function GoalsManager({
           title={goalsEmptyState.title}
           description={goalsEmptyState.description}
           mascot={goalsEmptyState.mascot}
+          mascotSize={goalsEmptyState.mascotSize}
           actionLabel={
             goalsEmptyState.action ? t.goals.addBtn : undefined
           }
@@ -482,6 +493,48 @@ export function GoalsManager({
             const remainingAmt = Math.max(0, targetAmt - currentAmt)
             const monthlyPace = remainingAmt / monthsUntil
 
+            // Savings-challenge goals get their own card treatment (segmented
+            // per-period tracker + schedule status instead of smooth pace bar).
+            const challengeConfig: GoalChallengeConfig | null = goal.challenge_config ?? null
+            const isChallengeGoal = isValidChallengeConfig(challengeConfig)
+            const challengeAnchorIso = goal.challenge_start_date ?? goal.created_at
+            // While paused the schedule is evaluated as of the pause moment;
+            // resume shifts the anchor forward so it stays frozen.
+            const challengeEffectiveNow =
+              goal.status === 'paused' && goal.paused_at ? new Date(goal.paused_at) : undefined
+            const challengeStates =
+              isChallengeGoal && challengeConfig
+                ? challengePeriodStates(challengeConfig, challengeAnchorIso, currentAmt, challengeEffectiveNow)
+                : []
+            const challengeSegments = sampleChallengePeriodStates(challengeStates, 52)
+            const challengeIndex =
+              isChallengeGoal && challengeConfig
+                ? challengeCurrentIndex(challengeConfig, challengeAnchorIso, challengeEffectiveNow)
+                : 0
+            const challengeNext =
+              isChallengeGoal && challengeConfig
+                ? challengeNextDue(challengeConfig, challengeAnchorIso, currentAmt, challengeEffectiveNow)
+                : null
+            const challengeDiff = isChallengeGoal
+              ? currentAmt - (challengeStates[challengeIndex]?.cumulative ?? currentAmt)
+              : 0
+            // Behind schedule: prefill the full shortfall through the current
+            // period. On/ahead: prefill what the next uncovered period needs.
+            const challengeDepositAmount = challengeNext
+              ? roundMoney(
+                  challengeDiff < 0 ? -challengeDiff : challengeNext.remaining,
+                  goal.currency
+                )
+              : 0
+            const challengeSegmentClass = (state: string) =>
+              state === 'completed'
+                ? 'bg-success'
+                : state === 'current'
+                  ? 'bg-primary'
+                  : state === 'overdue'
+                    ? 'bg-destructive/70'
+                    : 'bg-border'
+
             return (
               <div
                 key={goal.id}
@@ -491,7 +544,9 @@ export function GoalsManager({
                     ? 'glass-soft'
                     : isCompleted
                       ? 'glass ring-1 ring-success/30'
-                      : 'glass hover:ring-1 hover:ring-border-strong'
+                      : isChallengeGoal
+                        ? 'glass ring-1 ring-primary/30 hover:ring-primary/40'
+                        : 'glass hover:ring-1 hover:ring-border-strong'
                 )}
               >
                 {/* Card Click Area (Top & Middle) */}
@@ -507,8 +562,11 @@ export function GoalsManager({
                       </div>
 
                       <div className="flex flex-col min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-bold text-foreground truncate">
+                        <div className="flex items-start gap-1.5">
+                          <span
+                            title={goal.name}
+                            className="text-sm font-bold text-foreground min-w-0 line-clamp-2 break-words"
+                          >
                             {goal.name}
                           </span>
                           {isCompleted && (
@@ -523,17 +581,20 @@ export function GoalsManager({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1.5 text-[11px] text-foreground-secondary truncate">
-                          <span>{goal.category?.name || t.common.custom}</span>
-                          <span>•</span>
-                          <Calendar className="w-3 h-3 text-foreground-secondary" />
-                          <span>{format(parseISO(goal.target_date), 'dd MMM yyyy', { locale: dateFnsLocale })}</span>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-foreground-secondary">
+                          {goal.category && (
+                            <span className="truncate">{goal.category.name}</span>
+                          )}
+                          <span className="flex items-center gap-1.5 shrink-0">
+                            <Calendar className="w-3 h-3 text-foreground-secondary" />
+                            <span>{format(parseISO(goal.target_date), 'dd MMM yyyy', { locale: dateFnsLocale })}</span>
+                          </span>
                         </div>
                       </div>
                     </div>
 
                     {/* Countdown Badge */}
-                    {!isCompleted && goal.status !== 'paused' && (
+                    {!isCompleted && goal.status !== 'paused' && !isChallengeGoal && (
                       <span
                         className={cn(
                           'text-[10px] font-bold font-mono px-2 py-0.5 rounded-md shrink-0 border',
@@ -584,18 +645,46 @@ export function GoalsManager({
                       </div>
                     </div>
 
-                    {/* Progress Track */}
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-2.5 w-full rounded-full bg-border overflow-hidden p-0.5">
-                        <div
-                          className="h-full rounded-full bg-success transition-all duration-500 ease-out"
-                          style={{ width: `${progressPct}%` }}
-                        />
+                    {/* Progress Track: segmented per-period tracker for challenge
+                        goals, smooth bar for regular goals */}
+                    {isChallengeGoal ? (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex gap-[3px]" aria-hidden="true">
+                          {challengeSegments.map((segment) => (
+                            <span
+                              key={segment.index}
+                              title={formatCurrency(segment.amount, goal.currency)}
+                              className={cn(
+                                'h-2.5 flex-1 rounded-[3px]',
+                                challengeSegmentClass(segment.state)
+                              )}
+                            />
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px]">
+                          <span className="font-semibold text-foreground-secondary">
+                            {t.goals.challengePeriod
+                              .replace('{current}', String(challengeIndex + 1))
+                              .replace('{total}', String(challengeStates.length))}
+                          </span>
+                          <span className="font-mono font-bold text-foreground">
+                            {progressPct}%
+                          </span>
+                        </div>
                       </div>
-                      <span className="text-xs font-mono font-bold text-foreground shrink-0">
-                        {progressPct}%
-                      </span>
-                    </div>
+                    ) : (
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-2.5 w-full rounded-full bg-border overflow-hidden p-0.5">
+                          <div
+                            className="h-full rounded-full bg-success transition-all duration-500 ease-out"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                        <span className="text-xs font-mono font-bold text-foreground shrink-0">
+                          {progressPct}%
+                        </span>
+                      </div>
+                    )}
 
                     {/* Smart Pace Recommendation Banner */}
                     <div
@@ -603,13 +692,26 @@ export function GoalsManager({
                         'p-2 rounded-lg text-xs leading-relaxed flex items-center gap-2 glass-soft',
                         isCompleted
                           ? 'text-success font-bold'
-                          : 'text-foreground-secondary'
+                          : isChallengeGoal && challengeDiff < 0
+                            ? 'text-destructive font-bold'
+                            : 'text-foreground-secondary'
                       )}
                     >
                       {isCompleted ? (
                         <>
                           <Sparkles className="w-3.5 h-3.5 text-success shrink-0" />
                           <span>{t.goals.goalReached}</span>
+                        </>
+                      ) : isChallengeGoal ? (
+                        <>
+                          <Repeat className="w-3.5 h-3.5 text-primary shrink-0" />
+                          <span className="min-w-0 font-semibold">
+                            {challengeDiff < 0
+                              ? t.goals.challengeBehind.replace('{amount}', formatCurrency(-challengeDiff, goal.currency))
+                              : challengeDiff > 0
+                                ? t.goals.challengeAhead.replace('{amount}', formatCurrency(challengeDiff, goal.currency))
+                                : t.goals.challengeOnTrackLabel}
+                          </span>
                         </>
                       ) : (
                         <>
@@ -648,18 +750,22 @@ export function GoalsManager({
                 <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     {/* Toggle Status (Pause/Resume) */}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleStatus(goal)}
-                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
-                      title={goal.status === 'paused' ? t.goals.resumeLabel : t.goals.pauseLabel}
-                    >
-                      {goal.status === 'paused' ? (
-                        <PlayCircle className="w-3.5 h-3.5 text-success" />
-                      ) : (
-                        <PauseCircle className="w-3.5 h-3.5" />
-                      )}
-                    </button>
+                    {!isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(goal)}
+                        aria-label={goal.status === 'paused' ? t.goals.resumeLabel : t.goals.pauseLabel}
+                        aria-pressed={goal.status === 'paused'}
+                        className="h-10 w-10 flex items-center justify-center rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                        title={goal.status === 'paused' ? t.goals.resumeLabel : t.goals.pauseLabel}
+                      >
+                        {goal.status === 'paused' ? (
+                          <PlayCircle className="w-4 h-4 text-success" />
+                        ) : (
+                          <PauseCircle className="w-4 h-4" />
+                        )}
+                      </button>
+                    )}
 
                     {/* Edit Button */}
                     <button
@@ -668,35 +774,55 @@ export function GoalsManager({
                         setSelectedGoal(goal)
                         setFormModalOpen(true)
                       }}
-                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
+                      aria-label={t.common.edit}
+                      className="h-10 w-10 flex items-center justify-center rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       title={t.common.edit}
                     >
-                      <Edit2 className="w-3.5 h-3.5" />
+                      <Edit2 className="w-4 h-4" />
                     </button>
 
                     {/* Delete Button */}
                     <button
                       type="button"
                       onClick={() => setDeletingId(goal.id)}
-                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-destructive hover:bg-destructive-muted transition-colors cursor-pointer"
+                      aria-label={t.common.delete}
+                      className="h-10 w-10 flex items-center justify-center rounded-lg text-foreground-secondary hover:text-destructive hover:bg-destructive-muted transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       title={t.common.delete}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
 
-                  {/* Setor / Tarik Dana Button */}
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setSelectedGoal(goal)
-                      setDepositModalOpen(true)
-                    }}
-                    className="text-xs font-bold gap-1.5 cursor-pointer h-8 px-3 !gloss-strong"
-                  >
-                    <Coins className="w-3.5 h-3.5" />
-                    <span>{t.goals.depositWithdrawBtn}</span>
-                  </Button>
+                  {/* Deposit CTA: schedule-aware for challenge goals, generic otherwise */}
+                  {isChallengeGoal && !isCompleted && goal.status !== 'paused' && challengeDepositAmount > 0 ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setSelectedGoal(goal)
+                        setDepositInitialAmount(String(challengeDepositAmount))
+                        setDepositModalOpen(true)
+                      }}
+                      className="text-xs font-bold gap-1.5 cursor-pointer h-8 px-2.5 !gloss-strong shrink-0"
+                      aria-label={`${challengeNext?.isCurrent ? t.goals.challengeDepositThisPeriod : t.goals.challengeDepositNextPeriod} ${formatCurrency(challengeDepositAmount, goal.currency)}`}
+                      title={`${challengeNext?.isCurrent ? t.goals.challengeDepositThisPeriod : t.goals.challengeDepositNextPeriod} ${formatCurrency(challengeDepositAmount, goal.currency)}`}
+                    >
+                      <Repeat className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-mono">{formatCurrency(challengeDepositAmount, goal.currency)}</span>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setSelectedGoal(goal)
+                        setDepositInitialAmount(undefined)
+                        setDepositModalOpen(true)
+                      }}
+                      className="text-xs font-bold gap-1.5 cursor-pointer h-8 px-3 !gloss-strong"
+                    >
+                      <Coins className="w-3.5 h-3.5" />
+                      <span>{t.goals.depositWithdrawBtn}</span>
+                    </Button>
+                  )}
                 </div>
               </div>
             )
@@ -739,10 +865,12 @@ export function GoalsManager({
         isOpen={depositModalOpen}
         onClose={() => {
           setDepositModalOpen(false)
+          setDepositInitialAmount(undefined)
           setSelectedGoal(null)
         }}
         goal={selectedGoal}
         accounts={accounts}
+        initialAmount={depositInitialAmount}
         onSuccess={(result) => {
           if (result && selectedGoal) {
             const goalId = selectedGoal.id

@@ -4,6 +4,7 @@ import { getTransactionById, getAllUserTags } from '@/actions/transactions'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { TransactionDetailView } from '@/components/transactions/transaction-detail-view'
+import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { TransactionDetailSkeleton } from '@/components/transactions/transaction-detail-skeleton'
 
 export const dynamic = 'force-dynamic'
@@ -33,6 +34,22 @@ async function TransactionDetailContent({
     notFound()
   }
 
+  // Debt payments link back via debt_payments.linked_transaction_id (their
+  // ledger rows carry no Ref tag) — resolve the owning debt for the
+  // managed-transaction banner/link in the detail view.
+  let debtId: string | null = null
+  try {
+    const supabase = await createServerSupabaseClient()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: debtPayment } = await (supabase.from('debt_payments') as any)
+      .select('debt_id')
+      .eq('linked_transaction_id', transaction.id)
+      .maybeSingle()
+    debtId = (debtPayment as { debt_id?: string } | null)?.debt_id ?? null
+  } catch {
+    debtId = null
+  }
+
   return (
     <TransactionDetailView
       transaction={transaction}
@@ -40,6 +57,7 @@ async function TransactionDetailContent({
       categories={categories}
       availableTags={availableTags}
       initialEditing={initialEditing}
+      debtId={debtId}
     />
   )
 }

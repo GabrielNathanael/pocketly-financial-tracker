@@ -14,6 +14,7 @@ import {
   type PockySize,
 } from "@/lib/pocky/presence";
 import { cn } from "@/lib/utils/cn";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 
 function subscribeLevel(onChange: () => void) {
   window.addEventListener("pocky:level-change", onChange);
@@ -63,8 +64,8 @@ export function PockyPresenceCard() {
   );
 
   const labels: Record<PockyLevel, string> = {
-    rame: isId ? "Rame" : "Lively",
-    santai: isId ? "Santai" : "Calm",
+    rame: isId ? "Sering" : "Often",
+    santai: isId ? "Jarang" : "Rarely",
   };
   const sizeLabels: Record<PockySize, string> = {
     kecil: isId ? "Kecil" : "Small",
@@ -95,28 +96,16 @@ export function PockyPresenceCard() {
           </div>
         </div>
 
-        <div
-          className="grid grid-cols-2 w-full sm:w-auto p-1 bg-surface-subtle/60 border border-border/60 rounded-xl shrink-0"
-          role="group"
-          aria-label="Pocky"
-        >
-          {LEVELS.map((l) => (
-            <button
-              key={l}
-              type="button"
-              aria-pressed={level === l}
-              onClick={() => setPockyLevel(l)}
-              className={cn(
-                "px-3.5 py-2 rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer font-medium text-center",
-                level === l
-                  ? "gloss-strong text-foreground font-bold shadow-sm"
-                  : "text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              {labels[l]}
-            </button>
-          ))}
-        </div>
+        <SegmentedSwitch
+          ariaLabel="Pocky"
+          layout="grid"
+          containerClassName="w-full shrink-0 rounded-xl border border-border bg-surface-subtle/60 sm:w-auto"
+          indicatorClassName="gloss-strong"
+          buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
+          options={LEVELS.map((l) => ({ value: l, label: labels[l], ariaLabel: labels[l] }))}
+          value={level}
+          onChange={(value) => setPockyLevel(value as PockyLevel)}
+        />
       </div>
 
       <div
@@ -128,60 +117,35 @@ export function PockyPresenceCard() {
         <p className="text-xs font-bold text-foreground">
           {isId ? "Ukuran Pocky" : "Pocky size"}
         </p>
-        <div
-          className="grid grid-cols-3 w-full sm:w-auto p-1 bg-surface-subtle/60 border border-border/60 rounded-xl shrink-0"
-          role="group"
-          aria-label={isId ? "Ukuran Pocky" : "Pocky size"}
-        >
-          {SIZES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={size === s}
-              onClick={() => setPockySize(s)}
-              className={cn(
-                "px-3.5 py-2 rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer font-medium text-center",
-                size === s
-                  ? "gloss-strong text-foreground font-bold shadow-sm"
-                  : "text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              {sizeLabels[s]}
-            </button>
-          ))}
-        </div>
+        <SegmentedSwitch
+          ariaLabel={isId ? "Ukuran Pocky" : "Pocky size"}
+          layout="grid"
+          containerClassName="w-full shrink-0 rounded-xl border border-border bg-surface-subtle/60 sm:w-auto"
+          indicatorClassName="gloss-strong"
+          buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
+          options={SIZES.map((s) => ({ value: s, label: sizeLabels[s], ariaLabel: sizeLabels[s] }))}
+          value={size}
+          onChange={(value) => setPockySize(value as PockySize)}
+        />
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-3">
+      <div className="flex flex-col gap-3 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs font-bold text-foreground">
           {isId ? "Pocky melayang" : "Floating Pocky"}
         </p>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={companionEnabled}
-          aria-label={isId ? "Pocky melayang" : "Floating Pocky"}
-          onClick={() => setCompanionEnabled(!companionEnabled)}
-          className="shrink-0 cursor-pointer"
-        >
-          <span
-            className={cn(
-              "relative block h-5 w-9 shrink-0 rounded-full border transition-colors",
-              companionEnabled
-                ? "gloss-strong border border-primary/20"
-                : "glass-soft",
-            )}
-          >
-            <span
-              className={cn(
-                "absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all",
-                companionEnabled
-                  ? "left-[18px] bg-surface-inverse"
-                  : "left-0.5 bg-foreground-muted",
-              )}
-            />
-          </span>
-        </button>
+        <SegmentedSwitch
+          ariaLabel={isId ? "Pocky melayang" : "Floating Pocky"}
+          layout="grid"
+          containerClassName="w-full shrink-0 rounded-xl border border-border bg-surface-subtle/60 sm:w-auto"
+          indicatorClassName="gloss-strong"
+          buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
+          options={[
+            { value: "off", label: isId ? "Nonaktif" : "Off", ariaLabel: isId ? "Nonaktif" : "Off" },
+            { value: "on", label: isId ? "Aktif" : "On", ariaLabel: isId ? "Aktif" : "On" },
+          ]}
+          value={companionEnabled ? "on" : "off"}
+          onChange={(value) => setCompanionEnabled(value === "on")}
+        />
       </div>
     </div>
   );

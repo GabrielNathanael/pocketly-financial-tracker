@@ -1,6 +1,6 @@
 import { parseISO } from "date-fns";
 import { calculateNextDueDate } from "@/lib/utils/recurring";
-import { zonedDateToUtc } from "@/lib/utils/date";
+import { zonedDateToUtc, getZonedTimeOfDay } from "@/lib/utils/date";
 import { roundMoney } from "@/lib/utils/currency";
 import { normalizeCurrencyCode } from "@/lib/constants/currencies";
 import type { RecurringFrequency, TagRule } from "@/types/database";
@@ -78,8 +78,12 @@ export type ProcessDueResult =
 
 /**
  * Process ONE period of a recurring rule.
- * - Transaction date = the due date itself (noon in `timeZone`), so
- *   cron catch-up after missed days keeps the original schedule dates.
+ * - Transaction date = the effective date itself (due date, or the manual
+ *   override date) carrying the time-of-day this period is actually
+ *   processed in `timeZone`. Keeping the date component intact lets cron
+ *   catch-up after missed days keep the original schedule dates, while
+ *   the action time-of-day keeps intraday ordering on the transactions
+ *   page truthful (the old fixed noon always sandwiched entries at midday).
  * - Balance is NOT updated here: the `trg_transaction_balance` DB trigger
  *   already adjusts `accounts.current_balance` on transaction INSERT.
  *   (The old manual flow updated it a second time — double counting.)
@@ -135,7 +139,8 @@ export async function processOneRecurringPeriod(
 
   const dueDateStr = String(rule.next_due_date).substring(0, 10);
   const processedDate = overrideDate || dueDateStr;
-  const txDate = zonedDateToUtc(processedDate, timeZone, 12, 0, 0);
+  const { hours, minutes, seconds } = getZonedTimeOfDay(new Date(), timeZone);
+  const txDate = zonedDateToUtc(processedDate, timeZone, hours, minutes, seconds);
   const cleanDescription = rule.notes
     ? `${rule.name} - ${rule.notes}`
     : rule.name;
@@ -155,6 +160,7 @@ export async function processOneRecurringPeriod(
     .insert({
       user_id: rule.user_id,
       account_id: rule.account_id,
+      recurring_id: rule.id,
       category_id: rule.category_id,
       type: rule.type,
       amount,

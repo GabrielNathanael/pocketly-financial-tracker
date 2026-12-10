@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 function ScoreCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+    <div className="p-3 sm:p-3.5 rounded-xl glass flex flex-col justify-between gap-1.5">
       <div className="flex items-center justify-between gap-1 min-h-[22px]">
         <Skeleton className="h-2.5 w-16 rounded-md" />
         <Skeleton className="w-3.5 h-3.5 rounded" />
@@ -22,7 +22,7 @@ export default function GoalsLoading() {
           <Skeleton className="h-8 w-44 rounded-md sm:h-9" />
           <Skeleton className="h-4 w-60 rounded-md" />
         </div>
-        <Skeleton className="h-8 w-32 rounded-lg self-start sm:self-auto" />
+        <Skeleton className="h-11 w-32 rounded-full self-start sm:self-auto" />
       </div>
 
       {/* Scorecard: 4 metric cards */}
@@ -68,13 +68,13 @@ export default function GoalsLoading() {
 
       {/* Filter tabs (segmented grid) + search */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="grid grid-cols-4 gap-1 p-1 glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]">
-          <Skeleton className="h-7 rounded-lg glass" />
-          <Skeleton className="h-7 rounded-lg glass" />
-          <Skeleton className="h-7 rounded-lg glass" />
-          <Skeleton className="h-7 rounded-lg glass" />
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 glass-soft rounded-xl w-full sm:w-auto sm:min-w-0 sm:flex-1">
+          <Skeleton className="h-10 rounded-lg glass" />
+          <Skeleton className="h-10 rounded-lg glass" />
+          <Skeleton className="h-10 rounded-lg glass" />
+          <Skeleton className="h-10 rounded-lg glass" />
         </div>
-        <Skeleton className="h-9 w-full sm:w-64 rounded-lg border border-border" />
+        <Skeleton className="h-9 w-full sm:w-56 lg:w-64 rounded-lg border border-border shrink-0" />
       </div>
 
       {/* Goal cards grid: 1 col mobile, 2 col md */}
@@ -133,11 +133,11 @@ export default function GoalsLoading() {
             {/* Card bottom: icon actions + deposit button */}
             <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <Skeleton className="w-7 h-7 rounded-lg glass-strong" />
-                <Skeleton className="w-7 h-7 rounded-lg glass-strong" />
-                <Skeleton className="w-7 h-7 rounded-lg glass-strong" />
+                <Skeleton className="w-10 h-10 rounded-lg glass-strong" />
+                <Skeleton className="w-10 h-10 rounded-lg glass-strong" />
+                <Skeleton className="w-10 h-10 rounded-lg glass-strong" />
               </div>
-              <Skeleton className="h-8 w-28 rounded-lg glass-strong" />
+              <Skeleton className="h-9 w-28 rounded-lg glass-strong" />
             </div>
           </div>
         ))}

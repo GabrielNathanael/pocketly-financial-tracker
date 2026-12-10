@@ -11,6 +11,7 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   MetricTile,
   ToolSection,
@@ -121,7 +122,7 @@ export function DataHealthView() {
                   {descriptionLabel}
                 </p>
                 <p className="text-[11px] text-foreground-secondary">
-                  {formatTxDate(tx.transaction_date)} ·{" "}
+                  {formatTxDate(tx.transaction_date)} /{" "}
                   {tx.category?.name ?? "-"}
                 </p>
               </div>
@@ -179,7 +180,42 @@ export function DataHealthView() {
       </ToolSection>
 
       <ToolSection title={t.utilities.toolResultLabel}>
-        {!analyzed ? (
+        {loading && !analyzed ? (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="glass-soft rounded-xl p-3.5 min-w-0"
+                >
+                  <div className="flex flex-col gap-1.5">
+                    <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+                    <Skeleton className="h-4 w-10 max-w-full rounded-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+            {[1, 2].map((i) => (
+              <div key={i} className="flex flex-col gap-2 min-w-0">
+                <Skeleton className="h-3 w-28 rounded-full" />
+                <ul className="flex flex-col gap-2.5">
+                  {[1, 2].map((j) => (
+                    <li
+                      key={j}
+                      className="glass-soft rounded-xl px-3.5 py-3 flex items-start justify-between gap-3 min-w-0"
+                    >
+                      <div className="flex flex-col gap-1.5 min-w-0">
+                        <Skeleton className="h-3.5 w-40 max-w-[45vw] rounded-full" />
+                        <Skeleton className="h-2.5 w-32 max-w-full rounded-full" />
+                      </div>
+                      <Skeleton className="h-3 w-14 shrink-0 rounded-full" />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </>
+        ) : !analyzed ? (
           <EmptyState
             title={t.utilities.toolResultLabel}
             description={t.utilities.toolNoCandidateYet}

@@ -19,6 +19,7 @@ import {
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   getUtilityAnalysisTransactions,
   type UtilityAnalysisTransaction,
@@ -334,6 +335,8 @@ export function CashflowForecastView() {
     return format(parsed, "d MMM yyyy", { locale: dateLocale });
   }, [forecast, dateLocale]);
 
+  const isFirstLoading = loading && !analyzed;
+
   return (
     <ToolShell
       title={t.utilities.cashflowForecastTitle}
@@ -376,15 +379,35 @@ export function CashflowForecastView() {
         </div>
       </ToolSection>
 
-      {!analyzed ? (
+      {isFirstLoading ? (
+        <ToolSection>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="glass-soft rounded-xl p-3.5 min-w-0 flex flex-col gap-2"
+              >
+                <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
+                <Skeleton className="h-4 w-32 max-w-full rounded-full" />
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-col gap-2.5">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-3">
+                <Skeleton className="h-3 w-44 max-w-[40vw] rounded-full" />
+                <Skeleton className="h-3 w-24 rounded-full" />
+              </div>
+            ))}
+          </div>
+        </ToolSection>
+      ) : !analyzed ? (
         <ToolSection>
           <p className="text-xs text-foreground-secondary">
             {t.utilities.toolNoCandidateYet}
           </p>
         </ToolSection>
-      ) : null}
-
-      {analyzed && forecast ? (
+      ) : forecast ? (
         <ToolSection>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <MetricTile

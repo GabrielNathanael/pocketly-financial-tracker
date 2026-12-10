@@ -5,6 +5,7 @@ import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import {
   Select,
   SelectTrigger,
@@ -19,7 +20,7 @@ import {
 } from "@/types/database";
 import { recordGoalDeposit, type GoalListItem } from "@/actions/goals";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { formatCurrency } from "@/lib/utils/currency";
+import { formatCurrency, roundMoney } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { cn } from "@/lib/utils/cn";
@@ -31,13 +32,23 @@ import {
   Wallet,
   ArrowDownRight,
   ArrowUpRight,
+  Repeat,
 } from "lucide-react";
+import {
+  challengeCurrentIndex,
+  challengeExpectedThrough,
+  challengeNextDue,
+  challengePeriodAmount,
+  isValidChallengeConfig,
+} from "@/lib/goals/challenge";
 
 interface GoalDepositModalProps {
   isOpen: boolean;
   onClose: () => void;
   goal: GoalListItem | null;
   accounts: Account[];
+  /** Prefilled deposit amount (e.g. savings-challenge catch-up). Stays editable. */
+  initialAmount?: string;
   onSuccess?: (result?: { newAmount: number; status: GoalStatus }) => void;
 }
 
@@ -46,6 +57,7 @@ export function GoalDepositModal({
   onClose,
   goal,
   accounts,
+  initialAmount,
   onSuccess,
 }: GoalDepositModalProps) {
   const { t } = useLanguage();
@@ -71,7 +83,7 @@ export function GoalDepositModal({
     if (!isOpen || !goal) return;
     queueMicrotask(() => {
       setType("deposit");
-      setAmount("");
+      setAmount(initialAmount ?? "");
       const defaultMatch =
         matchingAccounts.find((a) => a.is_default) || matchingAccounts[0];
       setAccountId(defaultMatch?.id || "");
@@ -79,7 +91,7 @@ export function GoalDepositModal({
       setNotes("");
       setErrorMsg(null);
     });
-  }, [isOpen, goal?.id, matchingAccounts]);
+  }, [isOpen, goal?.id, matchingAccounts, initialAmount]);
 
   if (!goal) return null;
 
@@ -87,11 +99,60 @@ export function GoalDepositModal({
   const currentAmt = Number(goal.current_amount);
   const remainingAmt = Math.max(0, targetAmt - currentAmt);
 
+  // Challenge context: explain the prefilled amount against the schedule.
+  const challengeConfig = goal.challenge_config ?? null;
+  const challengeAnchorIso = goal.challenge_start_date ?? goal.created_at;
+  const challengeEffectiveNow =
+    goal.status === "paused" && goal.paused_at ? new Date(goal.paused_at) : undefined;
+  const challengeContext =
+    isValidChallengeConfig(challengeConfig) && challengeConfig
+      ? (() => {
+          const index = Math.min(
+            Math.max(
+              Math.trunc(challengeCurrentIndex(challengeConfig, challengeAnchorIso, challengeEffectiveNow)),
+              0,
+            ),
+            Math.trunc(challengeConfig.periods) - 1,
+          );
+          const expectedCumulative = challengeExpectedThrough(challengeConfig, index);
+          return {
+            index,
+            totalPeriods: Math.trunc(challengeConfig.periods),
+            dueAmount: challengePeriodAmount(challengeConfig, index),
+            expectedCumulative,
+            diff: currentAmt - expectedCumulative,
+          };
+        })()
+      : null;
+
+  // Challenge check-in flow (per reference apps): the amount is fixed by the
+  // schedule — full shortfall when behind, otherwise what the next uncovered
+  // period needs — and there is no withdraw mode. Only a completed challenge
+  // goal falls back to the generic editable form for corrections.
+  const challengeNext =
+    challengeContext && challengeConfig
+      ? challengeNextDue(challengeConfig, challengeAnchorIso, currentAmt, challengeEffectiveNow)
+      : null;
+  const challengeAmount =
+    challengeContext && challengeNext
+      ? roundMoney(
+          challengeContext.diff < 0 ? -challengeContext.diff : challengeNext.remaining,
+          goal.currency,
+        )
+      : null;
+  const isChallengeLocked =
+    !!challengeContext &&
+    challengeAmount !== null &&
+    challengeAmount > 0 &&
+    goal.status !== "completed";
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
-    const numAmount = parseFloat(amount);
+    const numAmount = isChallengeLocked && challengeAmount !== null
+      ? challengeAmount
+      : parseFloat(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
       setErrorMsg(t.goals.errorAmountInvalid);
       return;
@@ -117,7 +178,7 @@ export function GoalDepositModal({
       const res = await recordGoalDeposit({
         goalId: goal.id,
         accountId,
-        type,
+        type: isChallengeLocked ? "deposit" : type,
         amount: numAmount,
         currency: goal.currency,
         depositDate,
@@ -132,18 +193,19 @@ export function GoalDepositModal({
       toast.success(
         type === "deposit" ? t.goals.depositSuccess : t.goals.withdrawSuccess,
       );
-      window.dispatchEvent(
-        new CustomEvent("pocky:react", {
-          detail: {
-            mood:
-              type === "deposit" &&
-              "status" in res &&
-              res.status === "completed"
-                ? "trophy"
-                : "happy",
-          },
-        }),
-      );
+      const reactionMood =
+        type === "deposit" && "status" in res && res.status === "completed"
+          ? "trophy"
+          : type === "deposit" && currentAmt === 0
+            ? "celebrate"
+            : type === "deposit"
+              ? "happy"
+              : null;
+      if (reactionMood) {
+        window.dispatchEvent(
+          new CustomEvent("pocky:react", { detail: { mood: reactionMood } }),
+        );
+      }
       onSuccess?.(
         "newAmount" in res && typeof res.newAmount === "number" && res.status
           ? { newAmount: res.newAmount, status: res.status }
@@ -162,7 +224,7 @@ export function GoalDepositModal({
       isOpen={isOpen}
       onClose={onClose}
       title={`${t.goals.depositModalTitle}: ${goal.name}`}
-      className="max-w-sm"
+      className="max-w-md"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         {/* Error Alert Banner */}
@@ -176,7 +238,7 @@ export function GoalDepositModal({
         {/* Current Savings Summary Bar */}
         <div className="p-3 rounded-xl glass-strong flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs font-mono">
           <div className="min-w-0">
-            <span className="font-sans text-foreground-secondary block text-[10px] uppercase font-bold tracking-wider">
+            <span className="font-sans text-foreground-secondary block text-[11px] uppercase font-bold tracking-wider">
               {t.goals.totalSaved}
             </span>
             <MoneyValue
@@ -186,7 +248,7 @@ export function GoalDepositModal({
             />
           </div>
           <div className="min-w-0 sm:text-right">
-            <span className="font-sans text-foreground-secondary block text-[10px] uppercase font-bold tracking-wider">
+            <span className="font-sans text-foreground-secondary block text-[11px] uppercase font-bold tracking-wider">
               {t.goals.remainingTargetLabel}
             </span>
             <MoneyValue
@@ -197,68 +259,152 @@ export function GoalDepositModal({
           </div>
         </div>
 
-        {/* Deposit vs Withdraw Type Switcher */}
-        <div className="grid grid-cols-2 p-1 glass-soft rounded-xl">
-          <button
-            type="button"
-            onClick={() => setType("deposit")}
-            className={cn(
-              "py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
-              type === "deposit"
-                ? "glass text-success"
-                : "text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            <ArrowDownRight className="w-3.5 h-3.5" />
-            <span>{t.goals.depositBtn}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setType("withdraw")}
-            className={cn(
-              "py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer flex items-center justify-center gap-1.5",
-              type === "withdraw"
-                ? "glass text-destructive"
-                : "text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>{t.goals.withdrawBtn}</span>
-          </button>
-        </div>
+        {/* Challenge schedule context (challenge goals only) */}
+        {challengeContext && (
+          <div className="p-3 rounded-xl glass-soft ring-1 ring-primary/30 flex flex-col gap-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-bold text-foreground">
+                <Repeat className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+              </span>
+              <span className="font-semibold text-foreground-secondary">
+                {t.goals.challengePeriod
+                  .replace("{current}", String(challengeContext.index + 1))
+                  .replace("{total}", String(challengeContext.totalPeriods))}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-foreground-secondary">{t.goals.challengeDueThisPeriod}</span>
+              <span className="font-mono font-bold text-foreground">
+                {formatCurrency(challengeContext.dueAmount, goal.currency)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-foreground-secondary">{t.goals.challengeExpectedCumulative}</span>
+              <span className="font-mono font-bold text-foreground">
+                {formatCurrency(challengeContext.expectedCumulative, goal.currency)}
+              </span>
+            </div>
+            <p
+              className={cn(
+                "font-bold break-words [overflow-wrap:anywhere]",
+                challengeContext.diff < 0 ? "text-destructive" : "text-success",
+              )}
+            >
+              {challengeContext.diff < 0
+                ? t.goals.challengeBehind.replace(
+                    "{amount}",
+                    formatCurrency(-challengeContext.diff, goal.currency),
+                  )
+                : challengeContext.diff > 0
+                  ? t.goals.challengeAhead.replace(
+                      "{amount}",
+                      formatCurrency(challengeContext.diff, goal.currency),
+                    )
+                  : `${t.goals.challengeDueThisPeriod} ${formatCurrency(challengeContext.dueAmount, goal.currency)}`}
+            </p>
+          </div>
+        )}
 
-        {/* Amount Input */}
-        <Input
-          label={t.common.amount}
-          type="number"
-          step="any"
-          placeholder="0"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          currency={goal.currency}
-          required
-          autoFocus
-          className="font-mono font-bold text-sm tnum"
+        {/* Deposit vs Withdraw Type Switcher (regular goals only; challenge check-in has no withdraw mode) */}
+        {!isChallengeLocked && (
+        <SegmentedSwitch
+          ariaLabel={t.goals.depositWithdrawBtn}
+          layout="grid"
+          paddingPx={2}
+          gapPx={0}
+          containerClassName="glass rounded-lg w-full"
+          buttonClassName="rounded-md text-xs py-1.5"
+          options={[
+            {
+              value: "deposit",
+              label: (
+                <>
+                  <ArrowDownRight className="w-3.5 h-3.5" />
+                  <span>{t.goals.depositBtn}</span>
+                </>
+              ),
+              ariaLabel: t.goals.depositBtn,
+              title: t.goals.depositBtn,
+              indicatorStyle: { backgroundColor: "var(--token-success)" },
+              indicatorClassName: "rounded-md shadow-2xs",
+              activeClassName: "text-success-foreground",
+            },
+            {
+              value: "withdraw",
+              label: (
+                <>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>{t.goals.withdrawBtn}</span>
+                </>
+              ),
+              ariaLabel: t.goals.withdrawBtn,
+              title: t.goals.withdrawBtn,
+              indicatorStyle: { backgroundColor: "var(--token-destructive)" },
+              indicatorClassName: "rounded-md shadow-2xs",
+              activeClassName: "text-destructive-foreground",
+            },
+          ]}
+          value={type}
+          onChange={(value) => {
+            const nextType = value as GoalDepositType;
+            // A schedule prefill must not silently become a withdraw amount.
+            if (nextType !== type && initialAmount && amount === initialAmount) {
+              setAmount("");
+            }
+            setType(nextType);
+          }}
         />
+        )}
 
-        {/* Date Picker */}
-        <div className="flex flex-col gap-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-            {t.common.date}
-          </label>
-          <DatePicker value={depositDate} onChange={setDepositDate} />
-        </div>
+        {/* Amount: fixed by the schedule for challenge check-ins, editable otherwise */}
+        {isChallengeLocked && challengeAmount !== null ? (
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.common.amount}
+            </label>
+            <div className="p-3 rounded-xl glass-soft">
+              <MoneyValue
+                amount={challengeAmount}
+                currency={goal.currency}
+                className="font-mono font-bold text-lg text-foreground"
+              />
+            </div>
+          </div>
+        ) : (
+          <Input
+            label={t.common.amount}
+            type="number"
+            step="any"
+            placeholder="0"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            currency={goal.currency}
+            required
+            autoFocus
+            className="font-mono font-bold text-sm tnum"
+          />
+        )}
+
+        {/* Date Picker (regular goals only; challenge check-in is dated today) */}
+        {!isChallengeLocked && (
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.common.date}
+            </label>
+            <DatePicker value={depositDate} onChange={setDepositDate} />
+          </div>
+        )}
 
         {/* Account Selector (strict currency match with goal) */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-foreground">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
               {type === "deposit"
                 ? t.goals.sourceAccountShortLabel
                 : t.goals.depositDestinationAccountLabel}{" "}
               <span className="text-destructive">*</span>
             </label>
-            <span className="text-[10px] font-mono font-bold text-warning">
+            <span className="text-[10px] font-mono font-bold text-foreground-secondary">
               {goal.currency}
             </span>
           </div>
@@ -313,14 +459,16 @@ export function GoalDepositModal({
           )}
         </div>
 
-        {/* Notes Input */}
-        <Input
-          label={t.recurring.notesLabel}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder={t.goals.depositNotesPlaceholder}
-          className="text-xs"
-        />
+        {/* Notes Input (regular goals only) */}
+        {!isChallengeLocked && (
+          <Input
+            label={t.recurring.notesLabel}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t.goals.depositNotesPlaceholder}
+            className="text-xs"
+          />
+        )}
 
         {/* Footer Actions */}
         <div className="pt-3 border-t border-border flex items-center justify-end gap-2">
@@ -337,18 +485,15 @@ export function GoalDepositModal({
             type="submit"
             size="sm"
             disabled={loading || matchingAccounts.length === 0}
+            isLoading={loading}
             className={cn(
-              "text-xs font-bold cursor-pointer",
+              "h-9 text-xs font-bold cursor-pointer",
               type === "deposit"
                 ? "bg-success text-success-foreground hover:opacity-90"
                 : "bg-destructive text-destructive-foreground hover:bg-destructive-hover",
             )}
           >
-            {loading
-              ? t.common.loading
-              : type === "deposit"
-                ? t.goals.depositBtn
-                : t.goals.withdrawBtn}
+            {type === "deposit" ? t.goals.depositBtn : t.goals.withdrawBtn}
           </Button>
         </div>
       </form>

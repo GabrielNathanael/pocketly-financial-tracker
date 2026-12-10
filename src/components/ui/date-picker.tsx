@@ -24,6 +24,7 @@ interface DatePickerProps {
   className?: string
   placeholder?: string
   clearable?: boolean
+  disabled?: boolean
 }
 
 export function DatePicker({
@@ -32,6 +33,7 @@ export function DatePicker({
   className,
   placeholder,
   clearable = true,
+  disabled = false,
 }: DatePickerProps) {
   const { language, t } = useLanguage()
   const locale = language === 'en' ? enLocale : idLocale
@@ -87,8 +89,9 @@ export function DatePicker({
       <PopoverPrimitive.Trigger asChild>
         <button
           type="button"
+          disabled={disabled}
           className={cn(
-            'flex items-center justify-between gap-2 px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold glass text-foreground hover:glass-soft focus:outline-none focus:border-border-strong transition-colors cursor-pointer w-full text-left',
+            'flex items-center justify-between gap-2 px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold glass text-foreground hover:glass-soft focus:outline-none focus:border-border-strong transition-colors cursor-pointer w-full text-left disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:glass-soft',
             className
           )}
         >
@@ -101,7 +104,7 @@ export function DatePicker({
             </span>
           </div>
 
-          {clearable && value && (
+          {clearable && !disabled && value && (
             <span
               role="button"
               tabIndex={0}

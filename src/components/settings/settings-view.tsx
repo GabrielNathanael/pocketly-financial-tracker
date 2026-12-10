@@ -29,8 +29,9 @@ import {
   useFxShowAll,
 } from "@/lib/storage/exchange-rate-preferences";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { getCurrencyConfig, getCurrencyOptions, normalizeCurrencyCode, CurrencyCode } from "@/lib/constants/currencies";
-import { DEFAULT_TIME_ZONE, isValidTimeZone, TIMEZONE_COOKIE_NAME } from "@/lib/utils/date";
+import { DEFAULT_TIME_ZONE, formatDateTime, isValidTimeZone, TIMEZONE_COOKIE_NAME } from "@/lib/utils/date";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   RefreshCw,
@@ -44,7 +45,6 @@ import {
   Loader2,
   Clock,
 } from "lucide-react";
-import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
 
 interface SettingsViewProps {
@@ -52,6 +52,7 @@ interface SettingsViewProps {
   initialTimezone?: string;
   initialPreferredCurrency?: string;
   initialFxMeta?: ForexRatesMeta;
+  initialFxShowAll?: boolean;
   activeCurrencies?: string[];
 }
 
@@ -84,6 +85,7 @@ export function SettingsView({
   initialTimezone,
   initialPreferredCurrency,
   initialFxMeta,
+  initialFxShowAll,
   activeCurrencies = [],
 }: SettingsViewProps) {
   const { language, setLanguage, t } = useLanguage();
@@ -92,7 +94,7 @@ export function SettingsView({
   );
   const [fxMeta, setFxMeta] = useState<ForexRatesMeta | null>(initialFxMeta ?? null);
   const displayCurrency = usePreferredCurrency();
-  const fxShowAll = useFxShowAll();
+  const fxShowAll = useFxShowAll(initialFxShowAll);
   const currencyOptions = getCurrencyOptions([displayCurrency]);
   const [timezone, setTimezone] = useState(
     initialTimezone && isValidTimeZone(initialTimezone) ? initialTimezone : DEFAULT_TIME_ZONE,
@@ -227,6 +229,10 @@ export function SettingsView({
   const displayEmail =
     userEmail || t.settings.authenticatedUser || "Pengguna";
 
+  const fxAsOf = fxMeta?.asOf ?? null;
+  const fxAsOfValid =
+    fxAsOf !== null && !Number.isNaN(new Date(fxAsOf).getTime()) ? fxAsOf : null;
+
   return (
     <div className="flex flex-col gap-6">
       <div className="min-w-0">
@@ -331,7 +337,7 @@ export function SettingsView({
           </div>
 
           <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-4">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold text-foreground">
                   {t.settings.exchangeRateTitle}
@@ -339,11 +345,26 @@ export function SettingsView({
                 <p className="text-xs text-foreground-secondary mt-0.5">
                   {t.settings.forexMatrixDesc}
                 </p>
-                <p className="mt-1 text-[11px] text-foreground-secondary">
-                  {fxMeta?.asOf
-                    ? `${t.settings.asOf} ${new Date(fxMeta.asOf).toLocaleString(language === "id" ? "id-ID" : "en-US")} • ${fxMeta.source || "—"}`
-                    : t.settings.neverSynced}
-                </p>
+                {fxAsOfValid ? (
+                  <p className="mt-1.5 flex flex-col gap-0.5 text-[11px] text-foreground-secondary">
+                    <span>
+                      {t.settings.asOf}{" "}
+                      <time dateTime={fxAsOfValid} className="font-medium text-foreground">
+                        {formatDateTime(fxAsOfValid, language)}
+                      </time>
+                    </span>
+                    <span>
+                      {t.settings.rateSource}:{" "}
+                      <span className="font-medium text-foreground break-all">
+                        {fxMeta?.source || "—"}
+                      </span>
+                    </span>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-foreground-secondary">
+                    {t.settings.neverSynced}
+                  </p>
+                )}
               </div>
 
               <Button
@@ -353,7 +374,7 @@ export function SettingsView({
                 disabled={isSyncing}
                 aria-label={t.settings.syncLiveRate}
                 title={syncSuccess ? t.settings.syncedSuccess : t.settings.syncLiveRate}
-                className="h-9 w-9 p-0 shrink-0 self-start flex items-center justify-center"
+                className="h-10 w-full shrink-0 gap-1.5 sm:h-9 sm:w-auto"
               >
                 {isSyncing ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -362,40 +383,28 @@ export function SettingsView({
                 ) : (
                   <RefreshCw className="w-4 h-4" />
                 )}
+                <span>{syncSuccess ? t.settings.syncedSuccess : t.settings.syncLiveRate}</span>
               </Button>
             </div>
 
-            <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-3">
+            <div className="flex flex-col gap-3 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-foreground">{t.settings.fxShowAllTitle}</p>
                 <p className="text-[11px] text-foreground-secondary mt-0.5">{t.settings.fxShowAllDesc}</p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={fxShowAll}
-                aria-label={t.settings.fxShowAllTitle}
-                onClick={() => setFxShowAll(!fxShowAll)}
-                className="shrink-0 cursor-pointer"
-              >
-                <span
-                  className={cn(
-                    "relative block h-5 w-9 shrink-0 rounded-full border transition-colors",
-                    fxShowAll
-                      ? "gloss-strong border border-primary/20"
-                      : "glass-soft",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all",
-                      fxShowAll
-                        ? "left-[18px] bg-surface-inverse"
-                        : "left-0.5 bg-foreground-muted",
-                    )}
-                  />
-                </span>
-              </button>
+              <SegmentedSwitch
+                ariaLabel={t.settings.fxShowAllTitle}
+                layout="grid"
+                containerClassName="w-full shrink-0 rounded-xl border border-border bg-surface-subtle/60 sm:w-auto"
+                indicatorClassName="gloss-strong"
+                buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
+                options={[
+                  { value: "active", label: t.settings.fxShowActiveOnly, ariaLabel: t.settings.fxShowActiveOnly },
+                  { value: "all", label: t.settings.fxShowAllOption, ariaLabel: t.settings.fxShowAllOption },
+                ]}
+                value={fxShowAll ? "all" : "active"}
+                onChange={(value) => setFxShowAll(value === "all")}
+              />
             </div>
 
             <div className="flex flex-col">
@@ -418,7 +427,7 @@ export function SettingsView({
                             {config.name}
                           </p>
                         </div>
-                        <div className="font-mono text-xs sm:text-sm font-semibold text-foreground whitespace-nowrap">
+                        <div className="font-mono text-xs sm:text-sm font-semibold text-foreground whitespace-nowrap shrink-0">
                           {pairText}
                         </div>
                       </div>
@@ -451,32 +460,19 @@ export function SettingsView({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 w-full sm:w-auto p-1 bg-surface-subtle/60 border border-border/60 rounded-xl shrink-0">
-              <button
-                type="button"
-                onClick={() => setLanguage("id")}
-                className={cn(
-                  "px-3.5 py-2 rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer font-medium text-center",
-                  language === "id"
-                    ? "gloss-strong text-foreground font-bold shadow-sm"
-                    : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                Bahasa Indonesia
-              </button>
-              <button
-                type="button"
-                onClick={() => setLanguage("en")}
-                className={cn(
-                  "px-3.5 py-2 rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer font-medium text-center",
-                  language === "en"
-                    ? "gloss-strong text-foreground font-bold shadow-sm"
-                    : "text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                English
-              </button>
-            </div>
+            <SegmentedSwitch
+              ariaLabel={t.settings.languageTitle}
+              layout="grid"
+              containerClassName="w-full shrink-0 rounded-xl border border-border bg-surface-subtle/60 sm:w-auto"
+              indicatorClassName="gloss-strong"
+              buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
+              options={[
+                { value: "id", label: "Bahasa Indonesia", ariaLabel: "Bahasa Indonesia" },
+                { value: "en", label: "English", ariaLabel: "English" },
+              ]}
+              value={language}
+              onChange={(value) => setLanguage(value as "id" | "en")}
+            />
           </div>
 
           <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">

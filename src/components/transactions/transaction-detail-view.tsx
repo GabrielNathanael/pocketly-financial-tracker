@@ -43,6 +43,9 @@ import {
   FileText,
   ListPlus,
   Hash,
+  Target,
+  Scale,
+  Repeat,
 } from "lucide-react";
 import { format } from "date-fns";
 import { formatDateTime } from "@/lib/utils/date";
@@ -53,6 +56,8 @@ interface TransactionDetailViewProps {
   categories: Category[];
   availableTags?: string[];
   initialEditing?: boolean;
+  /** Owning debt when this row is a debt payment (resolved server-side). */
+  debtId?: string | null;
 }
 
 export function TransactionDetailView({
@@ -61,11 +66,21 @@ export function TransactionDetailView({
   categories,
   availableTags,
   initialEditing = false,
+  debtId: debtIdProp = null,
 }: TransactionDetailViewProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
   const { queueDelete } = useUndo();
-  const [isEditing, setIsEditing] = useState(initialEditing);
+  // Module-managed ledger rows (Goals/Debts/Recurring) get a dedicated
+  // banner + link to the owning record instead of edit/delete actions.
+  const refTag = findBracketTag(transaction.description || "", "Ref");
+  const goalId = refTag?.inner.startsWith("goal-") ? refTag.inner.slice(5) : null;
+  const debtRefId = refTag?.inner.startsWith("debt-") ? refTag.inner.slice(5) : null;
+  const debtId = debtRefId ?? debtIdProp;
+  const recurringId = transaction.recurring_id ?? null;
+  const isGoalTx = !!goalId;
+  const isManagedTx = isGoalTx || !!debtId || !!recurringId;
+  const [isEditing, setIsEditing] = useState(initialEditing && !isManagedTx);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
 
@@ -236,6 +251,35 @@ export function TransactionDetailView({
     );
   }
 
+  const managedBanner = isGoalTx && goalId
+    ? {
+        icon: <Target className="w-4 h-4" />,
+        iconSmall: <Target className="w-3.5 h-3.5" />,
+        title: t.transactions.goalManagedTitle,
+        desc: t.transactions.goalManagedDesc,
+        href: `/goals/${goalId}`,
+        cta: t.transactions.goalManagedCta,
+      }
+    : debtId
+      ? {
+          icon: <Scale className="w-4 h-4" />,
+          iconSmall: <Scale className="w-3.5 h-3.5" />,
+          title: t.transactions.debtManagedTitle,
+          desc: t.transactions.debtManagedDesc,
+          href: `/debts/${debtId}`,
+          cta: t.transactions.debtManagedCta,
+        }
+      : recurringId
+        ? {
+            icon: <Repeat className="w-4 h-4" />,
+            iconSmall: <Repeat className="w-3.5 h-3.5" />,
+            title: t.transactions.recurringManagedTitle,
+            desc: t.transactions.recurringManagedDesc,
+            href: `/recurring/${recurringId}`,
+            cta: t.transactions.recurringManagedCta,
+          }
+        : null;
+
   const isExpense = transaction.type === "expense";
 
   return (
@@ -259,6 +303,33 @@ export function TransactionDetailView({
           <span>{t.transactions.auditTrail}</span>
         </Link>
       </div>
+
+      {/* Module-managed banner (goal/debt/recurring-generated transactions) */}
+      {managedBanner && (
+        <div className="p-4 rounded-xl glass ring-1 ring-primary/30 flex flex-col gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="w-9 h-9 rounded-lg gloss-strong border border-primary/20 text-primary flex items-center justify-center shrink-0">
+              {managedBanner.icon}
+            </span>
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <span className="text-sm font-bold text-foreground">
+                {managedBanner.title}
+              </span>
+              <span className="text-[11px] leading-relaxed text-foreground-secondary">
+                {managedBanner.desc}
+              </span>
+            </div>
+          </div>
+          <Button
+            type="button"
+            onClick={() => router.push(managedBanner.href)}
+            className="h-9 gap-1.5 text-xs font-bold cursor-pointer"
+          >
+            {managedBanner.iconSmall}
+            {managedBanner.cta}
+          </Button>
+        </div>
+      )}
 
       {/* Hero Detail Card */}
       <div className="glass p-5 sm:p-6 rounded-xl flex flex-col gap-4">
@@ -547,7 +618,8 @@ export function TransactionDetailView({
           </div>
         )}
 
-        {/* Action Buttons: Pin, Edit, Delete */}
+        {/* Action Buttons: Pin, Edit, Delete (hidden for goal-managed rows) */}
+        {!isManagedTx && (
         <div className="flex items-center gap-2 pt-3 border-t border-border">
           <Button
             type="button"
@@ -589,6 +661,7 @@ export function TransactionDetailView({
             <Trash2 className="w-3.5 h-3.5" />
           </Button>
         </div>
+        )}
       </div>
 
       <ConfirmDialog

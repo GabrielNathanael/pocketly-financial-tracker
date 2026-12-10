@@ -30,6 +30,15 @@ export type DebtScheduleIntervalUnit = "day" | "week" | "month";
 export type AuditAction = "INSERT" | "UPDATE" | "DELETE";
 export type RecurringFrequency = "daily" | "weekly" | "monthly" | "yearly";
 export type GoalStatus = "in_progress" | "completed" | "paused";
+/** Savings-challenge schedule config stored on `savings_goals.challenge_config` (migration 044). Mirrors `GoalChallengeConfig` in `@/lib/goals/challenge`. */
+export interface GoalChallengeConfig {
+  frequency: "weekly" | "daily";
+  startAmount: number;
+  stepAmount: number;
+  periods: number;
+}
+/** Preset pattern chosen at creation, stored on `savings_goals.challenge_preset` (migration 045). Mirrors `ChallengePresetId` in `@/lib/goals/challenge`. */
+export type GoalChallengePreset = "weekly52Up" | "weekly52Down" | "daily365" | "weeklyFlat" | "custom";
 export type GoalDepositType = "deposit" | "withdraw";
 export type CryptoTradeType = "buy" | "sell";
 
@@ -122,6 +131,7 @@ export interface Database {
           account_id: string;
           category_id: string;
           transfer_id: string | null;
+          recurring_id: string | null;
           crypto_trade_id: string | null;
           stock_trade_id: string | null;
           etf_trade_id: string | null;
@@ -142,6 +152,7 @@ export interface Database {
           account_id: string;
           category_id: string;
           transfer_id?: string | null;
+          recurring_id?: string | null;
           crypto_trade_id?: string | null;
           stock_trade_id?: string | null;
           etf_trade_id?: string | null;
@@ -161,6 +172,7 @@ export interface Database {
           account_id?: string;
           category_id?: string;
           transfer_id?: string | null;
+          recurring_id?: string | null;
           crypto_trade_id?: string | null;
           stock_trade_id?: string | null;
           etf_trade_id?: string | null;
@@ -619,6 +631,10 @@ export interface Database {
           color: string;
           status: GoalStatus;
           notes: string | null;
+          challenge_config: GoalChallengeConfig | null;
+          challenge_preset: GoalChallengePreset | null;
+          challenge_start_date: string | null;
+          paused_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -635,6 +651,10 @@ export interface Database {
           color?: string;
           status?: GoalStatus;
           notes?: string | null;
+          challenge_config?: GoalChallengeConfig | null;
+          challenge_preset?: GoalChallengePreset | null;
+          challenge_start_date?: string | null;
+          paused_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -651,6 +671,10 @@ export interface Database {
           color?: string;
           status?: GoalStatus;
           notes?: string | null;
+          challenge_config?: GoalChallengeConfig | null;
+          challenge_preset?: GoalChallengePreset | null;
+          challenge_start_date?: string | null;
+          paused_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

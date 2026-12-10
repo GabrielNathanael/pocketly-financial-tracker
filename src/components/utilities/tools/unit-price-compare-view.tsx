@@ -1,14 +1,14 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { ArrowLeft, Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { roundMoney } from "@/lib/utils/currency";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { Input } from "@/components/ui/input";
 import {
   CurrencySelect,
-  MetricTile,
   ToolSection,
   ToolSelect,
   ToolShell,
@@ -51,6 +51,7 @@ export function UnitPriceCompareView() {
     { id: 1, name: "", price: "25000", contents: "500", unit: "g" },
     { id: 2, name: "", price: "42000", contents: "1", unit: "kg" },
   ]);
+  const [screen, setScreen] = useState<"form" | "result">("form");
 
   const updateProduct = (id: number, patch: Partial<ProductRow>) => {
     setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -107,6 +108,69 @@ export function UnitPriceCompareView() {
     label: unit,
   }));
 
+  if (screen === "result") {
+    return (
+      <ToolShell
+        title={t.utilities.unitPriceCompareTitle}
+        description={t.utilities.unitPriceCompareDesc}
+      >
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            setScreen("form");
+            window.scrollTo({ top: 0 });
+          }}
+          className="self-start gap-1.5"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          {t.utilities.backToForm}
+        </Button>
+        <ToolSection title={t.utilities.toolResultLabel}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {computed.map(({ row, family, comparable, isCheapest }, index) => {
+              const displayName =
+                row.name.trim() || `${t.utilities.itemNameLabel} ${index + 1}`;
+              const perLabel =
+                family === "count"
+                  ? t.utilities.unitPriceComparePerPcs
+                  : `${t.utilities.unitPriceComparePer100} (${family === "weight" ? "g" : "ml"})`;
+              const price = Math.max(0, parseNumberInput(row.price));
+              return (
+                <div
+                  key={row.id}
+                  className="glass-soft rounded-xl p-4 flex flex-col gap-1.5 min-w-0"
+                >
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="truncate text-sm font-bold text-foreground">
+                      {displayName}
+                    </span>
+                    {isCheapest && comparable != null ? (
+                      <span className="px-2 py-1 rounded-full bg-foreground text-foreground-inverse text-[10px] font-bold uppercase tracking-wider shrink-0">
+                        {t.utilities.unitPriceCompareCheapest}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary truncate">
+                    {perLabel}
+                  </p>
+                  <p className="text-xl font-extrabold font-mono tnum text-foreground truncate">
+                    {comparable != null
+                      ? formatMoney(roundMoney(comparable, currency), currency)
+                      : "—"}
+                  </p>
+                  <p className="text-[11px] text-foreground-secondary truncate">
+                    {`${formatMoney(roundMoney(price, currency), currency)} / ${row.contents} ${row.unit}`}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </ToolSection>
+      </ToolShell>
+    );
+  }
+
   return (
     <ToolShell
       title={t.utilities.unitPriceCompareTitle}
@@ -121,13 +185,9 @@ export function UnitPriceCompareView() {
         />
 
         <div className="flex flex-col gap-3">
-          {computed.map(({ row, family, comparable, isCheapest }, index) => {
+          {computed.map(({ row }, index) => {
             const displayName =
               row.name.trim() || `${t.utilities.itemNameLabel} ${index + 1}`;
-            const perLabel =
-              family === "count"
-                ? t.utilities.unitPriceComparePerPcs
-                : `${t.utilities.unitPriceComparePer100} (${family === "weight" ? "g" : "ml"})`;
 
             return (
               <div
@@ -139,11 +199,6 @@ export function UnitPriceCompareView() {
                     {displayName}
                   </span>
                   <span className="flex items-center gap-1.5 shrink-0">
-                    {isCheapest && comparable != null ? (
-                      <span className="px-2 py-1 rounded-full bg-foreground text-foreground-inverse text-[10px] font-bold uppercase tracking-wider">
-                        {t.utilities.unitPriceCompareCheapest}
-                      </span>
-                    ) : null}
                     <button
                       type="button"
                       onClick={() => removeProduct(row.id)}
@@ -171,7 +226,7 @@ export function UnitPriceCompareView() {
                   className="font-semibold"
                 />
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Input
                     label={t.utilities.toolAmountLabel}
                     type="number"
@@ -205,14 +260,6 @@ export function UnitPriceCompareView() {
                   options={unitSelectOptions}
                 />
 
-                <MetricTile
-                  label={perLabel}
-                  value={
-                    comparable != null
-                      ? formatMoney(roundMoney(comparable, currency), currency)
-                      : "—"
-                  }
-                />
               </div>
             );
           })}
@@ -226,6 +273,17 @@ export function UnitPriceCompareView() {
           <Plus className="w-3.5 h-3.5" />
           {t.utilities.unitPriceCompareAdd}
         </button>
+
+        <Button
+          type="button"
+          onClick={() => {
+            setScreen("result");
+            window.scrollTo({ top: 0 });
+          }}
+          className="w-full"
+        >
+          {t.utilities.calculateAction}
+        </Button>
       </ToolSection>
     </ToolShell>
   );

@@ -29,6 +29,12 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 import {
+  challengeCurrentIndex,
+  challengeExpectedThrough,
+  challengeNextDue,
+  isValidChallengeConfig,
+} from '@/lib/goals/challenge'
+import {
   addDays,
   addMonths,
   addWeeks,
@@ -161,12 +167,34 @@ export function DueCenterView({
     })
   })
 
+  // Challenge goals surface their next scheduled period here (date + amount
+  // needed), not the far-away final deadline with the full remaining total.
+  const getGoalDueInfo = (goal: DueCenterGoal) => {
+    const remainingAmount = Math.max(0, Number(goal.target_amount) - Number(goal.current_amount))
+    if (!isValidChallengeConfig(goal.challenge_config) || !goal.challenge_config) {
+      return { dueDateStr: goal.target_date as string, amount: remainingAmount }
+    }
+    const anchor = goal.challenge_start_date ?? goal.created_at
+    const effectiveNow =
+      goal.status === 'paused' && goal.paused_at ? new Date(goal.paused_at) : undefined
+    const next = challengeNextDue(goal.challenge_config, anchor, Number(goal.current_amount), effectiveNow)
+    if (!next) return { dueDateStr: goal.target_date as string, amount: remainingAmount }
+    const idx = challengeCurrentIndex(goal.challenge_config, anchor, effectiveNow)
+    const expected = challengeExpectedThrough(goal.challenge_config, idx)
+    const behind = expected - Number(goal.current_amount)
+    return {
+      dueDateStr: next.dateIso ?? (goal.target_date as string),
+      amount: behind > 0 ? behind : next.remaining,
+    }
+  }
+
   // 3. Process Goals
   goals.forEach((goal) => {
     if (goal.status !== 'in_progress' || !goal.target_date) return
-    const dueDate = parseISO(goal.target_date)
+    const dueInfo = getGoalDueInfo(goal)
+    const dueDate = parseISO(dueInfo.dueDateStr)
     const daysDiff = differenceInCalendarDays(dueDate, today)
-    const remainingAmount = Math.max(0, Number(goal.target_amount) - Number(goal.current_amount))
+    const remainingAmount = dueInfo.amount
 
     items.push({
       id: `goal-${goal.id}`,
@@ -176,7 +204,7 @@ export function DueCenterView({
       subtitle: t.dueCenter.goalDue,
       amount: remainingAmount,
       currency: goal.currency,
-      dueDate: goal.target_date,
+      dueDate: dueInfo.dueDateStr,
       daysDiff,
       icon: goal.icon || 'Target',
       link: `/goals/${goal.id}`,
@@ -450,7 +478,8 @@ export function DueCenterView({
     if (filterSource === 'all' || filterSource === 'goal') {
       goals.forEach((goal) => {
         if (goal.status !== 'in_progress' || !goal.target_date) return
-        const due = parseISO(goal.target_date)
+        const dueInfo = getGoalDueInfo(goal)
+        const due = parseISO(dueInfo.dueDateStr)
         if (Number.isNaN(due.getTime()) || due > horizon) return
         if (!matchesSearch(goal.name)) return
         if (differenceInCalendarDays(due, todayStart) < 0) calendarOverdueCount += 1
@@ -459,7 +488,7 @@ export function DueCenterView({
           kind: 'goal',
           id: goal.id,
           name: goal.name,
-          amount: Math.max(0, Number(goal.target_amount) - Number(goal.current_amount)),
+          amount: dueInfo.amount,
           currency: goal.currency,
           type: 'goal',
           icon: goal.icon || 'Target',

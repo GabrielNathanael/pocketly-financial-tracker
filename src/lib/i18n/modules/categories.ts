@@ -25,6 +25,7 @@ export const categories = {
       systemProtected: "Kategori Sistem",
       searchIcons: "Cari ikon...",
       noIconsMatch: "Tidak ada ikon yang cocok.",
+      recentIconsLabel: "Terakhir Dipakai",
   },
   en: {
       title: "Manage Categories",
@@ -50,5 +51,6 @@ export const categories = {
       systemProtected: "System Protected",
       searchIcons: "Search icons...",
       noIconsMatch: "No icons match your search.",
+      recentIconsLabel: "Recently Used",
   },
 };

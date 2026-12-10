@@ -1658,10 +1658,10 @@ export function TransactionForm({
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <SegmentedSwitch
                           ariaLabel={t.quickAdd.discountTitle}
-                          layout="grid"
+                          layout="inline"
                           paddingPx={2}
                           gapPx={0}
-                          containerClassName="shrink-0 w-[170px] rounded-md border border-border"
+                          containerClassName="shrink-0 rounded-md border border-border"
                           indicatorClassName="gloss-strong"
                           buttonClassName="rounded px-2 py-1"
                           options={[

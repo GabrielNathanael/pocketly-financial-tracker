@@ -13,7 +13,7 @@ import {
   ToolShell,
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
-import { cn } from "@/lib/utils/cn";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 
 type LoanMode = "flat" | "reducing";
 
@@ -191,28 +191,16 @@ export function LoanSimulatorView() {
           />
           <div className="flex flex-col gap-1.5 min-w-0">
             <FieldLabel>{t.utilities.loanSimulatorMode}</FieldLabel>
-            <div
-              role="group"
-              aria-label={t.utilities.loanSimulatorMode}
-              className="glass-soft rounded-xl p-1 grid grid-cols-2 gap-1 min-w-0"
-            >
-              {modeOptions.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={mode === option.value}
-                  onClick={() => setMode(option.value)}
-                  className={cn(
-                    "px-3 py-2 rounded-lg text-xs font-bold cursor-pointer truncate transition-colors",
-                    mode === option.value
-                      ? "bg-foreground text-foreground-inverse"
-                      : "text-foreground-secondary hover:text-foreground",
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedSwitch
+              ariaLabel={t.utilities.loanSimulatorMode}
+              layout="grid"
+              gridColumnsClassName="grid-cols-2"
+              containerClassName="glass-soft rounded-xl w-full min-w-0"
+              buttonClassName="px-3 py-2 truncate"
+              value={mode}
+              onChange={(value) => setMode(value as LoanMode)}
+              options={modeOptions}
+            />
           </div>
         </div>
       </ToolSection>

@@ -12,7 +12,7 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
-import { cn } from "@/lib/utils/cn";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 
 const MAX_YEARS = 100;
 const MAX_RATE_PERCENT = 100;
@@ -52,29 +52,19 @@ export function InflationCalculatorView() {
       description={t.utilities.inflationCalculatorDesc}
     >
       <ToolSection>
-        <div className="flex gap-2" role="group" aria-label={t.utilities.toolResultLabel}>
-          {(
-            [
-              { value: "future", label: t.utilities.inflationCalculatorModeFuture },
-              { value: "present", label: t.utilities.inflationCalculatorModePresent },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              aria-pressed={direction === opt.value}
-              onClick={() => setDirection(opt.value)}
-              className={cn(
-                "flex-1 px-3 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors",
-                direction === opt.value
-                  ? "bg-foreground text-foreground-inverse"
-                  : "glass-soft text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedSwitch
+          ariaLabel={t.utilities.inflationCalculatorTitle}
+          layout="grid"
+          gridColumnsClassName="grid-cols-2"
+          containerClassName="glass-soft rounded-xl w-full"
+          buttonClassName="px-3 py-2.5"
+          value={direction}
+          onChange={(value) => setDirection(value as "future" | "present")}
+          options={[
+            { value: "future", label: t.utilities.inflationCalculatorModeFuture },
+            { value: "present", label: t.utilities.inflationCalculatorModePresent },
+          ]}
+        />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
             type="number"

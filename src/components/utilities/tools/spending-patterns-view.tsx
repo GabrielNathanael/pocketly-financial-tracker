@@ -11,6 +11,7 @@ import {
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   getUtilityAnalysisTransactions,
@@ -219,6 +220,8 @@ export function SpendingPatternsView() {
     };
   }, [rows, effectiveCurrency]);
 
+  const isFirstLoading = loading && !analyzed;
+
   const hasData = analyzed && derived.count > 0;
 
   return (
@@ -263,15 +266,43 @@ export function SpendingPatternsView() {
         </div>
       </ToolSection>
 
-      {!analyzed ? (
+      {isFirstLoading ? (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="glass-soft rounded-xl p-3.5 min-w-0 flex flex-col gap-2"
+              >
+                <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
+                <Skeleton className="h-4 w-32 max-w-full rounded-full" />
+                <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+              </div>
+            ))}
+          </div>
+
+          <ToolSection>
+            <Skeleton className="h-3 w-28 rounded-full" />
+            <div className="flex flex-col gap-2.5">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="flex items-center gap-3 min-w-0">
+                  <Skeleton className="h-3 w-24 sm:w-32 shrink-0 rounded-full" />
+                  <Skeleton className="flex-1 h-2.5 min-w-0 rounded-full" />
+                  <span className="w-28 sm:w-36 shrink-0 flex justify-end">
+                    <Skeleton className="h-3 w-20 max-w-full rounded-full" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </ToolSection>
+        </>
+      ) : !analyzed ? (
         <ToolSection>
           <p className="text-xs text-foreground-secondary">
             {t.utilities.toolNoCandidateYet}
           </p>
         </ToolSection>
-      ) : null}
-
-      {hasData ? (
+      ) : hasData ? (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <MetricTile
@@ -331,14 +362,12 @@ export function SpendingPatternsView() {
             </div>
           </ToolSection>
         </>
-      ) : null}
-
-      {analyzed && !hasData ? (
+      ) : (
         <EmptyState
           title={t.utilities.toolNoCandidateYet}
           description={t.utilities.spendingPatternsDesc}
         />
-      ) : null}
+      )}
     </ToolShell>
   );
 }

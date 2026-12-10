@@ -21,7 +21,10 @@ import { dateOnly, installmentRemaining } from "@/lib/debts/debt-schedule";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
 import {
+  FieldLabel,
   MetricTile,
   ToolSection,
   ToolSelect,
@@ -142,11 +145,19 @@ function debtObligations(
 }
 
 export function SafeToSpendView() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
   const [loading, setLoading] = useState(false);
   const [analyzed, setAnalyzed] = useState<AnalyzedData | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState("IDR");
+  const [tryPriceInput, setTryPriceInput] = useState("");
+  const [keepBalanceInput, setKeepBalanceInput] = useState("0");
+
+  const handleCurrencyChange = (currency: string) => {
+    setSelectedCurrency(currency);
+    setTryPriceInput("");
+    setKeepBalanceInput("0");
+  };
 
   const handleAnalyze = async () => {
     setLoading(true);
@@ -211,6 +222,41 @@ export function SafeToSpendView() {
   const fmt = (value: number) =>
     formatMoney(finiteOrZero(value), selectedCurrency);
 
+  // Price test: `afterPrice` is the raw safe pool minus the price. The
+  // keep-balance floor only informs the verdict (dipping below it is
+  // "tight", exceeding the whole pool is "danger"), it is not subtracted
+  // again from the amounts shown.
+  const safePool = Math.max(0, liquid - obligations);
+  const tryPrice = Math.max(0, finiteOrZero(Number(tryPriceInput)));
+  const keepBalance = Math.max(0, finiteOrZero(Number(keepBalanceInput)));
+  const afterPrice = safePool - tryPrice;
+  const newPerDay = finiteOrZero(Math.max(0, afterPrice) / daysLeft);
+  const daysWorth = safePerDay > 0 ? tryPrice / safePerDay : null;
+  const verdict: "safe" | "warning" | "danger" | null =
+    tryPrice <= 0
+      ? null
+      : tryPrice > safePool
+        ? "danger"
+        : afterPrice < keepBalance ||
+            afterPrice <= 0 ||
+            newPerDay <= safePerDay * 0.5
+          ? "warning"
+          : "safe";
+  const verdictClass =
+    verdict === "danger"
+      ? "border-destructive/20 bg-destructive-muted text-destructive"
+      : verdict === "warning"
+        ? "border-warning/20 bg-warning-muted text-warning"
+        : "border-success/20 bg-success-muted text-success";
+  const verdictLabel =
+    verdict === "danger"
+      ? t.utilities.safeToSpendVerdictDanger
+      : verdict === "warning"
+        ? t.utilities.safeToSpendVerdictWarning
+        : t.utilities.safeToSpendVerdictSafe;
+  const fmtDays = (value: number) =>
+    value.toFixed(1).replace(".", language === "id" ? "," : ".");
+
   return (
     <ToolShell
       title={t.utilities.safeToSpendTitle}
@@ -231,7 +277,7 @@ export function SafeToSpendView() {
             <ToolSelect
               label={t.utilities.toolCurrencyLabel}
               value={selectedCurrency}
-              onChange={setSelectedCurrency}
+              onChange={handleCurrencyChange}
               options={currencyOptions.map((code) => ({
                 value: code,
                 label: code,
@@ -243,7 +289,25 @@ export function SafeToSpendView() {
       </ToolSection>
 
       <ToolSection title={t.utilities.toolResultLabel}>
-        {!analyzed ? (
+        {loading && !analyzed ? (
+          <div className="grid grid-cols-2 gap-2">
+            <div className="glass-soft rounded-xl p-3.5 min-w-0 col-span-2">
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
+                <Skeleton className="h-4 w-32 max-w-full rounded-full" />
+                <Skeleton className="h-2.5 w-28 max-w-full rounded-full" />
+              </div>
+            </div>
+            {[1, 2].map((i) => (
+              <div key={i} className="glass-soft rounded-xl p-3.5 min-w-0">
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+                  <Skeleton className="h-4 w-24 max-w-full rounded-full" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : !analyzed ? (
           <EmptyState
             title={t.utilities.toolResultLabel}
             description={t.utilities.toolNoCandidateYet}
@@ -280,6 +344,67 @@ export function SafeToSpendView() {
           </>
         )}
       </ToolSection>
+
+      {analyzed && currencyOptions.length > 0 ? (
+        <ToolSection title={t.utilities.safeToSpendTryPriceTitle}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1.5 min-w-0">
+              <FieldLabel>{t.utilities.safeToSpendTryPriceLabel}</FieldLabel>
+              <Input
+                type="number"
+                currency={selectedCurrency}
+                step="any"
+                placeholder="0"
+                value={tryPriceInput}
+                onChange={(e) => setTryPriceInput(e.target.value)}
+                aria-label={t.utilities.safeToSpendTryPriceLabel}
+                className="font-mono tnum"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 min-w-0">
+              <FieldLabel>{t.utilities.safeToSpendKeepBalanceLabel}</FieldLabel>
+              <Input
+                type="number"
+                currency={selectedCurrency}
+                step="any"
+                placeholder="0"
+                value={keepBalanceInput}
+                onChange={(e) => setKeepBalanceInput(e.target.value)}
+                aria-label={t.utilities.safeToSpendKeepBalanceLabel}
+                className="font-mono tnum"
+              />
+            </label>
+          </div>
+
+          {tryPrice > 0 && verdict ? (
+            <>
+              <p
+                className={`rounded-xl border px-3.5 py-2.5 text-sm font-bold ${verdictClass}`}
+              >
+                {verdictLabel}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <MetricTile
+                  label={t.utilities.safeToSpendTryPriceLabel}
+                  value={fmt(tryPrice)}
+                />
+                <MetricTile
+                  label={t.utilities.safeToSpendAfterPrice}
+                  value={fmt(afterPrice)}
+                />
+                <MetricTile
+                  label={t.utilities.safeToSpendNewPerDay}
+                  value={fmt(newPerDay)}
+                />
+                <MetricTile
+                  label={t.utilities.safeToSpendDaysWorth}
+                  value={daysWorth !== null ? fmtDays(daysWorth) : "—"}
+                />
+              </div>
+            </>
+          ) : null}
+        </ToolSection>
+      ) : null}
     </ToolShell>
   );
 }

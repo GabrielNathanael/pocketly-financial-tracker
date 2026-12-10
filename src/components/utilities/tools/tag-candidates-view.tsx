@@ -11,6 +11,7 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   ToolSection,
   ToolShell,
@@ -223,7 +224,29 @@ export function TagCandidatesView() {
       </ToolSection>
 
       <ToolSection title={t.utilities.toolResultLabel}>
-        {rows === null ? (
+        {loading && rows === null ? (
+          <ul className="flex flex-col gap-2.5">
+            {[1, 2, 3].map((i) => (
+              <li
+                key={i}
+                className="glass-soft rounded-xl px-3.5 py-3 flex items-start justify-between gap-3 min-w-0"
+              >
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <Skeleton className="h-3.5 w-36 max-w-[45vw] rounded-full" />
+                  <div className="flex items-center gap-1.5">
+                    <Skeleton className="h-5 w-24 rounded-md" />
+                    <Skeleton className="h-2.5 w-20 rounded-full" />
+                  </div>
+                  <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
+                </div>
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  <Skeleton className="h-2.5 w-12 rounded-full" />
+                  <Skeleton className="h-3.5 w-20 rounded-full" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : rows === null ? (
           <EmptyState
             title={t.utilities.toolResultLabel}
             description={t.utilities.toolNoCandidateYet}

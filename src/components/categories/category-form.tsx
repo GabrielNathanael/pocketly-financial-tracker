@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Category, TransactionType } from "@/types/database";
 import {
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { toast } from "sonner";
 import { Trash2, AlertCircle, ShieldCheck, Search, X } from "lucide-react";
@@ -709,6 +710,27 @@ const AVAILABLE_ICONS: IconEntry[] = [
   },
 ];
 
+// Recently picked icons, shared with the goal icon picker (same storage key)
+// so frequently used icons surface first in both pickers.
+const RECENT_ICONS_STORAGE_KEY = "pocketly_recent_goal_icons";
+const RECENT_ICONS_LIMIT = 12;
+
+function loadRecentCategoryIcons(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_ICONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (entry): entry is string =>
+        typeof entry === "string" &&
+        AVAILABLE_ICONS.some((iconEntry) => iconEntry.name === entry),
+    );
+  } catch {
+    return [];
+  }
+}
+
 export function CategoryForm({
   initialData,
   onSuccess,
@@ -737,6 +759,12 @@ export function CategoryForm({
     initialData?.icon || "Tags",
   );
   const [iconSearch, setIconSearch] = useState("");
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [recentIcons, setRecentIcons] = useState<string[]>([]);
+
+  useEffect(() => {
+    queueMicrotask(() => setRecentIcons(loadRecentCategoryIcons()));
+  }, []);
 
   const [isLoading, setIsLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -783,6 +811,117 @@ export function CategoryForm({
     }
     return Array.from(groups.values());
   }, [filteredIcons, language]);
+
+  const handlePickCategoryIcon = (picked: string) => {
+    setIcon(picked);
+    const nextRecents = [
+      picked,
+      ...recentIcons.filter((entry) => entry !== picked),
+    ].slice(0, RECENT_ICONS_LIMIT);
+    setRecentIcons(nextRecents);
+    try {
+      window.localStorage.setItem(
+        RECENT_ICONS_STORAGE_KEY,
+        JSON.stringify(nextRecents),
+      );
+    } catch {
+      // Storage unavailable: recents just stay in-memory for this session.
+    }
+    setIconPickerOpen(false);
+  };
+
+  const renderCategoryIconChoice = (entryName: string) => (
+    <button
+      key={entryName}
+      type="button"
+      onClick={() => handlePickCategoryIcon(entryName)}
+      title={entryName}
+      className={cn(
+        "p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
+        icon === entryName
+          ? "gloss-strong border-primary/40"
+          : "glass-soft text-foreground hover:text-primary",
+      )}
+    >
+      <DynamicIcon name={entryName} className="w-4 h-4" />
+    </button>
+  );
+
+  // Icon-only trigger that sits beside the name input; the picker (search,
+  // recents, grouped sections) opens in a popover instead of taking form space.
+  const iconPicker = (
+    <Popover
+      open={iconPickerOpen}
+      onOpenChange={(open) => {
+        setIconPickerOpen(open);
+        if (!open) setIconSearch("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title={t.categories.iconLabel}
+          aria-label={t.categories.iconLabel}
+          className="h-9 w-9 shrink-0 rounded-lg border glass-soft flex items-center justify-center cursor-pointer text-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <DynamicIcon name={icon} className="w-5 h-5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 p-3 overflow-hidden">
+        <div className="flex flex-col gap-2.5">
+          <Input
+            type="text"
+            placeholder={t.categories.searchIcons}
+            value={iconSearch}
+            onChange={(e) => setIconSearch(e.target.value)}
+            leftIcon={<Search className="w-3.5 h-3.5" />}
+            rightIcon={
+              iconSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setIconSearch("")}
+                  className="pointer-events-auto cursor-pointer hover:text-foreground"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : undefined
+            }
+            className="text-xs"
+          />
+          <div className="flex flex-col gap-3 max-h-[46vh] overflow-y-auto pr-0.5">
+            {!iconSearch.trim() && recentIcons.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[9px] font-bold uppercase tracking-wider text-foreground-secondary px-0.5">
+                  {t.categories.recentIconsLabel}
+                </span>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {recentIcons.map((entry) => renderCategoryIconChoice(entry))}
+                </div>
+              </div>
+            )}
+            {groupedIcons.length === 0 ? (
+              <div className="py-4 text-center text-xs text-foreground-secondary">
+                {t.categories.noIconsMatch}
+              </div>
+            ) : (
+              groupedIcons.map((group) => (
+                <div key={group.label} className="flex flex-col gap-1.5">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-foreground-secondary px-0.5">
+                    {group.label}
+                  </span>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {group.icons.map((entry) =>
+                      renderCategoryIconChoice(entry.name),
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -909,84 +1048,35 @@ export function CategoryForm({
               {t.categories.systemProtected}
             </span>
           </div>
-          <input
-            type="text"
-            value={formatCategoryName(name, language)}
-            disabled
-            className="glass-soft w-full px-3.5 py-2.5 rounded-xl text-xs text-foreground-secondary font-bold opacity-80 cursor-not-allowed"
-          />
+          <div className="flex items-center gap-2">
+            {iconPicker}
+            <input
+              type="text"
+              value={formatCategoryName(name, language)}
+              disabled
+              className="glass-soft flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-xs text-foreground-secondary font-bold opacity-80 cursor-not-allowed"
+            />
+          </div>
         </div>
       ) : (
-        <Input
-          label={t.categories.nameLabel}
-          type="text"
-          placeholder={t.categories.namePlaceholder}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.categories.nameLabel}
+          </label>
+          <div className="flex items-center gap-2">
+            {iconPicker}
+            <div className="flex-1 min-w-0">
+              <Input
+                type="text"
+                placeholder={t.categories.namePlaceholder}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+        </div>
       )}
-
-      {/* Icon Picker with Search */}
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {t.categories.iconLabel}
-        </label>
-
-        <Input
-          type="text"
-          placeholder={t.categories.searchIcons}
-          value={iconSearch}
-          onChange={(e) => setIconSearch(e.target.value)}
-          leftIcon={<Search className="w-3.5 h-3.5" />}
-          rightIcon={
-            iconSearch ? (
-              <button
-                type="button"
-                onClick={() => setIconSearch("")}
-                className="pointer-events-auto cursor-pointer hover:text-foreground"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            ) : undefined
-          }
-          className="text-xs"
-        />
-
-        {groupedIcons.length === 0 ? (
-          <div className="py-6 text-center text-xs text-foreground-secondary">
-            {t.categories.noIconsMatch}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3 max-h-52 overflow-y-auto p-0.5">
-            {groupedIcons.map((group) => (
-              <div key={group.label} className="flex flex-col gap-1.5">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-foreground-secondary px-0.5">
-                  {group.label}
-                </span>
-                <div className="grid grid-cols-6 sm:grid-cols-8 gap-2">
-                  {group.icons.map((entry) => (
-                    <button
-                      key={entry.name}
-                      type="button"
-                      onClick={() => setIcon(entry.name)}
-                      title={entry.name}
-                      className={cn(
-                        "p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-                        icon === entry.name
-                          ? "gloss-strong border-primary/40"
-                          : "glass-soft text-foreground hover:text-primary",
-                      )}
-                    >
-                      <DynamicIcon name={entry.name} className="w-4 h-4" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
 
       <div className="flex items-center gap-2 pt-2">
         {isEditing && !isSystemProtected && (

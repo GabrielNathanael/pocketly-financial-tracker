@@ -4,12 +4,25 @@ import Link from "next/link";
 import {
   ArrowLeftRight,
   ArrowRight,
+  Banknote,
+  Briefcase,
+  Building2,
+  Calculator,
   CalendarClock,
+  CalendarRange,
+  Car,
+  ChefHat,
   Coins,
+  CreditCard,
+  Gauge,
+  Heart,
   HeartPulse,
+  Home,
+  Hourglass,
   Landmark,
   LifeBuoy,
   Percent,
+  PieChart,
   PiggyBank,
   Receipt,
   Repeat,
@@ -22,6 +35,7 @@ import {
   TrendingDown,
   TrendingUp,
   Wallet,
+  Zap,
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 
@@ -37,10 +51,18 @@ export function UtilitiesHome() {
     { href: "/utilities/percentage-calculator", icon: Percent, title: t.utilities.percentageCalculatorTitle, desc: t.utilities.percentageCalculatorDesc },
     { href: "/utilities/unit-price-compare", icon: Scale, title: t.utilities.unitPriceCompareTitle, desc: t.utilities.unitPriceCompareDesc },
     { href: "/utilities/loan-simulator", icon: Landmark, title: t.utilities.loanSimulatorTitle, desc: t.utilities.loanSimulatorDesc },
-    { href: "/utilities/savings-target", icon: PiggyBank, title: t.utilities.savingsTargetTitle, desc: t.utilities.savingsTargetDesc },
     { href: "/utilities/investment-simulator", icon: TrendingUp, title: t.utilities.investmentSimulatorTitle, desc: t.utilities.investmentSimulatorDesc },
     { href: "/utilities/inflation-calculator", icon: TrendingDown, title: t.utilities.inflationCalculatorTitle, desc: t.utilities.inflationCalculatorDesc },
     { href: "/utilities/salary-calculator", icon: Wallet, title: t.utilities.salaryCalculatorTitle, desc: t.utilities.salaryCalculatorDesc },
+    { href: "/utilities/rent-vs-buy", icon: Home, title: t.utilities.rentVsBuyTitle, desc: t.utilities.rentVsBuyDesc },
+    { href: "/utilities/vehicle-cost", icon: Car, title: t.utilities.vehicleCostTitle, desc: t.utilities.vehicleCostDesc },
+    { href: "/utilities/credit-card-minimum", icon: CreditCard, title: t.utilities.creditCardMinimumTitle, desc: t.utilities.creditCardMinimumDesc },
+    { href: "/utilities/retirement-calculator", icon: PiggyBank, title: t.utilities.retirementTitle, desc: t.utilities.retirementDesc },
+    { href: "/utilities/freelance-rate", icon: Briefcase, title: t.utilities.freelanceRateTitle, desc: t.utilities.freelanceRateDesc },
+    { href: "/utilities/umkm-tax", icon: Calculator, title: t.utilities.umkmTaxTitle, desc: t.utilities.umkmTaxDesc },
+    { href: "/utilities/electricity-cost", icon: Zap, title: t.utilities.electricityCostTitle, desc: t.utilities.electricityCostDesc },
+    { href: "/utilities/hpp-calculator", icon: ChefHat, title: t.utilities.hppCalculatorTitle, desc: t.utilities.hppCalculatorDesc },
+    { href: "/utilities/rental-compare", icon: Building2, title: t.utilities.rentalCompareTitle, desc: t.utilities.rentalCompareDesc },
   ];
 
   const analysisTools = [
@@ -50,11 +72,17 @@ export function UtilitiesHome() {
     { href: "/utilities/micro-spending", icon: Coins, title: t.utilities.microSpendingTitle, desc: t.utilities.microSpendingDesc },
     { href: "/utilities/spending-patterns", icon: CalendarClock, title: t.utilities.spendingPatternsTitle, desc: t.utilities.spendingPatternsDesc },
     { href: "/utilities/cashflow-forecast", icon: TrendingUp, title: t.utilities.cashflowForecastTitle, desc: t.utilities.cashflowForecastDesc },
+    { href: "/utilities/payday-pattern", icon: Banknote, title: t.utilities.paydayTitle, desc: t.utilities.paydayDesc },
+    { href: "/utilities/yearly-bills", icon: CalendarRange, title: t.utilities.yearlyBillsTitle, desc: t.utilities.yearlyBillsDesc },
+    { href: "/utilities/fixed-cost-ratio", icon: Gauge, title: t.utilities.fixedCostRatioTitle, desc: t.utilities.fixedCostRatioDesc },
+    { href: "/utilities/age-of-money", icon: Hourglass, title: t.utilities.ageOfMoneyTitle, desc: t.utilities.ageOfMoneyDesc },
+    { href: "/utilities/budget-ratio", icon: PieChart, title: t.utilities.budgetRatioTitle, desc: t.utilities.budgetRatioDesc },
   ];
 
   const plannerTools = [
     { href: "/utilities/spending-cut-simulator", icon: Scissors, title: t.utilities.spendingCutSimulatorTitle, desc: t.utilities.spendingCutSimulatorDesc },
     { href: "/utilities/roundup-savings", icon: PiggyBank, title: t.utilities.roundupSavingsTitle, desc: t.utilities.roundupSavingsDesc },
+    { href: "/utilities/wishlist", icon: Heart, title: t.utilities.wishlistTitle, desc: t.utilities.wishlistDesc },
   ];
 
   const dataHealthTools = [

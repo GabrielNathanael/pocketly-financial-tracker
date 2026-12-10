@@ -9,6 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils/cn";
 import { TagInput } from "@/components/tags/tag-input";
 import { Mascot } from "@/components/ui/mascot";
@@ -317,14 +324,8 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts, o
               <span className="text-xs font-bold text-foreground-secondary">
                 {t.tags.rulesField}
               </span>
-              <SearchableSelect
+              <Select
                 value={form.field}
-                options={[
-                  { value: "description", label: t.tags.rulesFieldDescription },
-                  { value: "category", label: t.tags.rulesFieldCategory },
-                  { value: "account", label: t.tags.rulesFieldAccount },
-                  { value: "type", label: t.tags.rulesFieldType },
-                ]}
                 onValueChange={(value) => {
                   const field = value as TagRuleField;
                   patch({
@@ -333,11 +334,23 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts, o
                     value: "",
                   });
                 }}
-                placeholder={t.tags.rulesField}
-                searchPlaceholder={t.tags.manageSearch}
-                emptyText={t.tags.rulesNoRules}
-                showSearch={false}
-              />
+              >
+                <SelectTrigger aria-label={t.tags.rulesField}>
+                  <SelectValue placeholder={t.tags.rulesField} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="description">
+                    {t.tags.rulesFieldDescription}
+                  </SelectItem>
+                  <SelectItem value="category">
+                    {t.tags.rulesFieldCategory}
+                  </SelectItem>
+                  <SelectItem value="account">
+                    {t.tags.rulesFieldAccount}
+                  </SelectItem>
+                  <SelectItem value="type">{t.tags.rulesFieldType}</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
 
             {form.field === "description" && (
@@ -345,20 +358,24 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts, o
                 <span className="text-xs font-bold text-foreground-secondary">
                   {t.tags.rulesOperator}
                 </span>
-                <SearchableSelect
+                <Select
                   value={form.operator}
-                  options={[
-                    { value: "contains", label: t.tags.rulesOperatorContains },
-                    { value: "equals", label: t.tags.rulesOperatorEquals },
-                  ]}
                   onValueChange={(value) =>
                     patch({ operator: value as "contains" | "equals" })
                   }
-                  placeholder={t.tags.rulesOperator}
-                  searchPlaceholder={t.tags.manageSearch}
-                  emptyText={t.tags.rulesNoRules}
-                  showSearch={false}
-                />
+                >
+                  <SelectTrigger aria-label={t.tags.rulesOperator}>
+                    <SelectValue placeholder={t.tags.rulesOperator} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="contains">
+                      {t.tags.rulesOperatorContains}
+                    </SelectItem>
+                    <SelectItem value="equals">
+                      {t.tags.rulesOperatorEquals}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </label>
             )}
 
@@ -397,19 +414,23 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts, o
                   emptyText={t.tags.rulesNoRules}
                 />
               ) : form.field === "type" ? (
-                <SearchableSelect
+                <Select
                   value={form.value || "all"}
-                  options={[
-                    { value: "all", label: "—" },
-                    { value: "expense", label: t.transactions.expenseCategoryFilter },
-                    { value: "income", label: t.transactions.incomeCategoryFilter },
-                  ]}
                   onValueChange={(value) => patch({ value: value === "all" ? "" : value })}
-                  placeholder={t.tags.rulesValue}
-                  searchPlaceholder={t.tags.manageSearch}
-                  emptyText={t.tags.rulesNoRules}
-                  showSearch={false}
-                />
+                >
+                  <SelectTrigger aria-label={t.tags.rulesValue}>
+                    <SelectValue placeholder={t.tags.rulesValue} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">—</SelectItem>
+                    <SelectItem value="expense">
+                      {t.transactions.expenseCategoryFilter}
+                    </SelectItem>
+                    <SelectItem value="income">
+                      {t.transactions.incomeCategoryFilter}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               ) : (
                 <input
                   className={inputClass}

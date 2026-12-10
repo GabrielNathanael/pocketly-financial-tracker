@@ -31,6 +31,8 @@ export const settings = {
       neverSynced: "Belum pernah disinkronkan",
       fxShowAllTitle: "Tampilkan semua mata uang",
       fxShowAllDesc: "Mata uang nonaktif ikut muncul di daftar kurs.",
+      fxShowActiveOnly: "Aktif saja",
+      fxShowAllOption: "Semua",
       viewAllRates: "Lihat semua kurs",
       exportTitle: "Ekspor Data Cadangan",
       exportDesc:
@@ -130,6 +132,8 @@ export const settings = {
       neverSynced: "Never synced",
       fxShowAllTitle: "Show all currencies",
       fxShowAllDesc: "Inactive currencies also appear in the rate list.",
+      fxShowActiveOnly: "Active only",
+      fxShowAllOption: "All",
       viewAllRates: "View all rates",
       exportTitle: "Export Backup Data",
       exportDesc:

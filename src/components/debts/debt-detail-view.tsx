@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DatePicker } from '@/components/ui/date-picker'
+import { Slider } from '@/components/ui/slider'
 import { DebtForm } from '@/components/debts/debt-form'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
@@ -457,15 +458,14 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
               {t.debts.simulatorTitle}
             </span>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <input
-                type="range"
+              <Slider
                 min={0}
                 max={sliderMax}
                 step={sliderStep}
-                value={extraPay}
-                onChange={(e) => setExtraPay(Number(e.target.value))}
+                value={[extraPay]}
+                onValueChange={([next]) => setExtraPay(next ?? 0)}
                 aria-label={t.debts.simulatorExtraLabel}
-                className="w-full accent-primary cursor-pointer"
+                className="w-full"
               />
               <span className="text-xs font-mono tnum shrink-0 w-full sm:w-40">
                 {t.debts.simulatorExtraLabel}:{' '}

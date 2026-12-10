@@ -13,6 +13,8 @@ import {
 } from "@/components/utilities/tool-ui";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Slider } from "@/components/ui/slider";
 import {
   getUtilityAnalysisTransactions,
   type UtilityAnalysisTransaction,
@@ -223,7 +225,39 @@ export function SpendingCutSimulatorView() {
         </div>
       </ToolSection>
 
-      {!analyzed ? (
+      {loading && !analyzed ? (
+        <ToolSection title={t.utilities.toolResultLabel}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {[1, 2].map((i) => (
+              <div key={i} className="flex flex-col gap-1.5 min-w-0">
+                <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+                <Skeleton className="h-10 w-full rounded-lg" />
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Skeleton className="h-2.5 w-32 max-w-full rounded-full" />
+            <Skeleton className="h-2 w-full rounded-full" />
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-2.5 w-8 rounded-full" />
+              <Skeleton className="h-2.5 w-8 rounded-full" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="glass-soft rounded-xl p-3.5 min-w-0">
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+                  <Skeleton className="h-4 w-24 max-w-full rounded-full" />
+                  {i === 1 || i === 2 || i === 4 ? (
+                    <Skeleton className="h-2.5 w-16 max-w-full rounded-full" />
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        </ToolSection>
+      ) : !analyzed ? (
         <ToolSection title={t.utilities.toolResultLabel}>
           <EmptyState
             title={t.utilities.toolResultLabel}
@@ -260,14 +294,12 @@ export function SpendingCutSimulatorView() {
             </div>
             <div className="flex flex-col gap-1.5">
               <FieldLabel>{cutLabel}</FieldLabel>
-              <input
-                type="range"
+              <Slider
                 min={0}
                 max={90}
                 step={5}
-                value={safeCut}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
+                value={[safeCut]}
+                onValueChange={([next]) => {
                   setCut(
                     Number.isFinite(next)
                       ? Math.min(90, Math.max(0, next))
@@ -275,7 +307,7 @@ export function SpendingCutSimulatorView() {
                   );
                 }}
                 aria-label={cutLabel}
-                className="w-full accent-primary cursor-pointer"
+                className="w-full"
               />
               <div className="flex items-center justify-between text-[11px] text-foreground-secondary">
                 <span>0%</span>

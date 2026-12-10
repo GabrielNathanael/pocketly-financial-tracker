@@ -11,14 +11,16 @@ import { getCurrencyConfig, normalizeCurrencyCode } from "@/lib/constants/curren
 import { formatSmartForexPair, type ForexRatesMap } from "@/lib/utils/currency";
 import { fetchAndSaveForexRates, type ForexRatesMeta } from "@/actions/exchange-rate";
 import { useFxShowAll } from "@/lib/storage/exchange-rate-preferences";
+import { formatDateTime } from "@/lib/utils/date";
 
 interface Props {
   initialPreferredCurrency?: string;
   initialFxMeta?: ForexRatesMeta;
+  initialFxShowAll?: boolean;
   activeCurrencies?: string[];
 }
 
-export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, activeCurrencies = [] }: Props) {
+export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, initialFxShowAll, activeCurrencies = [] }: Props) {
   const { language } = useLanguage();
   const [forexRates, setForexRates] = useState<ForexRatesMap>(initialFxMeta?.rates || { USD: 1 });
   const [fxMeta, setFxMeta] = useState<ForexRatesMeta | null>(initialFxMeta ?? null);
@@ -28,7 +30,7 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
   const lastSyncRef = useRef<number | null>(null);
   const preferred = normalizeCurrencyCode(initialPreferredCurrency || "USD");
   const activeSet = useMemo(() => new Set(activeCurrencies.map((c) => normalizeCurrencyCode(c))), [activeCurrencies]);
-  const showAll = useFxShowAll();
+  const showAll = useFxShowAll(initialFxShowAll);
 
   const rows = useMemo(() => {
     const entries = Object.entries(forexRates || {})
@@ -60,6 +62,10 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
 
     return visible;
   }, [forexRates, q, activeSet, preferred, showAll]);
+
+  const fxAsOf = fxMeta?.asOf ?? null;
+  const fxAsOfValid =
+    fxAsOf !== null && !Number.isNaN(new Date(fxAsOf).getTime()) ? fxAsOf : null;
 
   const handleSync = async () => {
     if (lastSyncRef.current && Date.now() - lastSyncRef.current < 30000) {
@@ -102,12 +108,21 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
       </div>
 
       <div className="p-4 rounded-xl glass flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-[11px] text-foreground-secondary space-y-0.5">
-            <p>{language === "en" ? "As of" : "Per"}: <span className="font-medium text-foreground">{fxMeta?.asOf ? new Date(fxMeta.asOf).toLocaleString(language === "id" ? "id-ID" : "en-US") : "—"}</span></p>
-            <p>{language === "en" ? "Source" : "Sumber"}: <span className="font-medium text-foreground">{fxMeta?.source || "—"}</span></p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 text-[11px] text-foreground-secondary space-y-0.5">
+            <p>
+              {language === "en" ? "As of" : "Per"}:{" "}
+              {fxAsOfValid ? (
+                <time dateTime={fxAsOfValid} className="font-medium text-foreground">
+                  {formatDateTime(fxAsOfValid, language)}
+                </time>
+              ) : (
+                <span className="font-medium text-foreground">—</span>
+              )}
+            </p>
+            <p>{language === "en" ? "Source" : "Sumber"}: <span className="font-medium text-foreground break-all">{fxMeta?.source || "—"}</span></p>
           </div>
-          <Button size="sm" variant="outline" onClick={handleSync} disabled={isSyncing} className="gap-1.5 shrink-0">
+          <Button size="sm" variant="outline" onClick={handleSync} disabled={isSyncing} className="h-10 w-full gap-1.5 shrink-0 sm:h-8 sm:w-auto">
             {isSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : syncSuccess ? <Check className="w-3.5 h-3.5 text-success" /> : <RefreshCw className="w-3.5 h-3.5" />}
             <span>{language === "en" ? "Update rates" : "Perbarui kurs"}</span>
           </Button>
@@ -133,7 +148,7 @@ export function ExchangeRatesView({ initialPreferredCurrency, initialFxMeta, act
                   <span className="text-xs font-bold uppercase tracking-wider text-foreground">{code}</span>
                   <p className="text-[11px] text-foreground-secondary truncate">{cfg.name}</p>
                 </div>
-                <div className="font-mono text-xs sm:text-sm font-semibold text-foreground whitespace-nowrap">{pairText}</div>
+                <div className="font-mono text-xs sm:text-sm font-semibold text-foreground whitespace-nowrap shrink-0">{pairText}</div>
               </div>
             );
           })}

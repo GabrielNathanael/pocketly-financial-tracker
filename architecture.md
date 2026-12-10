@@ -93,14 +93,14 @@ public/           # Static assets
   - `/budget`, `/budget/[categoryId]`
   - `/debts`, `/debts/[id]`, `/debts/[id]/history`
   - `/due-center` (links to per-item detail pages)
-  - `/goals`, `/goals/[id]`, `/goals/[id]/history`
+  - `/goals`, `/goals/[id]`, `/goals/[id]/history` (create form has a goal/challenge mode selector — savings challenge is a schedule pattern (named weekly/daily presets or custom linear schedule) stored in `savings_goals.challenge_config`, with target/deadline derived from the pattern; live pace preview with optional return assumption for regular goals, weekly/daily pace + challenge period progress, upcoming periods, and catch-up deposit shortcut in detail)
   - `/recurring`, `/recurring/[id]`, `/recurring/[id]/history` (detail and history on separate pages)
   - `/reports`
   - `/utilities` (static grouped launcher — no per-tool queries on the home page; new-tool links use `prefetch={false}`) plus tool routes, all `force-dynamic` server pages rendering client views under `src/components/utilities/tools/`:
     - `/utilities/need-analysis`, `/utilities/purchase-interval` (need-based spending & purchase-interval utilities; need definitions & interval dismissals synced in DB tables `spending_needs`/`purchase_interval_dismissals` (migration 036), transactions fetched on demand)
-    - Quick calculators (pure client math, no fetching): `/utilities/currency-converter` (fetches stored forex meta on its own route only, with a Settings-style icon refresh button via `fetchAndSaveForexRates`), `/discount-bill`, `/percentage-calculator`, `/unit-price-compare`, `/loan-simulator`, `/savings-target`, `/investment-simulator`, `/inflation-calculator`, `/salary-calculator`
-    - Data analyses (fetch only on the tool's Analyze click via `getUtilityAnalysisTransactions`/`getAccounts`/recurring/debts reads in `src/actions/utilities-tools.ts`, bounded windows, per-currency aggregation): `/utilities/safe-to-spend`, `/emergency-fund`, `/price-tracker`, `/micro-spending`, `/spending-patterns`, `/cashflow-forecast`
-    - Planners/simulators: `/utilities/spending-cut-simulator`, `/roundup-savings`
+    - Quick calculators (pure client math, no fetching): `/utilities/currency-converter` (fetches stored forex meta on its own route only, with a Settings-style icon refresh button via `fetchAndSaveForexRates`), `/discount-bill`, `/percentage-calculator`, `/unit-price-compare`, `/loan-simulator`, `/investment-simulator`, `/inflation-calculator`, `/salary-calculator`, `/rent-vs-buy`, `/vehicle-cost`, `/credit-card-minimum`, `/retirement-calculator`, `/freelance-rate`, `/umkm-tax`, `/electricity-cost`, `/hpp-calculator`, `/rental-compare`
+    - Data analyses (fetch only on the tool's Analyze click via `getUtilityAnalysisTransactions`/`getAccounts`/recurring/debts reads in `src/actions/utilities-tools.ts`, bounded windows, per-currency aggregation): `/utilities/safe-to-spend` (incl. in-page item price test), `/emergency-fund`, `/price-tracker`, `/micro-spending`, `/spending-patterns`, `/cashflow-forecast`, `/payday-pattern`, `/yearly-bills`, `/fixed-cost-ratio`, `/age-of-money`, `/budget-ratio`
+    - Planners/simulators: `/utilities/spending-cut-simulator`, `/roundup-savings`, `/wishlist`
     - Data health: `/utilities/data-health`, `/tag-candidates` (deep-link to `/tags?tab=rules`)
   - `/tags` (`?tag=...` opens per-tag analytics; tabs for analytics, auto rules, management, bulk)
   - `/investments`
@@ -245,7 +245,7 @@ This standard prevents misleading conversions (e.g. historical transactions reva
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`-`042` and represent the authoritative schema evolution.
+Migrations are ordered `001`-`044` and represent the authoritative schema evolution.
 
 ### 10.1 Evolution highlights
 - **001-005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
@@ -258,6 +258,10 @@ Migrations are ordered `001`-`042` and represent the authoritative schema evolut
 - **034-037:** split-bill currency hardening, security/UUID hardening, utilities needs tables, and debt obligations redesign (`debts` contract terms, `debt_installments` schedules, `debt_payment_allocations` FIFO splits; legacy payment trigger replaced by allocation-driven recompute in server actions)
 - **038-041:** distinct user tags, budget aggregates, unified account-mutations RPC, and `exchange_rates` latest-only cache (one upserted row per pair instead of append-only history; transfer/net-worth snapshot rates remain the historical record)
 - **042:** debt schedule polish — `debt_installments.due_date` nullable for undated "no schedule" obligations (scheduled mode requires a first due date in the actions), and custom every-N day/week/month intervals on `debts.schedule_interval_count`/`schedule_interval_unit` backfilled from the legacy `schedule_frequency` presets (payoff simulators in debt detail + Utilities resolve via `resolveScheduleInterval` and only run for multi-installment schedules)
+- **043-044:** split-bill item share mode; `savings_goals.challenge_config` JSONB for savings-challenge template goals (frequency/start/step/periods schedule — plain goals leave it null and goal creation omits the column until this migration is applied)
+- **045:** `savings_goals.challenge_preset` (authoritative preset kind chosen at creation) + `challenge_start_date` (explicit schedule anchor, backfilled from `created_at`); written together with `challenge_config` and omitted for plain goals until applied
+- **046:** `savings_goals.paused_at` — pause freezes challenge schedules (evaluated as-of pause moment; anchor + deadline shift on resume)
+- **047:** `transactions.recurring_id` FK set by recurring processing, so generated rows are identifiable/guarded like goal rows ([Ref:goal-…]) and debt payments (linked via `debt_payments.linked_transaction_id` / [Ref:debt-…] disbursements); module-managed ledger rows are blocked from edit/delete in the Transactions module
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)

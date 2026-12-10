@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { useLanguage } from "@/lib/i18n/language-context";
 import { lockBodyScroll, unlockBodyScroll } from "@/lib/utils/scroll-lock";
 
 interface BottomSheetProps {
@@ -29,6 +30,7 @@ export function BottomSheet({
   renderHeader,
   dragFromBodyAtTop = false,
 }: BottomSheetProps) {
+  const { t } = useLanguage();
   const [dragOffset, setDragOffset] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isClosing, setIsClosing] = useState<boolean>(false);
@@ -260,13 +262,14 @@ export function BottomSheet({
             onTouchEnd={onTouchEnd}
             onTouchCancel={onTouchEnd}
           >
-            <h3 className="font-bold text-sm sm:text-base text-foreground">
+            <h3 title={title} className="font-bold text-sm sm:text-base text-foreground min-w-0 truncate">
               {title}
             </h3>
             <button
               type="button"
               onClick={closeSheet}
-              className="p-1 text-foreground-secondary hover:text-foreground rounded-md hover:glass-soft transition-colors"
+              aria-label={t.common.close}
+              className="h-10 w-10 shrink-0 flex items-center justify-center text-foreground-secondary hover:text-foreground rounded-md hover:glass-soft transition-colors focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="w-4 h-4" />
             </button>

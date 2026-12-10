@@ -183,6 +183,36 @@ export function zonedDateToUtc(
   return new Date(utcGuess - offset).toISOString();
 }
 
+/**
+ * Local time-of-day (hours/minutes/seconds) of `date` as seen in `timeZone`.
+ * Lets a date-only ledger date carry the actual processing time-of-day
+ * (e.g. recurring entries: effective date + the moment it was recorded),
+ * so intraday ordering on the transactions page follows action time
+ * without shifting the calendar date.
+ */
+export function getZonedTimeOfDay(
+  date: Date = new Date(),
+  timeZone: string = DEFAULT_TIME_ZONE,
+): { hours: number; minutes: number; seconds: number } {
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const map: Record<string, string> = {};
+  for (const p of parts) map[p.type] = p.value;
+  let hours = Number(map.hour) || 0;
+  if (hours === 24) hours = 0;
+  return {
+    hours,
+    minutes: Number(map.minute) || 0,
+    seconds: Number(map.second) || 0,
+  };
+}
+
 function nextDayDateString(dateStr: string): string {
   const [year, month, day] = dateStr.split("-").map(Number);
   const next = new Date(Date.UTC(year, month - 1, day + 1));

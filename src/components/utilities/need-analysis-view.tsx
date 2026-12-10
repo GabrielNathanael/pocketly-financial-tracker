@@ -39,6 +39,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -683,7 +684,7 @@ export function NeedAnalysisView({
             <label className={labelClassName}>
               {t.utilities.needNameLabel}
             </label>
-            <input
+            <Input
               type="text"
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -696,16 +697,14 @@ export function NeedAnalysisView({
             <label className={labelClassName}>
               {t.utilities.categoriesLabel}
             </label>
-            <div className="relative">
-              <Search className="z-10 w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-              <input
-                type="text"
-                value={catQuery}
-                onChange={(e) => setCatQuery(e.target.value)}
-                placeholder={t.quickAdd.searchCategory}
-                className="glass-soft w-full pl-9 pr-4 py-2 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
-              />
-            </div>
+            <Input
+              type="text"
+              value={catQuery}
+              onChange={(e) => setCatQuery(e.target.value)}
+              placeholder={t.quickAdd.searchCategory}
+              leftIcon={<Search className="w-3.5 h-3.5" />}
+              className="glass-soft pl-9 pr-4 py-2 rounded-full text-xs font-medium"
+            />
             <div className="flex flex-wrap gap-1.5 mt-1">
               {filteredCategories.map((c) => {
                 const active = draft.categoryIds.includes(c.id);
@@ -759,7 +758,7 @@ export function NeedAnalysisView({
               </div>
             )}
             <div className="flex items-center gap-2">
-              <input
+              <Input
                 type="text"
                 value={keywordDraft}
                 onChange={(e) => setKeywordDraft(e.target.value)}
@@ -770,7 +769,7 @@ export function NeedAnalysisView({
                   }
                 }}
                 placeholder={t.utilities.keywordPlaceholder}
-                className="glass-soft flex-1 min-w-0 px-4 py-2.5 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+                className="glass-soft px-4 py-2.5 rounded-full text-xs font-medium"
               />
               <button
                 type="button"
@@ -806,14 +805,14 @@ export function NeedAnalysisView({
             </button>
             {manualOpen && (
               <>
-                <div className="relative mt-1">
-                  <Search className="z-10 w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary pointer-events-none" />
-                  <input
+                <div className="mt-1">
+                  <Input
                     type="text"
                     value={manualQuery}
                     onChange={(e) => setManualQuery(e.target.value)}
                     placeholder={t.utilities.manualSearchPlaceholder}
-                    className="glass-soft w-full pl-9 pr-4 py-2.5 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors"
+                    leftIcon={<Search className="w-4 h-4" />}
+                    className="glass-soft pl-10 pr-4 py-2.5 rounded-full text-xs font-medium"
                   />
                 </div>
                 {manualQuery.trim().length >= 2 && (

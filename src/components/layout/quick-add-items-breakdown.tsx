@@ -21,6 +21,7 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import {
   computeTransactionCharges,
   type TransactionChargeRow,
@@ -495,32 +496,27 @@ export function QuickAddItemsEditList({
           {openDiscountIndex === idx && (
             <div className="flex flex-col gap-1.5 rounded-lg glass px-2 py-1.5">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <div className="flex shrink-0 rounded-md border border-border p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => onDiscountModeChange("%")}
-                    className={cn(
-                      "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-                      discountMode === "%"
-                        ? "gloss-strong"
-                        : "text-foreground-secondary",
-                    )}
-                  >
-                    %
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDiscountModeChange("amount")}
-                    className={cn(
-                      "px-2 py-1 rounded text-[11px] font-bold transition-all cursor-pointer",
-                      discountMode === "amount"
-                        ? "gloss-strong"
-                        : "text-foreground-secondary",
-                    )}
-                  >
-                    {t.quickAdd.discountNominal}
-                  </button>
-                </div>
+                <SegmentedSwitch
+                  ariaLabel={t.quickAdd.discountTitle}
+                  layout="inline"
+                  paddingPx={2}
+                  gapPx={0}
+                  containerClassName="shrink-0 rounded-md border border-border"
+                  indicatorClassName="gloss-strong"
+                  buttonClassName="rounded px-2 py-1"
+                  options={[
+                    { value: "%", label: "%", title: "%" },
+                    {
+                      value: "amount",
+                      label: t.quickAdd.discountNominal,
+                      title: t.quickAdd.discountNominal,
+                    },
+                  ]}
+                  value={discountMode}
+                  onChange={(value) =>
+                    onDiscountModeChange(value as "%" | "amount")
+                  }
+                />
 
                 <span className="ml-auto flex shrink-0 items-baseline justify-end gap-1 text-[10px] text-foreground-secondary text-right whitespace-nowrap">
                   <span>{t.quickAdd.discountPreview}</span>
