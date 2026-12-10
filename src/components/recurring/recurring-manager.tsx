@@ -20,6 +20,7 @@ import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Mascot, type MascotMood } from '@/components/ui/mascot'
 import { cn } from '@/lib/utils/cn'
 import { addDays, addMonths, parseISO, differenceInCalendarDays, format } from 'date-fns'
 import { id as idLocale, enUS } from 'date-fns/locale'
@@ -424,12 +425,14 @@ export function RecurringManager({
     title: string
     description: string
     action: boolean
+    mascot: MascotMood
   } = searchQuery.trim()
     ? {
         icon: 'Search',
         title: t.recurring.emptySearchTitle,
         description: t.recurring.emptySearchDesc,
         action: false,
+        mascot: 'search',
       }
     : activeTab === 'expense'
       ? {
@@ -437,6 +440,7 @@ export function RecurringManager({
           title: t.recurring.emptyExpenseTitle,
           description: t.recurring.emptyExpenseDesc,
           action: true,
+          mascot: 'idle',
         }
       : activeTab === 'income'
         ? {
@@ -444,6 +448,7 @@ export function RecurringManager({
             title: t.recurring.emptyIncomeTitle,
             description: t.recurring.emptyIncomeDesc,
             action: true,
+            mascot: 'sleepy',
           }
         : activeTab === 'paused'
           ? {
@@ -451,12 +456,14 @@ export function RecurringManager({
               title: t.recurring.emptyPausedTitle,
               description: t.recurring.emptyPausedDesc,
               action: false,
+              mascot: 'proud',
             }
           : {
               icon: 'RefreshCw',
               title: t.recurring.emptyTitle,
               description: t.recurring.emptyDesc,
               action: true,
+              mascot: 'idle',
             }
 
   // Handle Process / Pay Now Action — patches the schedule's next due
@@ -685,7 +692,12 @@ export function RecurringManager({
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.dueSoonBadge}
             </span>
-            <Flame className="w-3.5 h-3.5 text-warning shrink-0" />
+            <Mascot
+              mood={dueSoonCount > 0 ? 'alarm' : 'proud'}
+              interactive={false}
+              showTip={false}
+              className="w-10 h-10 shrink-0"
+            />
           </div>
           <div>
             <div className="flex items-baseline gap-1">
@@ -830,6 +842,7 @@ export function RecurringManager({
           icon={recurringEmptyState.icon}
           title={recurringEmptyState.title}
           description={recurringEmptyState.description}
+          mascot={recurringEmptyState.mascot}
           actionLabel={
             recurringEmptyState.action ? t.recurring.addBtn : undefined
           }

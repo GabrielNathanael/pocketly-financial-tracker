@@ -98,9 +98,9 @@ public/           # Static assets
   - `/reports`
   - `/utilities` (static grouped launcher — no per-tool queries on the home page; new-tool links use `prefetch={false}`) plus tool routes, all `force-dynamic` server pages rendering client views under `src/components/utilities/tools/`:
     - `/utilities/need-analysis`, `/utilities/purchase-interval` (need-based spending & purchase-interval utilities; need definitions & interval dismissals synced in DB tables `spending_needs`/`purchase_interval_dismissals` (migration 036), transactions fetched on demand)
-    - Quick calculators (pure client math, no fetching): `/utilities/currency-converter` (fetches stored forex meta on its own route only), `/discount-bill`, `/percentage-calculator`, `/unit-price-compare`, `/loan-simulator`, `/savings-target`, `/investment-simulator`, `/inflation-calculator`, `/mortgage-calculator`, `/salary-calculator`
-    - Data analyses (fetch only on the tool's Analyze click via `getUtilityAnalysisTransactions`/`getAccounts`/recurring/debts reads in `src/actions/utilities-tools.ts`, bounded windows, per-currency aggregation): `/utilities/safe-to-spend`, `/emergency-fund`, `/price-tracker`, `/next-shopping`, `/subscription-scanner`, `/duplicate-detector`, `/micro-spending`, `/spending-patterns`, `/cashflow-forecast`
-    - Planners/simulators: `/utilities/spending-cut-simulator`, `/debt-payoff-simulator` (pure what-if over `simulatePayoff`, never mutates the real schedule), `/roundup-savings`
+    - Quick calculators (pure client math, no fetching): `/utilities/currency-converter` (fetches stored forex meta on its own route only, with a Settings-style icon refresh button via `fetchAndSaveForexRates`), `/discount-bill`, `/percentage-calculator`, `/unit-price-compare`, `/loan-simulator`, `/savings-target`, `/investment-simulator`, `/inflation-calculator`, `/salary-calculator`
+    - Data analyses (fetch only on the tool's Analyze click via `getUtilityAnalysisTransactions`/`getAccounts`/recurring/debts reads in `src/actions/utilities-tools.ts`, bounded windows, per-currency aggregation): `/utilities/safe-to-spend`, `/emergency-fund`, `/price-tracker`, `/micro-spending`, `/spending-patterns`, `/cashflow-forecast`
+    - Planners/simulators: `/utilities/spending-cut-simulator`, `/roundup-savings`
     - Data health: `/utilities/data-health`, `/tag-candidates` (deep-link to `/tags?tab=rules`)
   - `/tags` (`?tag=...` opens per-tag analytics; tabs for analytics, auto rules, management, bulk)
   - `/investments`

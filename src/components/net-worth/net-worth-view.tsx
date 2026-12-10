@@ -20,7 +20,6 @@ import {
   ArrowDownRight,
   TrendingUp,
   Target,
-  Coins,
   Bitcoin,
   LineChart,
   ChevronDown,
@@ -28,6 +27,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
 import { ViewportAnimation } from "@/components/ui/viewport-animation";
+import { Mascot } from "@/components/ui/mascot";
 import {
   ResponsiveContainer,
   PieChart,
@@ -406,7 +406,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
 
         {trendData.length < 2 ? (
           <div className="flex flex-col items-center gap-1 py-8 text-center">
-            <Coins className="w-6 h-6 text-foreground-secondary" />
+            <Mascot mood="sleepy" interactive={false} showTip={false} className="w-12 h-12" />
             <p className="text-xs text-foreground-secondary max-w-xs">
               {t.netWorth.trendEmpty}
             </p>

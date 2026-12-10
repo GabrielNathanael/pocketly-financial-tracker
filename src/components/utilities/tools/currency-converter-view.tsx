@@ -3,7 +3,10 @@
 import { useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, Check, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { fetchAndSaveForexRates } from "@/actions/exchange-rate";
+import { Button } from "@/components/ui/button";
 import {
   CurrencySelect,
   FieldLabel,
@@ -26,17 +29,47 @@ function resolveRate(rates: Record<string, number>, code: string): number | null
 }
 
 export function CurrencyConverterView({
-  rates,
-  asOf,
+  rates: initialRates,
+  asOf: initialAsOf,
 }: {
   rates: Record<string, number>;
   asOf: string | null;
 }) {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const [rates, setRates] = useState(initialRates);
+  const [asOf, setAsOf] = useState(initialAsOf);
   const [amountInput, setAmountInput] = useState("");
   const [from, setFrom] = useState("USD");
   const [to, setTo] = useState("IDR");
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncSuccess, setSyncSuccess] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState<number | null>(null);
+
+  // Same refresh flow as Settings: fetchAndSaveForexRates (60s server
+  // throttle) with a 30s client-side guard and success/error toasts.
+  const handleSyncRate = async () => {
+    if (lastSyncTime && Date.now() - lastSyncTime < 30000) {
+      toast.success(t.settings.ratesUpToDate);
+      return;
+    }
+
+    setIsSyncing(true);
+    setSyncSuccess(false);
+    try {
+      const meta = await fetchAndSaveForexRates();
+      setRates(meta.rates);
+      setAsOf(meta.asOf ?? meta.fetchedAt);
+      setLastSyncTime(Date.now());
+      setSyncSuccess(true);
+      toast.success(t.settings.ratesUpdated);
+      setTimeout(() => setSyncSuccess(false), 3000);
+    } catch {
+      toast.error(t.settings.ratesFailed);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   const amount = parseNumberInput(amountInput);
   const hasAmount = amountInput.trim() !== "";
@@ -84,6 +117,25 @@ export function CurrencyConverterView({
     <ToolShell
       title={t.utilities.currencyConverterTitle}
       description={t.utilities.currencyConverterDesc}
+      headerAction={
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={handleSyncRate}
+          disabled={isSyncing}
+          aria-label={t.settings.syncLiveRate}
+          title={syncSuccess ? t.settings.syncedSuccess : t.settings.syncLiveRate}
+          className="h-9 w-9 p-0 shrink-0 flex items-center justify-center"
+        >
+          {isSyncing ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : syncSuccess ? (
+            <Check className="w-4 h-4 text-success" />
+          ) : (
+            <RefreshCw className="w-4 h-4" />
+          )}
+        </Button>
+      }
     >
       <ToolSection>
         <div className="flex flex-col gap-1.5 min-w-0">

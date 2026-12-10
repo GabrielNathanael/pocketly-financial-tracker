@@ -6,6 +6,7 @@ import { ArrowUp, Copy, Share2, Users } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { Button } from "@/components/ui/button";
 import { DiceAvatar } from "@/components/ui/dice-avatar";
+import { Mascot } from "@/components/ui/mascot";
 import { formatQty } from "@/components/split-bill/split-bill-detail-helpers";
 import type {
   LocalCharge,
@@ -189,6 +190,12 @@ export function SplitBillResultView({
             ) >= 0.01 && (
               <p>{`${t.splitBill.notBalanced} (${t.splitBill.difference} ${fmtMoney(targetGrand - calc.per_person.reduce((s, p) => s + p.total, 0), currency)})`}</p>
             )}
+          </div>
+        )}
+
+        {canMarkBalanced && (
+          <div className="-mt-2 flex items-center">
+            <Mascot mood="celebrate" interactive={false} showTip={false} className="w-12 h-12 shrink-0" />
           </div>
         )}
 

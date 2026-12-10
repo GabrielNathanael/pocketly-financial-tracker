@@ -142,6 +142,7 @@ export function AccountsManager({ accounts: accountsProp, exchangeRate, rates, r
           description={t.accounts.emptyDesc}
           actionLabel={'+ ' + t.accounts.newAccount}
           onAction={() => setIsAddOpen(true)}
+          mascot="idle"
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

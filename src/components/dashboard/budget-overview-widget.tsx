@@ -6,6 +6,7 @@ import { EnrichedBudget } from '@/types/database'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { BudgetProgressBar } from '@/components/budget/budget-progress-bar'
 import { MoneyValue } from '@/components/ui/money-display'
+import { Mascot } from '@/components/ui/mascot'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ArrowRight, AlertTriangle } from 'lucide-react'
 
@@ -20,13 +21,16 @@ export function BudgetOverviewWidget({ budgets }: BudgetOverviewWidgetProps) {
   if (activeBudgets.length === 0) {
     return (
       <div className="p-4 rounded-xl glass flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-            {t.dashboard.budgetTitle}
-          </span>
-          <span className="text-[11px] leading-relaxed text-foreground-secondary sm:text-xs">
-            {t.dashboard.noBudgetsSet}
-          </span>
+        <div className="flex items-center gap-3 min-w-0">
+          <Mascot mood="shrug" interactive={false} showTip={false} className="w-12 h-12 shrink-0" />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+              {t.dashboard.budgetTitle}
+            </span>
+            <span className="text-[11px] leading-relaxed text-foreground-secondary sm:text-xs">
+              {t.dashboard.noBudgetsSet}
+            </span>
+          </div>
         </div>
         <Link
           href="/budget"

@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { GoalFormModal } from '@/components/goals/goal-form-modal'
 import { GoalDepositModal } from '@/components/goals/goal-deposit-modal'
+import { Mascot } from '@/components/ui/mascot'
 import { parseISO, differenceInCalendarDays, differenceInCalendarMonths } from 'date-fns'
 import {
   ArrowLeft,
@@ -203,6 +204,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             <span className="text-xl sm:text-2xl font-black font-mono tracking-tight text-foreground">
               {progressPct}%
             </span>
+            {isCompleted && <Mascot mood="celebrate" interactive={false} showTip={false} className="w-16 h-16 object-contain ml-auto mt-1" />}
           </div>
         </div>
 

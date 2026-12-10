@@ -10,11 +10,10 @@ import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { convertAmountSafe, type ForexRatesMap } from '@/lib/utils/currency'
 import { MoneyValue } from '@/components/ui/money-display'
+import { Mascot } from '@/components/ui/mascot'
 import {
   CalendarClock,
   ArrowRight,
-  CheckCircle2,
-  BellRing,
 } from 'lucide-react'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
 
@@ -106,9 +105,7 @@ export function CompactDueBanner({
     return (
       <div className="py-2.5 px-4 rounded-2xl glass flex items-center justify-between text-xs text-foreground-secondary">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-6 h-6 rounded-lg bg-success-muted text-success border border-success/20 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-          </div>
+          <Mascot mood="happy" interactive={false} showTip={false} className="w-8 h-8 shrink-0" />
           <span className="font-medium truncate">{t.dueCenter.allClear}</span>
         </div>
         <Link
@@ -131,19 +128,13 @@ export function CompactDueBanner({
       }
     >
       <div className="flex items-center gap-3 min-w-0">
-        <div
-          className={
-            totalUrgentCount > 0
-              ? 'w-9 h-9 rounded-xl bg-destructive-muted text-destructive border border-destructive/20 flex items-center justify-center shrink-0'
-              : 'w-9 h-9 rounded-xl bg-warning-muted text-warning border border-warning/20 flex items-center justify-center shrink-0'
-          }
-        >
-          {totalUrgentCount > 0 ? (
-            <BellRing className="w-4.5 h-4.5" />
-          ) : (
+        {totalUrgentCount > 0 ? (
+          <Mascot mood="alarm" interactive={false} showTip={false} className="w-9 h-9 shrink-0" />
+        ) : (
+          <div className="w-9 h-9 rounded-xl bg-warning-muted text-warning border border-warning/20 flex items-center justify-center shrink-0">
             <CalendarClock className="w-4.5 h-4.5" />
-          )}
-        </div>
+          </div>
+        )}
 
         <div className="flex flex-col min-w-0">
           <div className="flex items-center gap-2 flex-wrap">

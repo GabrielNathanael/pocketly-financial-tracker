@@ -75,6 +75,7 @@ import {
 } from "@/components/ui/select";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Mascot } from "@/components/ui/mascot";
 import { formatCurrency, formatCurrencyCompactAxis, convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
 import { MultiCurrencyKpi } from "@/components/ui/multi-currency-kpi";
@@ -1623,7 +1624,7 @@ export function PortfolioInvestmentView({
           </div>
           {stocks.length + cryptos.length + etfs.length === 0 && (
             <div className="glass rounded-2xl p-12 text-center text-xs text-foreground-secondary">
-              <Layers className="mx-auto mb-2 h-8 w-8 text-foreground-secondary" />
+              <Mascot mood="shrug" interactive={false} showTip={false} className="w-16 h-16 mx-auto mb-2" />
               <p className="font-bold">{i18n.emptyHoldingsTitle}</p>
               <p className="mt-1 text-[11px] text-foreground-secondary">
                 {i18n.emptyHoldingsDesc}

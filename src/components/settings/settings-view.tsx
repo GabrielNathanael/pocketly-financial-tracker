@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ExportDataCard } from "@/components/settings/export-data-card";
 import { AppLockCard } from "@/components/settings/app-lock-card";
+import { PockyPresenceCard } from "@/components/settings/pocky-presence-card";
 import { logout } from "@/actions/auth";
 import {
   fetchAndSaveForexRates,
@@ -489,6 +490,8 @@ export function SettingsView({
             </div>
             <ThemeToggle showLabels className="w-full sm:w-auto" />
           </div>
+
+          <PockyPresenceCard />
         </div>
       </section>
 

@@ -6,6 +6,7 @@ import { Budget, EnrichedBudget, Category } from '@/types/database'
 import { BudgetCard } from '@/components/budget/budget-card'
 import { BudgetFormModal } from '@/components/budget/budget-form'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Mascot } from '@/components/ui/mascot'
 import { getCurrencyConfig, normalizeCurrencyCode } from '@/lib/constants/currencies'
 import { getNextMonth, getPrevMonth, formatDate } from '@/lib/utils/date'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -313,9 +314,17 @@ export function BudgetManager({
       {/* Period Summary (per currency, budgets with a limit only) */}
       {periodTotals.length > 0 && (
         <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-1.5">
-          <h2 className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-            {t.budgets.periodSummary}
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.budgets.periodSummary}
+            </h2>
+            <Mascot
+              mood={periodTotals.some((row) => row.remaining < 0) ? 'worried' : 'proud'}
+              interactive={false}
+              showTip={false}
+              className="w-10 h-10 shrink-0"
+            />
+          </div>
           {periodTotals.map((row) => (
             <div
               key={row.currency}
@@ -448,6 +457,7 @@ export function BudgetManager({
           icon="PieChart"
           title={t.budgets.emptyNoMatchTitle}
           description={t.budgets.emptyNoMatchDesc}
+          mascot="search"
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

@@ -9,6 +9,7 @@ import {
   GUIDE_INITIAL_OPEN_SECTIONS,
   getGuideSections,
 } from "@/components/guide/guide-data";
+import { Mascot } from "@/components/ui/mascot";
 
 export default function GuidePage() {
   const { t } = useLanguage();
@@ -41,10 +42,11 @@ export default function GuidePage() {
 
       {/* Hero Header */}
       <div className="p-5 sm:p-6 rounded-xl glass-strong flex flex-col gap-2.5">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-surface-inverse text-foreground-inverse flex items-center justify-center shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
+          <Mascot mood="happy" interactive={false} showTip={false} className="w-16 h-16 shrink-0" />
           <div>
             <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground">
               {g.title}

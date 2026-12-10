@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Fingerprint, Lock, Loader2 } from "lucide-react";
+import { Fingerprint, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Mascot } from "@/components/ui/mascot";
 import { authenticatePlatformCredential } from "@/lib/app-lock/webauthn";
 import { useLanguage } from "@/lib/i18n/language-context";
 
@@ -40,9 +41,7 @@ export function AppLockScreen({ credentialId, onUnlocked }: AppLockScreenProps) 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-canvas/95 backdrop-blur-sm p-4">
       <div className="w-full max-w-sm rounded-2xl glass-strong p-6 flex flex-col items-center text-center gap-4">
-        <div className="w-14 h-14 rounded-2xl glass-soft flex items-center justify-center text-foreground">
-          <Lock className="w-6 h-6" />
-        </div>
+        <Mascot mood={error ? "worried" : "sleepy"} interactive={false} showTip={false} className="w-20 h-20 object-contain" />
 
         <div className="flex flex-col gap-1.5">
           <h1 className="text-lg font-bold text-foreground">{t.settings.appLockScreenTitle}</h1>

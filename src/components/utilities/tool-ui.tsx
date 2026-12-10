@@ -18,10 +18,12 @@ import { cn } from "@/lib/utils/cn";
 export function ToolShell({
   title,
   description,
+  headerAction,
   children,
 }: {
   title: string;
   description?: string;
+  headerAction?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useLanguage();
@@ -47,6 +49,7 @@ export function ToolShell({
             </p>
           ) : null}
         </div>
+        {headerAction}
       </div>
       {children}
     </div>

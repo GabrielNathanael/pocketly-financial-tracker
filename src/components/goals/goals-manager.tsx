@@ -17,6 +17,7 @@ import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Mascot, type MascotMood } from '@/components/ui/mascot'
 import { cn } from '@/lib/utils/cn'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { parseISO, differenceInCalendarDays, differenceInCalendarMonths, format } from 'date-fns'
@@ -156,12 +157,14 @@ export function GoalsManager({
     title: string
     description: string
     action: boolean
+    mascot: MascotMood
   } = searchQuery.trim()
     ? {
         icon: 'Search',
         title: t.goals.emptySearchTitle,
         description: t.goals.emptySearchDesc,
         action: false,
+        mascot: 'search',
       }
     : activeTab === 'in_progress'
       ? {
@@ -169,6 +172,7 @@ export function GoalsManager({
           title: t.goals.emptyInProgressTitle,
           description: t.goals.emptyInProgressDesc,
           action: true,
+          mascot: 'sleepy',
         }
       : activeTab === 'completed'
         ? {
@@ -176,6 +180,7 @@ export function GoalsManager({
             title: t.goals.emptyCompletedTitle,
             description: t.goals.emptyCompletedDesc,
             action: false,
+            mascot: 'sleepy',
           }
         : activeTab === 'paused'
           ? {
@@ -183,12 +188,14 @@ export function GoalsManager({
               title: t.goals.emptyPausedTitle,
               description: t.goals.emptyPausedDesc,
               action: false,
+              mascot: 'sleepy',
             }
           : {
               icon: 'Target',
               title: t.goals.emptyTitle,
               description: t.goals.emptyDesc,
               action: true,
+              mascot: 'happy',
             }
 
   // Handle Toggle Pause/Resume
@@ -352,7 +359,11 @@ export function GoalsManager({
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.goals.completedCount}
             </span>
-            <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
+            {completedGoalsCount > 0 ? (
+              <Mascot mood="celebrate" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
+            ) : (
+              <Trophy className="w-3.5 h-3.5 text-success shrink-0" />
+            )}
           </div>
           <div>
             <div className="flex items-baseline gap-1">
@@ -435,6 +446,7 @@ export function GoalsManager({
           icon={goalsEmptyState.icon}
           title={goalsEmptyState.title}
           description={goalsEmptyState.description}
+          mascot={goalsEmptyState.mascot}
           actionLabel={
             goalsEmptyState.action ? t.goals.addBtn : undefined
           }

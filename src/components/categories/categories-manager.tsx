@@ -92,6 +92,7 @@ export function CategoriesManager({ categories }: CategoriesManagerProps) {
           description={t.categories.emptyDesc}
           actionLabel={'+ ' + t.categories.newCategory}
           onAction={handleAdd}
+          mascot="idle"
         />
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">

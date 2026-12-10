@@ -38,6 +38,8 @@ export function RecentTransactions({ transactions, rates, displayCurrency }: Rec
           icon="Receipt"
           title={t.dashboard.noTransactions}
           description={t.dashboard.noTransactionsDesc}
+          mascot="sleepy"
+          mascotSize="sm"
         />
       ) : (
         <div className="flex flex-col gap-1.5">

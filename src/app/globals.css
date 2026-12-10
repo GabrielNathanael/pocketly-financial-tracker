@@ -385,6 +385,134 @@
   }
 }
 
+/* Pocky mascot (ghost) — theme-matched palette + life animations */
+:root {
+  --pocky-body: #C7B4F0;
+  --pocky-ink: #2E2440;
+  --pocky-blush: #F2BBD8;
+  --pocky-tongue: #F2BBD8;
+  --pocky-highlight: #FFFFFF;
+  --pocky-shadow: rgba(46, 36, 64, 0.14);
+}
+.dark {
+  --pocky-body: #B79CED;
+  --pocky-shadow: rgba(0, 0, 0, 0.35);
+}
+.pocky-float {
+  animation: pocky-float 3.2s ease-in-out infinite;
+}
+@keyframes pocky-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+.pocky-sway {
+  animation: pocky-sway 5.5s ease-in-out infinite;
+  transform-origin: 50% 88%;
+}
+@keyframes pocky-sway {
+  0%, 100% { transform: rotate(-1.8deg); }
+  50% { transform: rotate(1.8deg); }
+}
+.pocky-shadow-anim {
+  animation: pocky-shadow 3.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes pocky-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 1; }
+  50% { transform: scaleX(0.82); opacity: 0.65; }
+}
+.pocky-eyes-open {
+  animation: pocky-blink 4.8s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes pocky-blink {
+  0%, 91%, 100% { transform: scaleY(1); }
+  94.5% { transform: scaleY(0.08); }
+}
+.pocky-arm-wave {
+  transform-box: fill-box;
+  transform-origin: 12% 88%;
+}
+.pocky-root:hover .pocky-arm-wave {
+  animation: pocky-wave 0.9s ease-in-out infinite;
+}
+@keyframes pocky-wave {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-18deg); }
+}
+.pocky-jump {
+  animation: pocky-jump 0.55s ease;
+}
+@keyframes pocky-jump {
+  0% { transform: translateY(0) scale(1, 1); }
+  35% { transform: translateY(2px) scale(1.06, 0.92); }
+  65% { transform: translateY(-14px) scale(0.96, 1.05); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+.pocky-svg .pocky-mouth,
+.pocky-svg .pocky-eyes-closed,
+.pocky-svg .pocky-eyes-half,
+.pocky-svg .pocky-brows {
+  display: none;
+}
+.pocky-svg[data-mood="happy"] .mouth-open,
+.pocky-svg[data-mood="celebrate"] .mouth-open,
+.pocky-svg[data-mood="idle"] .mouth-smile,
+.pocky-svg[data-mood="surprised"] .mouth-o,
+.pocky-svg[data-mood="worried"] .mouth-wavy,
+.pocky-svg[data-mood="proud"] .mouth-smug,
+.pocky-svg[data-mood="sleepy"] .mouth-tiny {
+  display: block;
+}
+.pocky-svg[data-mood="sleepy"] .pocky-eyes-open,
+.pocky-svg[data-mood="proud"] .pocky-eyes-open,
+.pocky-svg[data-mood="celebrate"] .pocky-eyes-open {
+  display: none;
+}
+.pocky-svg[data-mood="sleepy"] .pocky-eyes-closed,
+.pocky-svg[data-mood="celebrate"] .pocky-eyes-closed,
+.pocky-svg[data-mood="proud"] .pocky-eyes-half,
+.pocky-svg[data-mood="worried"] .pocky-brows {
+  display: block;
+}
+.pocky-svg .eyes-sleepy,
+.pocky-svg .eyes-celebrate {
+  display: none;
+}
+.pocky-svg[data-mood="sleepy"] .eyes-sleepy,
+.pocky-svg[data-mood="celebrate"] .eyes-celebrate {
+  display: block;
+}
+.pocky-root:hover .pocky-wiggle {
+  animation: pocky-wiggle 0.9s ease-in-out infinite;
+}
+@keyframes pocky-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-2.5deg); }
+}
+.pocky-hop {
+  animation: pocky-hop 0.55s ease;
+}
+@keyframes pocky-hop {
+  0% { transform: translateY(0); }
+  40% { transform: translateY(-12px); }
+  100% { transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pocky-float,
+  .pocky-sway,
+  .pocky-shadow-anim,
+  .pocky-eyes-open,
+  .pocky-root:hover .pocky-arm-wave,
+  .pocky-root:hover .pocky-wiggle,
+  .pocky-hop,
+  .pocky-jump {
+    animation: none;
+  }
+}
+
 html,
 body {
   overscroll-behavior-y: none;

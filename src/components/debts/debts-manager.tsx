@@ -10,6 +10,7 @@ import { DebtForm } from "@/components/debts/debt-form";
 import { DebtPaymentModal } from "@/components/debts/debt-payment-modal";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Mascot } from "@/components/ui/mascot";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -392,9 +393,13 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
 
         <div className="p-3.5 sm:p-4 rounded-xl glass-strong min-w-0 flex flex-col gap-1">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-md glass-soft text-warning flex items-center justify-center shrink-0">
-              <AlertCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </span>
+            {overdueTotals.payable.total + overdueTotals.receivable.total > 0 ? (
+              <Mascot mood="worried" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
+            ) : (
+              <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-md glass-soft text-warning flex items-center justify-center shrink-0">
+                <AlertCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </span>
+            )}
             <span className="text-[9px] sm:text-[10px] font-bold uppercase leading-tight tracking-wide text-foreground-secondary">
               {t.debts.agingOverdue1_30}+
             </span>
@@ -547,6 +552,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
             description={t.debts.emptyDesc}
             actionLabel={"+ " + t.debts.addBtn}
             onAction={() => setIsAddModalOpen(true)}
+            mascot="idle"
           />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -571,6 +577,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
             description={t.debts.emptyDesc}
             actionLabel={"+ " + t.debts.addBtn}
             onAction={() => setIsAddModalOpen(true)}
+            mascot="search"
           />
         ) : (
           <div className="flex flex-col gap-2.5">

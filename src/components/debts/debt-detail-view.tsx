@@ -19,6 +19,7 @@ import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
+import { Mascot } from '@/components/ui/mascot'
 import {
   summarizeDebt,
   installmentStatus,
@@ -270,9 +271,12 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
             </div>
           </div>
 
-          <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'success'} className="shrink-0">
-            {isPaid ? (isWrittenOff ? (isDebt ? t.debts.forgivenStatus : t.debts.writtenOffStatus) : t.debts.paidStatus) : t.debts.activeStatus}
-          </Badge>
+          <div className="flex items-center gap-2 shrink-0">
+            <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'success'} className="shrink-0">
+              {isPaid ? (isWrittenOff ? (isDebt ? t.debts.forgivenStatus : t.debts.writtenOffStatus) : t.debts.paidStatus) : t.debts.activeStatus}
+            </Badge>
+            {isPaid && !isWrittenOff && <Mascot mood="proud" interactive={false} showTip={false} className="w-12 h-12 object-contain" />}
+          </div>
         </div>
 
         {/* Thermometer */}

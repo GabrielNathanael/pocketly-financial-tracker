@@ -14,6 +14,7 @@ import { formatCurrency } from '@/lib/utils/currency'
 import { MoneyValue } from '@/components/ui/money-display'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
+import { Mascot } from '@/components/ui/mascot'
 import {
   Select,
   SelectContent,
@@ -23,7 +24,6 @@ import {
 } from '@/components/ui/select'
 import {
   AlertTriangle,
-  CheckCircle2,
   Search,
   CalendarDays,
 } from 'lucide-react'
@@ -931,7 +931,7 @@ export function DueCenterView({
       {calendarDays.days.length === 0 && calendarDays.overdueCount === 0 && (
         <div className="p-10 rounded-2xl glass-soft text-center flex flex-col items-center justify-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-success-muted text-success border border-success/20 flex items-center justify-center">
-            <CheckCircle2 className="w-6 h-6" />
+            <Mascot mood="proud" interactive={false} showTip={false} className="w-12 h-12" />
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">

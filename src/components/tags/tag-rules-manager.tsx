@@ -11,6 +11,7 @@ import { Modal } from "@/components/ui/modal";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { cn } from "@/lib/utils/cn";
 import { TagInput } from "@/components/tags/tag-input";
+import { Mascot } from "@/components/ui/mascot";
 import {
   createTagRule,
   deleteTagRule,
@@ -216,7 +217,8 @@ export function TagRulesManager({ initialRules, allTags, categories, accounts, o
       </div>
 
       {rules.length === 0 && (
-        <Card className="p-6 text-center text-sm text-foreground-secondary">
+        <Card className="flex flex-col items-center gap-2 p-6 text-center text-sm text-foreground-secondary">
+          <Mascot mood="happy" interactive={false} showTip={false} className="w-14 h-14" />
           {t.tags.rulesNoRules}
         </Card>
       )}

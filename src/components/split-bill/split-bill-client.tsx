@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Split, Trash2, ArrowLeft, Receipt, Check, X } from "lucide-react";
+import { Trash2, ArrowLeft, Receipt, Check, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
@@ -15,6 +15,7 @@ import {
 } from "@/actions/split-bills";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Mascot } from "@/components/ui/mascot";
 
 const PAGE_SIZE = 50;
 
@@ -265,7 +266,7 @@ export function SplitBillClient({
 
       {counts.all === 0 ? (
         <div className="glass rounded-xl p-8 text-center">
-          <Split className="w-8 h-8 mx-auto text-foreground-secondary mb-2" />
+          <Mascot mood="happy" interactive={false} showTip={false} className="w-16 h-16 mx-auto mb-2" />
           <p className="text-sm font-semibold text-foreground">{t.splitBill.noBills}</p>
           <p className="text-xs text-foreground-secondary mt-1">{t.splitBill.noBillsDesc}</p>
         </div>

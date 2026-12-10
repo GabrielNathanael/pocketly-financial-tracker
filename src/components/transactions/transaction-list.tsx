@@ -68,6 +68,7 @@ export function TransactionList({
         description={t.transactions.emptyDesc}
         actionLabel={onAddClick ? t.transactions.addBtn : undefined}
         onAction={onAddClick}
+        mascot="search"
       />
     );
   }

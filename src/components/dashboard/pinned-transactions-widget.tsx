@@ -8,6 +8,7 @@ import {
   PinnedTemplate,
 } from "@/lib/storage/pinned-templates";
 import { MoneyValue } from "@/components/ui/money-display";
+import { Mascot } from "@/components/ui/mascot";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { createTransaction } from "@/actions/transactions";
 import { toast } from "sonner";
@@ -62,6 +63,9 @@ export function PinnedTransactionsWidget() {
         return;
       }
       setSuccessId(tpl.id);
+      window.dispatchEvent(
+        new CustomEvent("pocky:react", { detail: { mood: "celebrate" } })
+      );
       // Coalesce refreshes: rapid successive taps previously re-ran the
       // full dashboard render (layout + page queries) once per tap.
       // One refresh 1.5s after the last successful tap is enough for the
@@ -181,6 +185,15 @@ export function PinnedTransactionsWidget() {
                   </div>
                 </div>
               </button>
+
+              {isSuccess && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-1.5 right-1.5 z-10"
+                >
+                  <Mascot mood="celebrate" interactive={false} showTip={false} className="w-10 h-10" />
+                </div>
+              )}
             </div>
           );
         })}
