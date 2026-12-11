@@ -130,12 +130,27 @@ const SIZE_CLASSES: Record<PockySize, string> = {
   besar: "w-20 md:w-24",
 };
 
+/** Desktop sidebar width (bottom-nav aside w-64, visible at md+). */
+const SIDEBAR_WIDTH = 256;
+
+/**
+ * Left-most x Pocky may occupy. On md+ the fixed sidebar (z-40) covers
+ * the left 256px and Pocky renders at z-30, so a free position inside
+ * it would be unreachable (covered, can't be dragged back). Clamping
+ * to the sidebar's right edge keeps Pocky in the content area; left
+ * peek then emerges from behind the sidebar edge like a wall.
+ */
+function pockyLeftBound(vw: number): number {
+  return vw >= 768 ? SIDEBAR_WIDTH + 8 : 8;
+}
+
 function clampPos(x: number, y: number, w: number, h: number) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const bottomReserve = vw < 768 ? 92 : 16;
+  const minX = pockyLeftBound(vw);
   return {
-    x: Math.min(Math.max(x, 8), Math.max(vw - w - 8, 8)),
+    x: Math.min(Math.max(x, minX), Math.max(vw - w - 8, minX)),
     y: Math.min(Math.max(y, 8), Math.max(vh - h - bottomReserve, 8)),
   };
 }
@@ -295,6 +310,9 @@ export function PockyCompanion() {
   const [shrunk, setShrunk] = useState(false);
   const [entered, setEntered] = useState(false);
   const [hop, setHop] = useState(false);
+  // Keep the left-peek mirror through the restore happy: dropping it the
+  // moment happy starts swaps the waving arm to the other side mid-wave.
+  const [mirrorRestore, setMirrorRestore] = useState(false);
 
   const moodTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -675,6 +693,24 @@ export function PockyCompanion() {
     };
   }, []);
 
+  // Crossing the md breakpoint (sidebar appears/disappears) or resizing
+  // can leave a free position under the sidebar — re-clamp it visible.
+  useEffect(() => {
+    const onResize = () => {
+      setPos((current) => {
+        if (!current) return current;
+        const w =
+          window.innerWidth >= 768
+            ? POCKY_SIZE_DIMS[pockySize].md
+            : POCKY_SIZE_DIMS[pockySize].base;
+        const h = Math.round(w * 1.075);
+        return clampPos(current.x, current.y, w, h);
+      });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [pockySize]);
+
   // fast scroll -> shrink toward the edge
   useEffect(() => {
     let restore: ReturnType<typeof setTimeout> | null = null;
@@ -736,7 +772,7 @@ export function PockyCompanion() {
     ? pos.x + mascotW / 2
     : vw - (vw >= 768 ? 24 : 12) - mascotW / 2;
   const bubbleMode: "center" | "start" | "end" =
-    vw > 0 && centerX - 96 >= 8 && centerX + 96 <= vw - 8
+    vw > 0 && centerX - 96 >= pockyLeftBound(vw) && centerX + 96 <= vw - 8
       ? "center"
       : freePos && pos.x <= vw / 2
         ? "start"
@@ -752,11 +788,20 @@ export function PockyCompanion() {
   // Tap (or keyboard-activate) the peeking slice: slide back fully visible
   // at the same spot with a welcome hop. Not a pet — no squish/count.
   const restorePeek = () => {
-    setPeekSide(null);
+    setMirrorRestore(activePeekSide === "left");
+    // Defer the external-store clear until after this handler's batch
+    // commits: dispatching pocky:peek-change synchronously here would
+    // flush an intermediate render where peek is already gone (happy,
+    // unmirrored) before mirrorRestore lands — a visible wrong-way
+    // flash. With the defer, happy+mirror commit together next frame.
+    queueMicrotask(() => setPeekSide(null));
     setHop(true);
     setMoodOverride({ mood: "happy", pathname, source: "react" });
     if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-    moodTimerRef.current = setTimeout(() => setMoodOverride(null), 1800);
+    moodTimerRef.current = setTimeout(() => {
+      setMoodOverride(null);
+      setMirrorRestore(false);
+    }, 1800);
     try {
       navigator.vibrate?.(8);
     } catch {
@@ -883,7 +928,7 @@ export function PockyCompanion() {
             drag.h
           );
           const netDx = e.clientX - drag.startX;
-          const flushLeft = clamped.x <= 8 + 2;
+          const flushLeft = clamped.x <= pockyLeftBound(window.innerWidth) + 2;
           const flushRight = clamped.x >= window.innerWidth - drag.w - 8 - 2;
           const enterPeekSide: PockyPeekSide | null =
             flushRight && (netDx > 16 || drag.peekSideAtDown === "right")
@@ -893,6 +938,7 @@ export function PockyCompanion() {
                 : null;
           if (enterPeekSide) {
             clearBubble();
+            setMirrorRestore(false);
             setMoodOverride(null);
             if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
             try {
@@ -983,28 +1029,34 @@ export function PockyCompanion() {
           </div>
         )}
 
-        <Mascot
-          mood={mood}
-          onMoodChange={(next) => {
-            // Manual cycle stays a momentary override, like react/signal
-            // reactions: ~3s, then back to the signal mood.
-            setMoodOverride({ mood: next, pathname, source: "manual" });
-            if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-            moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
-          }}
-          petTipProvider={getPetReasonTip}
-          showTip={false}
-          bubbleAlign={bubbleMode}
-          interactive={!activePeekSide}
-          carriedOnDrag
-          className={cn(
-            SIZE_CLASSES[pockySize],
-            // The peek segment is authored for the right edge (face
-            // shifted/tilted toward the visible slice) — mirror it for
-            // the left edge so the same segment works on both sides.
-            activePeekSide === "left" && "-scale-x-100"
-          )}
-        />
+        {/* Mirror lives on this transition-free wrapper, not on Mascot's
+            root: the root carries transition-transform while interactive,
+            which would animate a mirror toggle through scaleX(0) (a
+            visible wrong-way squash) whenever peek/restore flips it. */}
+        <div
+          style={
+            activePeekSide === "left" || mirrorRestore
+              ? { transform: "scaleX(-1)" }
+              : undefined
+          }
+        >
+          <Mascot
+            mood={mood}
+            onMoodChange={(next) => {
+              // Manual cycle stays a momentary override, like react/signal
+              // reactions: ~3s, then back to the signal mood.
+              setMoodOverride({ mood: next, pathname, source: "manual" });
+              if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+              moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
+            }}
+            petTipProvider={getPetReasonTip}
+            showTip={false}
+            bubbleAlign={bubbleMode}
+            interactive={!activePeekSide}
+            carriedOnDrag
+            className={SIZE_CLASSES[pockySize]}
+          />
+        </div>
       </div>
     </div>
   );

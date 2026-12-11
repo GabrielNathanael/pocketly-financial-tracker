@@ -166,6 +166,7 @@ export function Mascot({
   const reducedMotionRef = useRef(false);
   const segmentRef = useRef<[number, number]>(SEGMENTS.happy);
   const moodRef = useRef<MascotMood>("happy");
+  const prevMoodRef = useRef<MascotMood>("happy");
   const petPlayingRef = useRef(false);
   const dragCarriedRef = useRef(false);
   const lastDragEndRef = useRef(0);
@@ -293,6 +294,15 @@ export function Mascot({
 
   useEffect(() => {
     moodRef.current = activeMood;
+    // Leaving peek (companion tap restores Pocky): stamp the pet clock so
+    // the click event that follows that tap is swallowed by cycleMood's
+    // recent-pet guard instead of cycling the fresh happy mood to idle
+    // (notably on touch devices, where the synthetic click lands right
+    // after the restore re-enables interactivity).
+    if (prevMoodRef.current === "peek" && activeMood !== "peek") {
+      lastPetAtRef.current = Date.now();
+    }
+    prevMoodRef.current = activeMood;
     // `carried` is an explicit drag signal from the companion — it always
     // wins over a playing pet. Other mood changes wait for the pet to end
     // so a quick tap doesn't clobber the reaction mid-squish.
