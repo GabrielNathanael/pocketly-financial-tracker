@@ -11,12 +11,27 @@ import {
 import { transactionSchema } from "@/lib/validations/transaction";
 import { formatCurrency, normalizeCurrencyCodeStrict, roundMoney } from "@/lib/utils/currency";
 import type { TransactionItem } from "@/lib/utils/transaction-items";
-import { getLocalDateRangeBoundsUTC } from "@/lib/utils/date";
+import { getLocalDateRangeBoundsUTC, zonedDateToUtc } from "@/lib/utils/date";
 import { getUserTimeZone, resolveUserTimeZone } from "@/lib/utils/timezone-server";
 import { buildTransactionTags, normalizeTag } from "@/lib/tags/tag-utils";
 import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { applyTagRules, fetchActiveTagRules } from "@/lib/tags/tag-rules";
 import { getServerLanguage } from "@/lib/i18n/server-language";
+
+/**
+ * A plain YYYY-MM-DD input is a calendar-date choice: anchor it at noon
+ * in the effective timezone so the stored instant renders on that exact
+ * day for any viewer within ±12h (and in the effective zone itself).
+ * Full ISO instants from other callers pass through unchanged.
+ */
+async function normalizeTransactionDateInput(value?: string | null): Promise<string> {
+  if (!value?.trim()) return new Date().toISOString();
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return zonedDateToUtc(trimmed, await getUserTimeZone(), 12, 0, 0);
+  }
+  return trimmed;
+}
 
 export interface TransactionFilterParams {
   categoryId?: string;
@@ -464,7 +479,7 @@ export async function createTransaction(input: {
       tags: finalTags,
       // Rincian item (JSONB) - null kalau nggak ada item.
       items: (input.items && input.items.length > 0 ? input.items : null) as unknown as import("@/types/database").Json | null,
-      transaction_date: input.transactionDate || new Date().toISOString(),
+      transaction_date: await normalizeTransactionDateInput(input.transactionDate),
     })
     .select(`*, category:categories(*), account:accounts(*)`)
     .single();
@@ -702,7 +717,7 @@ export async function updateTransaction(
       tags: computedTags,
       // Rincian item (JSONB) - null kalau nggak ada item.
       items: (input.items && input.items.length > 0 ? input.items : null) as unknown as import("@/types/database").Json | null,
-      transaction_date: input.transactionDate,
+      transaction_date: await normalizeTransactionDateInput(input.transactionDate),
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)

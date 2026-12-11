@@ -30,6 +30,9 @@ export const auditLog = {
         accounts: "Rekening",
         categories: "Kategori",
         budgets: "Anggaran",
+        tagRules: "Aturan Tag",
+        spendingNeeds: "Kebutuhan Belanja",
+        purchaseDismissals: "Interval Pembelian",
       },
       actions: {
         all: "Semua Aksi",
@@ -73,6 +76,9 @@ export const auditLog = {
         accounts: "Accounts",
         categories: "Categories",
         budgets: "Budgets",
+        tagRules: "Tag Rules",
+        spendingNeeds: "Spending Needs",
+        purchaseDismissals: "Purchase Intervals",
       },
       actions: {
         all: "All Actions",

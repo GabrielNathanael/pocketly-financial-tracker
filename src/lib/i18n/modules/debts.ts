@@ -31,6 +31,7 @@ export const debts = {
     counterpartyLabel: "Nama Pihak / Orang / Lembaga",
     counterpartyPlaceholder:
       "Contoh: Budi Santoso, Koperasi Kantor, Pinjaman Bank",
+    counterpartyUseValue: 'Gunakan "{value}"',
     principalLabel: "Pokok Pinjaman",
     amountLabel: "Nominal Pokok Utang / Piutang",
     currencyLabel: "Mata Uang",
@@ -190,6 +191,9 @@ export const debts = {
     agingFilterLabel: "Umur Tunggakan",
     agingAll: "Semua umur",
     presetSectionLabel: "Nominal Cepat",
+    paymentAllocationWarning:
+      "Pembayaran akan dialokasikan ke cicilan #{seq} yang paling awal terlebih dahulu.",
+    nextInstallmentDetail: "Rincian cicilan berikutnya",
   },
   en: {
     title: "Debts & Receivables",
@@ -223,6 +227,7 @@ export const debts = {
     personPlaceholder: "e.g. John Doe, Bank Loan, Colleague",
     counterpartyLabel: "Counterparty Name",
     counterpartyPlaceholder: "e.g. John Doe, Office Coop, Bank Loan",
+    counterpartyUseValue: 'Use "{value}"',
     principalLabel: "Principal Amount",
     amountLabel: "Principal Nominal",
     currencyLabel: "Currency",
@@ -381,5 +386,8 @@ export const debts = {
     agingFilterLabel: "Aging",
     agingAll: "Any aging",
     presetSectionLabel: "Quick Amount",
+    paymentAllocationWarning:
+      "Payment will be allocated to installment #{seq} (the earliest) first.",
+    nextInstallmentDetail: "Next installment breakdown",
   },
 };

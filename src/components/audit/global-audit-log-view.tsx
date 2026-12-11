@@ -4,10 +4,12 @@ import React, { useState, useEffect, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuditLog } from "@/types/database";
-import { formatDateTime } from "@/lib/utils/date";
+import { formatInstantInTimeZone } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { humanizeAuditLog } from "@/lib/utils/audit-humanizer";
 import { AuditItemsList } from "@/components/audit/audit-items-list";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
@@ -49,7 +51,10 @@ type ModuleFilter =
   | "debt_payments"
   | "accounts"
   | "categories"
-  | "budgets";
+  | "budgets"
+  | "tag_rules"
+  | "spending_needs"
+  | "purchase_interval_dismissals";
 type ActionFilter = "all" | "INSERT" | "UPDATE" | "DELETE";
 
 const PAGE_SIZE = 50;
@@ -69,6 +74,7 @@ export function GlobalAuditLogView({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const isPrivate = usePrivacyMode();
+  const timeZone = useTimeZone();
 
   const maskMoneyInText = (value?: string) => {
     if (!isPrivate || !value) return value;
@@ -143,6 +149,9 @@ export function GlobalAuditLogView({
     { label: t.auditLog.modules.accounts, value: "accounts" },
     { label: t.auditLog.modules.categories, value: "categories" },
     { label: t.auditLog.modules.budgets, value: "budgets" },
+    { label: t.auditLog.modules.tagRules, value: "tag_rules" },
+    { label: t.auditLog.modules.spendingNeeds, value: "spending_needs" },
+    { label: t.auditLog.modules.purchaseDismissals, value: "purchase_interval_dismissals" },
   ];
 
   const actionOptions: Array<{ label: string; value: ActionFilter }> = [
@@ -259,48 +268,28 @@ export function GlobalAuditLogView({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {moduleOptions.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                onClick={() => {
-                  setModuleFilter(item.value);
-                  pushParams({ module: item.value, page: "1" });
-                }}
-                className={cn(
-                  "px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer border",
-                  moduleFilter === item.value
-                    ? "gloss-strong border border-primary/20 shadow-2xs"
-                    : "glass-soft text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Row 3: Action Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
-          {actionOptions.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              onClick={() => {
-                setActionFilter(item.value);
-                pushParams({ action: item.value, page: "1" });
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 py-0.5">
+            <SearchableSelect
+              value={moduleFilter}
+              onValueChange={(v) => {
+                setModuleFilter(v as ModuleFilter);
+                pushParams({ module: v, page: "1" });
               }}
-              className={cn(
-                "px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer border",
-                actionFilter === item.value
-                  ? "gloss-strong border border-primary/20 shadow-2xs"
-                  : "glass-soft text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
+              options={moduleOptions}
+              placeholder={t.auditLog.moduleLabel}
+              searchPlaceholder={language === "en" ? "Search module..." : "Cari modul..."}
+            />
+            <SearchableSelect
+              value={actionFilter}
+              onValueChange={(v) => {
+                setActionFilter(v as ActionFilter);
+                pushParams({ action: v, page: "1" });
+              }}
+              options={actionOptions}
+              placeholder={t.auditLog.actions.all}
+              searchPlaceholder={language === "en" ? "Search action..." : "Cari aksi..."}
+            />
+          </div>
         </div>
       </div>
 
@@ -320,7 +309,7 @@ export function GlobalAuditLogView({
       ) : (
         <div className="flex flex-col gap-3">
           {initialLogs.map((log) => {
-            const h = humanizeAuditLog(log, language);
+            const h = humanizeAuditLog(log, language, timeZone);
 
             return (
               <div
@@ -353,15 +342,21 @@ export function GlobalAuditLogView({
                       {h.badgeLabel}
                     </span>
                     <h3 className="text-xs sm:text-sm font-bold text-foreground truncate">
-                      {h.title}
+                      {maskMoneyInText(h.title)}
                     </h3>
                   </div>
 
                   <span className="text-[11px] font-mono text-foreground-secondary shrink-0">
-                    {formatDateTime(log.changed_at, language, {
-                      style: "weekday",
-                      separator: " - ",
-                    })}
+                    {`${formatInstantInTimeZone(log.changed_at, timeZone, {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })} - ${formatInstantInTimeZone(log.changed_at, timeZone, {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: language === "en",
+                    })}`}
                   </span>
                 </div>
 

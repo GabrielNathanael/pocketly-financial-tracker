@@ -5,7 +5,8 @@ import Link from 'next/link'
 import { EnrichedSavingsGoalDeposit } from '@/types/database'
 import { getGoalDepositsPage, type GoalListItem } from '@/actions/goals'
 import { MoneyValue } from '@/components/ui/money-display'
-import { formatDate, formatDateTime } from '@/lib/utils/date'
+import { formatDate, formatInstantInTimeZone } from '@/lib/utils/date'
+import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePrivacyMode } from '@/lib/storage/privacy-mode'
 import { cn } from '@/lib/utils/cn'
@@ -22,6 +23,7 @@ interface GoalHistoryViewProps {
 
 export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHistoryViewProps) {
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
   const isPrivate = usePrivacyMode()
   const [selectedDeposit, setSelectedDeposit] = useState<EnrichedSavingsGoalDeposit | null>(null)
   // Server-paginated deposits: first page arrives as props, load-more
@@ -239,7 +241,9 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
               <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg glass">
                 <span className="text-foreground-secondary">{t.goals.receiptDateLabel}</span>
                 <span className="font-mono font-bold text-foreground">
-                  {formatDateTime(selectedDeposit.created_at ?? selectedDeposit.deposit_date, language, { style: 'short' })}
+                  {selectedDeposit.created_at
+                    ? formatInstantInTimeZone(selectedDeposit.created_at, timeZone, { dateStyle: 'medium', timeStyle: 'short' })
+                    : formatDate(selectedDeposit.deposit_date, 'd MMM yyyy', language)}
                 </span>
               </div>
               {selectedDeposit.notes && (

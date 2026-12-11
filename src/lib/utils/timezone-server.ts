@@ -11,13 +11,23 @@ type UserSettingsTimezoneClient = {
     select: (columns: string) => {
       eq: (column: string, value: unknown) => {
         maybeSingle: () => PromiseLike<{
-          data: { timezone?: string | null } | null;
+          data: {
+            timezone?: string | null;
+            timezone_manual?: string | null;
+            timezone_detected?: string | null;
+          } | null;
           error?: unknown;
         }>;
       };
     };
   };
 };
+
+interface TimezoneParts {
+  manual: string | null;
+  detected: string | null;
+  legacy: string | null;
+}
 
 function normalizeTimeZone(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -41,22 +51,45 @@ async function readTimeZoneCookie(): Promise<string | null> {
  * available. Returns null when the table/column/row is unavailable so callers
  * can fall back safely during rollout.
  */
-export async function getUserTimeZoneFromSettings(
+async function fetchTimezoneParts(
   supabase: UserSettingsTimezoneClient,
   userId: string,
-): Promise<string | null> {
+): Promise<TimezoneParts | null> {
   if (!userId) return null;
   try {
     const { data, error } = await supabase
       .from("user_settings")
+      .select("timezone, timezone_manual, timezone_detected")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!error && data) {
+      return {
+        manual: normalizeTimeZone(data.timezone_manual),
+        detected: normalizeTimeZone(data.timezone_detected),
+        legacy: normalizeTimeZone(data.timezone),
+      };
+    }
+    if (!error && !data) return null;
+    // Pre-migration-050 database (new columns missing): legacy column only.
+    const legacy = await supabase
+      .from("user_settings")
       .select("timezone")
       .eq("user_id", userId)
       .maybeSingle();
-    if (error || !data) return null;
-    return normalizeTimeZone(data.timezone);
+    if (legacy.error || !legacy.data) return null;
+    return { manual: null, detected: null, legacy: normalizeTimeZone(legacy.data.timezone) };
   } catch {
     return null;
   }
+}
+
+export async function getUserTimeZoneFromSettings(
+  supabase: UserSettingsTimezoneClient,
+  userId: string,
+): Promise<string | null> {
+  const parts = await fetchTimezoneParts(supabase, userId);
+  if (!parts) return null;
+  return parts.manual ?? parts.detected ?? parts.legacy;
 }
 
 /**
@@ -71,15 +104,15 @@ export async function resolveUserTimeZone(options?: {
   const cookieTz = await readTimeZoneCookie();
 
   if (options?.supabase && options.userId) {
-    const settingsTz = await getUserTimeZoneFromSettings(
-      options.supabase,
-      options.userId,
-    );
-    if (settingsTz) return settingsTz;
+    const parts = await fetchTimezoneParts(options.supabase, options.userId);
+    if (parts?.manual) return parts.manual;
+    if (parts?.detected) return parts.detected;
     if (cookieTz) return cookieTz;
+    if (parts?.legacy) return parts.legacy;
     return DEFAULT_TIME_ZONE;
   }
 
+  let resolvedParts: TimezoneParts | null = null;
   try {
     const supabase =
       options?.supabase ??
@@ -97,11 +130,12 @@ export async function resolveUserTimeZone(options?: {
         userId = user?.id ?? null;
       }
       if (userId) {
-        const settingsTz = await getUserTimeZoneFromSettings(
+        resolvedParts = await fetchTimezoneParts(
           supabase as unknown as UserSettingsTimezoneClient,
           userId,
         );
-        if (settingsTz) return settingsTz;
+        if (resolvedParts?.manual) return resolvedParts.manual;
+        if (resolvedParts?.detected) return resolvedParts.detected;
       }
     }
   } catch {
@@ -109,6 +143,7 @@ export async function resolveUserTimeZone(options?: {
   }
 
   if (cookieTz) return cookieTz;
+  if (resolvedParts?.legacy) return resolvedParts.legacy;
   return DEFAULT_TIME_ZONE;
 }
 

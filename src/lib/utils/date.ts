@@ -180,7 +180,11 @@ export function zonedDateToUtc(
   const [year, month, day] = dateStr.split("-").map(Number);
   const utcGuess = Date.UTC(year, month - 1, day, hours, minutes, seconds);
   const offset = getTimeZoneOffsetMs(tz, new Date(utcGuess));
-  return new Date(utcGuess - offset).toISOString();
+  const candidate = utcGuess - offset;
+  // Re-sample at the corrected instant: on DST-transition days the offset
+  // at the naive guess can be the pre-transition one, landing an hour off.
+  const refinedOffset = getTimeZoneOffsetMs(tz, new Date(candidate));
+  return new Date(refinedOffset !== offset ? utcGuess - refinedOffset : candidate).toISOString();
 }
 
 /**
@@ -309,6 +313,46 @@ export function getTodayDateStringInTimeZone(
   timeZone: string = DEFAULT_TIME_ZONE,
 ): string {
   return getZonedDateString(new Date(), timeZone);
+}
+
+/**
+ * A Date at LOCAL noon whose local Y/M/D components equal today's date in
+ * `timeZone`. Lets deviceLocal calendar helpers (date-fns startOfMonth,
+ * diffCalendarDays, challenge indexing) reason about the effective zone's
+ * "today" on any client/server runtime without shifting a day.
+ */
+export function zonedTodayLocalNoon(timeZone: string = DEFAULT_TIME_ZONE): Date {
+  const [year, month, day] = getTodayDateStringInTimeZone(timeZone).split("-").map(Number);
+  return new Date(year, month - 1, day, 12, 0, 0, 0);
+}
+
+/** Calendar days from date string `a` to date string `b` (b - a), DST-proof. */
+export function diffDateStrings(a: string, b: string): number {
+  const pa = a.slice(0, 10).split("-").map(Number);
+  const pb = b.slice(0, 10).split("-").map(Number);
+  if (pa.length !== 3 || pb.length !== 3 || pa.some(Number.isNaN) || pb.some(Number.isNaN)) return 0;
+  return Math.round(
+    (Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 86_400_000,
+  );
+}
+
+/** Format an instant in an explicit IANA timezone (never runtime-local). */
+export function formatInstantInTimeZone(
+  value: Date | string,
+  timeZone: string,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
+  const date = value instanceof Date ? value : parseISO(value);
+  return new Intl.DateTimeFormat(undefined, { timeZone: tz, ...options }).format(date);
+}
+
+/** Calendar date (YYYY-MM-DD) of an instant as seen in `timeZone`. */
+export function instantToDateStringInTimeZone(
+  value: Date | string,
+  timeZone: string,
+): string {
+  return getZonedDateString(value instanceof Date ? value : new Date(value), timeZone);
 }
 
 export function getPreviousMonths(

@@ -81,7 +81,11 @@ import {
   clearFormDraft,
 } from "@/lib/storage/form-draft";
 
-import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
+import { instantToDateStringInTimeZone } from "@/lib/utils/date";
+import {
+  useTimeZone,
+  useTodayDateStringInTimeZone,
+} from "@/lib/timezone/timezone-context";
 
 interface TransactionFormProps {
   initialData?: EnrichedTransaction | null;
@@ -114,6 +118,8 @@ export function TransactionForm({
 }: TransactionFormProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
+  const timeZone = useTimeZone();
+  const todayStr = useTodayDateStringInTimeZone();
   const isPrivate = usePrivacyMode();
   const isEditing = !!initialData;
 
@@ -195,8 +201,8 @@ export function TransactionForm({
     formKey,
     "txDate",
     initialData?.transaction_date
-      ? getLocalDateString(initialData.transaction_date)
-      : getLocalDateString(),
+      ? instantToDateStringInTimeZone(initialData.transaction_date, timeZone)
+      : todayStr,
   );
   const [isPinned, setIsPinned] = useDraftState<boolean>(
     formKey,
@@ -941,13 +947,9 @@ export function TransactionForm({
                 ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
               }))
             : undefined,
-        // Saat edit, pertahankan jam asli transaksi. Kalau tidak, jam di-reset
-        // ke "sekarang" setiap kali user menyimpan perubahan (lihat txDate yang
-        // hanya menyimpan tanggal, tanpa jam).
-        transactionDate: localDateToISO(
-          txDate,
-          isEditing ? initialData?.transaction_date : undefined,
-        ),
+        // Tanggal kalender polos; server menempelkannya di siang hari
+        // zona waktu efektif.
+        transactionDate: txDate,
       };
 
       if (isPinned) {

@@ -24,6 +24,8 @@ import {
   medianOf,
   percentChange,
 } from "@/lib/utilities/tool-math";
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 interface ItemOccurrence {
   unitPrice: number;
@@ -48,6 +50,7 @@ function finiteOrZero(value: number): number {
 export function PriceTrackerView() {
   const { t } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
   const [transactions, setTransactions] =
     useState<UtilityAnalysisTransaction[] | null>(null);
@@ -55,7 +58,7 @@ export function PriceTrackerView() {
   const handleAnalyze = async () => {
     setLoading(true);
     try {
-      const today = new Date();
+      const today = zonedTodayLocalNoon(timeZone);
       const rows = await getUtilityAnalysisTransactions({
         startDate: format(subDays(today, 365), "yyyy-MM-dd"),
         endDate: format(today, "yyyy-MM-dd"),
@@ -84,7 +87,7 @@ export function PriceTrackerView() {
     for (const tx of transactions) {
       const date = parseISO(tx.transaction_date);
       if (Number.isNaN(date.getTime())) continue;
-      const dateKey = format(date, "yyyy-MM-dd");
+      const dateKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
       const month = dateKey.slice(0, 7);
       const currency = tx.currency || "IDR";
 
@@ -182,7 +185,7 @@ export function PriceTrackerView() {
     });
 
     return result.slice(0, 20);
-  }, [transactions]);
+  }, [transactions, timeZone]);
 
   const scannedCount = transactions?.length ?? 0;
 

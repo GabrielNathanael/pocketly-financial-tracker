@@ -7,7 +7,12 @@ import { EnrichedTransaction } from "@/types/database";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { MoneyValue } from "@/components/ui/money-display";
 import { type ForexRatesMap } from "@/lib/utils/currency";
-import { formatDate } from "@/lib/utils/date";
+import {
+  formatDate,
+  formatInstantInTimeZone,
+  instantToDateStringInTimeZone,
+} from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { getCleanDescription } from "@/lib/utils/description";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { useLanguage } from "@/lib/i18n/language-context";
@@ -42,6 +47,7 @@ export function TransactionCard({
 }: TransactionCardProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
+  const timeZone = useTimeZone();
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const didSwipeRef = useRef(false);
   const isIncome = transaction.type === "income";
@@ -279,13 +285,17 @@ export function TransactionCard({
           />
           <span className="text-right font-mono leading-tight text-foreground-secondary">
             <span className="block text-[10px]">
-              {formatDate(transaction.transaction_date, "dd MMM")}
+              {formatDate(
+                instantToDateStringInTimeZone(transaction.transaction_date, timeZone),
+                "dd MMM",
+              )}
             </span>
             <span className="block text-[9px]">
-              {new Date(transaction.transaction_date).toLocaleTimeString(
-                language === "en" ? "en-US" : "id-ID",
-                { hour: "2-digit", minute: "2-digit", hour12: language === "en" },
-              )}
+              {formatInstantInTimeZone(transaction.transaction_date, timeZone, {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: language === "en",
+              })}
             </span>
           </span>
         </div>

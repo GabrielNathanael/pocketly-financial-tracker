@@ -35,6 +35,8 @@ import {
   type GoalChallengeConfig,
 } from '@/lib/goals/challenge'
 import { format, addMonths, addWeeks, addDays, parseISO, differenceInCalendarMonths } from 'date-fns'
+import { zonedTodayLocalNoon } from '@/lib/utils/date'
+import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { AlertCircle, AlignLeft, Search } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
@@ -86,6 +88,9 @@ export function GoalFormModal({
   onSuccess,
 }: GoalFormModalProps) {
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
+  const todayStr = useTodayDateStringInTimeZone()
+  const todayNoon = useMemo(() => zonedTodayLocalNoon(timeZone), [timeZone])
   // Drafts are scoped per item so an edit/create draft never leaks into a
   // different record (mirrors TransactionForm's transaction-edit:<id> key).
   const formKey = `goal:${editItem?.id ?? 'new'}`
@@ -95,7 +100,7 @@ export function GoalFormModal({
   const [initialSaved, setInitialSaved] = useDraftState(formKey, 'initialSaved', '')
   const [currency, setCurrency] = useDraftState<string>(formKey, 'currency', DEFAULT_CURRENCY)
   const currencyOptions = getCurrencyOptions([currency, editItem?.currency])
-  const [targetDate, setTargetDate] = useDraftState(formKey, 'targetDate', format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
+  const [targetDate, setTargetDate] = useDraftState(formKey, 'targetDate', format(addMonths(todayNoon, 6), 'yyyy-MM-dd'))
   const [icon, setIcon] = useDraftState(formKey, 'icon', 'Target')
   const [status, setStatus] = useDraftState<GoalStatus>(formKey, 'status', 'in_progress')
   const [notes, setNotes] = useDraftState(formKey, 'notes', '')
@@ -159,7 +164,7 @@ export function GoalFormModal({
         if (!hasFormDraft(formKey, 'targetAmount')) setTargetAmount('')
         if (!hasFormDraft(formKey, 'initialSaved')) setInitialSaved('')
         if (!hasFormDraft(formKey, 'currency')) setCurrency(DEFAULT_CURRENCY)
-        if (!hasFormDraft(formKey, 'targetDate')) setTargetDate(format(addMonths(new Date(), 6), 'yyyy-MM-dd'))
+        if (!hasFormDraft(formKey, 'targetDate')) setTargetDate(format(addMonths(todayNoon, 6), 'yyyy-MM-dd'))
         if (!hasFormDraft(formKey, 'icon')) setIcon('Target')
         if (!hasFormDraft(formKey, 'status')) setStatus('in_progress')
         if (!hasFormDraft(formKey, 'notes')) setNotes('')
@@ -178,7 +183,7 @@ export function GoalFormModal({
       setChallengePeriods(String(defaultPreset.periods))
       setAnnualReturnPct('')
     })
-  }, [formKey, editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setStatus, setNotes, setShowMemo, setGoalMode, setActivePreset, setIconSearch, setIconPickerOpen, setChallengeFrequency, setChallengeStartAmount, setChallengeStepAmount, setChallengePeriods, setAnnualReturnPct])
+  }, [formKey, editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setStatus, setNotes, setShowMemo, setGoalMode, setActivePreset, setIconSearch, setIconPickerOpen, setChallengeFrequency, setChallengeStartAmount, setChallengeStepAmount, setChallengePeriods, setAnnualReturnPct, todayNoon])
 
   const originalCurrency = editItem?.currency || DEFAULT_CURRENCY
   const isCurrencyChange = !!editItem && currency !== originalCurrency
@@ -196,8 +201,8 @@ export function GoalFormModal({
     if (!Number.isFinite(total)) return
     const endDate =
       config.frequency === 'weekly'
-        ? addWeeks(new Date(), config.periods)
-        : addDays(new Date(), config.periods)
+        ? addWeeks(todayNoon, config.periods)
+        : addDays(todayNoon, config.periods)
     setTargetAmount(String(roundMoney(total, currencyCode)))
     setTargetDate(format(endDate, 'yyyy-MM-dd'))
   }
@@ -379,7 +384,7 @@ export function GoalFormModal({
   let paceWeekly = 0
   let paceDaily = 0
   if (showPacePreview && paceTargetDate) {
-    const monthsLeft = Math.max(1, differenceInCalendarMonths(paceTargetDate, new Date()))
+    const monthsLeft = Math.max(1, differenceInCalendarMonths(paceTargetDate, todayNoon))
     const initial = Number.isFinite(paceInitialSaved) ? paceInitialSaved : 0
     const parsedReturn = parseFloat(annualReturnPct)
     const r = (Number.isFinite(parsedReturn) ? parsedReturn : 0) / 100 / 12
@@ -481,7 +486,7 @@ export function GoalFormModal({
             ? {
                 challengeConfig,
                 challengePreset: activePreset,
-                challengeStartDate: format(new Date(), 'yyyy-MM-dd'),
+                challengeStartDate: todayStr,
               }
             : {}),
         })

@@ -80,7 +80,7 @@ import type {
 } from "@/lib/text-transaction/types";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
-import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
+import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 import { ArrowLeft, Layers, ListPlus, Plus, Trash2, X } from "lucide-react";
 type BulkView = "form" | "list";
 
@@ -310,6 +310,7 @@ function QuickAddSheetContent({
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
+  const todayStr = useTodayDateStringInTimeZone();
   const isPrivate = usePrivacyMode();
   const [rates, setRates] = useState<ForexRatesMap | null>(initialRates ?? null);
   const [type, setType] = useDraftState<TransactionType>(
@@ -336,7 +337,7 @@ function QuickAddSheetContent({
   const [txDate, setTxDate] = useDraftState<string>(
     "quick-add",
     "txDate",
-    getLocalDateString(),
+    todayStr,
   );
   const [isPinned, setIsPinned] = useDraftState<boolean>(
     "quick-add",
@@ -981,7 +982,7 @@ function QuickAddSheetContent({
     setSelectedCategoryId(tpl.categoryId);
     setAmountStr(String(tpl.amount));
     setDescription(tpl.description || tpl.name);
-    setTxDate(getLocalDateString());
+    setTxDate(todayStr);
     setIsPinned(true);
   };
 
@@ -1160,7 +1161,7 @@ function QuickAddSheetContent({
         ...(it.shareCount ? { shareCount: it.shareCount } : {}),
         ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
       })),
-      transactionDate: localDateToISO(item.data.date),
+      transactionDate: item.data.date,
     };
   };
 
@@ -1475,7 +1476,7 @@ function QuickAddSheetContent({
                 ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
               }))
             : undefined,
-        transactionDate: localDateToISO(txDate),
+        transactionDate: txDate,
       });
 
       if (res.error) {

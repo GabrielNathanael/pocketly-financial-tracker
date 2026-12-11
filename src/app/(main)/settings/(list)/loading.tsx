@@ -130,7 +130,7 @@ export default function SettingsLoading() {
             title="w-28"
             description="w-52"
             control={
-              <div className="grid grid-cols-2 w-full sm:w-auto p-1 bg-surface-subtle/60 border border-border/60 rounded-xl gap-1 shrink-0">
+              <div className="grid grid-cols-2 w-full sm:w-auto p-1 glass rounded-lg gap-1 shrink-0">
                 <Skeleton className="h-8 w-full sm:w-28 rounded-lg glass-strong" />
                 <Skeleton className="h-8 w-full sm:w-20 rounded-lg glass" />
               </div>

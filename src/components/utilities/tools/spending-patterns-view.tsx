@@ -18,6 +18,8 @@ import {
   type UtilityAnalysisTransaction,
 } from "@/actions/utilities-tools";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { getZonedTimeOfDay, instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const WINDOW_DAYS = 180;
 const ROW_LIMIT = 5000;
@@ -84,6 +86,7 @@ function sortCurrencies(currencies: string[]): string[] {
 export function SpendingPatternsView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
   const [scannedCount, setScannedCount] = useState(0);
@@ -96,7 +99,7 @@ export function SpendingPatternsView() {
     if (loading) return;
     setLoading(true);
     try {
-      const now = new Date();
+      const now = zonedTodayLocalNoon(timeZone);
       const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
       const endDate = format(now, "yyyy-MM-dd");
       const fetched = await getUtilityAnalysisTransactions({
@@ -173,7 +176,7 @@ export function SpendingPatternsView() {
       const parsed = parseISO(tx.transaction_date);
       if (Number.isNaN(parsed.getTime())) continue;
       const amount = tx.amount;
-      const day = parsed.getDay();
+      const day = parseISO(instantToDateStringInTimeZone(tx.transaction_date, timeZone)).getDay();
       weekdayTotals[day] = (weekdayTotals[day] ?? 0) + amount;
       weekdayCounts[day] = (weekdayCounts[day] ?? 0) + 1;
       count += 1;
@@ -186,7 +189,7 @@ export function SpendingPatternsView() {
         weekdayCount += 1;
       }
 
-      const hour = parsed.getHours();
+      const hour = getZonedTimeOfDay(parsed, timeZone).hours;
       const bucketIndex =
         hour <= 5 ? 0 : hour <= 11 ? 1 : hour <= 17 ? 2 : 3;
       hourTotals[bucketIndex] = (hourTotals[bucketIndex] ?? 0) + amount;
@@ -218,7 +221,7 @@ export function SpendingPatternsView() {
       topDayIndex,
       topDayTotal,
     };
-  }, [rows, effectiveCurrency]);
+  }, [rows, effectiveCurrency, timeZone]);
 
   const isFirstLoading = loading && !analyzed;
 

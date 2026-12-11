@@ -11,6 +11,7 @@
  */
 
 import { getCurrencyMinorUnit } from '@/lib/utils/currency-minor-unit'
+import { instantToDateStringInTimeZone } from '@/lib/utils/date'
 
 export interface GoalChallengeConfig {
   frequency: 'weekly' | 'daily'
@@ -323,13 +324,19 @@ export interface GoalDueInfoInput {
 export function goalNextDueInfo(
   goal: GoalDueInfoInput,
   now?: Date,
+  timeZone?: string,
 ): { dueDateStr: string | null; amount: number } {
   const remainingAmount = Math.max(0, Number(goal.target_amount) - Number(goal.current_amount))
   const config = goal.challenge_config
   if (!isValidChallengeConfig(config)) {
     return { dueDateStr: goal.target_date, amount: remainingAmount }
   }
-  const anchor = goal.challenge_start_date ?? goal.created_at ?? ''
+  // Fallback anchor (legacy goals without challenge_start_date) is the
+  // creation instant's calendar day IN THE EFFECTIVE TIMEZONE, not its
+  // UTC slice.
+  const anchor =
+    goal.challenge_start_date ??
+    (goal.created_at ? instantToDateStringInTimeZone(goal.created_at, timeZone ?? 'UTC') : '')
   const effectiveNow =
     goal.status === 'paused' && goal.paused_at ? new Date(goal.paused_at) : now
   const next = anchor ? challengeNextDue(config, anchor, Number(goal.current_amount), effectiveNow) : null

@@ -30,8 +30,9 @@ export function TimezoneCookieSync() {
           : null;
         if (current !== tz) {
           document.cookie = `${TIMEZONE_COOKIE_NAME}=${encodeURIComponent(tz)}; path=/; max-age=31536000; SameSite=Lax`;
-          // Persist auto-detected timezone for server/cron/period calculations.
-          void updateUserSettings({ timezone: tz }).catch(() => {});
+          // Persist auto-detected timezone WITHOUT touching any manual
+          // Settings choice (migration 050 split columns).
+          void updateUserSettings({ timezoneDetected: tz }).catch(() => {});
           // Refresh server components so they re-query with the new zone.
           router.refresh();
         }

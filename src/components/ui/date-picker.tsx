@@ -10,12 +10,12 @@ import {
   endOfMonth,
   eachDayOfInterval,
   isSameDay,
-  isToday as isDateToday,
   addMonths,
   subMonths,
 } from 'date-fns'
 import { id as idLocale, enUS as enLocale } from 'date-fns/locale'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { cn } from '@/lib/utils/cn'
 
 interface DatePickerProps {
@@ -36,6 +36,7 @@ export function DatePicker({
   disabled = false,
 }: DatePickerProps) {
   const { language, t } = useLanguage()
+  const todayStr = useTodayDateStringInTimeZone()
   const locale = language === 'en' ? enLocale : idLocale
   const [open, setOpen] = React.useState(false)
 
@@ -43,11 +44,11 @@ export function DatePicker({
 
   const selectedDate = React.useMemo(() => {
     try {
-      return value ? parseISO(value) : new Date()
+      return value ? parseISO(value) : parseISO(todayStr)
     } catch {
-      return new Date()
+      return parseISO(todayStr)
     }
-  }, [value])
+  }, [value, todayStr])
 
   const [navMonth, setNavMonth] = React.useState<Date | null>(null)
   const currentMonth = navMonth || selectedDate
@@ -74,13 +75,13 @@ export function DatePicker({
   }
 
   const setQuickDate = (type: 'today' | 'yesterday') => {
-    const d = new Date()
+    let formatted = todayStr
     if (type === 'yesterday') {
-      d.setDate(d.getDate() - 1)
+      const [year, month, day] = todayStr.split('-').map(Number)
+      formatted = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10)
     }
-    const formatted = format(d, 'yyyy-MM-dd')
     onChange(formatted)
-    setNavMonth(d)
+    setNavMonth(parseISO(formatted))
     setOpen(false)
   }
 
@@ -183,7 +184,7 @@ export function DatePicker({
 
             {daysInMonth.map((day) => {
               const isSelected = value && isSameDay(day, selectedDate)
-              const isToday = isDateToday(day)
+              const isToday = format(day, 'yyyy-MM-dd') === todayStr
 
               return (
                 <button

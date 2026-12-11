@@ -20,7 +20,9 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { type MascotMood } from '@/components/ui/mascot'
 import { cn } from '@/lib/utils/cn'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
-import { parseISO, differenceInCalendarDays, differenceInCalendarMonths, format } from 'date-fns'
+import { parseISO, differenceInCalendarMonths, format } from 'date-fns'
+import { diffDateStrings, instantToDateStringInTimeZone, zonedTodayLocalNoon } from '@/lib/utils/date'
+import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { id as idLocale, enUS } from 'date-fns/locale'
 import { toast } from 'sonner'
 import {
@@ -67,6 +69,9 @@ export function GoalsManager({
   ratesAsOf,
 }: GoalsManagerProps) {
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
+  const todayStr = useTodayDateStringInTimeZone()
+  const todayNoon = useMemo(() => zonedTodayLocalNoon(timeZone), [timeZone])
   const displayCurrency = usePreferredCurrency()
   const isPrivate = usePrivacyMode()
   const dateFnsLocale = language === 'id' ? idLocale : enUS
@@ -90,7 +95,7 @@ export function GoalsManager({
   }
   const savingsGoals = savingsGoalsState
 
-  const today = new Date()
+  const today = todayNoon
 
   // Calculate Scorecard Aggregates
   const { totalTargetCapital, totalSavedCapital, overallProgressPct, completedGoalsCount, hasMissingGoalRate } = useMemo(() => {
@@ -483,7 +488,7 @@ export function GoalsManager({
             let monthsUntil = 1
             try {
               const targetDate = parseISO(goal.target_date)
-              daysUntil = differenceInCalendarDays(targetDate, today)
+              daysUntil = diffDateStrings(todayStr, goal.target_date.slice(0, 10))
               monthsUntil = Math.max(1, differenceInCalendarMonths(targetDate, today))
             } catch {
               // ignore
@@ -497,11 +502,17 @@ export function GoalsManager({
             // per-period tracker + schedule status instead of smooth pace bar).
             const challengeConfig: GoalChallengeConfig | null = goal.challenge_config ?? null
             const isChallengeGoal = isValidChallengeConfig(challengeConfig)
-            const challengeAnchorIso = goal.challenge_start_date ?? goal.created_at
+            const challengeAnchorIso =
+              goal.challenge_start_date ?? instantToDateStringInTimeZone(goal.created_at, timeZone)
             // While paused the schedule is evaluated as of the pause moment;
             // resume shifts the anchor forward so it stays frozen.
             const challengeEffectiveNow =
-              goal.status === 'paused' && goal.paused_at ? new Date(goal.paused_at) : undefined
+              goal.status === 'paused' && goal.paused_at
+                ? (() => {
+                    const [py, pm, pd] = instantToDateStringInTimeZone(goal.paused_at, timeZone).split('-').map(Number)
+                    return new Date(py, pm - 1, pd, 12, 0, 0, 0)
+                  })()
+                : todayNoon
             const challengeStates =
               isChallengeGoal && challengeConfig
                 ? challengePeriodStates(challengeConfig, challengeAnchorIso, currentAmt, challengeEffectiveNow)

@@ -1251,6 +1251,8 @@ export interface Database {
         Row: {
           user_id: string;
           timezone: string;
+          timezone_manual: string | null;
+          timezone_detected: string | null;
           preferred_display_currency: IsoCurrencyCode;
           created_at: string;
           updated_at: string;
@@ -1258,6 +1260,8 @@ export interface Database {
         Insert: {
           user_id: string;
           timezone?: string;
+          timezone_manual?: string | null;
+          timezone_detected?: string | null;
           preferred_display_currency?: IsoCurrencyCode;
           created_at?: string;
           updated_at?: string;
@@ -1265,6 +1269,8 @@ export interface Database {
         Update: {
           user_id?: string;
           timezone?: string;
+          timezone_manual?: string | null;
+          timezone_detected?: string | null;
           preferred_display_currency?: IsoCurrencyCode;
           created_at?: string;
           updated_at?: string;

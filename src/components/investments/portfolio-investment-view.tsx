@@ -82,7 +82,8 @@ import { MultiCurrencyKpi } from "@/components/ui/multi-currency-kpi";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { DataAsOfNote, FxAsOfNote, MoneyWithConversion } from "@/components/ui/money-display";
-import { getLocalDateString } from "@/lib/utils/date";
+import { formatDate, getTodayDateStringInTimeZone, instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
@@ -198,6 +199,7 @@ export function PortfolioInvestmentView({
   const isPrivate = usePrivacyMode();
   const prefersReducedMotion = usePrefersReducedMotion();
   const displayCurrency = usePreferredCurrency();
+  const timeZone = useTimeZone();
   const rateUnavailableLabel = isEn ? "FX unavailable" : "Kurs tidak tersedia";
   const effectiveDisplayCurrency =
     convertAmountSafe(1, "IDR", displayCurrency, rates) === null
@@ -345,7 +347,7 @@ export function PortfolioInvestmentView({
   const [requestedAmount, setRequestedAmount] = useState("");
   const [price, setPrice] = useState("");
   const [fee, setFee] = useState("");
-  const [date, setDate] = useState(getLocalDateString());
+  const [date, setDate] = useState(() => getTodayDateStringInTimeZone(timeZone));
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Activity | null>(null);
@@ -370,8 +372,8 @@ export function PortfolioInvestmentView({
     start: string;
     end: string;
   }>({
-    start: format(startOfMonth(new Date()), "yyyy-MM-dd"),
-    end: format(endOfMonth(new Date()), "yyyy-MM-dd"),
+    start: format(startOfMonth(zonedTodayLocalNoon(timeZone)), "yyyy-MM-dd"),
+    end: format(endOfMonth(zonedTodayLocalNoon(timeZone)), "yyyy-MM-dd"),
   });
 
   const priceMap = useMemo(
@@ -521,7 +523,7 @@ export function PortfolioInvestmentView({
 
   // Interval calculation for Reporting Tab
   const { intervalStart, intervalEnd } = useMemo(() => {
-    const now = new Date();
+    const now = zonedTodayLocalNoon(timeZone);
     if (reportPeriod === "this_month") {
       return {
         intervalStart: startOfMonth(now),
@@ -545,19 +547,19 @@ export function PortfolioInvestmentView({
       };
     }
     return { intervalStart: null, intervalEnd: null };
-  }, [reportPeriod, customRange]);
+  }, [reportPeriod, customRange, timeZone]);
 
   const isDateInInterval = useCallback(
     (dateStr: string) => {
       if (!intervalStart || !intervalEnd) return true;
       try {
-        const d = parseISO(dateStr.slice(0, 10));
+        const d = parseISO(instantToDateStringInTimeZone(dateStr, timeZone));
         return isWithinInterval(d, { start: intervalStart, end: intervalEnd });
       } catch {
         return true;
       }
     },
-    [intervalStart, intervalEnd],
+    [intervalStart, intervalEnd, timeZone],
   );
 
   const reportStockTrades = useMemo(
@@ -774,15 +776,15 @@ export function PortfolioInvestmentView({
     };
     for (const t of reportStockTrades) {
       if (t.type === "sell")
-        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, getTradeCurrency(t, "stock"));
+        addSell(instantToDateStringInTimeZone(t.trade_date, timeZone), Number(t.realized_pnl) || 0, getTradeCurrency(t, "stock"));
     }
     for (const t of reportCryptoTrades) {
       if (t.type === "sell")
-        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, getTradeCurrency(t, "crypto"));
+        addSell(instantToDateStringInTimeZone(t.trade_date, timeZone), Number(t.realized_pnl) || 0, getTradeCurrency(t, "crypto"));
     }
     for (const t of reportEtfTrades) {
       if (t.type === "sell")
-        addSell(t.trade_date.slice(0, 10), Number(t.realized_pnl) || 0, getTradeCurrency(t, "etf"));
+        addSell(instantToDateStringInTimeZone(t.trade_date, timeZone), Number(t.realized_pnl) || 0, getTradeCurrency(t, "etf"));
     }
     const sorted = Array.from(dailyPnl.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
@@ -798,7 +800,7 @@ export function PortfolioInvestmentView({
       },
       [],
     );
-  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportCurrency]); // Real-time calculation helpers for modals
+  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportCurrency, timeZone]); // Real-time calculation helpers for modals
   const estimatedCryptoQuantity =
     Number(amount) > 0 && Number(price) > 0
       ? Math.round((Number(amount) / Number(price)) * 100_000_000) /
@@ -961,7 +963,7 @@ export function PortfolioInvestmentView({
     setPrice("");
     setFee("");
     setNotes("");
-    setDate(getLocalDateString());
+    setDate(getTodayDateStringInTimeZone(timeZone));
     setCryptoPercent(0);
   };
 
@@ -977,6 +979,7 @@ export function PortfolioInvestmentView({
     setSelectedId(holding?.id || "");
     setCryptoPercent(0);
     setRequestedAmount("");
+    setDate(getTodayDateStringInTimeZone(timeZone));
     if (holding) {
       if (kind === "stock") {
         setTicker((holding as EnrichedStockHolding).ticker);
@@ -1006,6 +1009,7 @@ export function PortfolioInvestmentView({
     setSelectedId(holding?.id || "");
     setCryptoPercent(0);
     setRequestedAmount("");
+    setDate(getTodayDateStringInTimeZone(timeZone));
     if (holding) {
       setAccountId(holding.account_id);
       if (kind === "stock") {
@@ -1790,21 +1794,10 @@ export function PortfolioInvestmentView({
                           </span>
                         </div>
                         <p className="mt-0.5 text-[10px] text-foreground-secondary">
-                          {new Date(activity.trade_date).toLocaleDateString(
-                            isEn ? "en-US" : "id-ID",
-                            {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            },
-                          )}{" "}
-                          {new Date(activity.trade_date).toLocaleTimeString(
-                            isEn ? "en-US" : "id-ID",
-                            {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              hour12: isEn,
-                            },
+                          {formatDate(
+                            instantToDateStringInTimeZone(activity.trade_date, timeZone),
+                            isEn ? "MMM d, yyyy" : "d MMM yyyy",
+                            language,
                           )}
                           <span className="block truncate">
                             {activity.account?.name || "Platform"}
@@ -1827,7 +1820,7 @@ export function PortfolioInvestmentView({
                             setAmount(String(trade.gross_amount));
                             setPrice(String(trade.price_per_unit));
                             setFee(String(trade.fee_amount || 0));
-                            setDate(trade.trade_date.slice(0, 10));
+                            setDate(instantToDateStringInTimeZone(trade.trade_date, timeZone));
                             setNotes(trade.notes || "");
                             setAssetKind("etf");
                           } else if (isStock) {
@@ -1837,7 +1830,7 @@ export function PortfolioInvestmentView({
                             setTicker(trade.ticker);
                             setLots(String(trade.lots || 1));
                             setAmount(String(trade.net_amount));
-                            setDate(trade.trade_date.slice(0, 10));
+                            setDate(instantToDateStringInTimeZone(trade.trade_date, timeZone));
                             setNotes(trade.notes || "");
                             setAssetKind("stock");
                           } else {
@@ -1854,7 +1847,7 @@ export function PortfolioInvestmentView({
                             );
                             setPrice(String(trade.price_per_unit));
                             setFee(String(trade.fee_amount || 0));
-                            setDate(trade.trade_date.slice(0, 10));
+                            setDate(instantToDateStringInTimeZone(trade.trade_date, timeZone));
                             setNotes(trade.notes || "");
                             setAssetKind("crypto");
                           }
@@ -2466,10 +2459,7 @@ export function PortfolioInvestmentView({
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(d) =>
-                      new Date(d).toLocaleDateString(isEn ? "en-US" : "id-ID", {
-                        day: "numeric",
-                        month: "short",
-                      })
+                      formatDate(String(d), isEn ? "MMM d" : "d MMM", language)
                     }
                   />
                   <YAxis
@@ -2486,9 +2476,10 @@ export function PortfolioInvestmentView({
                       return (
                         <div style={{ fontSize: 11, borderRadius: 12, border: "1px solid var(--token-border)", backgroundColor: "var(--token-surface)", color: "var(--token-foreground)" }} className="px-2.5 py-1.5 shadow-lg">
                           <div className="font-bold text-foreground">
-                            {new Date(String(label ?? "")).toLocaleDateString(
-                              isEn ? "en-US" : "id-ID",
-                              { day: "numeric", month: "long", year: "numeric" },
+                            {formatDate(
+                              String(label ?? ""),
+                              isEn ? "MMMM d, yyyy" : "d MMMM yyyy",
+                              language,
                             )}
                           </div>
                           <div className={cn("font-mono font-bold", isProfit ? "text-success" : "text-destructive")}>
@@ -2647,9 +2638,10 @@ export function PortfolioInvestmentView({
                     className="grid gap-1.5 px-3.5 py-3 sm:grid-cols-[120px_1fr_auto] sm:items-center sm:px-4"
                   >
                     <span className="text-[11px] text-foreground-secondary">
-                      {new Date(detail.date).toLocaleDateString(
-                        isEn ? "en-US" : "id-ID",
-                        { day: "numeric", month: "short", year: "numeric" },
+                      {formatDate(
+                        instantToDateStringInTimeZone(detail.date, timeZone),
+                        isEn ? "MMM d, yyyy" : "d MMM yyyy",
+                        language,
                       )}
                     </span>
                     <div className="min-w-0">

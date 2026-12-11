@@ -34,7 +34,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 
 import { ArrowRightLeft, ArrowUpDown, RefreshCw, RotateCcw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
+import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 interface TransferModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -131,10 +131,11 @@ function TransferForm({
     "description",
     "",
   );
+  const todayStr = useTodayDateStringInTimeZone();
   const [transferDate, setTransferDate] = useDraftState<string>(
     "transfer",
     "transferDate",
-    getLocalDateString(),
+    todayStr,
   );
   const [rates, setRates] = useState<ForexRatesMap>(initialRates ?? { USD: 1 });
   const [rateMeta, setRateMeta] = useState<{ asOf: string | null; source: string | null }>({
@@ -412,8 +413,8 @@ function TransferForm({
         exchangeRateAsOf: isCrossCurrency ? rateMeta.asOf : null,
         exchangeRateSource: isCrossCurrency ? rateMeta.source : null,
         description: description.trim() || null,
-        transferDate: localDateToISO(transferDate),
-        transferDateLocal: getLocalDateString(),
+        transferDate,
+        transferDateLocal: transferDate,
       });
 
       if (res.error) {

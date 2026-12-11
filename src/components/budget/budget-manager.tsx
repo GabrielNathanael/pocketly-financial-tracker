@@ -4,6 +4,7 @@ import React, { useState, useMemo, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Budget, EnrichedBudget, Category } from '@/types/database'
 import { BudgetCard } from '@/components/budget/budget-card'
+import { BudgetProgressBar } from '@/components/budget/budget-progress-bar'
 import { BudgetFormModal } from '@/components/budget/budget-form'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Mascot } from '@/components/ui/mascot'
@@ -313,7 +314,7 @@ export function BudgetManager({
 
       {/* Period Summary (per currency, budgets with a limit only) */}
       {periodTotals.length > 0 && (
-        <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-1.5">
+        <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.budgets.periodSummary}
@@ -325,26 +326,49 @@ export function BudgetManager({
               className="w-10 h-10 shrink-0"
             />
           </div>
-          {periodTotals.map((row) => (
+          {periodTotals.map((row, index) => (
             <div
               key={row.currency}
-              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-mono tnum"
+              className={`flex min-w-0 flex-col gap-1.5 ${
+                index > 0 ? 'border-t border-border/60 pt-2.5' : ''
+              }`}
             >
-              <span className="font-bold text-foreground">{row.currency}</span>
-              <span className="text-foreground-secondary">
-                <MoneyValue amount={row.spent} currency={row.currency} /> /{' '}
-                <MoneyValue amount={row.limit} currency={row.currency} /> ({row.pct.toFixed(0)}%)
-              </span>
-              <span
-                className={
-                  row.remaining >= 0
-                    ? 'text-success font-bold'
-                    : 'text-destructive font-bold'
-                }
-              >
-                {row.remaining >= 0 ? t.common.remaining : t.common.deficit}{' '}
-                <MoneyValue amount={Math.abs(row.remaining)} currency={row.currency} />
-              </span>
+              <div className="flex items-center justify-between gap-3">
+                <span className="shrink-0 rounded glass-soft px-2 py-0.5 font-mono text-[10px] font-bold text-foreground">
+                  {row.currency}
+                </span>
+                <span className="min-w-0 truncate text-[11px] font-mono text-foreground-secondary">
+                  {row.pct.toFixed(0)}% {t.budgets.consumed}
+                </span>
+              </div>
+              <BudgetProgressBar spent={row.spent} budget={row.limit} />
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[11px] font-mono tnum sm:text-xs">
+                <span className="min-w-0 leading-snug text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                  <MoneyValue
+                    amount={row.spent}
+                    currency={row.currency}
+                    className="font-bold text-foreground break-words [overflow-wrap:anywhere]"
+                  />{' '}
+                  /{' '}
+                  <MoneyValue
+                    amount={row.limit}
+                    currency={row.currency}
+                    className="break-words [overflow-wrap:anywhere]"
+                  />
+                </span>
+                <span
+                  className={`ml-auto min-w-0 text-right font-bold break-words [overflow-wrap:anywhere] ${
+                    row.remaining >= 0 ? 'text-success' : 'text-destructive'
+                  }`}
+                >
+                  {row.remaining >= 0 ? t.common.remaining : t.common.deficit}{' '}
+                  <MoneyValue
+                    amount={Math.abs(row.remaining)}
+                    currency={row.currency}
+                    className="break-words [overflow-wrap:anywhere]"
+                  />
+                </span>
+              </div>
             </div>
           ))}
         </div>

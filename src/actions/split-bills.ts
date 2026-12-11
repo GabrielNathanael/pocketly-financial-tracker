@@ -11,6 +11,8 @@ import {
 } from "@/lib/utils/split-bill";
 import type { TransactionItem } from "@/lib/utils/transaction-items";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
+import { getZonedDateString } from "@/lib/utils/date";
+import { getUserTimeZone } from "@/lib/utils/timezone-server";
 
 function normalizeSplitBillCurrency(v: unknown): string | null {
   return normalizeCurrencyCodeStrict(typeof v === "string" ? v : v == null ? null : String(v));
@@ -358,7 +360,7 @@ export async function createManualSplitBillDraft(input?: {
     const billPayload = {
       user_id: user.id,
       title: "",
-      bill_date: new Date().toISOString().slice(0, 10),
+      bill_date: getZonedDateString(new Date(), await getUserTimeZone()),
       currency: DEFAULT_CURRENCY,
       subtotal_amount: 0,
       grand_total_amount: 0,
@@ -419,7 +421,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
     if (!currency) {
       return { error: "Mata uang tidak valid. Gunakan kode ISO 3 huruf, misalnya USD." };
     }
-    const billDate = /^\d{4}-\d{2}-\d{2}$/.test(String(input.bill_date || "")) ? input.bill_date : new Date().toISOString().slice(0, 10);
+    const billDate = /^\d{4}-\d{2}-\d{2}$/.test(String(input.bill_date || "")) ? input.bill_date : getZonedDateString(new Date(), await getUserTimeZone());
     const billPayload = {
       user_id: user.id,
       title: (input.title || "").slice(0, 200),

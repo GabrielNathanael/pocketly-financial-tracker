@@ -142,11 +142,6 @@ export function RecurringManager({
     dismissedOverride ?? parseDismissedSnapshot(dismissedSnapshot)
 
   const today = new Date()
-  const hasConversion =
-    !!rates &&
-    recurringTransactions.some(
-      (item) => (item.currency || item.account?.currency || DEFAULT_CURRENCY) !== displayCurrency
-    )
 
   // Calculate Monthly Normalized Recurring Commitment
   const { monthlyOutflow, monthlyInflow, netMonthly, dueSoonCount, hasMissingRate } = useMemo(() => {
@@ -476,6 +471,7 @@ export function RecurringManager({
         toast.error(res.error)
       } else {
         toast.success(t.recurring.processSuccess)
+        window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }))
         if ("nextDueDate" in res && res.nextDueDate) {
           const nextDueDate = res.nextDueDate
           const shouldDeactivate = "shouldDeactivate" in res ? res.shouldDeactivate : false
@@ -588,8 +584,8 @@ export function RecurringManager({
           <p className="text-sm text-foreground-secondary mt-1">
             {t.recurring.subtitle}
           </p>
-          {hasConversion && ratesAsOf && (
-            <FxAsOfNote asOf={ratesAsOf} className="mt-1" />
+          {ratesAsOf && (
+            <FxAsOfNote asOf={ratesAsOf} className="mt-1 block" />
           )}
         </div>
 

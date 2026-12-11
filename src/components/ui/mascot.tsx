@@ -98,12 +98,13 @@ const TICKLE_TIPS: Tip[] = [
   { id: "Tangan nakal ya!", en: "Sneaky hands!" },
 ];
 
-/** Cumulative-pet milestones get their own line instead of the rotation. */
+/** Cumulative-pet milestones get their own line instead of the rotation.
+ * The count stays internal — the lines never announce how many pets it took. */
 const PET_MILESTONES: Record<number, Tip> = {
-  10: { id: "10 elusan! Kita resmi sahabatan.", en: "10 pets! We're officially buddies." },
-  25: { id: "25 elusan... Pocky meleleh.", en: "25 pets... Pocky is melting." },
-  50: { id: "50 elusan! Kamu favoritnya Pocky.", en: "50 pets! You're Pocky's favorite." },
-  100: { id: "100 elusan!! Pocky nggak mau pergi dari sakumu.", en: "100 pets!! Pocky is never leaving your pocket." },
+  10: { id: "Kita resmi sahabatan ya.", en: "We're officially buddies now." },
+  25: { id: "Pocky meleleh nih...", en: "Pocky is melting..." },
+  50: { id: "Kamu favoritnya Pocky deh.", en: "You're Pocky's favorite." },
+  100: { id: "Pocky nggak mau pergi dari sakumu.", en: "Pocky never wants to leave your pocket." },
 };
 
 interface MascotProps {
@@ -122,6 +123,13 @@ interface MascotProps {
    * and a stretched "carried" pose in-place reads as a bug.
    */
   carriedOnDrag?: boolean;
+  /**
+   * Floating companion only: supplies the spoken line for a pet (why the
+   * current expression is showing) instead of the playful pet rotation.
+   * Milestone and 3-tap-burst interruptions still outrank it. Inline
+   * mascots omit this and keep the playful rotation.
+   */
+  petTipProvider?: () => Tip | null;
   className?: string;
 }
 
@@ -142,6 +150,7 @@ export function Mascot({
   bubbleAlign = "center",
   interactive = true,
   carriedOnDrag = false,
+  petTipProvider,
   className,
 }: MascotProps) {
   const { language } = useLanguage();
@@ -208,7 +217,9 @@ export function Mascot({
     holdTimerRef.current = setTimeout(() => {
       if (!holdingRef.current || dragCarriedRef.current) return;
       setHoldSquish(true);
-      setPetTip({ id: "Hmm... nyaman.", en: "Hmm... cozy." });
+      // A provider-supplied reason line already spoke at pointer-down;
+      // the cozy hold line would only talk over it.
+      if (!petTipProvider) setPetTip({ id: "Hmm... nyaman.", en: "Hmm... cozy." });
       if (readyRef.current && animRef.current && !reducedMotionRef.current) {
         petPlayingRef.current = true;
         segmentRef.current = SEGMENTS.pet;
@@ -439,11 +450,15 @@ export function Mascot({
       }
       return;
     }
+    // Companion reason lines (petTipProvider) outrank the playful rotation
+    // but never a locked milestone tip; milestone/burst pets returned above
+    // without advancing the provider sequence.
+    const providerTip = !milestoneLocked ? (petTipProvider?.() ?? null) : null;
     if (alreadyPetting) {
       segmentRef.current = SEGMENTS.pet;
       // Rotate the tip on every restart tap; a locked milestone tip
       // outranks rotation until it expires or the pet completes.
-      if (!milestoneLocked) setPetTip(directionalTip ?? rotatingTip);
+      if (!milestoneLocked) setPetTip(providerTip ?? directionalTip ?? rotatingTip);
       if (readyRef.current && animRef.current && !reducedMotionRef.current) {
         animRef.current.playSegments(SEGMENTS.pet, true);
       }
@@ -454,7 +469,7 @@ export function Mascot({
     setPetTip(
       milestoneLocked && milestoneLockTipRef.current
         ? milestoneLockTipRef.current
-        : (directionalTip ?? rotatingTip)
+        : (providerTip ?? directionalTip ?? rotatingTip)
     );
     segmentRef.current = SEGMENTS.pet;
     if (readyRef.current && animRef.current) {

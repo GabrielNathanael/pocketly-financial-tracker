@@ -24,7 +24,8 @@ import { formatCurrency, roundMoney } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { cn } from "@/lib/utils/cn";
-import { format } from "date-fns";
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone, useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -61,14 +62,14 @@ export function GoalDepositModal({
   onSuccess,
 }: GoalDepositModalProps) {
   const { t } = useLanguage();
+  const timeZone = useTimeZone();
+  const todayStr = useTodayDateStringInTimeZone();
   const isPrivate = usePrivacyMode();
 
   const [type, setType] = useState<GoalDepositType>("deposit");
   const [amount, setAmount] = useState("");
   const [accountId, setAccountId] = useState("");
-  const [depositDate, setDepositDate] = useState(
-    format(new Date(), "yyyy-MM-dd"),
-  );
+  const [depositDate, setDepositDate] = useState(todayStr);
   const [notes, setNotes] = useState("");
 
   const [loading, setLoading] = useState(false);
@@ -87,11 +88,11 @@ export function GoalDepositModal({
       const defaultMatch =
         matchingAccounts.find((a) => a.is_default) || matchingAccounts[0];
       setAccountId(defaultMatch?.id || "");
-      setDepositDate(format(new Date(), "yyyy-MM-dd"));
+      setDepositDate(todayStr);
       setNotes("");
       setErrorMsg(null);
     });
-  }, [isOpen, goal?.id, matchingAccounts, initialAmount]);
+  }, [isOpen, goal?.id, matchingAccounts, initialAmount, todayStr]);
 
   if (!goal) return null;
 
@@ -101,9 +102,15 @@ export function GoalDepositModal({
 
   // Challenge context: explain the prefilled amount against the schedule.
   const challengeConfig = goal.challenge_config ?? null;
-  const challengeAnchorIso = goal.challenge_start_date ?? goal.created_at;
+  const challengeAnchorIso =
+    goal.challenge_start_date ?? instantToDateStringInTimeZone(goal.created_at, timeZone);
   const challengeEffectiveNow =
-    goal.status === "paused" && goal.paused_at ? new Date(goal.paused_at) : undefined;
+    goal.status === "paused" && goal.paused_at
+      ? (() => {
+          const [py, pm, pd] = instantToDateStringInTimeZone(goal.paused_at, timeZone).split("-").map(Number);
+          return new Date(py, pm - 1, pd, 12, 0, 0, 0);
+        })()
+      : zonedTodayLocalNoon(timeZone);
   const challengeContext =
     isValidChallengeConfig(challengeConfig) && challengeConfig
       ? (() => {

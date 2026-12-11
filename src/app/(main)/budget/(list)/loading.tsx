@@ -22,13 +22,24 @@ export default function BudgetLoading() {
       </div>
 
       {/* 3. Period Summary (per currency rows) */}
-      <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-1.5">
+      <div className="p-3 sm:p-4 rounded-xl glass-soft flex flex-col gap-2.5">
         <Skeleton className="h-3 w-28 rounded-md" />
         {[1, 2].map((i) => (
-          <div key={i} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <Skeleton className="h-3.5 w-10 rounded-md" />
-            <Skeleton className="h-3.5 w-44 max-w-full rounded-md" />
-            <Skeleton className="h-3.5 w-32 max-w-full rounded-md" />
+          <div
+            key={i}
+            className={`flex min-w-0 flex-col gap-1.5 ${
+              i > 1 ? 'border-t border-border/60 pt-2.5' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <Skeleton className="h-4.5 w-10 shrink-0 rounded" />
+              <Skeleton className="h-3.5 w-20 max-w-full rounded-md" />
+            </div>
+            <Skeleton className="h-1.5 w-full rounded-full" />
+            <div className="flex items-center justify-between gap-3">
+              <Skeleton className="h-3.5 w-44 max-w-full rounded-md" />
+              <Skeleton className="h-3.5 w-32 max-w-full rounded-md" />
+            </div>
           </div>
         ))}
       </div>

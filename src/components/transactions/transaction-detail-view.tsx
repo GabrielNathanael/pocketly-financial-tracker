@@ -47,8 +47,8 @@ import {
   Scale,
   Repeat,
 } from "lucide-react";
-import { format } from "date-fns";
-import { formatDateTime } from "@/lib/utils/date";
+import { formatInstantInTimeZone } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 interface TransactionDetailViewProps {
   transaction: EnrichedTransaction;
@@ -70,6 +70,7 @@ export function TransactionDetailView({
 }: TransactionDetailViewProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
+  const timeZone = useTimeZone();
   const { queueDelete } = useUndo();
   // Module-managed ledger rows (Goals/Debts/Recurring) get a dedicated
   // banner + link to the owning record instead of edit/delete actions.
@@ -296,7 +297,7 @@ export function TransactionDetailView({
         </button>
 
         <Link
-          href={`/transactions/${transaction.id}/audit-log`}
+          href={`/transactions/${transaction.id}/history`}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:underline"
         >
           <History className="w-3.5 h-3.5" />
@@ -341,13 +342,29 @@ export function TransactionDetailView({
             </span>
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-right text-[10px] leading-tight text-foreground-secondary/80">
               <div>
-                {t.transactions.createdAt} {formatDateTime(transaction.created_at, language)}
+                {t.transactions.createdAt}{" "}
+                {formatInstantInTimeZone(transaction.created_at, timeZone, {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: language === "en",
+                })}
               </div>
               {wasUpdated && (
                 <>
                   <div className="h-3 w-px shrink-0 bg-border" aria-hidden="true" />
                   <div>
-                    {t.transactions.updatedAt} {formatDateTime(transaction.updated_at, language)}
+                    {t.transactions.updatedAt}{" "}
+                    {formatInstantInTimeZone(transaction.updated_at, timeZone, {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: language === "en",
+                    })}
                   </div>
                 </>
               )}
@@ -406,10 +423,12 @@ export function TransactionDetailView({
         <div className="flex items-center gap-2 p-3 rounded-lg glass-soft text-xs">
           <Calendar className="w-4 h-4 text-foreground-secondary shrink-0" />
           <span className="font-medium text-foreground">
-            {format(
-              new Date(transaction.transaction_date),
-              "EEEE, dd MMMM yyyy",
-            )}
+            {formatInstantInTimeZone(transaction.transaction_date, timeZone, {
+              weekday: "long",
+              day: "2-digit",
+              month: "long",
+              year: "numeric",
+            })}
           </span>
         </div>
 

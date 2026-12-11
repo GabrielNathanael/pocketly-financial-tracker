@@ -25,6 +25,8 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getCleanDescription } from "@/lib/utils/description";
 import { medianOf } from "@/lib/utilities/tool-math";
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const WINDOW_DAYS = 180;
 const ROW_LIMIT = 5000;
@@ -108,6 +110,7 @@ function dateKeyOf(date: Date): string {
  */
 function detectSeriesByCurrency(
   rows: UtilityAnalysisTransaction[],
+  timeZone: string,
 ): Map<string, PaydaySeries> {
   interface Group {
     currency: string;
@@ -132,12 +135,12 @@ function detectSeriesByCurrency(
       groups.set(key, group);
     }
     if (cleaned) group.names.push(cleaned);
-    const dayKey = dateKeyOf(parsed);
+    const dayKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
     const existing = group.byDay.get(dayKey);
     if (existing) {
       existing.amount += amount;
     } else {
-      group.byDay.set(dayKey, { date: parsed, amount });
+      group.byDay.set(dayKey, { date: parseISO(dayKey), amount });
     }
   }
 
@@ -222,6 +225,7 @@ function detectSeriesByCurrency(
 function computeCycles(
   rows: UtilityAnalysisTransaction[],
   series: PaydaySeries,
+  timeZone: string,
 ): PaydayResult {
   const expenses: Array<{ dateKey: string; amount: number; category: string }> =
     [];
@@ -233,7 +237,7 @@ function computeCycles(
     const parsed = parseISO(tx.transaction_date);
     if (Number.isNaN(parsed.getTime())) continue;
     expenses.push({
-      dateKey: dateKeyOf(parsed),
+      dateKey: instantToDateStringInTimeZone(tx.transaction_date, timeZone),
       amount,
       category: tx.category?.name?.trim() || "-",
     });
@@ -297,6 +301,7 @@ function computeCycles(
 export function PaydayPatternView() {
   const { t } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
   const [scannedCount, setScannedCount] = useState(0);
@@ -307,7 +312,7 @@ export function PaydayPatternView() {
     if (loading) return;
     setLoading(true);
     try {
-      const now = new Date();
+      const now = zonedTodayLocalNoon(timeZone);
       const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
       const endDate = format(now, "yyyy-MM-dd");
       const fetched = await getUtilityAnalysisTransactions({
@@ -319,7 +324,7 @@ export function PaydayPatternView() {
       setScannedCount(fetched.length);
       setRows(fetched);
 
-      const seriesByCurrency = detectSeriesByCurrency(fetched);
+      const seriesByCurrency = detectSeriesByCurrency(fetched, timeZone);
       const currencies = sortCurrencies([...seriesByCurrency.keys()]);
       setSelectedCurrency((prev) =>
         currencies.includes(prev)
@@ -338,8 +343,8 @@ export function PaydayPatternView() {
   };
 
   const seriesByCurrency = useMemo(
-    () => (rows ? detectSeriesByCurrency(rows) : new Map<string, PaydaySeries>()),
-    [rows],
+    () => (rows ? detectSeriesByCurrency(rows, timeZone) : new Map<string, PaydaySeries>()),
+    [rows, timeZone],
   );
 
   const currencies = useMemo(
@@ -355,8 +360,8 @@ export function PaydayPatternView() {
   const series = seriesByCurrency.get(effectiveCurrency) ?? null;
 
   const result = useMemo(
-    () => (rows && series ? computeCycles(rows, series) : null),
-    [rows, series],
+    () => (rows && series ? computeCycles(rows, series, timeZone) : null),
+    [rows, series, timeZone],
   );
 
   const multiplier =

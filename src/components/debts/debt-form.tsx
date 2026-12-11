@@ -97,7 +97,7 @@ export function DebtForm({
   const [dueDate, setDueDate] = useDraftState<string>(
     formKey,
     "dueDate",
-    initialData?.due_date || "",
+    initialData?.due_date ? initialData.due_date.slice(0, 10) : "",
   );
   const [notes, setNotes] = useDraftState<string>(
     formKey,
@@ -395,22 +395,21 @@ export function DebtForm({
         />
       )}
 
-      <Input
-        label={t.debts.counterpartyLabel}
-        type="text"
-        placeholder={t.debts.counterpartyPlaceholder}
-        value={counterpartyName}
-        onChange={(e) => setCounterpartyName(e.target.value)}
-        required
-        list={counterpartySuggestions.length > 0 ? "debt-counterparty-suggestions" : undefined}
-      />
-      {counterpartySuggestions.length > 0 && (
-        <datalist id="debt-counterparty-suggestions">
-          {counterpartySuggestions.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
-      )}
+      <div className="flex flex-col gap-1.5">
+        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+          {t.debts.counterpartyLabel}
+        </label>
+        <SearchableSelect
+          value={counterpartyName}
+          onValueChange={setCounterpartyName}
+          options={counterpartySuggestions.map((name) => ({ value: name, label: name }))}
+          placeholder={t.debts.counterpartyPlaceholder}
+          searchPlaceholder={t.debts.counterpartyPlaceholder}
+          allowCustomValue
+          customValueLabel={t.debts.counterpartyUseValue}
+          triggerClassName="w-full px-3.5 py-2.5 text-sm"
+        />
+      </div>
 
       {!isEditing && (
         <div className="flex flex-col gap-3">

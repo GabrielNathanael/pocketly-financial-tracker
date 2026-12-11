@@ -6,7 +6,15 @@ import { EnrichedTransaction } from "@/types/database";
 import { TransactionCard } from "@/components/transactions/transaction-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
-import { formatLedgerDateHeader, getLocalDateString } from "@/lib/utils/date";
+import {
+  diffDateStrings,
+  formatDate,
+  instantToDateStringInTimeZone,
+} from "@/lib/utils/date";
+import {
+  useTimeZone,
+  useTodayDateStringInTimeZone,
+} from "@/lib/timezone/timezone-context";
 import { type ForexRatesMap } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
@@ -36,6 +44,36 @@ interface TransactionListProps {
 
 const BATCH_SIZE = 50;
 
+/** Ledger day header with Today/Yesterday relative to the effective TZ. */
+function formatLedgerHeaderInTimeZone(
+  dateKey: string,
+  todayStr: string,
+  lang: "id" | "en",
+): string {
+  const diff = diffDateStrings(todayStr, dateKey);
+  if (diff === 0 || diff === -1) {
+    const prefix =
+      diff === 0
+        ? lang === "en"
+          ? "Today"
+          : "Hari Ini"
+        : lang === "en"
+          ? "Yesterday"
+          : "Kemarin";
+    const formatted = formatDate(
+      dateKey,
+      lang === "en" ? "MMMM d, yyyy" : "d MMMM yyyy",
+      lang,
+    );
+    return `${prefix} • ${formatted}`;
+  }
+  return formatDate(
+    dateKey,
+    lang === "en" ? "EEEE, MMMM d, yyyy" : "EEEE, d MMMM yyyy",
+    lang,
+  );
+}
+
 export function TransactionList({
   transactions,
   onAddClick,
@@ -55,6 +93,8 @@ export function TransactionList({
 }: TransactionListProps) {
   const { t, language } = useLanguage();
   const { isPendingDelete } = useUndo();
+  const timeZone = useTimeZone();
+  const todayStr = useTodayDateStringInTimeZone();
 
   const visibleTransactions = transactions.filter(
     (tx) => !isPendingDelete(tx.id),
@@ -81,7 +121,7 @@ export function TransactionList({
   const groups = new Map<string, EnrichedTransaction[]>();
 
   for (const tx of paginatedTransactions) {
-    const dateKey = getLocalDateString(tx.transaction_date);
+    const dateKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
     const list = groups.get(dateKey) || [];
     list.push(tx);
     groups.set(dateKey, list);
@@ -116,7 +156,7 @@ export function TransactionList({
             {/* Day Header Row with clean non-repetitive date */}
             <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5 px-1 text-xs">
               <span className="min-w-0 truncate text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                {formatLedgerDateHeader(dateKey, language)}
+                {formatLedgerHeaderInTimeZone(dateKey, todayStr, language)}
               </span>
               <div className="flex flex-wrap justify-end gap-x-2 gap-y-0.5 text-right font-mono font-bold text-foreground-secondary tnum">
                 {dayNetEntries.slice(0, 2).map(([currency, net]) => (

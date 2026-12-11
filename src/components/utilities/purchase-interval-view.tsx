@@ -47,6 +47,8 @@ import { searchItemSuggestions, type ItemSuggestion } from "@/actions/utilities"
 import { getIntervalDismissals, saveIntervalDismissals } from "@/actions/utilities-needs";
 import { readRecentItems, recordRecentItem } from "@/components/utilities/recent-items";
 import { Skeleton } from "@/components/ui/skeleton";
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { Input } from "@/components/ui/input";
 
 interface PurchaseIntervalViewProps {
@@ -54,8 +56,8 @@ interface PurchaseIntervalViewProps {
   initialSearchOpen?: boolean;
 }
 
-function dateKeyOf(tx: UtilityExpenseTransaction): string {
-  return tx.transaction_date.slice(0, 10);
+function dateKeyOf(tx: UtilityExpenseTransaction, timeZone: string): string {
+  return instantToDateStringInTimeZone(tx.transaction_date, timeZone);
 }
 
 function linesOf(tx: UtilityExpenseTransaction): TransactionItem[] {
@@ -102,8 +104,8 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 type PeriodKey = "last30" | "last90" | "last180" | "last365" | "custom";
 
-function presetRange(key: PeriodKey, current: { start: string; end: string }) {
-  const today = new Date();
+function presetRange(key: PeriodKey, current: { start: string; end: string }, timeZone: string) {
+  const today = zonedTodayLocalNoon(timeZone);
   const end = format(today, "yyyy-MM-dd");
   switch (key) {
     case "last30":
@@ -129,6 +131,7 @@ export function PurchaseIntervalView({
   const { t, language } = useLanguage();
   const isPrivate = usePrivacyMode();
   const dateFnsLocale = language === "id" ? idLocale : enUS;
+  const timeZone = useTimeZone();
 
   const [screen, setScreen] = useState<"items" | "detail">(
     initialItem ? "detail" : "items",
@@ -148,7 +151,7 @@ export function PurchaseIntervalView({
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
   const [periodKey, setPeriodKey] = useState<PeriodKey>("last90");
   const [range, setRange] = useState(() =>
-    presetRange("last90", { start: "", end: "" }),
+    presetRange("last90", { start: "", end: "" }, timeZone),
   );
   const [detailTab, setDetailTab] = useState<"included" | "excluded">("included");
 
@@ -299,7 +302,7 @@ export function PurchaseIntervalView({
   const applyPeriod = (key: PeriodKey) => {
     setPeriodKey(key);
     if (key === "custom") return;
-    const r = presetRange(key, range);
+    const r = presetRange(key, range, timeZone);
     setRange(r);
     if (appliedKw) void applyKeyword(appliedKw, r);
   };
@@ -402,7 +405,7 @@ export function PurchaseIntervalView({
   }, [matches, dismissedTxIds, dismissedItemKeys]);
 
   const stats = useMemo(() => {
-    const days = analyzed.map((a) => dateKeyOf(a.tx)).sort();
+    const days = analyzed.map((a) => dateKeyOf(a.tx, timeZone)).sort();
     const gaps = days
       .slice(1)
       .map((day, i) => differenceInCalendarDays(parseISO(day), parseISO(days[i])));
@@ -426,7 +429,7 @@ export function PurchaseIntervalView({
       if (a.qty != null) qtyTotal = (qtyTotal ?? 0) + a.qty;
     });
     return { days, gaps, medianGap: med, avgGap: avg, lastDay, nextDay, byCurrency, qtyTotal };
-  }, [analyzed]);
+  }, [analyzed, timeZone]);
 
   const dismissTx = (id: string) => {
     setDismissedTxIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -466,7 +469,7 @@ export function PurchaseIntervalView({
       ? t.utilities.gapDays.replace("{days}", String(Math.round(gap * 10) / 10))
       : "—";
 
-  const today = new Date();
+  const today = zonedTodayLocalNoon(timeZone);
   const daysSinceLast =
     stats.lastDay != null
       ? differenceInCalendarDays(today, parseISO(stats.lastDay))
@@ -869,9 +872,9 @@ export function PurchaseIntervalView({
                     className="absolute left-10 right-10 top-[5px] h-px bg-border"
                   />
                   {analyzed.map((a, i) => {
-                    const currentDate = dateKeyOf(a.tx);
+                    const currentDate = dateKeyOf(a.tx, timeZone);
                     const previousDate =
-                      i > 0 ? dateKeyOf(analyzed[i - 1].tx) : null;
+                      i > 0 ? dateKeyOf(analyzed[i - 1].tx, timeZone) : null;
                     const gap =
                       previousDate == null
                         ? null
@@ -979,7 +982,7 @@ export function PurchaseIntervalView({
                             t.reports.uncategorized}
                         </Link>
                         <div className="text-[10px] font-mono text-foreground-secondary truncate">
-                          {format(parseISO(dateKeyOf(tx)), "d MMM yyyy", {
+                          {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                             locale: dateFnsLocale,
                           })}
                           {a.qty != null ? <span className="ml-2">x{formatQty(a.qty)}</span> : ""}
@@ -1064,7 +1067,7 @@ export function PurchaseIntervalView({
                         t.reports.uncategorized}
                     </div>
                     <div className="text-[10px] font-mono text-foreground-secondary truncate">
-                      {format(parseISO(dateKeyOf(tx)), "d MMM yyyy", {
+                      {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                         locale: dateFnsLocale,
                       })}
                     </div>
@@ -1094,7 +1097,7 @@ export function PurchaseIntervalView({
                         tx.category?.name ||
                         t.reports.uncategorized}
                       {" / "}
-                      {format(parseISO(dateKeyOf(tx)), "d MMM yyyy", {
+                      {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                         locale: dateFnsLocale,
                       })}
                     </div>

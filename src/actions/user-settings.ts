@@ -12,12 +12,19 @@ import { DEFAULT_TIME_ZONE, isValidTimeZone } from "@/lib/utils/date";
 import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 
 export interface UserSettingsData {
+  /** Effective timezone: manual ?? detected ?? legacy ?? UTC. */
   timezone: string;
+  /** Explicitly chosen zone from Settings; null = follow the device. */
+  timezoneManual: string | null;
+  /** Last auto-detected device zone persisted by cookie sync. */
+  timezoneDetected: string | null;
   preferredDisplayCurrency: string;
 }
 
 const DEFAULT_SETTINGS: UserSettingsData = {
   timezone: DEFAULT_TIME_ZONE,
+  timezoneManual: null,
+  timezoneDetected: null,
   preferredDisplayCurrency: DEFAULT_CURRENCY,
 };
 
@@ -25,6 +32,12 @@ function normalizeTimezone(value: unknown): string {
   if (typeof value !== "string") return DEFAULT_TIME_ZONE;
   const trimmed = value.trim();
   return isValidTimeZone(trimmed) ? trimmed : DEFAULT_TIME_ZONE;
+}
+
+function normalizeTimezoneOrNull(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return isValidTimeZone(trimmed) ? trimmed : null;
 }
 
 function normalizePreferredDisplayCurrency(value: unknown): string {
@@ -57,14 +70,37 @@ async function getUserSettingsUncached(): Promise<UserSettingsData> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (supabase as any)
       .from("user_settings")
-      .select("timezone, preferred_display_currency")
+      .select("timezone, timezone_manual, timezone_detected, preferred_display_currency")
       .eq("user_id", user.id)
       .maybeSingle();
 
-    if (error || !data) return DEFAULT_SETTINGS;
+    if (error) {
+      // Pre-migration-050 database: legacy column only (treated as the
+      // effective zone; manual/detected stay unknown).
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const legacy = await (supabase as any)
+        .from("user_settings")
+        .select("timezone, preferred_display_currency")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (legacy.error || !legacy.data) return DEFAULT_SETTINGS;
+      return {
+        timezone: normalizeTimezone(legacy.data.timezone),
+        timezoneManual: null,
+        timezoneDetected: null,
+        preferredDisplayCurrency: normalizePreferredDisplayCurrency(
+          legacy.data.preferred_display_currency,
+        ),
+      };
+    }
+    if (!data) return DEFAULT_SETTINGS;
 
+    const manual = normalizeTimezoneOrNull(data.timezone_manual);
+    const detected = normalizeTimezoneOrNull(data.timezone_detected);
     return {
-      timezone: normalizeTimezone(data.timezone),
+      timezone: manual ?? detected ?? normalizeTimezone(data.timezone),
+      timezoneManual: manual,
+      timezoneDetected: detected,
       preferredDisplayCurrency: normalizePreferredDisplayCurrency(
         data.preferred_display_currency,
       ),
@@ -89,7 +125,12 @@ export async function getUserSettings(): Promise<UserSettingsData> {
 }
 
 export async function updateUserSettings(input: {
+  /** Legacy alias: an explicit timezone choice (sets the manual zone). */
   timezone?: string;
+  /** Explicit manual zone, or null to clear it back to auto-detected. */
+  timezoneManual?: string | null;
+  /** Auto-detected device zone persisted by cookie sync. */
+  timezoneDetected?: string;
   preferredDisplayCurrency?: string;
 }): Promise<{ success: boolean; settings?: UserSettingsData; error?: string }> {
   try {
@@ -113,16 +154,35 @@ export async function updateUserSettings(input: {
       preferredDisplayCurrency = normalized;
     }
 
-    let timezone = current.timezone;
+    let timezoneManual: string | null = current.timezoneManual;
+    if (input.timezoneManual !== undefined) {
+      if (input.timezoneManual === null) {
+        timezoneManual = null;
+      } else if (typeof input.timezoneManual !== "string" || !isValidTimeZone(input.timezoneManual.trim())) {
+        return { success: false, error: "Zona waktu tidak valid." };
+      } else {
+        timezoneManual = input.timezoneManual.trim();
+      }
+    }
     if (input.timezone !== undefined) {
       if (typeof input.timezone !== "string" || !isValidTimeZone(input.timezone.trim())) {
         return { success: false, error: "Zona waktu tidak valid." };
       }
-      timezone = input.timezone.trim();
+      timezoneManual = input.timezone.trim();
+    }
+
+    let timezoneDetected: string | null = current.timezoneDetected;
+    if (input.timezoneDetected !== undefined) {
+      if (typeof input.timezoneDetected !== "string" || !isValidTimeZone(input.timezoneDetected.trim())) {
+        return { success: false, error: "Zona waktu tidak valid." };
+      }
+      timezoneDetected = input.timezoneDetected.trim();
     }
 
     const next: UserSettingsData = {
-      timezone,
+      timezone: timezoneManual ?? timezoneDetected ?? current.timezone,
+      timezoneManual,
+      timezoneDetected,
       preferredDisplayCurrency,
     };
 
@@ -134,14 +194,31 @@ export async function updateUserSettings(input: {
     const payload = {
       user_id: user.id,
       timezone: next.timezone,
+      timezone_manual: next.timezoneManual,
+      timezone_detected: next.timezoneDetected,
       preferred_display_currency: next.preferredDisplayCurrency,
       updated_at: new Date().toISOString(),
     };
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any)
+    let { error } = await (supabase as any)
       .from("user_settings")
       .upsert(payload, { onConflict: "user_id" });
+
+    if (error && /timezone_manual|timezone_detected/.test(error.message || "")) {
+      // Pre-migration-050 database: retry with the legacy column set only.
+      const legacyPayload = {
+        user_id: user.id,
+        timezone: next.timezone,
+        preferred_display_currency: next.preferredDisplayCurrency,
+        updated_at: payload.updated_at,
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const retry = await (supabase as any)
+        .from("user_settings")
+        .upsert(legacyPayload, { onConflict: "user_id" });
+      error = retry.error;
+    }
 
     if (error) {
       const msg = error.message || "Failed to save settings";

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { usePathname } from "next/navigation";
 import { Mascot, type MascotMood } from "@/components/ui/mascot";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import {
   canShowBubble,
   getCompanionEnabled,
@@ -15,39 +16,17 @@ import {
   type PockySize,
 } from "@/lib/pocky/presence";
 import { getPockySignals, type PockySignals } from "@/actions/pocky-signals";
+import {
+  buildPockyExplanation,
+  type PockyOverrideSource,
+} from "@/lib/pocky/mood-reason";
 import { cn } from "@/lib/utils/cn";
 
-const ROUTE_MOODS: Array<[string, MascotMood]> = [
-  ["/budget", "worried"],
-  ["/debts", "worried"],
-  ["/due-center", "alarm"],
-  ["/goals", "happy"],
-  ["/guide", "happy"],
-  ["/split-bill", "happy"],
-  ["/investments", "idle"],
-  ["/net-worth", "idle"],
-  ["/reports", "idle"],
-  ["/transactions", "idle"],
-  ["/recurring", "idle"],
-];
-
-// Pocky clock follows the app's account timezone (the `pocketly-tz`
-// cookie that TimezoneCookieSync keeps in sync with user_settings),
-// not raw device time — so greetings/night-sleepy agree with the
-// data signals server-side. Falls back to device time when unset.
-function readPockyTimeZone(): string | undefined {
-  if (typeof document === "undefined") return undefined;
-  try {
-    const match = document.cookie
-      .split("; ")
-      .find((c) => c.startsWith("pocketly-tz="));
-    if (!match) return undefined;
-    const tz = decodeURIComponent(match.slice("pocketly-tz=".length));
-    return tz && Intl.supportedValuesOf("timeZone").includes(tz) ? tz : undefined;
-  } catch {
-    return undefined;
-  }
-}
+// Pocky clock follows the effective app timezone from TimezoneProvider
+// (manual Settings choice → detected device zone → cookie → UTC), not raw
+// device time — so greetings/night-sleepy agree with the data signals
+// server-side. The context value is server-rendered, so render-time use
+// is hydration-safe (unlike a document.cookie read).
 
 function pockyHour(tz?: string): number {
   try {
@@ -91,16 +70,9 @@ function pockyYmd(tz?: string): { md: string; ymd: string } {
   };
 }
 
-function routeMood(pathname: string): MascotMood {
-  const hour = pockyHour(readPockyTimeZone());
-  const night = hour >= 23 || hour < 5;
-  for (const [prefix, mood] of ROUTE_MOODS) {
-    if (pathname.startsWith(prefix)) {
-      if (night && mood !== "worried" && mood !== "alarm") return "sleepy";
-      return mood;
-    }
-  }
-  return night ? "sleepy" : "idle";
+function pockyIsNight(tz?: string): boolean {
+  const hour = pockyHour(tz);
+  return hour >= 23 || hour < 5;
 }
 
 const noopSubscribe = () => () => {};
@@ -269,12 +241,18 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
 export function PockyCompanion() {
   const pathname = usePathname();
   const { language } = useLanguage();
+  const timeZone = useTimeZone();
   const isId = language === "id";
 
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const pockySize = useSyncExternalStore(subscribeSize, getPockySize, getServerSize);
 
-  const [moodOverride, setMoodOverride] = useState<{ mood: MascotMood; pathname: string } | null>(null);
+  const [moodOverride, setMoodOverride] = useState<{
+    mood: MascotMood;
+    pathname: string;
+    source?: PockyOverrideSource;
+  } | null>(null);
+  const [signals, setSignals] = useState<PockySignals | null>(null);
   const [bubble, setBubble] = useState<BubbleState>(null);
   const [focusSuppressed, setFocusSuppressed] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -310,6 +288,11 @@ export function PockyCompanion() {
   const greetingDeliveredRef = useRef(false);
   const signalDeliveredRef = useRef(false);
   const signalFetchInFlightRef = useRef(false);
+  const lastSignalFetchAtRef = useRef(0);
+  // Pet-reason sequence (Cara 1): full reason -> short confirmation ->
+  // playful reminder -> playful rotations. Resets when the underlying
+  // cause changes or after a pause between pets.
+  const petReasonSeqRef = useRef<{ step: number; at: number; key: string } | null>(null);
   const breakpointAfterGreetingRef = useRef(false);
   const lastAutoBubbleAtRef = useRef(0);
   const bubbleRef = useRef<BubbleState>(null);
@@ -321,8 +304,38 @@ export function PockyCompanion() {
   const isSensitiveRoute =
     pathname.startsWith("/settings") || pathname.startsWith("/audit-log");
   const suppressed = isSensitiveRoute || focusSuppressed || keyboardOpen;
-  const baseMood = routeMood(pathname);
-  const mood = moodOverride && moodOverride.pathname === pathname ? moodOverride.mood : baseMood;
+  const isNight = pockyIsNight(timeZone);
+  const baseMood = buildPockyExplanation({
+    signals,
+    pathname,
+    isNight,
+  }).mood as MascotMood;
+  const activeOverride =
+    moodOverride && moodOverride.pathname === pathname ? moodOverride : null;
+  const mood = activeOverride ? activeOverride.mood : baseMood;
+
+  // Cara 1 pet lines for the floating companion: the explanation behind
+  // the currently shown mood, walked through full -> short -> playful.
+  // Milestone/burst pets never reach this (handled inside Mascot first).
+  const getPetReasonTip = useCallback((): { id: string; en: string } | null => {
+    const explanation = buildPockyExplanation({
+      signals,
+      pathname,
+      isNight,
+      override: activeOverride,
+    });
+    const now = Date.now();
+    const prev = petReasonSeqRef.current;
+    const step =
+      !prev || prev.key !== explanation.key || now - prev.at > 15000
+        ? 0
+        : prev.step + 1;
+    petReasonSeqRef.current = { step, at: now, key: explanation.key };
+    const lines = explanation.lines;
+    const line =
+      step < lines.length ? lines[step] : lines[lines.length - 1];
+    return line ?? null;
+  }, [signals, pathname, isNight, activeOverride]);
 
   // Display an auto bubble now: stamps its per-key cooldown at the moment
   // it actually becomes visible, and auto-clears after 7s.
@@ -372,13 +385,14 @@ export function PockyCompanion() {
       const now = Date.now();
       const idleMs = now - lastInteractRef.current;
       if (idleMs > 75000) {
-        setMoodOverride({ mood: "sleepy", pathname });
+        if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+        setMoodOverride({ mood: "sleepy", pathname, source: "idle-sleepy" });
         return;
       }
       if (idleMs > 24000 && now - lastWaveRef.current > 24000) {
         lastWaveRef.current = now;
         setHop(true);
-        setMoodOverride({ mood: "happy", pathname });
+        setMoodOverride({ mood: "happy", pathname, source: "wave" });
         if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
         moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
         // Gesture only: pending greeting/signal bubbles are delivered by
@@ -396,7 +410,7 @@ export function PockyCompanion() {
   // cooldown has not expired the greeting slot is simply resolved.
   useEffect(() => {
     const days = getDaysTogether();
-    const tz = readPockyTimeZone();
+    const tz = timeZone;
     const { md, ymd } = pockyYmd(tz);
     // Holiday detection runs before the first-contact / return-visit
     // split so a holiday can greet a brand-new user too. Holiday bubbles
@@ -476,31 +490,43 @@ export function PockyCompanion() {
     } else {
       greetingResolvedRef.current = true;
     }
-  }, []);
+  }, [timeZone]);
 
-  // Signal candidate, evaluated once per session (not per route): the
-  // fetch picks the highest-priority bubble whose cooldown has expired
-  // and parks it as pending. Re-evaluated on mutation breakpoints
-  // (pocky:react) and again right before delivery, so a stale snapshot
-  // never speaks. Counts/percentages only — never amounts.
-  const refreshSignalPending = useCallback(async () => {
-    if (signalDeliveredRef.current || signalFetchInFlightRef.current) return;
-    signalFetchInFlightRef.current = true;
-    try {
-      const sig = await getPockySignals();
-      if (!signalDeliveredRef.current) {
-        pendingSignalRef.current = pickSignalBubble(sig);
+  // Signal snapshot: drives both the persistent signal mood and the rare
+  // bubble. Fetched once at mount (not per route), refreshed right before
+  // bubble delivery, and throttled on mutation breakpoints (pocky:react)
+  // so resolved conditions never speak or show stale. Unlike the bubble,
+  // the mood snapshot keeps refreshing after a bubble was delivered.
+  // Counts/percentages only — never amounts.
+  const refreshSignals = useCallback(
+    (mode: "mount" | "react" | "delivery" = "mount"): Promise<void> => {
+      if (signalFetchInFlightRef.current) return Promise.resolve();
+      const now = Date.now();
+      if (mode === "react" && now - lastSignalFetchAtRef.current < 5000) {
+        return Promise.resolve();
       }
-    } catch {
-      // keep any existing pending candidate
-    } finally {
-      signalFetchInFlightRef.current = false;
-    }
-  }, []);
+      signalFetchInFlightRef.current = true;
+      lastSignalFetchAtRef.current = now;
+      return getPockySignals()
+        .then((sig) => {
+          setSignals(sig);
+          if (!signalDeliveredRef.current) {
+            pendingSignalRef.current = pickSignalBubble(sig);
+          }
+        })
+        .catch(() => {
+          // keep any existing snapshot / pending candidate
+        })
+        .finally(() => {
+          signalFetchInFlightRef.current = false;
+        });
+    },
+    [],
+  );
 
   useEffect(() => {
-    void refreshSignalPending();
-  }, [refreshSignalPending]);
+    void refreshSignals("mount");
+  }, [refreshSignals]);
 
   // Bounded-deferral delivery tick: pending bubbles are shown only at a
   // safe settled moment (no typing/keyboard/sensitive route/inline
@@ -537,7 +563,7 @@ export function PockyCompanion() {
       if (!gapOk && !breakpointAfterGreetingRef.current) return;
       if (signalFetchInFlightRef.current) return;
 
-      await refreshSignalPending();
+      await refreshSignals("delivery");
       const candidate = pendingSignalRef.current;
       if (!candidate) return;
       if (!canShowBubble(candidate.key)) {
@@ -557,7 +583,11 @@ export function PockyCompanion() {
       signalDeliveredRef.current = true;
       displayBubble(candidate);
       if (candidate.mood) {
-        setMoodOverride({ mood: candidate.mood, pathname: pathnameRef.current });
+        setMoodOverride({
+          mood: candidate.mood,
+          pathname: pathnameRef.current,
+          source: "signal",
+        });
         if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
         moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
       }
@@ -566,7 +596,7 @@ export function PockyCompanion() {
       void tick();
     }, 1000);
     return () => clearInterval(interval);
-  }, [displayBubble, refreshSignalPending]);
+  }, [displayBubble, refreshSignals]);
 
   // suppress signals: inline mascot present / typing focus / keyboard open
   useEffect(() => {
@@ -631,20 +661,18 @@ export function PockyCompanion() {
       const detail = (e as CustomEvent<{ mood?: MascotMood }>).detail;
       const m = detail?.mood;
       if (!m || m === "pet") return;
-      setMoodOverride({ mood: m, pathname });
+      setMoodOverride({ mood: m, pathname, source: "react" });
       if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
       moodTimerRef.current = setTimeout(() => setMoodOverride(null), 2600);
       // A completed action is a breakpoint: it can release a pending
-      // signal right after the greeting, and the pending snapshot is
-      // re-evaluated so resolved conditions never speak stale.
+      // signal right after the greeting, and the snapshot is re-evaluated
+      // (throttled) so resolved conditions never speak or show stale.
       if (greetingDeliveredRef.current) breakpointAfterGreetingRef.current = true;
-      if (pendingSignalRef.current && !signalDeliveredRef.current) {
-        void refreshSignalPending();
-      }
+      void refreshSignals("react");
     };
     window.addEventListener("pocky:react", onReact);
     return () => window.removeEventListener("pocky:react", onReact);
-  }, [pathname, refreshSignalPending]);
+  }, [pathname, refreshSignals]);
 
   if (!mounted || suppressed || hasInline) return null;
 
@@ -814,7 +842,14 @@ export function PockyCompanion() {
 
         <Mascot
           mood={mood}
-          onMoodChange={(next) => setMoodOverride({ mood: next, pathname })}
+          onMoodChange={(next) => {
+            // Manual cycle stays a momentary override, like react/signal
+            // reactions: ~3s, then back to the signal mood.
+            setMoodOverride({ mood: next, pathname, source: "manual" });
+            if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+            moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
+          }}
+          petTipProvider={getPetReasonTip}
           showTip={false}
           bubbleAlign={bubbleMode}
           interactive

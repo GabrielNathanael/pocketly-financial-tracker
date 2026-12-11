@@ -14,6 +14,7 @@ export const settings = {
       primaryCurrencyDesc:
         "Mata uang acuan untuk total saldo dashboard & ringkasan kekayaan bersih",
       timezoneTitle: "Zona Waktu",
+      timezoneAutoOption: "Otomatis",
       timezoneDesc: "Gunakan zona waktu IANA untuk perhitungan tanggal, laporan, dan recurring.",
       timezonePlaceholder: "Pilih zona waktu",
       themeTitle: "Tema Tampilan Antarmuka",
@@ -115,6 +116,7 @@ export const settings = {
       primaryCurrencyDesc:
         "Base currency used to calculate dashboard total net worth & cashflow analytics",
       timezoneTitle: "Time Zone",
+      timezoneAutoOption: "Automatic",
       timezoneDesc: "Use an IANA time zone for date calculations, reports, and recurring.",
       timezonePlaceholder: "Select time zone",
       themeTitle: "Interface Theme",

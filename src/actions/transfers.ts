@@ -7,6 +7,18 @@ import { normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import { transferSchema, updateTransferSchema } from "@/lib/validations/transfer";
 import { formatCurrency, roundMoney, convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
+import { zonedDateToUtc } from "@/lib/utils/date";
+import { getUserTimeZone } from "@/lib/utils/timezone-server";
+
+/** Plain YYYY-MM-DD inputs anchor at noon in the effective timezone. */
+async function normalizeTransferDate(value?: string | null): Promise<string> {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return new Date().toISOString();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return zonedDateToUtc(trimmed, await getUserTimeZone(), 12, 0, 0);
+  }
+  return trimmed;
+}
 
 type TransferInput = {
   fromAccountId: string;
@@ -385,7 +397,7 @@ export async function createTransfer(input: TransferInput) {
     };
   }
 
-  const transferDate = input.transferDate || new Date().toISOString();
+  const transferDate = await normalizeTransferDate(input.transferDate);
   const description = input.description?.trim() || null;
   const feeCurrency = fromCurrency; // fee is charged from source account
 
@@ -564,7 +576,7 @@ export async function updateTransfer(id: string, input: TransferInput) {
     }
   }
 
-  const transferDate = input.transferDate || new Date().toISOString();
+  const transferDate = await normalizeTransferDate(input.transferDate);
   const description = input.description?.trim() || null;
   const feeCurrency = newFromCurrency;
 

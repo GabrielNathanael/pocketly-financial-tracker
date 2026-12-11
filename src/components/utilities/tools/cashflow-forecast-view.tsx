@@ -28,6 +28,7 @@ import { installmentRemaining } from "@/lib/debts/debt-schedule";
 import { calculateNextDueDate } from "@/lib/utils/recurring";
 import type { RecurringFrequency } from "@/types/database";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 
 const WINDOW_DAYS = 90;
 const HORIZON_DAYS = 90;
@@ -113,8 +114,7 @@ function stepDate(
   );
 }
 
-function computeForecast(data: ForecastData, currency: string): ForecastResult {
-  const todayKey = format(new Date(), "yyyy-MM-dd");
+function computeForecast(data: ForecastData, currency: string, todayKey: string): ForecastResult {
   const todayDate = parseISO(todayKey);
   const horizonEndKey = format(addDays(todayDate, HORIZON_DAYS - 1), "yyyy-MM-dd");
 
@@ -280,6 +280,7 @@ function computeForecast(data: ForecastData, currency: string): ForecastResult {
 export function CashflowForecastView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const todayKey = useTodayDateStringInTimeZone();
   const [loading, setLoading] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
   const [scannedCount, setScannedCount] = useState(0);
@@ -292,9 +293,8 @@ export function CashflowForecastView() {
     if (loading) return;
     setLoading(true);
     try {
-      const now = new Date();
-      const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
-      const endDate = format(now, "yyyy-MM-dd");
+      const startDate = format(subDays(parseISO(todayKey), WINDOW_DAYS), "yyyy-MM-dd");
+      const endDate = todayKey;
       const [accounts, recurring, debts, expenses] = await Promise.all([
         getAccounts(),
         getRecurringForDueCenter(),
@@ -338,8 +338,8 @@ export function CashflowForecastView() {
       : selectedCurrency;
 
   const forecast = useMemo(
-    () => (data ? computeForecast(data, effectiveCurrency) : null),
-    [data, effectiveCurrency],
+    () => (data ? computeForecast(data, effectiveCurrency, todayKey) : null),
+    [data, effectiveCurrency, todayKey],
   );
 
   const lowestDateLabel = useMemo(() => {

@@ -19,7 +19,8 @@ export async function getTransactionAuditLogs(
     .eq("user_id", user.id)
     .eq("table_name", "transactions")
     .eq("record_id", transactionId)
-    .order("changed_at", { ascending: false });
+    .order("changed_at", { ascending: false })
+    .limit(200);
 
   if (error) {
     console.error("Error fetching audit logs:", error);
@@ -139,7 +140,7 @@ export async function getGlobalAuditLogs(
   const q = (search || "").trim().replace(/[,()\\%_]/g, "").slice(0, 100);
   if (q) {
     query = query.or(
-      `table_name.ilike.%${q}%,action.ilike.%${q}%,new_values->>description.ilike.%${q}%,old_values->>description.ilike.%${q}%`,
+      `table_name.ilike.%${q}%,action.ilike.%${q}%,new_values->>description.ilike.%${q}%,old_values->>description.ilike.%${q}%,new_values->>counterparty_name.ilike.%${q}%,old_values->>counterparty_name.ilike.%${q}%,new_values->>name.ilike.%${q}%,old_values->>name.ilike.%${q}%,new_values->>amount.ilike.%${q}%,old_values->>amount.ilike.%${q}%`,
     );
   }
 

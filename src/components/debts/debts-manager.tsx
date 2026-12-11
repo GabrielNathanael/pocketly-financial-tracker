@@ -22,14 +22,14 @@ import {
 } from "@/components/ui/select";
 import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
 import { convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
-import { formatDate } from "@/lib/utils/date";
+import { diffDateStrings, formatDate, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone, useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { FxAsOfNote, MoneyValue } from "@/components/ui/money-display";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import {
   installmentRemaining,
-  diffCalendarDays,
   agingBucket,
   groupDebtsByCounterparty,
   type AgingBucket,
@@ -58,6 +58,9 @@ type ViewMode = "contracts" | "people" | "month";
 
 export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManagerProps) {
   const router = useRouter();
+  const timeZone = useTimeZone();
+  const todayStr = useTodayDateStringInTimeZone();
+  const todayNoon = useMemo(() => zonedTodayLocalNoon(timeZone), [timeZone]);
   const { t, language } = useLanguage();
   const displayCurrency = usePreferredCurrency();
   const [typeFilter, setTypeFilter] = useState<DebtType | "all">("all");
@@ -112,12 +115,10 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
   const receivableActiveCount = activeDebts.filter((d) => d.type === "receivable").length;
 
   const monthBoundary = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const endDay = new Date(Date.UTC(y, now.getMonth() + 1, 0)).getUTCDate();
-    return `${y}-${m}-${String(endDay).padStart(2, "0")}`;
-  }, []);
+    const [y, m] = todayStr.split("-").map(Number);
+    const endDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return `${y}-${String(m).padStart(2, "0")}-${String(endDay).padStart(2, "0")}`;
+  }, [todayStr]);
 
   const dueByMonthEnd = useMemo(() => {
     const payable: Array<{ amount: number; currency: string }> = [];
@@ -159,11 +160,11 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
     const counts = new Map<AgingBucket, number>();
     for (const d of activeDebts) {
       const s = summaries.get(d.id);
-      const bucket = agingBucket(s?.nextDueDate ? diffCalendarDays(s.nextDueDate) : null);
+      const bucket = agingBucket(s?.nextDueDate ? diffDateStrings(todayStr, s.nextDueDate) : null);
       counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
     }
     return counts;
-  }, [activeDebts, summaries]);
+  }, [activeDebts, summaries, todayStr]);
 
   const filtered = useMemo(() => {
     const list = debts.filter((d) => {
@@ -172,7 +173,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
       if (agingFilter !== "all") {
         if (d.status !== "active") return false;
         const s = summaries.get(d.id);
-        const bucket = agingBucket(s?.nextDueDate ? diffCalendarDays(s.nextDueDate) : null);
+        const bucket = agingBucket(s?.nextDueDate ? diffDateStrings(todayStr, s.nextDueDate) : null);
         if (bucket !== agingFilter) return false;
       }
       return true;
@@ -183,18 +184,19 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
       const aSettled = sa?.isSettled ? 1 : 0;
       const bSettled = sb?.isSettled ? 1 : 0;
       if (aSettled !== bSettled) return aSettled - bSettled;
-      const da = sa?.nextDueDate ? diffCalendarDays(sa.nextDueDate) : Number.MAX_SAFE_INTEGER;
-      const db = sb?.nextDueDate ? diffCalendarDays(sb.nextDueDate) : Number.MAX_SAFE_INTEGER;
+      const da = sa?.nextDueDate ? diffDateStrings(todayStr, sa.nextDueDate) : Number.MAX_SAFE_INTEGER;
+      const db = sb?.nextDueDate ? diffDateStrings(todayStr, sb.nextDueDate) : Number.MAX_SAFE_INTEGER;
       return da - db;
     });
-  }, [debts, typeFilter, statusFilter, agingFilter, summaries]);
+  }, [debts, typeFilter, statusFilter, agingFilter, summaries, todayStr]);
 
   const partyGroups = useMemo(
     () =>
       groupDebtsByCounterparty(
         filtered.filter((d) => d.status === "active"),
+        todayNoon,
       ),
-    [filtered],
+    [filtered, todayNoon],
   );
 
   const monthItems = useMemo(() => {
@@ -224,7 +226,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
           dueDate: due,
           remaining: rem.total,
           paidPortion: rem.totalDue > 0 ? Math.min(100, Math.max(0, (rem.paidTotal / rem.totalDue) * 100)) : 0,
-          daysDiff: diffCalendarDays(due),
+          daysDiff: diffDateStrings(todayStr, due),
         };
         (d.type === "debt" ? payable : receivable).push(row);
       }
@@ -233,7 +235,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
     payable.sort(byDue);
     receivable.sort(byDue);
     return { payable, receivable };
-  }, [activeDebts, summaries, monthBoundary]);
+  }, [activeDebts, summaries, monthBoundary, todayStr]);
 
   const counterpartySuggestions = useMemo(
     () => [...new Set(debts.map((d) => d.counterparty_name).filter(Boolean))],

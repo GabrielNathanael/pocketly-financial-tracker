@@ -8,7 +8,8 @@ import type { TagStat } from "@/actions/tag-analytics";
 import { getTagAnalytics, type TagAnalytics } from "@/actions/tag-analytics";
 import { formatCurrency } from "@/lib/utils/currency";
 import { getCleanDescription } from "@/lib/utils/description";
-import { formatDate } from "@/lib/utils/date";
+import { formatDate, instantToDateStringInTimeZone } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { cn } from "@/lib/utils/cn";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,6 +31,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
   const { t, language } = useLanguage();
   const isPrivate = usePrivacyMode();
   const preferredCurrency = usePreferredCurrency();
+  const timeZone = useTimeZone();
   const monthFormatter = new Intl.DateTimeFormat(language === "id" ? "id-ID" : "en-US", {
     month: "short",
     year: "numeric",
@@ -117,7 +119,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
       slice.count += 1;
       slice.totalsByCurrency[tx.currency] = (slice.totalsByCurrency[tx.currency] ?? 0) + tx.amount;
 
-      const month = tx.date.substring(0, 7);
+      const month = instantToDateStringInTimeZone(tx.date, timeZone).substring(0, 7);
       const monthKey = `${month}|${tx.currency}`;
       if (!monthMap.has(monthKey)) monthMap.set(monthKey, { month, income: 0, expense: 0, currency: tx.currency });
       const point = monthMap.get(monthKey)!;
@@ -134,7 +136,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
       byMonth: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
       recent: txs.slice(0, 20),
     };
-  }, [analytics, excludedCategoryNames, excludedTransactionIds]);
+  }, [analytics, excludedCategoryNames, excludedTransactionIds, timeZone]);
 
   const filteredTransactions = useMemo(() => {
     if (!analytics) return [];

@@ -1,16 +1,17 @@
 'use client'
 
-import React from 'react'
+import React, { useMemo } from 'react'
 import Link from 'next/link'
 import type { DebtListItem } from '@/actions/debts'
 import { type ForexRatesMap } from '@/lib/utils/currency'
-import { formatDate } from '@/lib/utils/date'
+import { diffDateStrings, formatDate, zonedTodayLocalNoon } from '@/lib/utils/date'
+import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { Badge } from '@/components/ui/badge'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { Button } from '@/components/ui/button'
-import { installmentStatus, diffCalendarDays, toNum } from '@/lib/debts/debt-schedule'
+import { installmentStatus, toNum } from '@/lib/debts/debt-schedule'
 import { cn } from '@/lib/utils/cn'
 import { ArrowDownRight, ArrowUpRight, ChevronRight, Calendar, Plus } from 'lucide-react'
 
@@ -23,6 +24,9 @@ interface DebtCardProps {
 
 export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, onRecordPaymentClick }: DebtCardProps) {
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
+  const todayStr = useTodayDateStringInTimeZone()
+  const todayNoon = useMemo(() => zonedTodayLocalNoon(timeZone), [timeZone])
   const preferred = usePreferredCurrency()
   const displayCurrency = displayCurrencyProp || preferred
   const isDebt = debt.type === 'debt'
@@ -30,7 +34,7 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
   const isPaid = summary.isSettled
   const isWrittenOff = debt.status === 'written_off' || (isPaid && summary.writtenOffTotal > 0)
   const progress = Math.min(100, Math.max(0, summary.settledPercent))
-  const nextDaysDiff = summary.nextDueDate ? diffCalendarDays(summary.nextDueDate) : null
+  const nextDaysDiff = summary.nextDueDate ? diffDateStrings(todayStr, summary.nextDueDate) : null
 
   const dueLabel = (days: number | null): string | null => {
     if (days === null) return null
@@ -40,7 +44,7 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
   }
 
   const nextStatus = summary.nextInstallment
-    ? installmentStatus(summary.nextInstallment)
+    ? installmentStatus(summary.nextInstallment, todayNoon)
     : null
   const showSegments = summary.installmentCount > 1 && summary.installmentCount <= 12
 
@@ -97,7 +101,7 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
         {showSegments ? (
           <div className="flex gap-1" aria-hidden="true">
             {debt.installments.map((inst) => {
-              const st = installmentStatus(inst)
+              const st = installmentStatus(inst, todayNoon)
               const paidPortion = st.remaining.totalDue > 0
                 ? Math.min(100, Math.max(0, ((st.remaining.paidTotal + st.remaining.writtenOffTotal) / st.remaining.totalDue) * 100))
                 : 100

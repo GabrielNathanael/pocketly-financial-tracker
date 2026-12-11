@@ -18,7 +18,7 @@ import {
   debtRescheduleSchema,
 } from '@/lib/validations/debt'
 import { formatCurrency, roundMoney } from '@/lib/utils/currency'
-import { getZonedDateString } from '@/lib/utils/date'
+import { getZonedDateString, instantToDateStringInTimeZone, zonedDateToUtc } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
 import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
 import {
@@ -534,7 +534,12 @@ async function getDebtsListInternal(
   // calendar "today" as the client, i.e. the user's profile timezone —
   // not the server's local date, which flips a day early/late.
   const summaryTimeZone = await getUserTimeZone()
-  const summaryToday = new Date(`${getZonedDateString(new Date(), summaryTimeZone)}T12:00:00.000Z`)
+  const [summaryYear, summaryMonth, summaryDay] = getZonedDateString(new Date(), summaryTimeZone)
+    .split("-")
+    .map(Number)
+  // Local noon: diffCalendarDays reads local Y/M/D parts, so this stays
+  // correct whatever timezone the server process itself runs in.
+  const summaryToday = new Date(summaryYear, summaryMonth - 1, summaryDay, 12, 0, 0, 0)
 
   let debtsQuery = supabase
     .from('debts')
@@ -1134,6 +1139,21 @@ async function fetchOwnedDebtForPayment(
   return debt
 }
 
+/**
+ * Payment dates are calendar dates (DATE column since migration 050).
+ * Accepts either YYYY-MM-DD or a full ISO instant from older clients —
+ * the latter is read in the effective timezone. Also returns the linked
+ * ledger transaction's instant anchored at noon in that timezone.
+ */
+async function normalizePaymentDate(value: string): Promise<{ dateStr: string; txDateIso: string }> {
+  const timeZone = await getUserTimeZone();
+  const trimmed = (value ?? "").trim();
+  const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? trimmed
+    : instantToDateStringInTimeZone(trimmed, timeZone);
+  return { dateStr, txDateIso: zonedDateToUtc(dateStr, timeZone, 12, 0, 0) };
+}
+
 function resolveDebtCurrency(debt: { currency?: string | null }): string | null {
   if (!debt.currency) return DEFAULT_CURRENCY
   return normalizeCurrencyCodeStrict(debt.currency)
@@ -1216,6 +1236,7 @@ export async function addDebtPayment(input: {
   }
   const guardError = await guardDebtMutation(supabase, user.id, debt, amount, debtCurrency)
   if (guardError) return { error: guardError }
+  const normalizedPayment = await normalizePaymentDate(validation.data.paymentDate)
 
   let linkedTxId: string | null = null
 
@@ -1268,7 +1289,7 @@ export async function addDebtPayment(input: {
           amount,
           currency: debtCurrency,
           description: desc,
-          transaction_date: validation.data.paymentDate,
+          transaction_date: normalizedPayment.txDateIso,
         })
         .select('id')
         .single()
@@ -1289,7 +1310,7 @@ export async function addDebtPayment(input: {
       debt_id: input.debtId,
       amount,
       currency: debtCurrency,
-      payment_date: validation.data.paymentDate || new Date().toISOString(),
+      payment_date: normalizedPayment.dateStr,
       linked_transaction_id: linkedTxId,
     })
     .select()
@@ -1349,6 +1370,7 @@ export async function updateDebtPayment(input: {
     extraCapacity: roundMoney(Number(payment.amount) || 0, debtCurrency),
   })
   if (editGuardError) return { error: editGuardError }
+  const normalizedPayment = await normalizePaymentDate(input.paymentDate)
   let linkedTxId: string | null = payment.linked_transaction_id
 
   if (input.accountId) {
@@ -1433,7 +1455,7 @@ export async function updateDebtPayment(input: {
         .update({
           account_id: input.accountId,
           amount: newAmount,
-          transaction_date: input.paymentDate,
+          transaction_date: normalizedPayment.txDateIso,
         })
         .eq('id', linkedTxId)
         .eq('user_id', user.id)
@@ -1457,7 +1479,7 @@ export async function updateDebtPayment(input: {
             amount: newAmount,
             currency: debtCurrency,
             description: desc,
-            transaction_date: input.paymentDate,
+            transaction_date: normalizedPayment.txDateIso,
           })
           .select('id')
           .single()
@@ -1478,7 +1500,7 @@ export async function updateDebtPayment(input: {
     .update({
       amount: newAmount,
       currency: debtCurrency,
-      payment_date: input.paymentDate,
+      payment_date: normalizedPayment.dateStr,
       linked_transaction_id: linkedTxId,
     })
     .eq('id', input.paymentId)

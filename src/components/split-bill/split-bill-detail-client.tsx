@@ -119,7 +119,7 @@ import {
 import { scanSplitBillReceipt } from "@/lib/ocr/split-bill-scan-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
 import { ReceiptCropSheet } from "@/components/ui/receipt-crop-sheet";
-import { getLocalDateString, localDateToISO } from "@/lib/utils/date";
+import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 
 export function SplitBillDetailClient({
   bill,
@@ -143,6 +143,7 @@ export function SplitBillDetailClient({
   initialMode?: "scan" | "manual";
 }) {
   const { t, language } = useLanguage();
+  const todayStr = useTodayDateStringInTimeZone();
   const router = useRouter();
   const isPrivate = usePrivacyMode();
   const scanInputRef = useRef<HTMLInputElement>(null);
@@ -160,7 +161,7 @@ export function SplitBillDetailClient({
   const [contacts, setContacts] = useState<SplitBillContact[]>(initialContacts);
   const [title, setTitle] = useState(bill?.title || "");
   const [billDate, setBillDate] = useState(
-    bill?.bill_date || getLocalDateString(),
+    bill?.bill_date || todayStr,
   );
   const [currency, setCurrency] = useState<string>(defaultCurrency);
   const fmtMoney = useCallback(
@@ -309,7 +310,7 @@ export function SplitBillDetailClient({
     accountId: "",
     categoryId: "",
     description: "",
-    date: getLocalDateString(),
+    date: todayStr,
   });
   const [recordItems, setRecordItems] = useState<TransactionItem[]>([]);
   const [isRecording, setIsRecording] = useState(false);
@@ -1946,7 +1947,7 @@ export function SplitBillDetailClient({
       accountId: preferred?.id || "",
       categoryId: "",
       description: myPortionDescription,
-      date: billDate || getLocalDateString(),
+      date: billDate || todayStr,
     });
     setRecordItems(buildMyPortionRecordItems());
     setShowRecord(true);
@@ -1955,6 +1956,7 @@ export function SplitBillDetailClient({
     currency,
     myPortionDescription,
     billDate,
+    todayStr,
     buildMyPortionRecordItems,
   ]);
 
@@ -2014,11 +2016,9 @@ export function SplitBillDetailClient({
         (i) => i.name.trim() && Number(i.price) > 0,
       );
       const descWithItems = buildRecordDescription(recordItems);
-      // Tanggal tetap mengikuti pilihan di sheet, jam memakai waktu nyata saat
-      // tombol Catat ditekan (sama seperti form transaksi lain).
-      const transactionDate = localDateToISO(
-        recordState.date || billDate || getLocalDateString(),
-      );
+      // Tanggal polos mengikuti pilihan di sheet; server menempelkannya
+      // di siang hari zona waktu efektif.
+      const transactionDate = recordState.date || billDate || todayStr;
       const res = await recordMyPortion({
         splitBillId: id,
         accountId: recordState.accountId,

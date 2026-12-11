@@ -105,8 +105,8 @@ export const transactions = {
       deleteConfirmTitle: "Delete Transaction",
       deleteConfirmMsg:
         "Are you sure you want to permanently delete this transaction? Your account balance will be automatically adjusted.",
-      auditTrail: "Activity History",
-      auditDesc: "Historical log of all modifications made to this transaction",
+      auditTrail: "Change History",
+      auditDesc: "History of all changes made to this transaction",
       auditEmpty: "No activity history recorded for this transaction.",
       created: "Record Created",
       modified: "Record Modified",

@@ -18,6 +18,7 @@ import {
 } from "@/actions/recurring";
 import { getDebtsForList, type DebtListItem } from "@/actions/debts";
 import { dateOnly, installmentRemaining } from "@/lib/debts/debt-schedule";
+import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -147,6 +148,7 @@ function debtObligations(
 export function SafeToSpendView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const todayKey = useTodayDateStringInTimeZone();
   const [loading, setLoading] = useState(false);
   const [analyzed, setAnalyzed] = useState<AnalyzedData | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState("IDR");
@@ -198,10 +200,11 @@ export function SafeToSpendView() {
     [analyzed],
   );
 
-  const monthEndStr = format(endOfMonth(new Date()), "yyyy-MM-dd");
+  const todayDate = parseISO(todayKey);
+  const monthEndStr = format(endOfMonth(todayDate), "yyyy-MM-dd");
   const daysLeft = Math.max(
     1,
-    differenceInCalendarDays(endOfMonth(new Date()), new Date()) + 1,
+    differenceInCalendarDays(endOfMonth(todayDate), todayDate) + 1,
   );
 
   const liquid = finiteOrZero(

@@ -2,6 +2,8 @@
 
 import { buildTransactionTags, normalizeTag } from "@/lib/tags/tag-utils";
 import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
+import { instantToDateStringInTimeZone } from "@/lib/utils/date";
+import { getUserTimeZone } from "@/lib/utils/timezone-server";
 
 export interface TagCurrencyTotals {
   income: number;
@@ -172,6 +174,7 @@ export async function getTagAnalytics(rawTag: string): Promise<TagAnalytics | nu
   if (!tag) return null;
 
   const matched = await fetchRowsForTag(tag);
+  const timeZone = await getUserTimeZone();
 
   const totalsByCurrency: Record<string, TagCurrencyTotals> = {};
   const categoryMap = new Map<string, TagCategorySlice>();
@@ -197,7 +200,7 @@ export async function getTagAnalytics(rawTag: string): Promise<TagAnalytics | nu
     }
     slice.totalsByCurrency[row.currency] += amount;
 
-    const month = String(row.transaction_date).substring(0, 7);
+    const month = instantToDateStringInTimeZone(row.transaction_date, timeZone).substring(0, 7);
     const monthKey = `${month}|${row.currency}`;
     if (!monthMap.has(monthKey)) {
       monthMap.set(monthKey, {

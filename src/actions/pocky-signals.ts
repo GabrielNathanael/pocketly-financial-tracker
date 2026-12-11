@@ -4,7 +4,7 @@ import { addDays, parseISO } from "date-fns";
 import { getBudgetsWithActuals } from "@/actions/budgets";
 import { getRecurringForDueCenter } from "@/actions/recurring";
 import { getDebtsForDueCenter } from "@/actions/debts";
-import { getSavingsGoals } from "@/actions/goals";
+import { getGoalsForPockySignals } from "@/actions/goals";
 import { getCurrentPeriodStartDate, getZonedDateString } from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
 
@@ -44,7 +44,7 @@ export async function getPockySignals(): Promise<PockySignals> {
       getBudgetsWithActuals(periodStart),
       getRecurringForDueCenter(),
       getDebtsForDueCenter(tomorrow),
-      getSavingsGoals(),
+      getGoalsForPockySignals(),
     ]);
 
     // --- budgets: worst pct per category name across currencies ---

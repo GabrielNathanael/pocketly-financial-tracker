@@ -14,7 +14,8 @@ import {
   type RecurringListItem,
 } from '@/actions/recurring'
 import { MoneyValue } from '@/components/ui/money-display'
-import { formatDate } from '@/lib/utils/date'
+import { formatDate, instantToDateStringInTimeZone } from '@/lib/utils/date'
+import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
 import { Button } from '@/components/ui/button'
@@ -31,6 +32,7 @@ export function RecurringHistoryView({
   totalHistory,
 }: RecurringHistoryViewProps) {
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
   // Server-paginated history: first page arrives as props, load-more
   // appends subsequent pages (previously capped at 30 enriched rows
   // total, sliced locally in 25s).
@@ -142,7 +144,7 @@ export function RecurringHistoryView({
                       </div>
                       <div className="flex items-center gap-2 text-[10px] text-foreground-secondary">
                         <span className="whitespace-nowrap shrink-0">
-                          {formatDate(tx.transaction_date, 'd MMM yyyy', language)}
+                          {formatDate(instantToDateStringInTimeZone(tx.transaction_date, timeZone), 'd MMM yyyy', language)}
                         </span>
                         {tx.account && <span className="truncate">• {tx.account.name}</span>}
                       </div>

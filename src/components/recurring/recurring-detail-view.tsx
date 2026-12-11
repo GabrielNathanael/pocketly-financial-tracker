@@ -81,6 +81,7 @@ export function RecurringDetailView({
 
   const isExpense = recurring.type === 'expense'
   const isPaused = !recurring.is_active
+  const showConverted = recurring.currency?.toUpperCase() !== displayCurrency?.toUpperCase()
   const amount = Number(recurring.amount)
 
   let annualMultiplier = 12
@@ -136,6 +137,7 @@ export function RecurringDetailView({
         return
       }
       toast.success(t.recurring.processSuccess)
+      window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }))
       if ("nextDueDate" in res && res.nextDueDate) {
         const nextDueDate = res.nextDueDate
         const shouldDeactivate = "shouldDeactivate" in res ? res.shouldDeactivate : false
@@ -267,8 +269,8 @@ export function RecurringDetailView({
           </span>
         </div>
       </div>
-      {ratesAsOf && !!rates && recurring.currency?.toUpperCase() !== displayCurrency?.toUpperCase() && (
-        <FxAsOfNote asOf={ratesAsOf} className="-mt-2" />
+      {ratesAsOf && showConverted && (
+        <FxAsOfNote asOf={ratesAsOf} className="-mt-2 block" />
       )}
 
       {/* Schedule */}

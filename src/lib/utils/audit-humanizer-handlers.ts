@@ -3,7 +3,7 @@ import {
   formatCurrency,
   normalizeCurrencyCodeOrNull,
 } from "@/lib/utils/currency";
-import { formatDate } from "@/lib/utils/date";
+import { formatDate, instantToDateStringInTimeZone } from "@/lib/utils/date";
 import { getCleanDescription } from "@/lib/utils/description";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
 import { buildTransactionTags } from "@/lib/tags/tag-utils";
@@ -24,6 +24,8 @@ export interface AuditHumanizerContext {
   lang: "id" | "en";
   isId: boolean;
   table: string;
+  /** Effective user timezone for rendering instant fields as calendar dates. */
+  timeZone: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   oldVal: Record<string, any>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -82,6 +84,17 @@ function resolveAuditCurrency(...candidates: unknown[]): string | undefined {
     if (normalized) return normalized;
   }
   return undefined;
+}
+
+/** Render a timestamptz instant as its calendar date in the effective timezone. */
+function formatInstantDate(
+  ctx: AuditHumanizerContext,
+  value: unknown,
+  pattern = "d MMM yyyy",
+): string {
+  const s = asStr(value);
+  if (!s) return "";
+  return formatDate(instantToDateStringInTimeZone(s, ctx.timeZone), pattern, ctx.lang);
 }
 
 function formatAuditMoney(
@@ -195,7 +208,7 @@ export function handleStockTrades(
           ? [
               {
                 field: isId ? "Tanggal Transaksi" : "Trade Date",
-                to: formatDate(newVal.trade_date, "d MMM yyyy", lang),
+                to: formatInstantDate(ctx, newVal.trade_date),
               },
             ]
           : []),
@@ -317,19 +330,16 @@ export function handleStockTrades(
         to: `${Number(newVal.realized_pnl || 0) >= 0 ? "+" : ""}${formatCurrency(Number(newVal.realized_pnl || 0), currency)}`,
       });
     }
-    const normDate = (d?: string) => (d ? d.substring(0, 10) : "");
+    const normDate = (d?: string) =>
+      d ? instantToDateStringInTimeZone(d, ctx.timeZone) : "";
     if (
       normDate(oldVal.trade_date) !== normDate(newVal.trade_date) &&
       (oldVal.trade_date || newVal.trade_date)
     ) {
       tradeChanges.push({
         field: isId ? "Tanggal Transaksi" : "Trade Date",
-        from: oldVal.trade_date
-          ? formatDate(normDate(oldVal.trade_date), "d MMM yyyy", lang)
-          : "-",
-        to: newVal.trade_date
-          ? formatDate(normDate(newVal.trade_date), "d MMM yyyy", lang)
-          : "-",
+        from: oldVal.trade_date ? formatInstantDate(ctx, oldVal.trade_date) : "-",
+        to: newVal.trade_date ? formatInstantDate(ctx, newVal.trade_date) : "-",
       });
     }
     if (
@@ -540,7 +550,7 @@ export function handleCryptoTrades(
           ? [
               {
                 field: isId ? "Tanggal" : "Trade Date",
-                to: formatDate(newVal.trade_date, "d MMM yyyy", lang),
+                to: formatInstantDate(ctx, newVal.trade_date),
               },
             ]
           : []),
@@ -711,7 +721,7 @@ export function handleEtfTrades(
           ? [
               {
                 field: isId ? "Tanggal" : "Trade Date",
-                to: formatDate(newVal.trade_date, "d MMM yyyy", lang),
+                to: formatInstantDate(ctx, newVal.trade_date),
               },
             ]
           : []),
@@ -880,7 +890,7 @@ export function handleTransfers(
           ? [
               {
                 field: isId ? "Tanggal Transfer" : "Date",
-                to: formatDate(newVal.transfer_date, "d MMM yyyy", lang),
+                to: formatInstantDate(ctx, newVal.transfer_date),
               },
             ]
           : []),
@@ -1032,6 +1042,88 @@ export function handleDebts(
       field: isId ? "Catatan" : "Notes",
       from: oldVal.notes || (isId ? "(Kosong)" : "(Empty)"),
       to: newVal.notes || (isId ? "(Kosong)" : "(Empty)"),
+    });
+  }
+  if (oldVal.type !== newVal.type && (oldVal.type || newVal.type)) {
+    const typeLabelOf = (v?: string) =>
+      v === "debt" || v === "payable"
+        ? isId ? "Hutang" : "Debt"
+        : v
+          ? isId ? "Piutang" : "Receivable"
+          : "-";
+    debtChanges.push({
+      field: isId ? "Jenis" : "Type",
+      from: typeLabelOf(oldVal.type),
+      to: typeLabelOf(newVal.type),
+    });
+  }
+  if (oldVal.currency !== newVal.currency && (oldVal.currency || newVal.currency)) {
+    debtChanges.push({
+      field: isId ? "Mata Uang" : "Currency",
+      from: oldVal.currency || "-",
+      to: newVal.currency || "-",
+    });
+  }
+  if (oldVal.initial_amount !== newVal.initial_amount && (oldVal.initial_amount || newVal.initial_amount)) {
+    debtChanges.push({
+      field: isId ? "Nominal Awal" : "Initial Amount",
+      from: formatAuditMoney(Number(oldVal.initial_amount || 0), cur),
+      to: formatAuditMoney(Number(newVal.initial_amount || 0), cur),
+    });
+  }
+  if (oldVal.interest_rate_percent !== newVal.interest_rate_percent) {
+    debtChanges.push({
+      field: isId ? "Bunga per Tahun" : "Annual Interest",
+      from: oldVal.interest_rate_percent != null ? `${oldVal.interest_rate_percent}%` : "-",
+      to: newVal.interest_rate_percent != null ? `${newVal.interest_rate_percent}%` : "-",
+    });
+  }
+  if (oldVal.upfront_fee_amount !== newVal.upfront_fee_amount) {
+    debtChanges.push({
+      field: isId ? "Biaya Awal" : "Upfront Fee",
+      from: formatAuditMoney(Number(oldVal.upfront_fee_amount || 0), cur),
+      to: formatAuditMoney(Number(newVal.upfront_fee_amount || 0), cur),
+    });
+  }
+  if (oldVal.written_off_amount !== newVal.written_off_amount) {
+    debtChanges.push({
+      field: isId ? "Sudah Dihapuskan" : "Written Off",
+      from: formatAuditMoney(Number(oldVal.written_off_amount || 0), cur),
+      to: formatAuditMoney(Number(newVal.written_off_amount || 0), cur),
+    });
+  }
+  if (oldVal.planned_payment_amount !== newVal.planned_payment_amount) {
+    debtChanges.push({
+      field: isId ? "Nominal per Cicilan" : "Planned per Installment",
+      from: Number(oldVal.planned_payment_amount || 0) > 0
+        ? formatAuditMoney(Number(oldVal.planned_payment_amount), cur)
+        : "-",
+      to: Number(newVal.planned_payment_amount || 0) > 0
+        ? formatAuditMoney(Number(newVal.planned_payment_amount), cur)
+        : "-",
+    });
+  }
+  if (oldVal.start_date !== newVal.start_date && (oldVal.start_date || newVal.start_date)) {
+    debtChanges.push({
+      field: isId ? "Tanggal Mulai" : "Start Date",
+      from: oldVal.start_date ? formatDate(oldVal.start_date, "d MMM yyyy", lang) : "-",
+      to: newVal.start_date ? formatDate(newVal.start_date, "d MMM yyyy", lang) : "-",
+    });
+  }
+  const scheduleLabelOf = (v: Record<string, unknown>) => {
+    const parts = [asStr(v.schedule_frequency), asStr(v.schedule_interval_count), asStr(v.schedule_interval_unit)]
+      .filter(Boolean);
+    return parts.length > 0 ? parts.join(" ") : "-";
+  };
+  if (
+    oldVal.schedule_frequency !== newVal.schedule_frequency ||
+    oldVal.schedule_interval_count !== newVal.schedule_interval_count ||
+    oldVal.schedule_interval_unit !== newVal.schedule_interval_unit
+  ) {
+    debtChanges.push({
+      field: isId ? "Jadwal Cicilan" : "Schedule",
+      from: scheduleLabelOf(oldVal),
+      to: scheduleLabelOf(newVal),
     });
   }
 
@@ -1598,6 +1690,48 @@ export function handleRecurringTransactions(
         : "-",
     });
   }
+  if (oldVal.name !== newVal.name && (oldVal.name || newVal.name)) {
+    recChanges.push({
+      field: isId ? "Nama Transaksi" : "Name",
+      from: oldVal.name || "-",
+      to: newVal.name || "-",
+    });
+  }
+  if (
+    oldVal.frequency !== newVal.frequency ||
+    oldVal.interval_count !== newVal.interval_count
+  ) {
+    const freqOf = (v: Record<string, unknown>) =>
+      `${asStr(v.frequency) || "-"}${v.interval_count != null ? ` \u00d7${asStr(v.interval_count)}` : ""}`;
+    recChanges.push({
+      field: isId ? "Frekuensi" : "Frequency",
+      from: freqOf(oldVal),
+      to: freqOf(newVal),
+    });
+  }
+  if (oldVal.end_date !== newVal.end_date) {
+    recChanges.push({
+      field: isId ? "Tanggal Berakhir" : "End Date",
+      from: oldVal.end_date ? formatDate(oldVal.end_date, "d MMM yyyy", lang) : "-",
+      to: newVal.end_date ? formatDate(newVal.end_date, "d MMM yyyy", lang) : "-",
+    });
+  }
+  if (oldVal.auto_process !== newVal.auto_process) {
+    const autoLabel = (v: unknown) =>
+      v ? (isId ? "Otomatis" : "Automatic") : isId ? "Manual" : "Manual";
+    recChanges.push({
+      field: isId ? "Proses Otomatis" : "Auto Process",
+      from: autoLabel(oldVal.auto_process),
+      to: autoLabel(newVal.auto_process),
+    });
+  }
+  if (oldVal.anchor_day !== newVal.anchor_day) {
+    recChanges.push({
+      field: isId ? "Jangkar Tanggal" : "Date Anchor",
+      from: oldVal.anchor_day != null ? String(oldVal.anchor_day) : "-",
+      to: newVal.anchor_day != null ? String(newVal.anchor_day) : "-",
+    });
+  }
 
   return {
     moduleName: isId ? "Transaksi Rutin" : "Recurring",
@@ -1729,6 +1863,43 @@ export function handleSavingsGoals(
           : "(No Deadline)",
     });
   }
+  if (oldVal.currency !== newVal.currency && (oldVal.currency || newVal.currency)) {
+    goalChanges.push({
+      field: isId ? "Mata Uang" : "Currency",
+      from: oldVal.currency || "-",
+      to: newVal.currency || "-",
+    });
+  }
+  const formatChallengeSummary = (cfg: unknown): string => {
+    if (!cfg || typeof cfg !== "object") return "-";
+    const c = cfg as Record<string, unknown>;
+    const freqLabel =
+      c.frequency === "weekly"
+        ? isId ? "Mingguan" : "Weekly"
+        : isId ? "Harian" : "Daily";
+    return `${freqLabel} \u00d7 ${asStr(c.periods)} \u00b7 ${formatAuditMoney(Number(c.startAmount || 0), cur)}`;
+  };
+  if (JSON.stringify(oldVal.challenge_config ?? null) !== JSON.stringify(newVal.challenge_config ?? null)) {
+    goalChanges.push({
+      field: isId ? "Tantangan" : "Challenge",
+      from: formatChallengeSummary(oldVal.challenge_config),
+      to: formatChallengeSummary(newVal.challenge_config),
+    });
+  }
+  if (
+    oldVal.challenge_start_date !== newVal.challenge_start_date &&
+    (oldVal.challenge_start_date || newVal.challenge_start_date)
+  ) {
+    goalChanges.push({
+      field: isId ? "Mulai Tantangan" : "Challenge Start",
+      from: oldVal.challenge_start_date
+        ? formatDate(oldVal.challenge_start_date, "d MMM yyyy", lang)
+        : "-",
+      to: newVal.challenge_start_date
+        ? formatDate(newVal.challenge_start_date, "d MMM yyyy", lang)
+        : "-",
+    });
+  }
   if (oldVal.status !== newVal.status && (oldVal.status || newVal.status)) {
     const getStatusLabel = (s?: string) =>
       s === "completed"
@@ -1829,11 +2000,260 @@ export function handleSavingsGoalDeposits(
 
 
 // ==========================================
+// 9b. TAG RULES / SPENDING NEEDS / PURCHASE DISMISSALS
+// ==========================================
+export function handleTagRules(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "tag_rules") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const ruleLabel = (v: Record<string, unknown>) =>
+    `${asStr(v.field)} ${asStr(v.operator)} "${asStr(v.value)}"`;
+  const tagsOf = (v: Record<string, unknown>) =>
+    Array.isArray(v.tags) ? v.tags.map((t) => `#${asStr(t)}`).join(", ") : "";
+  const name = ruleLabel(newVal.name !== undefined || newVal.value ? newVal : oldVal);
+  if (log.action === "INSERT") {
+    return {
+      moduleName: isId ? "Aturan Tag" : "Tag Rules",
+      title: name,
+      summary: isId ? `Membuat aturan tag ${name}` : `Created tag rule ${name}`,
+      changes: [
+        { field: isId ? "Kondisi" : "Condition", to: name },
+        ...(tagsOf(newVal) ? [{ field: isId ? "Tag Diterapkan" : "Applied Tags", to: tagsOf(newVal) }] : []),
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+  if (log.action === "DELETE") {
+    return {
+      moduleName: isId ? "Aturan Tag" : "Tag Rules",
+      title: name,
+      summary: isId ? `Menghapus aturan tag ${name}` : `Deleted tag rule ${name}`,
+      changes: [
+        { field: isId ? "Kondisi" : "Condition", from: name },
+        ...(tagsOf(oldVal) ? [{ field: isId ? "Tag Diterapkan" : "Applied Tags", from: tagsOf(oldVal) }] : []),
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+  const changes: HumanizedAuditLog["changes"] = [];
+  if (ruleLabel(oldVal) !== ruleLabel(newVal)) {
+    changes.push({ field: isId ? "Kondisi" : "Condition", from: ruleLabel(oldVal), to: ruleLabel(newVal) });
+  }
+  if (tagsOf(oldVal) !== tagsOf(newVal)) {
+    changes.push({ field: isId ? "Tag Diterapkan" : "Applied Tags", from: tagsOf(oldVal) || "-", to: tagsOf(newVal) || "-" });
+  }
+  if (oldVal.is_active !== newVal.is_active) {
+    changes.push({
+      field: isId ? "Status" : "Status",
+      from: oldVal.is_active ? (isId ? "Aktif" : "Active") : isId ? "Nonaktif" : "Inactive",
+      to: newVal.is_active ? (isId ? "Aktif" : "Active") : isId ? "Nonaktif" : "Inactive",
+    });
+  }
+  return {
+    moduleName: isId ? "Aturan Tag" : "Tag Rules",
+    title: name,
+    summary: isId ? `Memperbarui aturan tag ${name}` : `Updated tag rule ${name}`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
+export function handleSpendingNeeds(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "spending_needs") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const name = asStr(newVal.name) || asStr(oldVal.name) || (isId ? "Kebutuhan" : "Spending Need");
+  const countOf = (v: Record<string, unknown>, key: string) =>
+    Array.isArray(v[key]) ? String((v[key] as unknown[]).length) : "-";
+  const joinOf = (v: Record<string, unknown>, key: string) =>
+    Array.isArray(v[key]) ? (v[key] as unknown[]).map((x) => asStr(x)).filter(Boolean).join(", ") : "";
+  if (log.action === "INSERT") {
+    return {
+      moduleName: isId ? "Kebutuhan Belanja" : "Spending Needs",
+      title: name,
+      summary: isId ? `Membuat kelompok kebutuhan "${name}"` : `Created spending need "${name}"`,
+      changes: [
+        { field: isId ? "Nama" : "Name", to: name },
+        ...(joinOf(newVal, "keywords") ? [{ field: isId ? "Kata Kunci" : "Keywords", to: joinOf(newVal, "keywords") }] : []),
+        { field: isId ? "Kategori Terkait" : "Linked Categories", to: countOf(newVal, "category_ids") },
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+  if (log.action === "DELETE") {
+    return {
+      moduleName: isId ? "Kebutuhan Belanja" : "Spending Needs",
+      title: name,
+      summary: isId ? `Menghapus kelompok kebutuhan "${name}"` : `Deleted spending need "${name}"`,
+      changes: [{ field: isId ? "Nama" : "Name", from: name }],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+  const changes: HumanizedAuditLog["changes"] = [];
+  if (asStr(oldVal.name) !== asStr(newVal.name)) {
+    changes.push({ field: isId ? "Nama" : "Name", from: asStr(oldVal.name) || "-", to: asStr(newVal.name) || "-" });
+  }
+  if (joinOf(oldVal, "keywords") !== joinOf(newVal, "keywords")) {
+    changes.push({ field: isId ? "Kata Kunci" : "Keywords", from: joinOf(oldVal, "keywords") || "-", to: joinOf(newVal, "keywords") || "-" });
+  }
+  if (countOf(oldVal, "category_ids") !== countOf(newVal, "category_ids")) {
+    changes.push({ field: isId ? "Kategori Terkait" : "Linked Categories", from: countOf(oldVal, "category_ids"), to: countOf(newVal, "category_ids") });
+  }
+  if (countOf(oldVal, "manual_ids") !== countOf(newVal, "manual_ids")) {
+    changes.push({ field: isId ? "Transaksi Manual" : "Manual Transactions", from: countOf(oldVal, "manual_ids"), to: countOf(newVal, "manual_ids") });
+  }
+  if (countOf(oldVal, "excluded_ids") !== countOf(newVal, "excluded_ids")) {
+    changes.push({ field: isId ? "Dikecualikan" : "Excluded", from: countOf(oldVal, "excluded_ids"), to: countOf(newVal, "excluded_ids") });
+  }
+  return {
+    moduleName: isId ? "Kebutuhan Belanja" : "Spending Needs",
+    title: name,
+    summary: isId ? `Memperbarui kelompok kebutuhan "${name}"` : `Updated spending need "${name}"`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
+export function handlePurchaseDismissals(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "purchase_interval_dismissals") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const keyword = asStr(newVal.keyword) || asStr(oldVal.keyword) || (isId ? "Kata kunci" : "Keyword");
+  const countOf = (v: Record<string, unknown>, key: string) =>
+    Array.isArray(v[key]) ? String((v[key] as unknown[]).length) : "-";
+  if (log.action === "INSERT") {
+    return {
+      moduleName: isId ? "Analisis Interval" : "Purchase Analysis",
+      title: keyword,
+      summary: isId
+        ? `Menyembunyikan saran interval untuk "${keyword}"`
+        : `Dismissed interval suggestion for "${keyword}"`,
+      changes: [
+        { field: isId ? "Kata Kunci" : "Keyword", to: keyword },
+        { field: isId ? "Transaksi yang Disembunyikan" : "Dismissed Transactions", to: countOf(newVal, "transaction_ids") },
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+  if (log.action === "DELETE") {
+    return {
+      moduleName: isId ? "Analisis Interval" : "Purchase Analysis",
+      title: keyword,
+      summary: isId
+        ? `Memunculkan kembali saran interval untuk "${keyword}"`
+        : `Restored interval suggestion for "${keyword}"`,
+      changes: [{ field: isId ? "Kata Kunci" : "Keyword", from: keyword }],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+  const changes: HumanizedAuditLog["changes"] = [];
+  if (asStr(oldVal.keyword) !== asStr(newVal.keyword)) {
+    changes.push({ field: isId ? "Kata Kunci" : "Keyword", from: asStr(oldVal.keyword) || "-", to: asStr(newVal.keyword) || "-" });
+  }
+  if (countOf(oldVal, "transaction_ids") !== countOf(newVal, "transaction_ids")) {
+    changes.push({
+      field: isId ? "Transaksi yang Disembunyikan" : "Dismissed Transactions",
+      from: countOf(oldVal, "transaction_ids"),
+      to: countOf(newVal, "transaction_ids"),
+    });
+  }
+  return {
+    moduleName: isId ? "Analisis Interval" : "Purchase Analysis",
+    title: keyword,
+    summary: isId ? `Memperbarui data interval untuk "${keyword}"` : `Updated interval data for "${keyword}"`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
+/**
+ * Last-resort renderer for audited tables without a dedicated handler.
+ * Never mislabel them as transactions: show the real table name and a
+ * plain scalar diff.
+ */
+export function handleUnknownAuditLog(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  const { log, isId, oldVal, newVal } = ctx;
+  const moduleName = ctx.table.replace(/_/g, " ");
+  const titleSource =
+    asStr(newVal.name) || asStr(oldVal.name) ||
+    asStr(newVal.description) || asStr(oldVal.description) ||
+    asStr(newVal.keyword) || asStr(oldVal.keyword) ||
+    asStr(newVal.value) || asStr(oldVal.value) ||
+    asStr(log.record_id).slice(0, 8);
+  const skip = new Set(["id", "user_id", "created_at", "updated_at"]);
+  const renderVal = (v: unknown): string => {
+    if (v == null) return "-";
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+      const s = String(v);
+      return s.length > 80 ? `${s.slice(0, 80)}…` : s;
+    }
+    if (Array.isArray(v) && v.every((x) => ["string", "number", "boolean"].includes(typeof x))) {
+      return v.map(String).join(", ");
+    }
+    return "-";
+  };
+  const changes: HumanizedAuditLog["changes"] = [];
+  if (log.action === "UPDATE") {
+    const keys = new Set([...Object.keys(oldVal), ...Object.keys(newVal)]);
+    for (const key of keys) {
+      if (skip.has(key) || key.endsWith("_id")) continue;
+      const from = renderVal(oldVal[key]);
+      const to = renderVal(newVal[key]);
+      if (from !== to && (from !== "-" || to !== "-")) {
+        changes.push({ field: key, from, to });
+      }
+    }
+  } else {
+    const source = log.action === "DELETE" ? oldVal : newVal;
+    for (const [key, value] of Object.entries(source)) {
+      if (skip.has(key) || key.endsWith("_id")) continue;
+      const to = renderVal(value);
+      if (to !== "-") changes.push({ field: key, from: undefined, to });
+    }
+  }
+  const badgeType =
+    log.action === "INSERT" ? "create" : log.action === "DELETE" ? "delete" : "update";
+  return {
+    moduleName,
+    title: titleSource || moduleName,
+    summary:
+      badgeType === "create"
+        ? isId ? `Catatan baru dibuat pada ${moduleName}` : `New record created in ${moduleName}`
+        : badgeType === "delete"
+          ? isId ? `Catatan dihapus dari ${moduleName}` : `Record deleted from ${moduleName}`
+          : isId ? `Catatan diperbarui pada ${moduleName}` : `Record updated in ${moduleName}`,
+    changes,
+    badgeType,
+    badgeLabel:
+      badgeType === "create"
+        ? isId ? "Dibuat" : "Created"
+        : badgeType === "delete"
+          ? isId ? "Dihapus" : "Deleted"
+          : isId ? "Diubah" : "Updated",
+  };
+}
+
+// ==========================================
 // 10. TRANSACTIONS (Default / Existing)
 // ==========================================
 export function handleGenericTransactions(
   ctx: AuditHumanizerContext,
 ): HumanizedAuditLog | null {
+  if (ctx.table !== "transactions") return null;
   const { log, lang, isId, oldVal, newVal, getTxItems, sameItems } = ctx;
   if (log.action === "INSERT") {
     const txCurrency = resolveAuditCurrency(
@@ -1857,7 +2277,7 @@ export function handleGenericTransactions(
     const rawDesc = asStr(newVal.description);
     const memoTag = findBracketTag(rawDesc, "Memo");
     const txDateFormatted = newVal.transaction_date
-      ? formatDate(asStr(newVal.transaction_date).substring(0, 10), "d MMM yyyy", lang)
+      ? formatInstantDate(ctx, newVal.transaction_date)
       : "";
 
     return {
@@ -1926,11 +2346,7 @@ export function handleGenericTransactions(
           ? [
               {
                 field: isId ? "Tanggal Transaksi" : "Transaction Date",
-                from: formatDate(
-                  asStr(oldVal.transaction_date).substring(0, 10),
-                  "d MMM yyyy",
-                  lang,
-                ),
+                from: formatInstantDate(ctx, oldVal.transaction_date),
               },
             ]
           : []),
@@ -2072,19 +2488,16 @@ export function handleGenericTransactions(
     });
   }
 
-  const normDate = (d?: string) => (d ? d.substring(0, 10) : "");
+  const normDate = (d?: string) =>
+    d ? instantToDateStringInTimeZone(d, ctx.timeZone) : "";
   if (
     normDate(oldVal.transaction_date) !== normDate(newVal.transaction_date) &&
     (oldVal.transaction_date || newVal.transaction_date)
   ) {
     changes.push({
       field: isId ? "Tanggal Transaksi" : "Transaction Date",
-      from: oldVal.transaction_date
-        ? formatDate(normDate(oldVal.transaction_date), "d MMM yyyy", lang)
-        : "-",
-      to: newVal.transaction_date
-        ? formatDate(normDate(newVal.transaction_date), "d MMM yyyy", lang)
-        : "-",
+      from: oldVal.transaction_date ? formatInstantDate(ctx, oldVal.transaction_date) : "-",
+      to: newVal.transaction_date ? formatInstantDate(ctx, newVal.transaction_date) : "-",
     });
   }
 
@@ -2143,5 +2556,9 @@ export const auditHumanizerHandlers: AuditHumanizerHandler[] = [
   handleRecurringTransactions,
   handleSavingsGoals,
   handleSavingsGoalDeposits,
+  handleTagRules,
+  handleSpendingNeeds,
+  handlePurchaseDismissals,
   handleGenericTransactions,
+  handleUnknownAuditLog,
 ];

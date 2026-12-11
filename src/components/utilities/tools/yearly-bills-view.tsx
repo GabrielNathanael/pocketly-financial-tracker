@@ -26,6 +26,8 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getCleanDescription } from "@/lib/utils/description";
 import { medianOf } from "@/lib/utilities/tool-math";
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const WINDOW_DAYS = 365;
 const ROW_LIMIT = 5000;
@@ -89,6 +91,7 @@ function dateKeyOf(date: Date): string {
  */
 function detectCandidates(
   rows: UtilityAnalysisTransaction[],
+  timeZone: string,
 ): YearlyBillCandidate[] {
   interface Group {
     key: string;
@@ -124,12 +127,12 @@ function detectCandidates(
     }
     if (cleaned) group.merchantNames.push(cleaned);
     group.categoryNames.push(categoryName);
-    const dayKey = dateKeyOf(parsed);
+    const dayKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
     const existing = group.byDay.get(dayKey);
     if (existing) {
       existing.amount += amount;
     } else {
-      group.byDay.set(dayKey, { date: parsed, amount });
+      group.byDay.set(dayKey, { date: parseISO(dayKey), amount });
     }
   }
 
@@ -182,6 +185,7 @@ function detectCandidates(
 export function YearlyBillsView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
   const [scannedCount, setScannedCount] = useState(0);
@@ -194,7 +198,7 @@ export function YearlyBillsView() {
     if (loading) return;
     setLoading(true);
     try {
-      const now = new Date();
+      const now = zonedTodayLocalNoon(timeZone);
       const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
       const endDate = format(now, "yyyy-MM-dd");
       const fetched = await getUtilityAnalysisTransactions({
@@ -207,7 +211,7 @@ export function YearlyBillsView() {
       setRows(fetched);
 
       const candidateCurrencies = sortCurrencies([
-        ...new Set(detectCandidates(fetched).map((c) => c.currency)),
+        ...new Set(detectCandidates(fetched, timeZone).map((c) => c.currency)),
       ]);
       setSelectedCurrency((prev) =>
         candidateCurrencies.includes(prev)
@@ -226,8 +230,8 @@ export function YearlyBillsView() {
   };
 
   const candidates = useMemo(
-    () => (rows ? detectCandidates(rows) : []),
-    [rows],
+    () => (rows ? detectCandidates(rows, timeZone) : []),
+    [rows, timeZone],
   );
 
   const currencies = useMemo(

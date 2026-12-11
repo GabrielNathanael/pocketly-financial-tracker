@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { EnrichedDebtPayment, deleteDebtPayment, getDebtPaymentsPage } from '@/actions/debts'
 import { Account, Debt } from '@/types/database'
 import { MoneyValue } from '@/components/ui/money-display'
-import { formatDateTime } from '@/lib/utils/date'
+import { formatDate } from '@/lib/utils/date'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DebtPaymentEditModal } from '@/components/debts/debt-payment-edit-modal'
@@ -168,7 +168,7 @@ export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments
                     <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-foreground-secondary">
                       <Clock className="w-3 h-3 shrink-0" />
                       <span>
-                        {formatDateTime(p.payment_date, language, { style: 'short' })}
+                        {formatDate(p.payment_date, 'd MMM yyyy', language)}
                         {(() => {
                           const allocs = p.allocations ?? []
                           const interest = allocs.reduce((s, a) => s + toNum(a.interest_amount), 0)
@@ -207,7 +207,7 @@ export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments
                     <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-foreground-secondary">
                       <Clock className="w-3 h-3 shrink-0" />
                       <span>
-                        {formatDateTime(p.payment_date, language, { style: 'short' })}
+                        {formatDate(p.payment_date, 'd MMM yyyy', language)}
                         {(() => {
                           const allocs = p.allocations ?? []
                           const interest = allocs.reduce((s, a) => s + toNum(a.interest_amount), 0)

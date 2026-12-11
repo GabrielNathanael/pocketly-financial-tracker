@@ -12,6 +12,7 @@ import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { formatDateTime } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 interface MoneyValueProps {
   amount: number | null | undefined;
@@ -265,18 +266,20 @@ function formatInTimeZone(d: Date, lang: "id" | "en", timeZone: string): string 
 
 export function DataAsOfNote({ label, asOf, className, timeZone }: DataAsOfNoteProps) {
   const { language } = useLanguage();
+  const contextTimeZone = useTimeZone();
   if (!asOf) return null;
   const d = new Date(asOf);
   if (Number.isNaN(d.getTime())) return null;
   const lang = language === "en" ? "en" : "id";
   const shared = formatDateTime(d, lang, { style: "short" });
-  // `formatDateTime` has no timezone support (no date-fns-tz dependency); do NOT
-  // silently change tz. When a valid `timeZone` is explicitly provided, format
-  // in that zone via `Intl.DateTimeFormat`; absent/invalid `timeZone` falls
-  // back to shared `formatDateTime` output.
+  // `formatDateTime` has no timezone support (no date-fns-tz dependency). An
+  // explicit `timeZone` prop overrides; otherwise default to the effective
+  // zone from context. Format in that zone via `Intl.DateTimeFormat`;
+  // invalid zones fall back to shared `formatDateTime` output.
+  const effectiveTimeZone = timeZone && timeZone.trim() !== "" ? timeZone : contextTimeZone;
   const formattedDate =
-    timeZone && timeZone.trim() !== ""
-      ? (formatInTimeZone(d, lang, timeZone) ?? shared)
+    effectiveTimeZone && effectiveTimeZone.trim() !== ""
+      ? (formatInTimeZone(d, lang, effectiveTimeZone) ?? shared)
       : shared;
   return (
     <span className={cn("inline-flex min-w-0 items-baseline gap-1 text-xs text-foreground-secondary", className)}>

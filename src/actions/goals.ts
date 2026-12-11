@@ -94,6 +94,39 @@ export async function getGoalsForDashboard(): Promise<DashboardGoal[]> {
   return (data ?? []) as DashboardGoal[]
 }
 
+/** Slim goal fields needed by the Pocky signal read (halfway / recently done). */
+export interface PockyGoalSignal {
+  id: string
+  name: string
+  status: GoalStatus
+  target_amount: number
+  current_amount: number
+  updated_at: string | null
+}
+
+/**
+ * Pocky-signal projection ONLY (name, status, amounts, updated_at for the
+ * halfway/recently-completed checks). Replaces the full getSavingsGoals()
+ * join (every deposit with its account) in the once-per-session signal read.
+ */
+export async function getGoalsForPockySignals(): Promise<PockyGoalSignal[]> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return []
+
+  const { data, error } = await supabase
+    .from('savings_goals')
+    .select('id, name, status, target_amount, current_amount, updated_at, created_at')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('Error fetching pocky goal signals:', error)
+    return []
+  }
+
+  return (data ?? []) as PockyGoalSignal[]
+}
+
 /** Slim goal projection used only by Due Center. */
 export interface DueCenterGoal {
   id: string

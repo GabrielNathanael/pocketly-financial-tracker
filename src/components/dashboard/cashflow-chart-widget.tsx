@@ -17,9 +17,10 @@ import {
   startOfMonth,
   endOfMonth,
   subMonths,
-  isWithinInterval,
-  parseISO,
+  format,
 } from 'date-fns'
+import { useTimeZone } from '@/lib/timezone/timezone-context'
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from '@/lib/utils/date'
 
 interface CashflowChartWidgetProps {
   transactions: EnrichedTransaction[]
@@ -42,33 +43,36 @@ export function CashflowChartWidget({
   const { t } = useLanguage()
   const isPrivate = usePrivacyMode()
   const preferredCurrency = usePreferredCurrency()
+  const timeZone = useTimeZone()
   const [period, setPeriod] = useState<PeriodFilter>('this_month')
   const [activeTab, setActiveTab] = useState<'cashflow' | 'categories'>('cashflow')
 
-  // Filter transactions by selected period
+  // Filter transactions by selected period. Period boundaries come from the
+  // effective today (zoned noon) and inclusion compares effective-TZ date
+  // strings, so a tx near midnight lands on the same calendar day the
+  // server-side ledger shows.
   const filteredTransactions = useMemo(() => {
-    const now = new Date()
+    const effectiveToday = zonedTodayLocalNoon(timeZone)
+    let start: Date
+    let end: Date
+    if (period === 'this_week') {
+      start = startOfWeek(effectiveToday, { weekStartsOn: 1 })
+      end = endOfWeek(effectiveToday, { weekStartsOn: 1 })
+    } else if (period === 'this_month') {
+      start = startOfMonth(effectiveToday)
+      end = endOfMonth(effectiveToday)
+    } else {
+      const lastMonth = subMonths(effectiveToday, 1)
+      start = startOfMonth(lastMonth)
+      end = endOfMonth(lastMonth)
+    }
+    const startStr = format(start, 'yyyy-MM-dd')
+    const endStr = format(end, 'yyyy-MM-dd')
     return transactions.filter((tx) => {
-      const txDate = parseISO(tx.transaction_date)
-
-      if (period === 'this_week') {
-        const start = startOfWeek(now, { weekStartsOn: 1 })
-        const end = endOfWeek(now, { weekStartsOn: 1 })
-        return isWithinInterval(txDate, { start, end })
-      }
-
-      if (period === 'this_month') {
-        const start = startOfMonth(now)
-        const end = endOfMonth(now)
-        return isWithinInterval(txDate, { start, end })
-      }
-
-      const lastMonth = subMonths(now, 1)
-      const start = startOfMonth(lastMonth)
-      const end = endOfMonth(lastMonth)
-      return isWithinInterval(txDate, { start, end })
+      const txDateStr = instantToDateStringInTimeZone(tx.transaction_date, timeZone)
+      return txDateStr >= startStr && txDateStr <= endStr
     })
-  }, [transactions, period])
+  }, [transactions, period, timeZone])
 
   // 8.7: historical aggregation must not use latest FX. Aggregate per currency.
   const { currencyTotals, categoryDistributionByCurrency, currencies } = useMemo(() => {

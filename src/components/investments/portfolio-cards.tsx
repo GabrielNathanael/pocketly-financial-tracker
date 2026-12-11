@@ -10,6 +10,8 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { cn } from "@/lib/utils/cn";
+import { formatInstantInTimeZone } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 import { AssetActions, AssetLogo, formatCryptoQuantity } from "./portfolio-widgets";
 
@@ -36,6 +38,7 @@ export function EtfCard({
   const i18n = t.investments;
   const isEn = language === "en";
   const displayCurrency = usePreferredCurrency();
+  const timeZone = useTimeZone();
   const settlementCurrency = holding.currency || holding.account?.currency || "IDR";
   const cost = Number(holding.total_cost) || 0;
   const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
@@ -46,7 +49,7 @@ export function EtfCard({
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
   const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
-    ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
+    ? formatInstantInTimeZone(quote.fetchedAt, timeZone, {
         day: "numeric",
         month: "short",
         hour: "2-digit",
@@ -192,6 +195,7 @@ export function StockCard({
   const i18n = t.investments;
   const isEn = language === "en";
   const displayCurrency = usePreferredCurrency();
+  const timeZone = useTimeZone();
   const settlementCurrency = holding.currency || holding.account?.currency || "IDR";
   const lots = Number(holding.lots) || Number(holding.total_shares) / 100;
   const cost = Number(holding.total_cost) || 0;
@@ -201,7 +205,7 @@ export function StockCard({
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
   const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
-    ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
+    ? formatInstantInTimeZone(quote.fetchedAt, timeZone, {
         day: "numeric",
         month: "short",
         hour: "2-digit",
@@ -352,6 +356,7 @@ export function CryptoCard({
   const i18n = t.investments;
   const isEn = language === "en";
   const displayCurrency = usePreferredCurrency();
+  const timeZone = useTimeZone();
   const settlementCurrency = holding.price_currency || "IDR";
   const cost = Number(holding.cost_basis) || 0;
   const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
@@ -360,7 +365,7 @@ export function CryptoCard({
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
   const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
-    ? new Date(quote.fetchedAt).toLocaleString(isEn ? "en-US" : "id-ID", {
+    ? formatInstantInTimeZone(quote.fetchedAt, timeZone, {
         day: "numeric",
         month: "short",
         hour: "2-digit",

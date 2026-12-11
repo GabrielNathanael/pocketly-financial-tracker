@@ -104,6 +104,7 @@ export default async function ReportsPage({
       transactions={transactions}
       period={period}
       customRange={initialCustomRange}
+      timeZone={timeZone}
     />
   )
 }

@@ -40,6 +40,8 @@ import {
   CartesianGrid,
   Tooltip,
 } from "recharts";
+import { addDays, format, parseISO } from "date-fns";
+import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 
 interface NetWorthViewProps {
   data: NetWorthSummary;
@@ -69,6 +71,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
   const isPrivate = usePrivacyMode();
   const prefersReducedMotion = usePrefersReducedMotion();
   const displayCurrency = usePreferredCurrency();
+  const todayStr = useTodayDateStringInTimeZone();
   // Stable per-instance prefix keeps SVG gradient IDs collision-free.
   const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [selectedSlice, setSelectedSlice] = useState<string | null>(null);
@@ -243,9 +246,12 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
 
   const { trendData, trendRateMissing, trendCurrency } = useMemo(() => {
     const days = RANGE_DAYS[range];
-    const now = new Date();
-    const cutoff = days ? new Date(now.getTime() - days * 86400000) : new Date(0);
-    const filtered = snapshots.filter((s) => new Date(s.date) >= cutoff);
+    // String cutoff in the effective zone (todayStr minus N calendar days):
+    // snapshot dates are date-only strings, so compare strings, not instants.
+    const cutoffStr = days
+      ? format(addDays(parseISO(todayStr), -days), "yyyy-MM-dd")
+      : null;
+    const filtered = snapshots.filter((s) => !cutoffStr || s.date.slice(0, 10) >= cutoffStr);
 
     const buildPoints = (targetCurrency: string) => {
       let missing = false;
@@ -286,7 +292,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
       trendRateMissing: primary.missing,
       trendCurrency: effectiveCurrency,
     };
-  }, [snapshots, range, effectiveCurrency]);
+  }, [snapshots, range, effectiveCurrency, todayStr]);
 
   const firstTrend = trendData[0]?.netWorth;
   const lastTrend = trendData[trendData.length - 1]?.netWorth;
@@ -437,7 +443,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 axisLine={false}
                 tickLine={false}
                 tickFormatter={(d: string) =>
-                  new Date(d).toLocaleDateString(language === "en" ? "en-US" : "id-ID", {
+                  parseISO(d).toLocaleDateString(language === "en" ? "en-US" : "id-ID", {
                     day: "numeric",
                     month: "short",
                   })
@@ -467,7 +473,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                       className="glass px-2.5 py-2"
                     >
                       <div className="mb-1 font-bold text-foreground">
-                        {new Date(String(label ?? "")).toLocaleDateString(
+                        {parseISO(String(label ?? "")).toLocaleDateString(
                           language === "en" ? "en-US" : "id-ID",
                           { day: "numeric", month: "long", year: "numeric" },
                         )}

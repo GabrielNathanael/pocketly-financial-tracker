@@ -53,6 +53,8 @@ import {
   type ManualTxMeta,
   type SpendingNeed,
 } from "@/actions/utilities-needs";
+import { getTodayDateStringInTimeZone, instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 interface NeedAnalysisViewProps {
   categories: Category[];
@@ -99,8 +101,8 @@ function cloneDef(def: NeedDefinition): NeedDefinition {
   return JSON.parse(JSON.stringify(def)) as NeedDefinition;
 }
 
-function dateKeyOf(tx: UtilityExpenseTransaction): string {
-  return tx.transaction_date.slice(0, 10);
+function dateKeyOf(tx: UtilityExpenseTransaction, timeZone: string): string {
+  return instantToDateStringInTimeZone(tx.transaction_date, timeZone);
 }
 
 function linesOf(tx: UtilityExpenseTransaction): TransactionItem[] {
@@ -121,8 +123,8 @@ interface AnalysisSnapshot {
 
 type PeriodKey = "this_month" | "last30" | "last90" | "all" | "custom";
 
-function presetRange(key: PeriodKey, current: { start: string; end: string }) {
-  const today = new Date();
+function presetRange(key: PeriodKey, current: { start: string; end: string }, timeZone: string) {
+  const today = zonedTodayLocalNoon(timeZone);
   const end = format(today, "yyyy-MM-dd");
   switch (key) {
     case "last30":
@@ -156,6 +158,7 @@ export function NeedAnalysisView({
   const { t, language } = useLanguage();
   const isPrivate = usePrivacyMode();
   const dateFnsLocale = language === "id" ? idLocale : enUS;
+  const timeZone = useTimeZone();
 
   const initialNeed = initialGroupId
     ? initialNeeds.find((n) => n.id === initialGroupId)
@@ -181,7 +184,7 @@ export function NeedAnalysisView({
   const [manualLoading, setManualLoading] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [periodKey, setPeriodKey] = useState<PeriodKey>("this_month");
-  const [range, setRange] = useState(() => presetRange("this_month", { start: "", end: "" }));
+  const [range, setRange] = useState(() => presetRange("this_month", { start: "", end: "" }, timeZone));
   const [applied, setApplied] = useState<AnalysisSnapshot | null>(null);
   const [detailTab, setDetailTab] = useState<"included" | "excluded">("included");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -263,9 +266,9 @@ export function NeedAnalysisView({
         sort: "date_desc",
         limit: 5000,
       });
-      const todayKey = format(new Date(), "yyyy-MM-dd");
+      const todayKey = getTodayDateStringInTimeZone(timeZone);
       const effectiveEnd = rangeToUse.end > todayKey ? todayKey : rangeToUse.end;
-      const txDates = txs.map(dateKeyOf).sort();
+      const txDates = txs.map((tx) => dateKeyOf(tx, timeZone)).sort();
       const elapsedStart =
         rangeToUse.start === "2000-01-01"
           ? (txDates[0] ?? todayKey)
@@ -296,7 +299,7 @@ export function NeedAnalysisView({
     setSavedDraft(cloneDef(def));
     setFormOpen(false);
     setOpenMenuId(null);
-    const r = presetRange("this_month", range);
+    const r = presetRange("this_month", range, timeZone);
     setPeriodKey("this_month");
     setRange(r);
     setScreen("detail");
@@ -375,7 +378,7 @@ export function NeedAnalysisView({
   const applyPeriod = (key: PeriodKey) => {
     setPeriodKey(key);
     if (key === "custom") return;
-    const r = presetRange(key, range);
+    const r = presetRange(key, range, timeZone);
     setRange(r);
     void analyzeWith(draft, r);
   };
@@ -448,13 +451,13 @@ export function NeedAnalysisView({
         };
       entry.total += row.effective;
       entry.count += 1;
-      entry.dates.add(dateKeyOf(row.tx));
+      entry.dates.add(dateKeyOf(row.tx, timeZone));
       const catName = row.tx.category?.name || t.reports.uncategorized;
       entry.byCategory.set(catName, (entry.byCategory.get(catName) ?? 0) + row.effective);
       map.set(row.tx.currency, entry);
     });
     return map;
-  }, [resultRows, t.reports.uncategorized]);
+  }, [resultRows, t.reports.uncategorized, timeZone]);
 
   const excludedTxs = useMemo(() => {
     if (!applied) return [];
@@ -492,7 +495,7 @@ export function NeedAnalysisView({
         [tx.id]: {
           description:
             getCleanDescription(tx.description) || tx.category?.name || "",
-          dateKey: dateKeyOf(tx),
+          dateKey: dateKeyOf(tx, timeZone),
           currency: tx.currency,
           amount: Number(tx.amount) || 0,
           categoryName: tx.category?.name,
@@ -550,7 +553,7 @@ export function NeedAnalysisView({
                 t.reports.uncategorized}
             </Link>
             <div className="text-[10px] font-mono text-foreground-secondary truncate">
-              {format(parseISO(dateKeyOf(tx)), "d MMM yyyy", {
+              {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                 locale: dateFnsLocale,
               })}
               {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}
@@ -842,7 +845,7 @@ export function NeedAnalysisView({
                                   t.reports.uncategorized}
                               </div>
                               <div className="text-[10px] font-mono text-foreground-secondary truncate">
-                                {format(parseISO(dateKeyOf(tx)), "d MMM yyyy", {
+                                {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                                   locale: dateFnsLocale,
                                 })}
                                 {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}

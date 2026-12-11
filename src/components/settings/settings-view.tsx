@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -47,9 +47,28 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+const AUTO_TIMEZONE_VALUE = "__auto__";
+
+const subscribeDeviceTimezone = () => () => {};
+let cachedDeviceTimezone: string | null | undefined;
+function getDeviceTimezoneSnapshot(): string | null {
+  if (cachedDeviceTimezone === undefined) {
+    try {
+      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      cachedDeviceTimezone =
+        detected && isValidTimeZone(detected) ? detected : null;
+    } catch {
+      cachedDeviceTimezone = null;
+    }
+  }
+  return cachedDeviceTimezone;
+}
+
 interface SettingsViewProps {
   userEmail: string;
   initialTimezone?: string;
+  initialTimezoneManual?: string | null;
+  initialTimezoneDetected?: string | null;
   initialPreferredCurrency?: string;
   initialFxMeta?: ForexRatesMeta;
   initialFxShowAll?: boolean;
@@ -83,6 +102,8 @@ function getTimeZoneOptions(): string[] {
 export function SettingsView({
   userEmail,
   initialTimezone,
+  initialTimezoneManual,
+  initialTimezoneDetected,
   initialPreferredCurrency,
   initialFxMeta,
   initialFxShowAll,
@@ -97,8 +118,27 @@ export function SettingsView({
   const fxShowAll = useFxShowAll(initialFxShowAll);
   const currencyOptions = getCurrencyOptions([displayCurrency]);
   const [timezone, setTimezone] = useState(
-    initialTimezone && isValidTimeZone(initialTimezone) ? initialTimezone : DEFAULT_TIME_ZONE,
+    initialTimezoneManual && isValidTimeZone(initialTimezoneManual)
+      ? initialTimezoneManual
+      : AUTO_TIMEZONE_VALUE,
   );
+  // Zone the Automatic option follows on this device. The server
+  // snapshot seeds from the stored detected zone (matches SSR); after
+  // hydration the live device zone wins so another device shows its own.
+  const serverDeviceTimezone =
+    initialTimezoneDetected && isValidTimeZone(initialTimezoneDetected)
+      ? initialTimezoneDetected
+      : !initialTimezoneManual &&
+          initialTimezone &&
+          isValidTimeZone(initialTimezone)
+        ? initialTimezone
+        : null;
+  const liveDeviceTimezone = useSyncExternalStore(
+    subscribeDeviceTimezone,
+    getDeviceTimezoneSnapshot,
+    () => serverDeviceTimezone,
+  );
+  const deviceTimezone = liveDeviceTimezone ?? serverDeviceTimezone;
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<number | null>(null);
@@ -106,9 +146,14 @@ export function SettingsView({
 
   const timeZoneOptions = useMemo(() => {
     const opts = getTimeZoneOptions();
-    if (timezone && !opts.includes(timezone)) return [timezone, ...opts];
+    const manualZone = timezone !== AUTO_TIMEZONE_VALUE ? timezone : null;
+    if (manualZone && !opts.includes(manualZone)) return [manualZone, ...opts];
     return opts;
   }, [timezone]);
+
+  const autoTimezoneLabel = deviceTimezone
+    ? `${t.settings.timezoneAutoOption} (${deviceTimezone})`
+    : t.settings.timezoneAutoOption;
 
   useEffect(() => {
     if (initialPreferredCurrency) {
@@ -150,6 +195,28 @@ export function SettingsView({
   };
 
   const handleTimezoneChange = async (nextTz: string) => {
+    if (nextTz === AUTO_TIMEZONE_VALUE) {
+      // Back to auto: clear the manual choice account-wide, follow device.
+      setTimezone(AUTO_TIMEZONE_VALUE);
+      const deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAULT_TIME_ZONE;
+      if (isValidTimeZone(deviceTz)) cachedDeviceTimezone = deviceTz;
+      try {
+        localStorage.removeItem("pocketly_tz_manual");
+        document.cookie = `${TIMEZONE_COOKIE_NAME}=${encodeURIComponent(deviceTz)}; path=/; max-age=31536000; SameSite=Lax`;
+      } catch {}
+      try {
+        const res = await updateUserSettings({
+          timezoneManual: null,
+          timezoneDetected: deviceTz,
+        });
+        if (!res.success) {
+          toast.error(res.error || t.settings.ratesFailed);
+        }
+      } catch {
+        // ignore
+      }
+      return;
+    }
     const normalized = isValidTimeZone(nextTz) ? nextTz : DEFAULT_TIME_ZONE;
     setTimezone(normalized);
     try {
@@ -157,7 +224,7 @@ export function SettingsView({
       document.cookie = `${TIMEZONE_COOKIE_NAME}=${encodeURIComponent(normalized)}; path=/; max-age=31536000; SameSite=Lax`;
     } catch {}
     try {
-      const res = await updateUserSettings({ timezone: normalized });
+      const res = await updateUserSettings({ timezoneManual: normalized });
       if (!res.success) {
         toast.error(res.error || t.settings.ratesFailed);
       }
@@ -326,7 +393,10 @@ export function SettingsView({
               <SearchableSelect
                 value={timezone}
                 onValueChange={(v) => void handleTimezoneChange(v)}
-                options={timeZoneOptions.map((tz) => ({ value: tz, label: tz }))}
+                options={[
+                  { value: AUTO_TIMEZONE_VALUE, label: autoTimezoneLabel },
+                  ...timeZoneOptions.map((tz) => ({ value: tz, label: tz })),
+                ]}
                 placeholder={t.settings.timezonePlaceholder}
                 searchPlaceholder={language === "en" ? "Search timezone..." : "Cari timezone..."}
                 emptyText={language === "en" ? "Timezone not found" : "Timezone tidak ditemukan"}
@@ -395,7 +465,7 @@ export function SettingsView({
               <SegmentedSwitch
                 ariaLabel={t.settings.fxShowAllTitle}
                 layout="grid"
-                containerClassName="w-full shrink-0 rounded-xl border border-border bg-surface-subtle/60 sm:w-auto"
+                containerClassName="w-full shrink-0 glass rounded-lg sm:w-auto"
                 indicatorClassName="gloss-strong"
                 buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
                 options={[
@@ -463,7 +533,7 @@ export function SettingsView({
             <SegmentedSwitch
               ariaLabel={t.settings.languageTitle}
               layout="grid"
-              containerClassName="w-full shrink-0 rounded-xl border border-border bg-surface-subtle/60 sm:w-auto"
+              containerClassName="w-full shrink-0 glass rounded-lg sm:w-auto"
               indicatorClassName="gloss-strong"
               buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
               options={[

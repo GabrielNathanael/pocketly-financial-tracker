@@ -187,11 +187,28 @@ export async function GET(req: NextRequest) {
     else snapshotFailed.push({ userId, error: res.error || "failed" });
   }
 
+  // Audit retention: prune rows older than 12 months (best-effort).
+  let auditLogsDeleted: number | null = null;
+  try {
+    const { data: deletedCount, error: auditErr } = await supabase.rpc(
+      "cleanup_old_audit_logs",
+      { retention_months: 12 },
+    );
+    if (auditErr) {
+      console.error("[cron/daily] audit cleanup failed:", auditErr.message);
+    } else {
+      auditLogsDeleted = typeof deletedCount === "number" ? deletedCount : null;
+    }
+  } catch (err) {
+    console.error("[cron/daily] audit cleanup failed:", err);
+  }
+
   return NextResponse.json({
     ok: true,
     today: todayUtc,
     rates,
     prices,
+    auditRetention: { months: 12, deleted: auditLogsDeleted },
     recurring: { checked, processed, skipped, failed, deactivatedStuckEnded },
     snapshots: { users: userIds.length, snapshotted, failed: snapshotFailed },
   });

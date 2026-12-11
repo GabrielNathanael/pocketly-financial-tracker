@@ -17,6 +17,13 @@ import { Card } from "@/components/ui/card";
 
 type Tab = "analytics" | "rules" | "manage";
 
+// Stable empty defaults: the render-phase prev-props sync below compares
+// prop references, so a fresh `[]` per render would loop forever.
+const EMPTY_STATS: TagStat[] = [];
+const EMPTY_RULES: TagRule[] = [];
+const EMPTY_CATEGORIES: Pick<Category, "id" | "name" | "type">[] = [];
+const EMPTY_ACCOUNTS: Pick<Account, "id" | "name">[] = [];
+
 /** Server-branch payload for one tab, cached for instant revisits. */
 interface BranchSnapshot {
   stats: TagStat[];
@@ -45,11 +52,11 @@ interface Props {
 
 export function TagsView({
   tab,
-  stats = [],
+  stats = EMPTY_STATS,
   allTags,
-  initialRules = [],
-  categories = [],
-  accounts = [],
+  initialRules = EMPTY_RULES,
+  categories = EMPTY_CATEGORIES,
+  accounts = EMPTY_ACCOUNTS,
   initialAnalytics = null,
   rates,
   ratesAsOf,

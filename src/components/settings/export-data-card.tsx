@@ -18,16 +18,15 @@ import {
   Loader2,
 } from "lucide-react";
 import {
-  addDays,
-  startOfDay,
   startOfMonth,
   endOfMonth,
   startOfYear,
   endOfYear,
   subMonths,
-  parseISO,
   format,
 } from "date-fns";
+import { getLocalDateRangeBoundsUTC, getTodayDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import JSZip from "jszip";
 
 type DatePreset = "all" | "thisMonth" | "lastMonth" | "thisYear" | "custom";
@@ -67,19 +66,16 @@ const SECTIONS_BY_FORMAT: Record<ExportFormat, ExportSection[]> = {
   ],
 };
 
-function toDateStr(date: Date): string {
-  return format(date, "yyyy-MM-dd");
-}
-
 /**
  * Rentang tanggal (inklusif) -> [awal hari `from`, awal hari setelah `to`)
- * di zona waktu browser. Server memakai .gte() dan .lt(), jadi transaksi di
- * hari terakhir (mis. 30 September) tidak lagi terpotong.
+ * di zona waktu efektif pengguna. Server memakai .gte() dan .lt(), jadi
+ * transaksi di hari terakhir (mis. 30 September) tidak lagi terpotong.
  */
-function toRange(from: Date, to: Date): DateRange {
+function toRange(from: string, to: string, timeZone: string): DateRange {
+  const { startUtc, endUtcExclusive } = getLocalDateRangeBoundsUTC(from, to, timeZone);
   return {
-    rangeStart: startOfDay(from).toISOString(),
-    rangeEnd: addDays(startOfDay(to), 1).toISOString(),
+    rangeStart: startUtc,
+    rangeEnd: endUtcExclusive,
   };
 }
 
@@ -100,6 +96,7 @@ function allSelected(format: ExportFormat): ExportSection[] {
 
 export function ExportDataCard() {
   const { t } = useLanguage();
+  const timeZone = useTimeZone();
   const [isExporting, setIsExporting] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [preset, setPreset] = useState<DatePreset>("all");
@@ -115,22 +112,34 @@ export function ExportDataCard() {
     json: allSelected("json"),
   });
 
-  const now = new Date();
+  const now = zonedTodayLocalNoon(timeZone);
 
   const getDateRange = (): DateRange => {
     switch (preset) {
       case "all":
         return {};
       case "thisMonth":
-        return toRange(startOfMonth(now), endOfMonth(now));
+        return toRange(
+          format(startOfMonth(now), "yyyy-MM-dd"),
+          format(endOfMonth(now), "yyyy-MM-dd"),
+          timeZone,
+        );
       case "lastMonth": {
         const last = subMonths(now, 1);
-        return toRange(startOfMonth(last), endOfMonth(last));
+        return toRange(
+          format(startOfMonth(last), "yyyy-MM-dd"),
+          format(endOfMonth(last), "yyyy-MM-dd"),
+          timeZone,
+        );
       }
       case "thisYear":
-        return toRange(startOfYear(now), endOfYear(now));
+        return toRange(
+          format(startOfYear(now), "yyyy-MM-dd"),
+          format(endOfYear(now), "yyyy-MM-dd"),
+          timeZone,
+        );
       case "custom":
-        return toRange(parseISO(customFrom), parseISO(customTo));
+        return toRange(customFrom, customTo, timeZone);
     }
   };
 
@@ -169,7 +178,7 @@ export function ExportDataCard() {
         sections: selection[exportFormat],
         ...getDateRange(),
       });
-      const timestamp = toDateStr(new Date());
+      const timestamp = getTodayDateStringInTimeZone(timeZone);
 
       if (exportFormat === "json") {
         downloadBlob(

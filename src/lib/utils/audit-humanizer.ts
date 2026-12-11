@@ -12,12 +12,14 @@ export type { HumanizedAuditLog };
 export function humanizeAuditLog(
   log: AuditLog,
   lang: "id" | "en" = "id",
+  timeZone: string = "UTC",
 ): HumanizedAuditLog {
   const ctx: AuditHumanizerContext = {
     log,
     lang,
     isId: lang === "id",
     table: log.table_name,
+    timeZone,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     oldVal: (log.old_values || {}) as Record<string, any>,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -31,6 +33,6 @@ export function humanizeAuditLog(
     if (result) return result;
   }
 
-  // Unreachable: handleGenericTransactions always returns a result.
+  // Unreachable: handleUnknownAuditLog always returns a result.
   throw new Error("Unhandled audit log entry");
 }

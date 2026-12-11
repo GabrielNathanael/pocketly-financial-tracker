@@ -22,6 +22,8 @@ import {
   type UtilityAnalysisTransaction,
 } from "@/actions/utilities-tools";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const WINDOW_DAYS = 180;
 const ROW_LIMIT = 5000;
@@ -55,6 +57,7 @@ function dateKeyOf(date: Date): string {
 function computeAge(
   rows: UtilityAnalysisTransaction[],
   currency: string,
+  timeZone: string,
 ): AgeResult {
   interface Event {
     dateKey: string;
@@ -72,9 +75,10 @@ function computeAge(
     if (!Number.isFinite(amount) || !(amount > 0)) continue;
     const parsed = parseISO(tx.transaction_date);
     if (Number.isNaN(parsed.getTime())) continue;
+    const dayKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
     events.push({
-      dateKey: dateKeyOf(parsed),
-      date: parsed,
+      dateKey: dayKey,
+      date: parseISO(dayKey),
       timeMs: parsed.getTime(),
       rank: tx.type === "income" ? 0 : 1,
       kind: tx.type,
@@ -88,7 +92,7 @@ function computeAge(
   });
 
   const cutoffKey = dateKeyOf(
-    subDays(parseISO(dateKeyOf(new Date())), RECENT_WINDOW_DAYS - 1),
+    subDays(zonedTodayLocalNoon(timeZone), RECENT_WINDOW_DAYS - 1),
   );
 
   interface Lot {
@@ -140,6 +144,7 @@ function computeAge(
 export function AgeOfMoneyView() {
   const { t } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
   const [scannedCount, setScannedCount] = useState(0);
@@ -150,7 +155,7 @@ export function AgeOfMoneyView() {
     if (loading) return;
     setLoading(true);
     try {
-      const now = new Date();
+      const now = zonedTodayLocalNoon(timeZone);
       const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
       const endDate = format(now, "yyyy-MM-dd");
       const fetched = await getUtilityAnalysisTransactions({
@@ -204,8 +209,8 @@ export function AgeOfMoneyView() {
       : selectedCurrency;
 
   const result = useMemo(
-    () => (rows ? computeAge(rows, effectiveCurrency) : null),
-    [rows, effectiveCurrency],
+    () => (rows ? computeAge(rows, effectiveCurrency, timeZone) : null),
+    [rows, effectiveCurrency, timeZone],
   );
 
   const fmt = (value: number) =>

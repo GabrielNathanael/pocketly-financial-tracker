@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -8,7 +8,8 @@ import { deleteSavingsGoal, updateSavingsGoal } from '@/actions/goals'
 import { Account, Category } from '@/types/database'
 import type { GoalListItem } from '@/actions/goals'
 import { formatCurrency, roundMoney, type ForexRatesMap } from '@/lib/utils/currency'
-import { formatDate } from '@/lib/utils/date'
+import { diffDateStrings, formatDate, instantToDateStringInTimeZone, zonedTodayLocalNoon } from '@/lib/utils/date'
+import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { FxAsOfNote, MoneyWithConversion } from '@/components/ui/money-display'
@@ -31,7 +32,7 @@ import {
   type ChallengePatternKind,
   type ChallengePeriodState,
 } from '@/lib/goals/challenge'
-import { parseISO, differenceInCalendarDays, differenceInCalendarMonths } from 'date-fns'
+import { parseISO, differenceInCalendarMonths } from 'date-fns'
 import {
   ArrowLeft,
   Ban,
@@ -59,6 +60,9 @@ interface GoalDetailViewProps {
 
 export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ratesAsOf }: GoalDetailViewProps) {
   const router = useRouter()
+  const timeZone = useTimeZone()
+  const todayStr = useTodayDateStringInTimeZone()
+  const todayNoon = useMemo(() => zonedTodayLocalNoon(timeZone), [timeZone])
   const { t, language } = useLanguage()
   const displayCurrency = usePreferredCurrency()
 
@@ -87,14 +91,14 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
   const isPaused = goal.status === 'paused'
   const showConverted = goal.currency !== displayCurrency
 
-  const today = new Date()
+  const today = todayNoon
   let daysUntil = 0
   let monthsLeft = 1
   let monthlyNeeded = 0
   if (goal.target_date) {
     try {
       const targetDate = parseISO(goal.target_date)
-      daysUntil = differenceInCalendarDays(targetDate, today)
+      daysUntil = diffDateStrings(todayStr, goal.target_date.slice(0, 10))
       monthsLeft = Math.max(1, differenceInCalendarMonths(targetDate, today))
       if (remainingAmt > 0) monthlyNeeded = remainingAmt / monthsLeft
     } catch {
@@ -110,11 +114,17 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
   const challengeConfig = goal.challenge_config ?? null
   const challengePeriodsTotal = challengeConfig ? Math.trunc(challengeConfig.periods) : 0
   const challengeConfigValid = isValidChallengeConfig(challengeConfig)
-  const challengeAnchorIso = goal.challenge_start_date ?? goal.created_at
+  const challengeAnchorIso =
+    goal.challenge_start_date ?? instantToDateStringInTimeZone(goal.created_at, timeZone)
   // While paused the schedule is evaluated as of the pause moment; resume
   // shifts the anchor forward so it stays frozen.
   const challengeEffectiveNow =
-    goal.status === 'paused' && goal.paused_at ? new Date(goal.paused_at) : undefined
+    goal.status === 'paused' && goal.paused_at
+      ? (() => {
+          const [py, pm, pd] = instantToDateStringInTimeZone(goal.paused_at, timeZone).split('-').map(Number)
+          return new Date(py, pm - 1, pd, 12, 0, 0, 0)
+        })()
+      : todayNoon
 
   let challengeData: {
     index: number

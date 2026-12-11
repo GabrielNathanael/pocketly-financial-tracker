@@ -21,7 +21,7 @@ import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 
 import { Wallet, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
-import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
+import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 
 interface DebtPaymentEditModalProps {
   isOpen: boolean;
@@ -81,6 +81,7 @@ function DebtPaymentEditForm({
   onSuccess,
 }: DebtPaymentEditFormProps) {
   const { t } = useLanguage();
+  const todayStr = useTodayDateStringInTimeZone();
   const isPrivate = usePrivacyMode();
 
   // Strict currency filter
@@ -94,9 +95,7 @@ function DebtPaymentEditForm({
 
   const [amount, setAmount] = useState<string>(String(payment.amount));
   const [paymentDate, setPaymentDate] = useState<string>(
-    payment.payment_date
-      ? getLocalDateString(payment.payment_date)
-      : getLocalDateString(),
+    payment.payment_date ? payment.payment_date.slice(0, 10) : todayStr,
   );
   const [selectedAccountId, setSelectedAccountId] =
     useState<string>(initialAccountId);
@@ -156,7 +155,7 @@ function DebtPaymentEditForm({
         paymentId: payment.id,
         debtId: debt.id,
         amount: numericAmount,
-        paymentDate: localDateToISO(paymentDate),
+        paymentDate,
         accountId: selectedAccountId,
       });
 

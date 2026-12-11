@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Debt, Account } from "@/types/database";
-import { summarizeDebt, type InstallmentLike } from "@/lib/debts/debt-schedule";
+import { installmentRemaining, summarizeDebt, type InstallmentLike } from "@/lib/debts/debt-schedule";
 import type { DebtListSummary } from "@/actions/debts";
 import { addDebtPayment } from "@/actions/debts";
 import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
@@ -25,7 +25,8 @@ import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { Wallet, AlertTriangle, CalendarClock, CheckCircle2, Target } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
-import { localDateToISO, getLocalDateString } from "@/lib/utils/date";
+import { formatDate, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone, useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 
 interface DebtPaymentModalProps {
   isOpen: boolean;
@@ -38,6 +39,8 @@ interface DebtPaymentModalProps {
   accounts: Account[];
   onSuccess?: () => void;
   presetAmount?: number;
+  /** The specific installment the user clicked (e.g. from Due Center). */
+  contextInstallment?: { sequence: number; dueDate: string; amount: number } | null;
 }
 
 export function DebtPaymentModal({
@@ -47,12 +50,15 @@ export function DebtPaymentModal({
   accounts,
   onSuccess,
   presetAmount,
+  contextInstallment,
 }: DebtPaymentModalProps) {
   const { t } = useLanguage();
+  const timeZone = useTimeZone();
+  const todayStr = useTodayDateStringInTimeZone();
   const isPrivate = usePrivacyMode();
 
   const [amount, setAmount] = useState<string>("");
-  const [paymentDate, setPaymentDate] = useState<string>(getLocalDateString());
+  const [paymentDate, setPaymentDate] = useState<string>(todayStr);
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,16 +82,23 @@ export function DebtPaymentModal({
         setSelectedAccountId("");
       }
       setAmount(presetAmount && presetAmount > 0 ? String(presetAmount) : "");
-      setPaymentDate(getLocalDateString());
+      setPaymentDate(todayStr);
       setError(null);
     });
-  }, [isOpen, debt?.id, matchingAccounts, presetAmount]);
+  }, [isOpen, debt?.id, matchingAccounts, presetAmount, todayStr]);
 
   const selectedAccount = matchingAccounts.find(
     (a) => a.id === selectedAccountId,
   );
 
-  const summary = debt ? (debt.summary ?? summarizeDebt(debt)) : null;
+  const summary = debt ? (debt.summary ?? summarizeDebt(debt, zonedTodayLocalNoon(timeZone))) : null;
+  const nextInstallmentRemaining = summary?.nextInstallment
+    ? installmentRemaining(summary.nextInstallment)
+    : null;
+  const allocationMismatch =
+    !!contextInstallment &&
+    summary?.nextSequence != null &&
+    contextInstallment.sequence !== summary.nextSequence;
   const presetOptions = ((): Array<{ label: string; value: number; icon: typeof CalendarClock; order: number }> => {
     if (!summary) return [];
     const candidates: Array<{ label: string; value: number; icon: typeof CalendarClock; order: number }> = [];
@@ -165,7 +178,7 @@ export function DebtPaymentModal({
       const res = await addDebtPayment({
         debtId: debt.id,
         amount: numericAmount,
-        paymentDate: localDateToISO(paymentDate),
+        paymentDate,
         accountId: selectedAccountId,
       });
 
@@ -206,6 +219,61 @@ export function DebtPaymentModal({
             className="font-bold text-foreground break-words [overflow-wrap:anywhere]"
           />
         </div>
+
+        {contextInstallment && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+              <span className="font-bold text-foreground">
+                {t.debts.installmentOf
+                  .replace("{n}", String(contextInstallment.sequence))
+                  .replace("{m}", String(summary?.installmentCount ?? contextInstallment.sequence))}
+              </span>
+              <span className="text-foreground-secondary font-mono">
+                {t.debts.dueOn} {formatDate(contextInstallment.dueDate, "d MMM yyyy")}
+              </span>
+              <MoneyValue
+                amount={contextInstallment.amount}
+                currency={debt?.currency || "IDR"}
+                className="font-mono font-bold"
+              />
+            </div>
+            {allocationMismatch && summary?.nextSequence != null && (
+              <p className="flex items-start gap-1.5 rounded-lg bg-warning-muted border border-warning/20 px-2.5 py-2 text-[11px] font-semibold text-warning">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                <span>
+                  {t.debts.paymentAllocationWarning.replace("{seq}", String(summary.nextSequence))}
+                </span>
+              </p>
+            )}
+          </div>
+        )}
+
+        {nextInstallmentRemaining && nextInstallmentRemaining.total > 0 && (
+          <div className="rounded-lg glass-soft px-3 py-2 flex flex-col gap-1 text-[11px]">
+            <span className="font-bold uppercase tracking-wider text-foreground-secondary text-[10px]">
+              {t.debts.nextInstallmentDetail}
+              {summary?.nextSequence != null ? ` #${summary.nextSequence}` : ""}
+            </span>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono">
+              {nextInstallmentRemaining.interest > 0 && (
+                <span>
+                  {t.debts.interestRemaining}:{" "}
+                  <MoneyValue amount={nextInstallmentRemaining.interest} currency={debt?.currency || "IDR"} className="font-bold" />
+                </span>
+              )}
+              {nextInstallmentRemaining.fee > 0 && (
+                <span>
+                  {t.debts.feeRemaining}:{" "}
+                  <MoneyValue amount={nextInstallmentRemaining.fee} currency={debt?.currency || "IDR"} className="font-bold" />
+                </span>
+              )}
+              <span>
+                {t.debts.principalLabel}:{" "}
+                <MoneyValue amount={nextInstallmentRemaining.principal} currency={debt?.currency || "IDR"} className="font-bold" />
+              </span>
+            </div>
+          </div>
+        )}
 
         {presetOptions.length > 0 && (
           <div className="flex flex-col gap-1.5">

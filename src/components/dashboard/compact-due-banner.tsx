@@ -16,7 +16,8 @@ import {
   CalendarClock,
   ArrowRight,
 } from 'lucide-react'
-import { differenceInCalendarDays, parseISO } from 'date-fns'
+import { diffDateStrings, zonedTodayLocalNoon } from '@/lib/utils/date'
+import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 
 interface CompactDueBannerProps {
   recurringTransactions: DashboardRecurringTransaction[]
@@ -36,7 +37,9 @@ export function CompactDueBanner({
   const fx = rates ?? exchangeRate
   const { t } = useLanguage()
   const displayCurrency = usePreferredCurrency()
-  const today = new Date()
+  const timeZone = useTimeZone()
+  const todayStr = useTodayDateStringInTimeZone()
+  const today = zonedTodayLocalNoon(timeZone)
 
   let overdueCount = 0
   let todayCount = 0
@@ -53,8 +56,7 @@ export function CompactDueBanner({
   // 1. Recurring
   recurringTransactions.forEach((rec) => {
     if (!rec.is_active) return
-    const dueDate = parseISO(rec.next_due_date)
-    const diff = differenceInCalendarDays(dueDate, today)
+    const diff = diffDateStrings(todayStr, rec.next_due_date.slice(0, 10))
 
     if (diff < 0) {
       overdueCount++
@@ -73,10 +75,10 @@ export function CompactDueBanner({
     if (debt.status !== 'active') return
     if (!debt.installments?.length) {
       // Legacy debts without schedule rows: synthetic next-due fallback.
-      const summary = summarizeDebt(debt)
+      const summary = summarizeDebt(debt, today)
       const nextDue = summary.nextDueDate ?? debt.due_date
       if (!nextDue) return
-      const diff = differenceInCalendarDays(parseISO(nextDue), today)
+      const diff = diffDateStrings(todayStr, nextDue.slice(0, 10))
       const nextAmount = summary.nextDueAmount > 0 ? summary.nextDueAmount : Number(debt.remaining_amount)
       if (diff < 0) {
         overdueCount++
@@ -98,7 +100,7 @@ export function CompactDueBanner({
     for (const inst of debt.installments) {
       const rem = installmentRemaining(inst)
       if (rem.total <= 0 || !inst.due_date) continue
-      const diff = differenceInCalendarDays(parseISO(inst.due_date), today)
+      const diff = diffDateStrings(todayStr, inst.due_date.slice(0, 10))
       if (diff < 0) {
         hasOverdue = true
         overdueAmount += rem.total
@@ -125,9 +127,9 @@ export function CompactDueBanner({
   let upcomingGoalsCount = 0
   goals.forEach((goal) => {
     if (goal.status !== 'in_progress') return
-    const dueInfo = goalNextDueInfo(goal)
+    const dueInfo = goalNextDueInfo(goal, today, timeZone)
     if (!dueInfo.dueDateStr) return
-    const diff = differenceInCalendarDays(parseISO(dueInfo.dueDateStr), today)
+    const diff = diffDateStrings(todayStr, dueInfo.dueDateStr.slice(0, 10))
     if (diff < 0) {
       overdueCount++
       addUrgentAmount(dueInfo.amount, goal.currency)

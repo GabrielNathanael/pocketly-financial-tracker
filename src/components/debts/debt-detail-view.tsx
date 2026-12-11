@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation'
 import { EnrichedDebtWithPayments, deleteDebt, writeOffDebt, rescheduleInstallment } from '@/actions/debts'
 import { Account } from '@/types/database'
 import { type ForexRatesMap } from '@/lib/utils/currency'
-import { formatDate } from '@/lib/utils/date'
+import { diffDateStrings, formatDate, zonedTodayLocalNoon } from '@/lib/utils/date'
+import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,7 +28,6 @@ import {
   simulatePayoff,
   deriveBasePayment,
   resolveScheduleInterval,
-  diffCalendarDays,
   toNum,
 } from '@/lib/debts/debt-schedule'
 import { cn } from '@/lib/utils/cn'
@@ -56,6 +56,9 @@ interface DebtDetailViewProps {
 
 export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailViewProps) {
   const router = useRouter()
+  const timeZone = useTimeZone()
+  const todayStr = useTodayDateStringInTimeZone()
+  const todayNoon = useMemo(() => zonedTodayLocalNoon(timeZone), [timeZone])
   const { t, language } = useLanguage()
   const displayCurrency = usePreferredCurrency()
   const [isEditOpen, setIsEditOpen] = useState(false)
@@ -78,12 +81,12 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
   const [extraPay, setExtraPay] = useState(0)
 
   const isDebt = debt.type === 'debt'
-  const summary = useMemo(() => summarizeDebt(debt), [debt])
+  const summary = useMemo(() => summarizeDebt(debt, todayNoon), [debt, todayNoon])
   const isPaid = summary.isSettled
   const isWrittenOff = debt.status === 'written_off' || (isPaid && summary.writtenOffTotal > 0)
   const progress = Math.min(100, Math.max(0, summary.settledPercent))
   const showConverted = debt.currency !== displayCurrency
-  const nextDaysDiff = summary.nextDueDate ? diffCalendarDays(summary.nextDueDate) : null
+  const nextDaysDiff = summary.nextDueDate ? diffDateStrings(todayStr, summary.nextDueDate) : null
 
   const debtIntervalCount = debt.schedule_interval_count
   const debtIntervalUnit = debt.schedule_interval_unit
@@ -318,7 +321,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
           {showSegments ? (
             <div className="flex gap-1" aria-hidden="true">
               {summary.installments.map((inst) => {
-                const st = installmentStatus(inst)
+                const st = installmentStatus(inst, todayNoon)
                 const portion = st.remaining.totalDue > 0
                   ? Math.min(100, Math.max(0, ((st.remaining.paidTotal + st.remaining.writtenOffTotal) / st.remaining.totalDue) * 100))
                   : 100
@@ -576,10 +579,10 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
         ) : (
           <div className="flex flex-col gap-2">
             {summary.installments.map((inst) => {
-              const st = installmentStatus(inst)
+              const st = installmentStatus(inst, todayNoon)
               const rem = st.remaining
               const due = inst.due_date ? inst.due_date.slice(0, 10) : null
-              const days = due ? diffCalendarDays(due) : null
+              const days = due ? diffDateStrings(todayStr, due) : null
               const paidPortion = rem.totalDue > 0
                 ? Math.min(100, Math.max(0, ((rem.paidTotal + rem.writtenOffTotal) / rem.totalDue) * 100))
                 : 100

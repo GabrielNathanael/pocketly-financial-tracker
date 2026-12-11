@@ -19,6 +19,8 @@ import {
   ToolShell,
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const LIQUID_ACCOUNT_TYPES = new Set(["bank", "cash", "ewallet"]);
 const TARGET_MONTH_OPTIONS = [3, 6, 12];
@@ -48,6 +50,7 @@ function finiteOrZero(value: number): number {
 export function EmergencyFundView() {
   const { t } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
   const [analyzed, setAnalyzed] = useState<AnalyzedData | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState("IDR");
@@ -56,7 +59,7 @@ export function EmergencyFundView() {
   const handleAnalyze = async () => {
     setLoading(true);
     try {
-      const today = new Date();
+      const today = zonedTodayLocalNoon(timeZone);
       const startDate = format(subDays(today, 180), "yyyy-MM-dd");
       const endDate = format(today, "yyyy-MM-dd");
       const [transactions, accounts] = await Promise.all([
@@ -103,7 +106,7 @@ export function EmergencyFundView() {
     }
   };
 
-  // Per-currency monthly totals (yyyy-MM of the local transaction date);
+  // Per-currency monthly totals (yyyy-MM of the transaction date in the effective timezone);
   // the 180-day average divides the 6-month total by 6.
   const statsByCurrency = useMemo(() => {
     const stats = new Map<string, Map<string, number>>();
@@ -114,13 +117,13 @@ export function EmergencyFundView() {
       const amount = Number(tx.amount);
       if (!Number.isFinite(amount)) continue;
       const currency = tx.currency || "IDR";
-      const month = format(date, "yyyy-MM");
+      const month = instantToDateStringInTimeZone(tx.transaction_date, timeZone).slice(0, 7);
       const byMonth = stats.get(currency) ?? new Map<string, number>();
       byMonth.set(month, (byMonth.get(month) ?? 0) + amount);
       stats.set(currency, byMonth);
     }
     return stats;
-  }, [analyzed]);
+  }, [analyzed, timeZone]);
 
   const currencyOptions = useMemo(
     () => orderCurrencies([...statsByCurrency.keys()]),

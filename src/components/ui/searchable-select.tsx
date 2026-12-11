@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { cn } from "@/lib/utils/cn";
 
@@ -34,6 +34,14 @@ export interface SearchableSelectProps {
   /** Opsional: kontrol eksternal supaya cuma satu dropdown terbuka di halaman. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * Izinkan teks ketikan di search box dipakai sebagai value walau tidak ada
+   * di options (perilaku seperti datalist: bebas, dengan saran dari list).
+   * Mengaktifkan ini selalu menampilkan search box agar teks bisa diketik.
+   */
+  allowCustomValue?: boolean;
+  /** Label baris custom; `{value}` diganti teks ketikan. Default: Gunakan "{value}". */
+  customValueLabel?: string;
 }
 
 export function SearchableSelect({
@@ -53,6 +61,8 @@ export function SearchableSelect({
   minSearchItems = 5,
   open: controlledOpen,
   onOpenChange,
+  allowCustomValue = false,
+  customValueLabel,
 }: SearchableSelectProps) {
   const [internalOpen, setInternalOpen] = React.useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -68,6 +78,20 @@ export function SearchableSelect({
 
   const selectedOption = options.find((opt) => opt.value === value);
 
+  const trimmedSearch = search.trim();
+  const hasExactMatch =
+    trimmedSearch !== "" &&
+    options.some(
+      (opt) =>
+        opt.value.toLowerCase() === trimmedSearch.toLowerCase() ||
+        opt.label.toLowerCase() === trimmedSearch.toLowerCase(),
+    );
+  const showCustomOption =
+    allowCustomValue && trimmedSearch !== "" && !hasExactMatch;
+  const customLabel = customValueLabel
+    ? customValueLabel.replace("{value}", trimmedSearch)
+    : `Gunakan "${trimmedSearch}"`;
+
   // Filter options based on search query
   const filteredOptions = React.useMemo(() => {
     if (!search.trim()) return options;
@@ -81,7 +105,7 @@ export function SearchableSelect({
   }, [options, search]);
 
   const shouldRenderSearch =
-    showSearch && options.length >= minSearchItems;
+    showSearch && (allowCustomValue || options.length >= minSearchItems);
 
   return (
     <div className={cn("relative w-full", className)}>
@@ -105,7 +129,11 @@ export function SearchableSelect({
                 />
               )}
               <span className="truncate">
-                {selectedOption ? selectedOption.label : placeholder}
+                {selectedOption
+                  ? selectedOption.label
+                  : allowCustomValue && value
+                    ? value
+                    : placeholder}
               </span>
               {selectedOption?.badge && (
                 <span className="text-[10px] font-mono text-foreground-secondary shrink-0">
@@ -156,7 +184,20 @@ export function SearchableSelect({
 
             {/* Options List */}
             <div className="max-h-60 overflow-y-auto flex flex-col gap-0.5 p-0.5">
-              {filteredOptions.length === 0 ? (
+              {showCustomOption && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onValueChange(trimmedSearch);
+                    handleOpenChange(false);
+                  }}
+                  className="relative flex w-full cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-2.5 pr-2.5 text-left text-xs font-semibold outline-none transition-colors text-foreground hover:glass-soft"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0 text-foreground-secondary" />
+                  <span className="truncate">{customLabel}</span>
+                </button>
+              )}
+              {filteredOptions.length === 0 && !showCustomOption ? (
                 <div className="py-4 text-center text-xs text-foreground-secondary">
                   {emptyText}
                 </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useRef, useCallback, useId, useTransition } from "react";
+import React, { useState, useMemo, useCallback, useId, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EnrichedTransaction, Account, Category } from "@/types/database";
 import {
@@ -31,7 +31,8 @@ import {
   isWeekend,
 } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
-import { formatDateTime } from "@/lib/utils/date";
+import { formatDateTime, instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import {
   TrendingUp,
   Wallet,
@@ -57,6 +58,8 @@ interface ReportsViewProps {
   /** Active period from the URL (server-bounded fetch window). */
   period: PeriodType;
   customRange: { start: string; end: string };
+  /** Effective timezone resolved server-side; defaults to the session context. */
+  timeZone?: string;
 }
 
 type PeriodType = "this_month" | "last_month" | "this_year" | "custom";
@@ -73,7 +76,7 @@ const DONUT_COLORS = [
 
 
 
-export function ReportsView({ transactions, period, customRange }: ReportsViewProps) {
+export function ReportsView({ transactions, period, customRange, timeZone: timeZoneProp }: ReportsViewProps) {
   const { t, language } = useLanguage();
   const displayCurrency = usePreferredCurrency();
   const isPrivate = usePrivacyMode();
@@ -82,6 +85,8 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
   const chartUid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const moreCurrenciesLabel = useCallback((n: number) => `+${n}`, []);
   const dateFnsLocale = language === "id" ? idLocale : enUS;
+  const contextTimeZone = useTimeZone();
+  const timeZone = timeZoneProp ?? contextTimeZone;
 
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [categoryTab, setCategoryTab] = useState<"expense" | "income">(
@@ -195,8 +200,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
       .map(([tag]) => tag);
   }, [transactions]);
 
-  const nowRef = useRef(new Date());
-  const now = nowRef.current;
+  const now = useMemo(() => zonedTodayLocalNoon(timeZone), [timeZone]);
 
   // Calculate Active Interval Date Range
   const { intervalStart, intervalEnd, priorIntervalStart, priorIntervalEnd } =
@@ -257,7 +261,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
   const currentPeriodTx = useMemo(() => {
     return transactions.filter((tx) => {
       try {
-        const txDate = parseISO(tx.transaction_date);
+        const txDate = parseISO(instantToDateStringInTimeZone(tx.transaction_date, timeZone));
         const inInterval = isWithinInterval(txDate, {
           start: intervalStart,
           end: intervalEnd,
@@ -275,12 +279,12 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
         return false;
       }
     });
-  }, [transactions, intervalStart, intervalEnd, selectedTags]);
+  }, [transactions, intervalStart, intervalEnd, selectedTags, timeZone]);
 
   const priorPeriodTx = useMemo(() => {
     return transactions.filter((tx) => {
       try {
-        const txDate = parseISO(tx.transaction_date);
+        const txDate = parseISO(instantToDateStringInTimeZone(tx.transaction_date, timeZone));
         const inInterval = isWithinInterval(txDate, {
           start: priorIntervalStart,
           end: priorIntervalEnd,
@@ -298,7 +302,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
         return false;
       }
     });
-  }, [transactions, priorIntervalStart, priorIntervalEnd, selectedTags]);
+  }, [transactions, priorIntervalStart, priorIntervalEnd, selectedTags, timeZone]);
 
   // Dynamic Readable Period Labels for clean comparison (e.g., "Agu 2026" vs "Jul 2026" or "2026" vs "2025")
   const { currentPeriodLabel, priorPeriodLabel } = useMemo(() => {
@@ -405,7 +409,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
     const exp = sum(expByCur);
     const net = inc - exp;
     const sRate = !isMultiCurrencyPeriod && inc > 0 ? ((inc - exp) / inc) * 100 : !isMultiCurrencyPeriod && exp > 0 ? -100 : 0;
-    const nowDate = new Date();
+    const nowDate = now;
     const effectiveEnd = intervalEnd > nowDate ? nowDate : intervalEnd;
     const days = Math.max(1, differenceInCalendarDays(effectiveEnd, intervalStart) + 1);
     const burnRate = exp / days;
@@ -435,6 +439,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
     isExcludedTx,
     isMultiCurrencyPeriod,
     periodCurrencies,
+    now,
   ]);
 
   // Single-currency display strings from scalar totals — render ONLY when !isMultiCurrencyPeriod.
@@ -1006,7 +1011,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
             ? `${format(cStart, "d")}-${format(cEnd, "d MMM", { locale: dateFnsLocale })}`
             : `${format(cStart, "d MMM", { locale: dateFnsLocale })}-${format(cEnd, "d MMM", { locale: dateFnsLocale })}`
           : format(cStart, "d MMM", { locale: dateFnsLocale });
-      buckets.push({ start: cStart, end: cEnd, label: labelText });
+      buckets.push({ start: cStart, end: endOfDay(cEnd), label: labelText });
     }
     return buckets;
   }, [period, intervalStart, intervalEnd, dateFnsLocale]);
@@ -1027,7 +1032,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
           if (isSavingsTransfer(tx) || isExcludedTx(tx)) return;
           const txCur = tx.currency || tx.account?.currency || "IDR";
           if (txCur !== cur) return;
-          const tDate = parseISO(tx.transaction_date);
+          const tDate = parseISO(instantToDateStringInTimeZone(tx.transaction_date, timeZone));
           if (isWithinInterval(tDate, { start: b.start, end: b.end })) {
             const val = Number(tx.amount) || 0;
             if (tx.type === "income") inc += val;
@@ -1038,7 +1043,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
       });
     }
     return out;
-  }, [timelineCurrencies, timelineBuckets, currentPeriodTx, isExcludedTx]);
+  }, [timelineCurrencies, timelineBuckets, currentPeriodTx, isExcludedTx, timeZone]);
 
   // Single-currency period keeps the existing two-series chart on `reportCurrency`.
   const timelineData = timelineDataByCurrency[reportCurrency] ?? [];
@@ -1086,7 +1091,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
       const cur = tx.currency || tx.account?.currency || "IDR";
       let dateKey: string;
       try {
-        dateKey = format(parseISO(tx.transaction_date), "yyyy-MM-dd");
+        dateKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
       } catch {
         return;
       }
@@ -1105,7 +1110,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
       );
     });
     return { totalsByCurrency, maxByCurrency, txByCurrencyDate };
-  }, [currentPeriodTx, isExcludedTx]);
+  }, [currentPeriodTx, isExcludedTx, timeZone]);
 
   // Smart Financial Insights & Highlights Heuristics
   const smartInsights = useMemo(() => {
@@ -1700,7 +1705,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
           !isSavingsTransfer(tx) &&
           !isExcludedTx(tx)
         ) {
-          const d = parseISO(tx.transaction_date);
+          const d = parseISO(instantToDateStringInTimeZone(tx.transaction_date, timeZone));
           const val = Number(tx.amount) || 0;
           if (isWeekend(d)) {
             weekendExpense += val;
@@ -1834,7 +1839,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
             !isExcludedTx(tx)
           ) {
             daysWithExpense.add(
-              format(parseISO(tx.transaction_date), "yyyy-MM-dd")
+              instantToDateStringInTimeZone(tx.transaction_date, timeZone)
             );
           }
         });
@@ -1986,6 +1991,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
     elapsedDays,
     topExpensesByCurrency,
     effectiveInsightCurrency,
+    timeZone,
   ]);
 
   // PDF beneran via jsPDF + autoTable (dari data, bukan screenshot DOM)
@@ -2323,6 +2329,7 @@ export function ReportsView({ transactions, period, customRange }: ReportsViewPr
           intervalStart={intervalStart}
           intervalEnd={intervalEnd}
           dateFnsLocale={dateFnsLocale}
+          timeZone={timeZone}
         />
 
         {/* Account Utilization Card */}

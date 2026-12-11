@@ -6,11 +6,11 @@ import { SingleTransactionAuditView } from '@/components/transactions/single-tra
 
 export const dynamic = 'force-dynamic'
 
-interface AuditLogPageProps {
+interface TransactionHistoryPageProps {
   params: Promise<{ id: string }>
 }
 
-export default async function TransactionAuditLogPage({ params }: AuditLogPageProps) {
+export default async function TransactionHistoryPage({ params }: TransactionHistoryPageProps) {
   const { id } = await params
   // Existence only — the full enriched join was fetched and discarded.
   const [exists, logs] = await Promise.all([

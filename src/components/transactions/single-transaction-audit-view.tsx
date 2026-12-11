@@ -3,7 +3,8 @@
 import React from 'react'
 import Link from 'next/link'
 import { AuditLog } from '@/types/database'
-import { formatDateTime } from '@/lib/utils/date'
+import { formatInstantInTimeZone } from '@/lib/utils/date'
+import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { humanizeAuditLog } from '@/lib/utils/audit-humanizer'
 import { AuditItemsList } from '@/components/audit/audit-items-list'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -21,21 +22,22 @@ export function SingleTransactionAuditView({
   logs,
 }: SingleTransactionAuditViewProps) {
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
   const isPrivate = usePrivacyMode()
   const maskMoneyText = (value?: string) => {
     if (!value || !isPrivate) return value
-    if (!/\d/.test(value)) return value
-    const symbolPattern = /^([+-]?\s*(?:Rp\b\s*|S\$|US\$|[€£¥₹₩₫฿₱₦$])\s*[\d.,]+(?:\s?(?:jt|rb|M|B|K|k))?)(.*)$/
-    const codePattern = /^([+-]?\s*[A-Z]{3}\s+[\d.,]+(?:\s?(?:jt|rb|M|B|K|k))?)(.*)$/
-    const symbolMatch = value.match(symbolPattern)
-    if (symbolMatch) return `${maskCurrency(symbolMatch[1].trim(), true)}${symbolMatch[2]}`
-    const codeMatch = value.match(codePattern)
-    if (codeMatch) return `${maskCurrency(codeMatch[1].trim(), true)}${codeMatch[2]}`
-    // Fallback: if it looks like a money string with a known symbol/code anywhere, mask whole value.
-    if (/(?:Rp\b|S\$|US\$|[€£¥₹₩₫฿₱₦$]|\b[A-Z]{3}\s+\d)/.test(value)) {
-      return maskCurrency(value, true)
-    }
+    // Same masking semantics as the global audit view: replace every
+    // currency-like amount anywhere in the text (titles, summaries,
+    // diff values), not just a leading amount.
     return value
+      .replace(
+        /([-+]?\s*(?:Rp\b\s*|S\$|US\$|[€£¥₹₩₫฿₱₦$])\s*[\d.,]+(?:\s?(?:jt|rb|M|B|K|k))?)/g,
+        (m) => maskCurrency(m.trim(), true),
+      )
+      .replace(
+        /([-+]?\s*[A-Z]{3}\s+[\d.,]+(?:\s?(?:jt|rb|M|B|K|k))?)/g,
+        (m) => maskCurrency(m.trim(), true),
+      )
   }
 
   return (
@@ -66,7 +68,7 @@ export function SingleTransactionAuditView({
       ) : (
         <div className="flex flex-col gap-3">
           {logs.map((log) => {
-            const h = humanizeAuditLog(log, language)
+            const h = humanizeAuditLog(log, language, timeZone)
 
             return (
               <div
@@ -91,18 +93,26 @@ export function SingleTransactionAuditView({
                       {h.badgeLabel}
                     </span>
                     <span className="min-w-0 text-xs font-bold text-foreground">
-                      {h.title}
+                      {maskMoneyText(h.title)}
                     </span>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1 text-[10px] font-mono text-foreground-secondary">
                     <Clock className="w-3 h-3" />
-                    <span>{formatDateTime(log.changed_at, language, { style: 'short', seconds: true })}</span>
+                    <span>{formatInstantInTimeZone(log.changed_at, timeZone, {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                      hour12: language === 'en',
+                    })}</span>
                   </div>
                 </div>
 
                 <p className="text-xs text-foreground-secondary leading-relaxed">
-                  {h.summary}
+                  {maskMoneyText(h.summary)}
                 </p>
 
                 {/* Humanized Diff Changes */}

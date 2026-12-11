@@ -24,6 +24,8 @@ export default async function SettingsPage() {
       <SettingsView
         userEmail={user?.email || ""}
         initialTimezone={userSettings.timezone}
+        initialTimezoneManual={userSettings.timezoneManual}
+        initialTimezoneDetected={userSettings.timezoneDetected}
         initialPreferredCurrency={userSettings.preferredDisplayCurrency}
         initialFxMeta={fxMeta}
         initialFxShowAll={initialFxShowAll}

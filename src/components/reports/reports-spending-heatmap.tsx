@@ -21,6 +21,8 @@ import { getCleanDescription } from "@/lib/utils/description";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { cn } from "@/lib/utils/cn";
 import { ReportsCurrencySwitcher } from "@/components/reports/reports-currency-switcher";
+import { getTodayDateStringInTimeZone } from "@/lib/utils/date";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 interface ReportsSpendingHeatmapProps {
   totalsByCurrency: Record<string, Record<string, number>>;
@@ -29,6 +31,7 @@ interface ReportsSpendingHeatmapProps {
   intervalStart: Date;
   intervalEnd: Date;
   dateFnsLocale: Locale;
+  timeZone?: string;
 }
 
 // Spending calendar: one month grid per month in the interval, cell intensity
@@ -41,10 +44,14 @@ export function ReportsSpendingHeatmap({
   intervalStart,
   intervalEnd,
   dateFnsLocale,
+  timeZone: timeZoneProp,
 }: ReportsSpendingHeatmapProps) {
   const { t } = useLanguage();
   const isPrivate = usePrivacyMode();
   const preferredCurrency = usePreferredCurrency();
+  const contextTimeZone = useTimeZone();
+  const timeZone = timeZoneProp ?? contextTimeZone;
+  const todayKey = getTodayDateStringInTimeZone(timeZone);
   const [currencyChoice, setCurrencyChoice] = useState<string>("");
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
@@ -64,11 +71,11 @@ export function ReportsSpendingHeatmap({
       : currencies[0];
 
   const months = useMemo(() => {
-    const todayMonthKey = format(new Date(), "yyyy-MM");
+    const todayMonthKey = todayKey.slice(0, 7);
     return eachMonthOfInterval({ start: intervalStart, end: intervalEnd }).filter(
       (monthStart) => format(monthStart, "yyyy-MM") <= todayMonthKey,
     );
-  }, [intervalStart, intervalEnd]);
+  }, [intervalStart, intervalEnd, todayKey]);
 
   const isSingleMonth = months.length === 1;
 
@@ -117,7 +124,6 @@ export function ReportsSpendingHeatmap({
 
   const totals = totalsByCurrency[selectedCurrency] || {};
   const maxDay = maxByCurrency[selectedCurrency] || 0;
-  const todayKey = format(new Date(), "yyyy-MM-dd");
   const fmtAmt = (value: number) =>
     maskCurrency(formatCurrency(value, selectedCurrency), isPrivate);
 

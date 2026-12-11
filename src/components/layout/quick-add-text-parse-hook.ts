@@ -7,7 +7,7 @@ import type {
   BulkDraftItem,
   TextParseMarks,
 } from "@/lib/text-transaction/types";
-import { getLocalDateString } from "@/lib/utils/date";
+import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 import type { Language, translations } from "@/lib/i18n/translations";
 import type { TransactionType } from "@/types/database";
 import type { TransactionChargeRow } from "@/lib/utils/transaction-charges";
@@ -77,6 +77,7 @@ export function useQuickAddTextParse({
   onOpenBulkReview,
 }: UseQuickAddTextParseParams) {
   void language;
+  const todayStr = useTodayDateStringInTimeZone();
   const [isTextParseOpen, setIsTextParseOpen] = useState(false);
   const [textInput, setTextInput] = useState("");
   const [isParsing, setIsParsing] = useState(false);
@@ -178,7 +179,7 @@ export function useQuickAddTextParse({
               accountId: targetAccountId,
               categoryId,
               description: d.description ?? d.sourceText ?? "",
-              date: d.date ?? getLocalDateString(),
+              date: d.date ?? todayStr,
               tags: d.tags ?? [],
               memo: d.memo ?? "",
               items: d.items ?? [],
@@ -304,6 +305,7 @@ export function useQuickAddTextParse({
     onBulkDraftsAdded,
     onOpenBulkReview,
     t,
+    todayStr,
   ]);
 
   return {

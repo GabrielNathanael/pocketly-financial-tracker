@@ -19,6 +19,7 @@ import {
 } from 'date-fns'
 import { id as idLocale, enUS as enLocale } from 'date-fns/locale'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { cn } from '@/lib/utils/cn'
 
 interface DateRangePickerProps {
@@ -37,6 +38,7 @@ export function DateRangePicker({
   placeholder,
 }: DateRangePickerProps) {
   const { language, t } = useLanguage()
+  const todayStr = useTodayDateStringInTimeZone()
   const locale = language === 'en' ? enLocale : idLocale
   const [open, setOpen] = React.useState(false)
 
@@ -58,7 +60,7 @@ export function DateRangePicker({
     }
   }, [endDate])
 
-  const [navMonth, setNavMonth] = React.useState<Date>(parsedStart || new Date())
+  const [navMonth, setNavMonth] = React.useState<Date>(parsedStart || parseISO(todayStr))
   const [hoverDay, setHoverDay] = React.useState<Date | null>(null)
   const [selectingStart, setSelectingStart] = React.useState<Date | null>(null)
 
@@ -112,7 +114,7 @@ export function DateRangePicker({
   }
 
   const applyPreset = (preset: 'today' | 'this_month' | 'last_month' | 'this_year' | 'all') => {
-    const now = new Date()
+    const now = parseISO(todayStr)
     let start = now
     let end = now
 

@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/layout/theme-provider";
+import { TimezoneProvider } from "@/lib/timezone/timezone-context";
+import { getUserTimeZone } from "@/lib/utils/timezone-server";
 import { LanguageProvider } from "@/lib/i18n/language-context";
 import { UndoProvider } from "@/lib/context/undo-context";
 import { UndoSnackbar } from "@/components/ui/undo-snackbar";
@@ -113,6 +115,7 @@ export default async function RootLayout({
   const langHint = cookieStore.get("pocketly_lang")?.value;
   const initialLanguage =
     langHint === "id" || langHint === "en" ? langHint : undefined;
+  const initialTimeZone = await getUserTimeZone();
 
   return (
     <html
@@ -122,6 +125,7 @@ export default async function RootLayout({
     >
       <body className="min-h-dvh bg-canvas text-foreground font-sans antialiased selection:bg-primary selection:text-primary-foreground">
         <ThemeProvider>
+          <TimezoneProvider timeZone={initialTimeZone}>
           <LanguageProvider initialLanguage={initialLanguage}>
             <UndoProvider>
               <AppLockGate initialLocked={appLockHint}>
@@ -148,6 +152,7 @@ export default async function RootLayout({
               </AppLockGate>
             </UndoProvider>
           </LanguageProvider>
+          </TimezoneProvider>
         </ThemeProvider>
         <PinnedTemplatesAuthSync />
         <TimezoneCookieSync />

@@ -16,7 +16,7 @@ Pocketly is a multi-currency personal finance application built with **Next.js (
 - Net worth computation, asset pricing, forex rates, and snapshots
 - Split bill (draft/balanced flows, participants/items/charges/assignments, receipt scan, record/sync own portion)
 - Reports/exports and analytics
-- Global and per-transaction audit trail
+- Global audit trail plus per-transaction change history
 - PWA/mobile-first UX with i18n (ID/EN), privacy mode, pinned quick-add templates
 
 ## 2. Tech stack and runtime
@@ -78,7 +78,7 @@ public/           # Static assets
 ## 5. App Router structure (`src/app`)
 
 ### 5.1 Root
-- `layout.tsx`: root metadata/viewport/fonts, global providers (`ThemeProvider`, `LanguageProvider`, `UndoProvider`), global UI (`Toaster`, `UndoSnackbar`, timezone/PWA/pinned sync helpers), analytics
+- `layout.tsx`: root metadata/viewport/fonts, global providers (`ThemeProvider`, `TimezoneProvider`, `LanguageProvider`, `UndoProvider`), global UI (`Toaster`, `UndoSnackbar`, timezone/PWA/pinned sync helpers), analytics
 - `manifest.ts`: PWA manifest (`standalone`, start URL `/dashboard`). Brand logo/icons source of truth is `public/favicon/` (`favicon.ico`, `favicon-16x16/32x32.png`, `apple-touch-icon.png`, `android-chrome-192x192/512x512.png`), referenced from root metadata instead of `src/app/icon*` file conventions; `/favicon.ico` is rewritten to `/favicon/favicon.ico` in `next.config.ts`. All icon/logo URLs carry `?v=2`: bump this suffix whenever the artwork changes, since browser favicon/PWA caches key off the URL
 - `globals.css`: Celestial theme tokens (soft pastel light + night dark), aurora canvas wash, base styles, safe-area utilities, animations, tabular numerics, print styles
 - `page.tsx`: public landing/demo preview
@@ -87,7 +87,7 @@ public/           # Static assets
 - **`(auth)`**: `/login`, `/register` (redirects to login; registration disabled)
 - **`(main)`** authenticated shell + feature routes:
   - `/dashboard`
-  - `/transactions`, `/transactions/[id]`, `/transactions/[id]/audit-log`
+  - `/transactions`, `/transactions/[id]`, `/transactions/[id]/history` (per-transaction change history)
   - `/accounts`, `/accounts/[id]`
   - `/categories`
   - `/budget`, `/budget/[categoryId]`
@@ -111,7 +111,7 @@ public/           # Static assets
   - `/settings`
 
 ### 5.3 API routes (background/cron)
-- `GET /api/cron/daily`: bearer-secret protected (when configured), `force-dynamic`, admin client; refreshes forex rates and asset prices, performs per-user timezone-aware recurring auto-processing catch-up (user_settings/cookie -> UTC fallback), and snapshots net worth per active user using a canonical UTC snapshot date
+- `GET /api/cron/daily`: bearer-secret protected (when configured), `force-dynamic`, admin client; refreshes forex rates and asset prices, performs per-user timezone-aware recurring auto-processing catch-up (effective zone = manual Settings choice -> last detected device zone -> legacy column -> UTC; cron cannot read cookies), and snapshots net worth per active user using a canonical UTC snapshot date
 - `GET /api/cron/recurring`: recurring auto-processing catch-up only (overlaps recurring responsibility with daily cron)
 
 ### 5.4 UX/loading patterns
