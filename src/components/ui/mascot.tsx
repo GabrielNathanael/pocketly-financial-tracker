@@ -23,9 +23,10 @@ export type MascotMood =
   | "alarm"
   | "pet"
   | "carried"
-  | "trophy";
+  | "trophy"
+  | "peek";
 
-/** Timeline order in the EffectCraft comp (30fps, 90 frames per mood, pet = 36). */
+/** Timeline order in the EffectCraft comp (30fps, 90 frames per mood, pet = 36, peek = 90). */
 const SEGMENTS: Record<MascotMood, [number, number]> = {
   happy: [0, 90],
   idle: [90, 180],
@@ -40,6 +41,7 @@ const SEGMENTS: Record<MascotMood, [number, number]> = {
   pet: [900, 936],
   carried: [936, 1026],
   trophy: [1026, 1116],
+  peek: [1116, 1206],
 };
 
 const MOOD_CYCLE: MascotMood[] = [
@@ -72,6 +74,7 @@ const MOOD_TIPS: Record<MascotMood, Tip> = {
   pet: { id: "Hehe, geli!", en: "Hehe, that tickles!" },
   carried: { id: "Hei, pelan-pelan dong...", en: "Hey, easy there..." },
   trophy: { id: "Piala buat kamu! Kerja bagus!", en: "A trophy for you! Great work!" },
+  peek: { id: "Ngintip dulu ya...", en: "Peeking for a bit..." },
 };
 
 const PET_TIPS: Tip[] = [
@@ -135,7 +138,7 @@ interface MascotProps {
 
 /**
  * Pocky — Pocketly's ghost mascot, animated in EffectCraft and
- * exported as Lottie (/mascot/pocky-ghost.json, 13 segments).
+ * exported as Lottie (/mascot/pocky-ghost.json, 14 segments).
  * This component only plays the active mood's segment (looping
  * inside it), plays the one-shot `pet` squish segment on
  * pointer down / drag, cycles moods on click, and renders the
@@ -376,6 +379,9 @@ export function Mascot({
     tipKind?: "down" | "up"
   ) => {
     if (!interactive) return;
+    // Peeking Pocky is pulled back by tapping its slice (handled by the
+    // companion) — a peek tap must not also squish/cycle like a pet.
+    if (activeMood === "peek") return;
     // Never start a pet while being carried — drag pose owns playback.
     if (dragCarriedRef.current) return;
     // Re-tapping mid-pet restarts the squish/hearts instead of being
@@ -485,6 +491,7 @@ export function Mascot({
 
   const cycleMood = () => {
     if (!interactive) return;
+    if (activeMood === "peek") return;
     // A tap that just petted shouldn't also cycle the mood on release,
     // and neither should the click that follows a drag.
     if (Date.now() - lastPetAtRef.current < 700) return;

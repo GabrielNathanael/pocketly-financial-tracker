@@ -123,6 +123,50 @@ export function setCompanionEnabled(enabled: boolean): void {
   }
 }
 
+export type PockyPeekSide = "left" | "right";
+
+const PEEK_KEY = "pocky:peek";
+
+/**
+ * Peek mode: Pocky is slid mostly off the left/right screen edge (only a
+ * slice showing) until the user taps that slice or drags it back in.
+ * Persisted like the free-drag position so the preference survives
+ * navigation and reloads; null = fully visible.
+ */
+export function getPeekSide(): PockyPeekSide | null {
+  const stored = readStorage(PEEK_KEY);
+  return stored === "left" || stored === "right" ? stored : null;
+}
+
+export function setPeekSide(side: PockyPeekSide | null): void {
+  if (side) {
+    writeStorage(PEEK_KEY, side);
+  } else if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(PEEK_KEY);
+    } catch {
+      // Ignored (private mode, quota, SSR, etc.)
+    }
+  }
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(new Event("pocky:peek-change"));
+    } catch {
+      // Ignored (mocked/minimal window, etc.)
+    }
+  }
+}
+
+/**
+ * Visible slice width while peeking: 60% of the mascot (min 28px tap
+ * target for the smallest size). The peek pose is composed for this
+ * fraction at near-natural scale — head inside the slice with its
+ * right cheek/arm tucked just behind the edge line, eyes safe.
+ */
+export function getPeekVisibleWidth(mascotWidth: number): number {
+  return Math.min(mascotWidth, Math.max(Math.round(mascotWidth * 0.6), 28));
+}
+
 /** Increments the cumulative pet count and returns the new count. */
 export function recordPet(): number {
   return incrementCount(PETS_KEY);

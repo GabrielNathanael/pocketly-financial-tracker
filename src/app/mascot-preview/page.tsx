@@ -19,6 +19,7 @@ const MOODS: MascotMood[] = [
   "search",
   "shrug",
   "alarm",
+  "peek",
 ];
 
 export default function MascotPreviewPage() {

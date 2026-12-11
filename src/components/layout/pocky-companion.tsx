@@ -9,10 +9,14 @@ import {
   canShowBubble,
   getCompanionEnabled,
   getDaysTogether,
+  getPeekSide,
+  getPeekVisibleWidth,
   getPockySize,
   markBubbleShown,
   recordDismiss,
+  setPeekSide,
   POCKY_SIZE_DIMS,
+  type PockyPeekSide,
   type PockySize,
 } from "@/lib/pocky/presence";
 import { getPockySignals, type PockySignals } from "@/actions/pocky-signals";
@@ -94,6 +98,15 @@ function subscribeCompanion(onChange: () => void) {
   };
 }
 const getServerCompanionEnabled = (): boolean => true;
+function subscribePeek(onChange: () => void) {
+  window.addEventListener("pocky:peek-change", onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener("pocky:peek-change", onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+const getServerPeekSide = (): PockyPeekSide | null => null;
 
 /**
  * Hard-off gate: when the companion is disabled in Settings, the
@@ -234,7 +247,10 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
  * EmptyState mascot is on screen (one Pocky per viewport), while
  * typing, while the keyboard is open, and on sensitive settings routes.
  * Free-dragged anywhere (persisted, double-click
- * resets to the dock); hem waves like cloth while carried (baked into
+ * resets to the dock); releasing flush against the left/right edge
+ * while dragging toward it snaps into peek mode (mostly off-screen
+ * slice, persisted — tap it or drag it back in to restore); hem waves
+ * like cloth while carried (baked into
  * the Lottie); landing squishes once; bubbles center over the mascot
  * when they fit and hug the near edge otherwise.
  */
@@ -258,6 +274,8 @@ export function PockyCompanion() {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [hasInline, setHasInline] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(loadStoredPos);
+  const peekSide = useSyncExternalStore(subscribePeek, getPeekSide, getServerPeekSide);
+  const peekRef = useRef<PockyPeekSide | null>(peekSide);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -267,6 +285,12 @@ export function PockyCompanion() {
     w: number;
     h: number;
     moved: boolean;
+    /** Pointer went down while peeking: a no-move release restores. */
+    wasPeeked: boolean;
+    /** Peek side at pointer-down (null when fully visible). */
+    peekSideAtDown: PockyPeekSide | null;
+    /** Signed peek slide offset at pointer-down (undo it when dragging out). */
+    peekOffset: number;
   } | null>(null);
   const [shrunk, setShrunk] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -312,7 +336,19 @@ export function PockyCompanion() {
   }).mood as MascotMood;
   const activeOverride =
     moodOverride && moodOverride.pathname === pathname ? moodOverride : null;
-  const mood = activeOverride ? activeOverride.mood : baseMood;
+  // Peek wins over every signal/manual mood (the peek pose replaces the
+  // expression while mostly off-screen) — except an in-progress drag-out,
+  // which shows `carried` until release.
+  const freePosForPeek = pos !== null;
+  const activePeekSide: PockyPeekSide | null =
+    peekSide && (freePosForPeek || peekSide === "right") ? peekSide : null;
+  const isCarrying = activeOverride?.mood === "carried";
+  const mood: MascotMood =
+    activePeekSide && !isCarrying
+      ? "peek"
+      : activeOverride
+        ? activeOverride.mood
+        : baseMood;
 
   // Cara 1 pet lines for the floating companion: the explanation behind
   // the currently shown mood, walked through full -> short -> playful.
@@ -362,6 +398,10 @@ export function PockyCompanion() {
   }, [suppressed]);
 
   useEffect(() => {
+    peekRef.current = activePeekSide;
+  }, [activePeekSide]);
+
+  useEffect(() => {
     hasInlineRef.current = hasInline;
   }, [hasInline]);
 
@@ -382,6 +422,8 @@ export function PockyCompanion() {
   // Interaction resets every clock.
   useEffect(() => {
     const activity = setInterval(() => {
+      // Peeking Pocky stays put — no wave/sleepy surprises from the edge.
+      if (peekRef.current) return;
       const now = Date.now();
       const idleMs = now - lastInteractRef.current;
       if (idleMs > 75000) {
@@ -539,7 +581,7 @@ export function PockyCompanion() {
   useEffect(() => {
     const tick = async () => {
       if (bubbleRef.current) return;
-      if (suppressedRef.current || hasInlineRef.current) return;
+      if (suppressedRef.current || hasInlineRef.current || peekRef.current) return;
       const now = Date.now();
       if (now - lastPathChangeRef.current < 1500) return;
       if (lastScrollAtRef.current && now - lastScrollAtRef.current < 1200) return;
@@ -637,6 +679,7 @@ export function PockyCompanion() {
   useEffect(() => {
     let restore: ReturnType<typeof setTimeout> | null = null;
     const onScroll = () => {
+      if (peekRef.current) return;
       const now = Date.now();
       const dy = Math.abs(window.scrollY - lastScrollYRef.current);
       const dt = Math.max(now - lastScrollAtRef.current, 1);
@@ -661,6 +704,13 @@ export function PockyCompanion() {
       const detail = (e as CustomEvent<{ mood?: MascotMood }>).detail;
       const m = detail?.mood;
       if (!m || m === "pet") return;
+      // While peeking, reactions only refresh the signal snapshot — the
+      // peek pose owns the expression until the user pulls Pocky back.
+      if (peekRef.current) {
+        if (greetingDeliveredRef.current) breakpointAfterGreetingRef.current = true;
+        void refreshSignals("react");
+        return;
+      }
       setMoodOverride({ mood: m, pathname, source: "react" });
       if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
       moodTimerRef.current = setTimeout(() => setMoodOverride(null), 2600);
@@ -691,10 +741,37 @@ export function PockyCompanion() {
       : freePos && pos.x <= vw / 2
         ? "start"
         : "end";
+  // Peek slide: push the (edge-clamped) mascot mostly off-screen so only
+  // getPeekVisibleWidth() of it shows — the part against the screen edge
+  // reads as hidden behind the wall, the slice as Pocky peeking in.
+  const peekVisibleW = getPeekVisibleWidth(mascotW);
+  const peekEdgeInset = freePos ? 8 : vw >= 768 ? 24 : 12;
+  const peekOffsetPx = !activePeekSide
+    ? 0
+    : (activePeekSide === "right" ? 1 : -1) * (mascotW + peekEdgeInset - peekVisibleW);
+  // Tap (or keyboard-activate) the peeking slice: slide back fully visible
+  // at the same spot with a welcome hop. Not a pet — no squish/count.
+  const restorePeek = () => {
+    setPeekSide(null);
+    setHop(true);
+    setMoodOverride({ mood: "happy", pathname, source: "react" });
+    if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+    moodTimerRef.current = setTimeout(() => setMoodOverride(null), 1800);
+    try {
+      navigator.vibrate?.(8);
+    } catch {
+      /* ignore */
+    }
+  };
   const dockTransform =
     [
       !freePos && !entered ? "translateX(115%)" : null,
-      shrunk ? (freePos ? "scale(0.8)" : "translateX(38%) scale(0.75)") : null,
+      shrunk && !activePeekSide
+        ? freePos
+          ? "scale(0.8)"
+          : "translateX(38%) scale(0.75)"
+        : null,
+      activePeekSide ? `translateX(${peekOffsetPx}px)` : null,
     ]
       .filter(Boolean)
       .join(" ") || undefined;
@@ -711,6 +788,21 @@ export function PockyCompanion() {
           ? { left: pos.x, top: pos.y, transform: dockTransform, transformOrigin: "50% 85%" }
           : { transform: dockTransform, transformOrigin: "50% 85%" }
       }
+      tabIndex={activePeekSide ? 0 : undefined}
+      role={activePeekSide ? "button" : undefined}
+      aria-label={
+        activePeekSide
+          ? isId
+            ? "Pocky lagi ngintip — tekan untuk menampilkan lagi"
+            : "Pocky is peeking — press to show again"
+          : undefined
+      }
+      onKeyDown={(e) => {
+        if (activePeekSide && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          restorePeek();
+        }
+      }}
       onPointerDownCapture={() => {
         if (bubbleRef.current) {
           recordDismiss();
@@ -731,6 +823,9 @@ export function PockyCompanion() {
           w: rect.width,
           h: rect.height,
           moved: false,
+          wasPeeked: activePeekSide !== null,
+          peekSideAtDown: activePeekSide,
+          peekOffset: peekOffsetPx,
         };
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -745,6 +840,14 @@ export function PockyCompanion() {
         const dy = e.clientY - drag.startY;
         if (!drag.moved && Math.hypot(dx, dy) > 14) {
           drag.moved = true;
+          if (drag.wasPeeked) {
+            // Dragging the slice out: drop the peek slide now and rebase
+            // the origin to the untransformed edge position so the
+            // mascot follows the pointer without jumping.
+            drag.origX -= drag.peekOffset;
+            drag.wasPeeked = false;
+            setPeekSide(null);
+          }
           setMoodOverride({ mood: "carried", pathname });
           try {
             navigator.vibrate?.(10);
@@ -760,16 +863,55 @@ export function PockyCompanion() {
         const drag = dragRef.current;
         dragRef.current = null;
         if (!drag || drag.pointerId !== e.pointerId) return;
-        if (drag.moved) {
-          // Landing squish: being put down squishes once (pet segment
-          // as a one-shot reaction), then back to the route mood.
-          setMoodOverride({ mood: "pet", pathname });
-          if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-          moodTimerRef.current = setTimeout(() => setMoodOverride(null), 1400);
-          try {
-            navigator.vibrate?.([8, 24, 8]);
-          } catch {
-            /* ignore */
+        if (!drag.moved) {
+          // Tap on the peeking slice = come back out (slides via the
+          // outer transition-transform), not a pet.
+          if (drag.wasPeeked) restorePeek();
+          return;
+        }
+        {
+          // Peek only when the drag actually reaches the boundary it was
+          // heading for: release flush against the left/right edge
+          // (within 2px of the clamp) with net movement toward that
+          // edge. Releasing merely near an edge — or dragging along it —
+          // stays a normal free position. A drag that started from the
+          // peeking slice may re-peek on the same side without net dx.
+          const clamped = clampPos(
+            drag.origX + (e.clientX - drag.startX),
+            drag.origY + (e.clientY - drag.startY),
+            drag.w,
+            drag.h
+          );
+          const netDx = e.clientX - drag.startX;
+          const flushLeft = clamped.x <= 8 + 2;
+          const flushRight = clamped.x >= window.innerWidth - drag.w - 8 - 2;
+          const enterPeekSide: PockyPeekSide | null =
+            flushRight && (netDx > 16 || drag.peekSideAtDown === "right")
+              ? "right"
+              : flushLeft && (netDx < -16 || drag.peekSideAtDown === "left")
+                ? "left"
+                : null;
+          if (enterPeekSide) {
+            clearBubble();
+            setMoodOverride(null);
+            if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+            try {
+              navigator.vibrate?.([8, 24, 8]);
+            } catch {
+              /* ignore */
+            }
+            setPeekSide(enterPeekSide);
+          } else {
+            // Landing squish: being put down squishes once (pet segment
+            // as a one-shot reaction), then back to the route mood.
+            setMoodOverride({ mood: "pet", pathname });
+            if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+            moodTimerRef.current = setTimeout(() => setMoodOverride(null), 1400);
+            try {
+              navigator.vibrate?.([8, 24, 8]);
+            } catch {
+              /* ignore */
+            }
           }
           setPos((current) => {
             if (current) {
@@ -796,6 +938,7 @@ export function PockyCompanion() {
       }}
       onDoubleClick={() => {
         setPos(null);
+        setPeekSide(null);
         try {
           localStorage.removeItem("pocky:pos");
         } catch {
@@ -852,9 +995,15 @@ export function PockyCompanion() {
           petTipProvider={getPetReasonTip}
           showTip={false}
           bubbleAlign={bubbleMode}
-          interactive
+          interactive={!activePeekSide}
           carriedOnDrag
-          className={SIZE_CLASSES[pockySize]}
+          className={cn(
+            SIZE_CLASSES[pockySize],
+            // The peek segment is authored for the right edge (face
+            // shifted/tilted toward the visible slice) — mirror it for
+            // the left edge so the same segment works on both sides.
+            activePeekSide === "left" && "-scale-x-100"
+          )}
         />
       </div>
     </div>
