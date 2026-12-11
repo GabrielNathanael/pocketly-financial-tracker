@@ -341,10 +341,13 @@ export function formatInstantInTimeZone(
   value: Date | string,
   timeZone: string,
   options?: Intl.DateTimeFormatOptions,
+  locale: string = "en-US",
 ): string {
   const tz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   const date = value instanceof Date ? value : parseISO(value);
-  return new Intl.DateTimeFormat(undefined, { timeZone: tz, ...options }).format(date);
+  // Explicit locale (never runtime-default): server and browser must
+  // render identical text or hydration mismatches.
+  return new Intl.DateTimeFormat(locale, { timeZone: tz, ...options }).format(date);
 }
 
 /** Calendar date (YYYY-MM-DD) of an instant as seen in `timeZone`. */

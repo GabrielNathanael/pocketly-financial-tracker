@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { EnrichedStockHolding, EnrichedStockTrade } from "@/types/database";
-import { formatCurrency } from "@/lib/utils/currency";
+import { formatCurrency, roundMoney } from "@/lib/utils/currency";
 import {
   normalizeISODate,
   getLocalDateRangeBoundsUTC,
@@ -104,6 +104,49 @@ function validateStockLedger(trades: StockLedgerEntry[]) {
   return null;
 }
 
+const BALANCE_CONFLICT_ERROR =
+  "Saldo akun berubah bersamaan (kemungkinan ada transaksi lain yang sedang diproses). Muat ulang lalu coba lagi.";
+
+/**
+ * Compare-and-swap balance write: only applies when the stored balance
+ * still equals the snapshot this mutation based its math on, so two
+ * concurrent mutations cannot silently overwrite each other.
+ */
+async function casUpdateAccountBalance(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  accountId: string,
+  userId: string,
+  expectedBalance: number,
+  newBalance: number,
+  currency: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("accounts")
+    .update({ current_balance: roundMoney(newBalance, currency) })
+    .eq("id", accountId)
+    .eq("user_id", userId)
+    .eq("current_balance", roundMoney(expectedBalance, currency))
+    .select("id");
+  if (error) throw new Error(error.message);
+  return !!data?.length;
+}
+
+async function fetchStockLedgerTrades(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  userId: string,
+  accountId: string,
+  ticker: string,
+): Promise<StockLedgerEntry[]> {
+  const { data, error } = await supabase
+    .from("stock_trades")
+    .select("id, type, lots, shares, net_amount, price_per_share, trade_date, created_at")
+    .eq("user_id", userId)
+    .eq("account_id", accountId)
+    .eq("ticker", ticker.trim().toUpperCase());
+  if (error) throw new Error(error.message);
+  return (data || []) as StockLedgerEntry[];
+}
+
 /**
  * Resolve the generalized trading-fee system category.
  * Legacy databases may still have `Stamp Duty` / `Bea Materai`, so accept
@@ -196,10 +239,9 @@ async function syncStockHolding(
   for (const tr of trades) {
     const buyCost = applyStockTrade(position, tr);
     if (tr.type === "sell") {
-      const realizedPnl =
-        (Number(tr.net_amount) || 0) -
-        (Number(tr.stamp_duty) || 0) -
-        buyCost;
+      // Stamp duty is a separate cash expense (fee tx), never part of
+      // realized P&L — subtracting it here would double-count in reports.
+      const realizedPnl = (Number(tr.net_amount) || 0) - buyCost;
       if (
         Math.abs((Number(tr.buy_cost) || 0) - buyCost) > 0.005 ||
         Math.abs((Number(tr.realized_pnl) || 0) - realizedPnl) > 0.005
@@ -427,11 +469,15 @@ export async function recordStockBuy(input: {
   if (!cleanTicker) {
     return { error: "Kode saham wajib diisi" };
   }
-  if (!lots || lots <= 0) {
+  if (!Number.isFinite(lots) || lots <= 0) {
     return { error: "Jumlah lot harus lebih besar dari 0" };
   }
-  if (!netAmount || netAmount <= 0) {
+  if (!Number.isFinite(netAmount) || netAmount <= 0) {
     return { error: "Total nominal pembelian harus lebih besar dari 0" };
+  }
+  const buyShares = Math.round(lots * 100);
+  if (buyShares < 1 || Math.abs(lots * 100 - buyShares) > 1e-6) {
+    return { error: "Jumlah lot harus menghasilkan lembar saham yang utuh" };
   }
 
   // 1. Fetch RDN Account
@@ -444,8 +490,11 @@ export async function recordStockBuy(input: {
   if (accErr || !acc) {
     return { error: "Akun RDN tidak ditemukan" };
   }
+  if (acc.type !== "investment" || acc.is_active === false) {
+    return { error: "Transaksi saham hanya boleh dari akun investment yang aktif." };
+  }
 
-  // 2. Check Daily Trading Volume & Stamp Duty (Bea Materai Rp 10.000)
+  // 2. Check Daily Trading Volume & Stamp Duty (Bea Materai Rp 10.000, IDR only)
   const dateOnly = input.tradeDate || getTodayDateStringInTimeZone(await getUserTimeZone());
   const { dailyVolume, stampDutyCharged } = await getDailyTradingVolume(
     acc.id,
@@ -453,8 +502,19 @@ export async function recordStockBuy(input: {
   );
 
   let stampDutyToApply = 0;
-  if (stampDutyCharged === 0 && dailyVolume + netAmount > 10_000_000) {
+  if (
+    String(acc.currency || "IDR").toUpperCase() === "IDR" &&
+    stampDutyCharged === 0 &&
+    dailyVolume + netAmount > 10_000_000
+  ) {
     stampDutyToApply = 10_000;
+  }
+
+  if (stampDutyToApply > 0) {
+    const stampCatPrecheck = await getTradingFeeCategory(supabase, user.id);
+    if (!stampCatPrecheck) {
+      return { error: "Gagal menyiapkan kategori biaya materai; transaksi dibatalkan." };
+    }
   }
 
   const totalDeduction = netAmount + stampDutyToApply;
@@ -466,15 +526,22 @@ export async function recordStockBuy(input: {
     };
   }
 
-  // Deduct RDN Balance
-  const { error: updBalErr } = await supabase.from("accounts")
-    .update({ current_balance: currentBal - netAmount })
-    .eq("id", acc.id)
-    .eq("user_id", user.id);
-
-  if (updBalErr) {
-    return { error: updBalErr.message };
+  // Deduct RDN Balance (CAS: fail loudly instead of clobbering a
+  // concurrent mutation that landed after our snapshot).
+  let buyBalOk: boolean;
+  try {
+    buyBalOk = await casUpdateAccountBalance(
+      supabase,
+      acc.id,
+      user.id,
+      currentBal,
+      currentBal - netAmount,
+      acc.currency || "IDR",
+    );
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
   }
+  if (!buyBalOk) return { error: BALANCE_CONFLICT_ERROR };
 
   // 3. Record Trade Log
   const sharesToAdd = Math.round(lots * 100);
@@ -595,11 +662,15 @@ export async function recordStockSell(input: {
   const lotsToSell = Number(input.lots);
   const netAmount = Number(input.netAmount);
 
-  if (!lotsToSell || lotsToSell <= 0) {
+  if (!Number.isFinite(lotsToSell) || lotsToSell <= 0) {
     return { error: "Jumlah lot yang dijual harus lebih besar dari 0" };
   }
-  if (!netAmount || netAmount <= 0) {
+  if (!Number.isFinite(netAmount) || netAmount <= 0) {
     return { error: "Nominal penjualan bersih harus lebih besar dari 0" };
+  }
+  const sellShares = Math.round(lotsToSell * 100);
+  if (sellShares < 1 || Math.abs(lotsToSell * 100 - sellShares) > 1e-6) {
+    return { error: "Jumlah lot harus menghasilkan lembar saham yang utuh" };
   }
 
   // 1. Fetch holding & account
@@ -616,6 +687,9 @@ export async function recordStockSell(input: {
   const acc = holding.account;
   if (!acc) {
     return { error: "Akun RDN tertaut tidak ditemukan" };
+  }
+  if (acc.type !== "investment") {
+    return { error: "Penjualan saham hanya boleh dari akun investment." };
   }
 
   const currentLots =
@@ -639,25 +713,65 @@ export async function recordStockSell(input: {
     dateOnly,
   );
 
+  // Chronological ledger validation: the position ON the sell date (not
+  // today's snapshot) must cover this sell — backdated sells included.
+  const sellTimeZone = await getUserTimeZone();
+  const sellTxDate = normalizeISODate(input.tradeDate, sellTimeZone);
+  try {
+    const ledgerTrades = await fetchStockLedgerTrades(supabase, user.id, acc.id, holding.ticker);
+    const candidate = {
+      id: "__new_sell__",
+      type: "sell",
+      lots: lotsToSell,
+      shares: sellShares,
+      net_amount: netAmount,
+      price_per_share: sellShares > 0 ? netAmount / sellShares : 0,
+      trade_date: sellTxDate,
+      created_at: new Date().toISOString(),
+    } satisfies StockLedgerEntry;
+    const ledgerError = validateStockLedger([...ledgerTrades, candidate]);
+    if (ledgerError) return { error: ledgerError };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Gagal memvalidasi riwayat saham." };
+  }
+
   let stampDutyToApply = 0;
-  if (stampDutyCharged === 0 && dailyVolume + netAmount > 10_000_000) {
+  if (
+    String(acc.currency || "IDR").toUpperCase() === "IDR" &&
+    stampDutyCharged === 0 &&
+    dailyVolume + netAmount > 10_000_000
+  ) {
     stampDutyToApply = 10_000;
   }
-  const realizedPnl = netAmount - stampDutyToApply - proportionalBuyCost;
+  // Duty is a separate cash expense; it never reduces realized P&L.
+  const realizedPnl = netAmount - proportionalBuyCost;
+
+  if (stampDutyToApply > 0) {
+    const stampCatPrecheck = await getTradingFeeCategory(supabase, user.id);
+    if (!stampCatPrecheck) {
+      return { error: "Gagal menyiapkan kategori biaya materai; transaksi dibatalkan." };
+    }
+  }
 
   // 3. Credit RDN balance with net sell proceeds (minus stamp duty if triggered)
   const currentBal = Number(acc.current_balance) || 0;
-  const { error: updBalErr } = await supabase.from("accounts")
-    .update({ current_balance: currentBal + netAmount })
-    .eq("id", acc.id)
-    .eq("user_id", user.id);
-
-  if (updBalErr) {
-    return { error: updBalErr.message };
+  let sellBalOk: boolean;
+  try {
+    sellBalOk = await casUpdateAccountBalance(
+      supabase,
+      acc.id,
+      user.id,
+      currentBal,
+      currentBal + netAmount,
+      acc.currency || "IDR",
+    );
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
   }
+  if (!sellBalOk) return { error: BALANCE_CONFLICT_ERROR };
 
   // 4. Record Trade Log
-  const txDate = normalizeISODate(input.tradeDate, await getUserTimeZone());
+  const txDate = sellTxDate;
   const { data: trade, error: tradeErr } = await (supabase.from("stock_trades") as unknown as any) // eslint-disable-line @typescript-eslint/no-explicit-any
     .insert({
       user_id: user.id,
@@ -773,6 +887,21 @@ export async function deleteStockTrade(id: string) {
   const tradeAmount = Number(trade.net_amount) || 0;
   const stampDuty = Number(trade.stamp_duty) || 0;
 
+  // Deleting must not break the ledger chronology (e.g. a buy that later
+  // sells depend on): validate the remaining history BEFORE moving money.
+  if (acc) {
+    try {
+      const ledgerTrades = await fetchStockLedgerTrades(supabase, user.id, acc.id, trade.ticker);
+      const remainingLedger = ledgerTrades.filter((entry) => entry.id !== id);
+      const ledgerError = validateStockLedger(remainingLedger);
+      if (ledgerError) {
+        return { error: `Tidak dapat menghapus: ${ledgerError}` };
+      }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "Gagal memvalidasi riwayat saham." };
+    }
+  }
+
   // 2. Revert RDN account balance (gross only). Stamp-duty expense tx deletion
   // below reverses the fee via DB trigger.
   if (acc) {
@@ -786,11 +915,20 @@ export async function deleteStockTrade(id: string) {
     }
     const nextBal =
       trade.type === "buy" ? curBal + tradeAmount : curBal - tradeAmount;
-    const { error: balErr } = await supabase.from("accounts")
-      .update({ current_balance: nextBal })
-      .eq("id", acc.id)
-      .eq("user_id", user.id);
-    if (balErr) return { error: balErr.message };
+    let deleteBalOk: boolean;
+    try {
+      deleteBalOk = await casUpdateAccountBalance(
+        supabase,
+        acc.id,
+        user.id,
+        curBal,
+        nextBal,
+        acc.currency || "IDR",
+      );
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
+    }
+    if (!deleteBalOk) return { error: BALANCE_CONFLICT_ERROR };
   }
 
   // 3. Delete linked stamp-duty expense tx (trigger reverses fee balance)
@@ -885,6 +1023,9 @@ export async function updateStockTrade(input: UpdateStockTradeInput) {
     return { error: "Jumlah lot harus lebih besar dari 0" };
   }
   const newShares = Math.round(newLots * 100);
+  if (newShares < 1 || Math.abs(newLots * 100 - newShares) > 1e-6) {
+    return { error: "Jumlah lot harus menghasilkan lembar saham yang utuh" };
+  }
   const newPricePerShare = newAmount / newShares;
   const cleanTicker = input.ticker.trim().toUpperCase();
 
@@ -965,7 +1106,9 @@ export async function updateStockTrade(input: UpdateStockTradeInput) {
     (entry) => (Number(entry.stamp_duty) || 0) > 0,
   );
   const newStampDuty =
-    !stampDutyAlreadyCharged && dailyVolume + newAmount > 10_000_000
+    String(acc.currency || "IDR").toUpperCase() === "IDR" &&
+    !stampDutyAlreadyCharged &&
+    dailyVolume + newAmount > 10_000_000
       ? 10_000
       : 0;
 
@@ -996,12 +1139,20 @@ export async function updateStockTrade(input: UpdateStockTradeInput) {
   }
 
   if (cashDelta !== 0) {
-    const { error: balanceError } = await supabase
-      .from("accounts")
-      .update({ current_balance: currentBal + cashDelta })
-      .eq("id", acc.id)
-      .eq("user_id", user.id);
-    if (balanceError) return { error: balanceError.message };
+    let updateBalOk: boolean;
+    try {
+      updateBalOk = await casUpdateAccountBalance(
+        supabase,
+        acc.id,
+        user.id,
+        currentBal,
+        currentBal + cashDelta,
+        acc.currency || "IDR",
+      );
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
+    }
+    if (!updateBalOk) return { error: BALANCE_CONFLICT_ERROR };
   }
 
   // Update the trade row; holding sync replays all later sells using the new history.

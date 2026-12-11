@@ -139,6 +139,38 @@ export async function updateAccount(
     return { error: "Unauthorized" };
   }
   const parsed = validation.data;
+
+  // Changing currency (or leaving the investment type) while investment
+  // holdings exist would silently re-denominate their stored nominal
+  // amounts in the new currency — block it until positions are gone.
+  const { data: existingAccount } = await supabase
+    .from("accounts")
+    .select("currency, type")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (!existingAccount) return { error: "Akun tidak ditemukan" };
+  const currencyChanged = parsed.currency !== existingAccount.currency;
+  const typeChangedAway = parsed.type !== existingAccount.type && parsed.type !== "investment";
+  if (currencyChanged || typeChangedAway) {
+    let holdingCount = 0;
+    for (const table of ["stock_holdings", "crypto_holdings", "etf_holdings"] as const) {
+      const { count } = await supabase
+        .from(table)
+        .select("*", { count: "exact", head: true })
+        .eq("account_id", id)
+        .eq("user_id", user.id);
+      holdingCount += count ?? 0;
+    }
+    if (holdingCount > 0) {
+      return {
+        error: currencyChanged
+          ? "Mata uang akun tidak dapat diubah karena akun masih memiliki kepemilikan investasi."
+          : "Tipe akun tidak dapat diubah dari investment karena akun masih memiliki kepemilikan investasi.",
+      };
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase.from("accounts") as any)
     .update({
@@ -222,6 +254,28 @@ export async function deleteAccount(id: string) {
     return {
       error: `Akun ini tidak dapat dihapus karena masih digunakan oleh ${pinCount} sematan transaksi cepat. Hapus sematan terkait terlebih dahulu.`,
     };
+  }
+
+  // Investment history must not cascade-delete silently (holdings and
+  // trades both FK to this account with ON DELETE CASCADE).
+  for (const table of [
+    "stock_holdings",
+    "crypto_holdings",
+    "etf_holdings",
+    "stock_trades",
+    "crypto_trades",
+    "etf_trades",
+  ] as const) {
+    const { count } = await supabase
+      .from(table)
+      .select("*", { count: "exact", head: true })
+      .eq("account_id", id)
+      .eq("user_id", user.id);
+    if (count && count > 0) {
+      return {
+        error: `Akun ini tidak dapat dihapus karena masih memiliki ${count} catatan investasi. Selesaikan atau pindahkan posisi investasinya dahulu.`,
+      };
+    }
   }
 
   const { error } = await supabase.from("accounts").delete().eq("id", id).eq("user_id", user.id);

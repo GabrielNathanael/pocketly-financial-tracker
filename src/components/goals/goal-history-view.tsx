@@ -242,7 +242,7 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
                 <span className="text-foreground-secondary">{t.goals.receiptDateLabel}</span>
                 <span className="font-mono font-bold text-foreground">
                   {selectedDeposit.created_at
-                    ? formatInstantInTimeZone(selectedDeposit.created_at, timeZone, { dateStyle: 'medium', timeStyle: 'short' })
+                    ? formatInstantInTimeZone(selectedDeposit.created_at, timeZone, { dateStyle: 'medium', timeStyle: 'short' }, language === 'en' ? 'en-US' : 'id-ID')
                     : formatDate(selectedDeposit.deposit_date, 'd MMM yyyy', language)}
                 </span>
               </div>

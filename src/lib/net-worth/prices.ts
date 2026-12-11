@@ -278,20 +278,30 @@ export async function refreshAssetPrices(
     ),
   );
 
-  // Manual-refresh throttle (user path only): if any of this user's
-  // symbols was fetched <60s ago, the cached prices are already fresh —
-  // skip the external fetches entirely. Cron (no userId) never throttles.
+  // Manual-refresh throttle (user path only): skip only when EVERY
+  // requested symbol already has a cached price fetched <60s ago. A newly
+  // added ticker with no cache must never be throttled by an unrelated
+  // symbol that was just fetched. Cron (no userId) never throttles.
   if (userId) {
+    const requestedKeys = [
+      ...stockSymbols.map((s) => `stock:${s}`),
+      ...cryptoSymbols.map((s) => `crypto:${s}`),
+      ...etfSymbols.map((s) => `etf:${s}`),
+    ];
     const allSymbols = Array.from(new Set([...stockSymbols, ...cryptoSymbols, ...etfSymbols]));
-    if (allSymbols.length > 0) {
+    if (requestedKeys.length > 0 && allSymbols.length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: latestRows } = await (supabase.from("asset_prices") as any)
-        .select("fetched_at")
-        .in("symbol", allSymbols)
-        .order("fetched_at", { ascending: false })
-        .limit(1);
-      const latestAt = latestRows?.[0]?.fetched_at ? Date.parse(String(latestRows[0].fetched_at)) : NaN;
-      if (Number.isFinite(latestAt) && Date.now() - latestAt < 60_000) {
+      const { data: cachedRows } = await (supabase.from("asset_prices") as any)
+        .select("kind, symbol, fetched_at")
+        .in("symbol", allSymbols);
+      const freshKeys = new Set<string>();
+      for (const row of cachedRows ?? []) {
+        const at = row?.fetched_at ? Date.parse(String(row.fetched_at)) : NaN;
+        if (Number.isFinite(at) && Date.now() - at < 60_000) {
+          freshKeys.add(`${row.kind}:${String(row.symbol || "").toUpperCase()}`);
+        }
+      }
+      if (requestedKeys.every((key) => freshKeys.has(key))) {
         return { updated: 0, skipped: [], currencies: [] };
       }
     }
@@ -368,7 +378,11 @@ export async function refreshAssetPrices(
       .eq("kind", kind)
       .in("symbol", symbols);
     if (error) {
-      throw new Error(`Failed to read active ${kind} quote currencies: ${String(error)}`);
+      // Degrade gracefully: currencies from freshly fetched rows are
+      // already collected. Throwing here would abort the whole refresh
+      // (and the daily cron) after prices were already written.
+      console.error(`[prices] failed to read cached ${kind} currencies:`, error);
+      return;
     }
     for (const row of data ?? []) {
       const currency = String(row.currency || "").toUpperCase();

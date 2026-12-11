@@ -155,8 +155,8 @@ export const investments = {
       sellPosition: "Jual posisi",
       grossBuyAmount: "Nominal bruto pembelian",
       sellPricePerShare: "Harga jual per lembar",
-      grossSaleProceeds: "Hasil jual bruto",
-      grossSaleProceedsCalculated: "Hasil jual bruto (dihitung otomatis)",
+      grossSaleProceeds: "Total penerimaan bersih (setelah potong fee)",
+      grossSaleProceedsCalculated: "Total penerimaan bersih (dihitung otomatis)",
       pricePerAsset: "Harga per",
       reviewTradeTitle: "Tinjau transaksi",
       reviewTradeDescription:
@@ -378,8 +378,8 @@ export const investments = {
       sellPosition: "Sell position",
       grossBuyAmount: "Gross buy amount",
       sellPricePerShare: "Sell price per share",
-      grossSaleProceeds: "Gross sale proceeds",
-      grossSaleProceedsCalculated: "Gross sale proceeds (calculated)",
+      grossSaleProceeds: "Net sale proceeds (after fees)",
+      grossSaleProceedsCalculated: "Net sale proceeds (calculated)",
       pricePerAsset: "Price per",
       reviewTradeTitle: "Review trade",
       reviewTradeDescription:

@@ -99,15 +99,20 @@ export function SingleTransactionAuditView({
 
                   <div className="flex shrink-0 items-center gap-1 text-[10px] font-mono text-foreground-secondary">
                     <Clock className="w-3 h-3" />
-                    <span>{formatInstantInTimeZone(log.changed_at, timeZone, {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      second: '2-digit',
-                      hour12: language === 'en',
-                    })}</span>
+                    <span>{formatInstantInTimeZone(
+                      log.changed_at,
+                      timeZone,
+                      {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                        hour12: language === 'en',
+                      },
+                      language === 'en' ? 'en-US' : 'id-ID',
+                    )}</span>
                   </div>
                 </div>
 

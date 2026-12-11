@@ -6,9 +6,70 @@ import { normalizeISODate } from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
 import { EnrichedEtfHolding, EnrichedEtfTrade, type CurrencyCode } from "@/types/database";
 import { roundEtfQuantity } from "@/lib/utils/etf";
+import { roundMoney } from "@/lib/utils/currency";
 
 const cleanTicker = (v: string) => v.trim().toUpperCase();
 const EPS = 1e-9;
+
+type EtfLedgerEntry = {
+  id: string;
+  type: string;
+  quantity: number | string;
+  trade_date: string;
+  created_at: string;
+};
+
+/** Chronological replay: a sell may never exceed the position held on its date. */
+function validateEtfLedger(trades: EtfLedgerEntry[]): string | null {
+  const ordered = [...trades].sort(
+    (a, b) =>
+      String(a.trade_date).localeCompare(String(b.trade_date)) ||
+      String(a.created_at).localeCompare(String(b.created_at)) ||
+      String(a.id).localeCompare(String(b.id)),
+  );
+  let quantity = 0;
+  for (const trade of ordered) {
+    const q = Number(trade.quantity) || 0;
+    if (trade.type === "sell") {
+      if (q > quantity + EPS) {
+        return "Perubahan ini membuat jumlah jual melebihi kepemilikan pada tanggal transaksi.";
+      }
+      quantity = Math.max(0, quantity - q);
+    } else {
+      quantity += q;
+    }
+  }
+  return null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function fetchEtfLedgerTrades(supabase: any, userId: string, accountId: string, ticker: string): Promise<EtfLedgerEntry[]> {
+  const { data, error } = await supabase
+    .from("etf_trades")
+    .select("id, type, quantity, trade_date, created_at")
+    .eq("user_id", userId)
+    .eq("account_id", accountId)
+    .ilike("ticker", cleanTicker(ticker));
+  if (error) throw new Error(error.message);
+  return (data || []) as EtfLedgerEntry[];
+}
+
+const BALANCE_CONFLICT_ERROR =
+  "Saldo akun berubah bersamaan (kemungkinan ada transaksi lain yang sedang diproses). Muat ulang lalu coba lagi.";
+
+/** Compare-and-swap balance write; false when a concurrent mutation landed first. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function casUpdateAccountBalance(supabase: any, accountId: string, userId: string, expectedBalance: number, newBalance: number, currency: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("accounts")
+    .update({ current_balance: roundMoney(newBalance, currency) })
+    .eq("id", accountId)
+    .eq("user_id", userId)
+    .eq("current_balance", roundMoney(expectedBalance, currency))
+    .select("id");
+  if (error) throw new Error(error.message);
+  return !!data?.length;
+}
 
 function revalidateEtfPaths() {
   revalidatePath("/investments");
@@ -115,6 +176,20 @@ async function syncEtfHolding(supabase: any, userId: string, accountId: string, 
       costBasis += Number(t.buy_cost) || 0;
     } else {
       const cur = quantity > 0 ? (q / quantity) * costBasis : 0;
+      // Recompute realized P&L from the replayed cost so buy edits cascade
+      // to later sells (mirrors the stock sync).
+      const replayRealized = (Number(t.gross_amount) || 0) - (Number(t.fee_amount) || 0) - cur;
+      if (
+        Math.abs((Number(t.buy_cost) || 0) - cur) > 0.005 ||
+        Math.abs((Number(t.realized_pnl) || 0) - replayRealized) > 0.005
+      ) {
+        const { error: tradeUpdateError } = await supabase
+          .from("etf_trades")
+          .update({ buy_cost: cur, realized_pnl: replayRealized })
+          .eq("id", t.id)
+          .eq("user_id", userId);
+        if (tradeUpdateError) throw new Error(tradeUpdateError.message);
+      }
       quantity = Math.max(0, quantity - q);
       costBasis = Math.max(0, costBasis - cur);
     }
@@ -215,9 +290,9 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
   const fee = Number(input.feeAmount || 0);
 
   if (!ticker) return { error: "Ticker ETF wajib diisi (misal: VOO, QQQ, SCHD)" };
-  if (!(qty > 0)) return { error: "Jumlah unit ETF harus lebih dari 0" };
-  if (!(price > 0)) return { error: "Harga per unit ETF harus lebih dari 0" };
-  if (!(fee >= 0)) return { error: "Biaya broker tidak boleh negatif" };
+  if (!Number.isFinite(qty) || !(qty > 0)) return { error: "Jumlah unit ETF harus lebih dari 0" };
+  if (!Number.isFinite(price) || !(price > 0)) return { error: "Harga per unit ETF harus lebih dari 0" };
+  if (!Number.isFinite(fee) || !(fee >= 0)) return { error: "Biaya broker tidak boleh negatif" };
 
   const gross = qty * price;
   if (!(gross > 0)) return { error: "Nominal transaksi ETF tidak valid" };
@@ -232,6 +307,12 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
     .eq("user_id", user.id)
     .single();
   if (!account) return { error: "Akun broker tidak ditemukan" };
+  if (account.type !== "investment") {
+    return { error: "Trade ETF hanya boleh dari akun investment." };
+  }
+  if (input.type === "buy" && account.is_active === false) {
+    return { error: "Akun broker tidak aktif." };
+  }
 
   const balance = Number(account.current_balance) || 0;
   let buyCost = 0;
@@ -263,19 +344,38 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
     realizedPnl = gross - fee - buyCost;
   }
 
+  const tradeDateEarly = normalizeISODate(input.tradeDate, await getUserTimeZone());
+  if (input.type === "sell") {
+    try {
+      const ledgerTrades = await fetchEtfLedgerTrades(supabase, user.id, account.id, ticker);
+      const candidate: EtfLedgerEntry = {
+        id: "__new_sell__",
+        type: "sell",
+        quantity: qty,
+        trade_date: tradeDateEarly,
+        created_at: new Date().toISOString(),
+      };
+      const ledgerError = validateEtfLedger([...ledgerTrades, candidate]);
+      if (ledgerError) return { error: ledgerError };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "Gagal memvalidasi riwayat ETF." };
+    }
+  }
+
   // Manual account balance adjustment handles gross cash movement only.
   // Broker fee is recorded as an expense transaction below; the DB trigger
   // on transactions handles its balance effect. Including fee here too would
   // double-count it.
   const nextBalance = input.type === "buy" ? balance - gross : balance + gross;
-  const { error: be } = await supabase
-    .from("accounts")
-    .update({ current_balance: nextBalance })
-    .eq("id", account.id)
-    .eq("user_id", user.id);
-  if (be) return { error: be.message };
+  let createBalOk: boolean;
+  try {
+    createBalOk = await casUpdateAccountBalance(supabase, account.id, user.id, balance, nextBalance, account.currency || "IDR");
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
+  }
+  if (!createBalOk) return { error: BALANCE_CONFLICT_ERROR };
 
-  const tradeDate = normalizeISODate(input.tradeDate, await getUserTimeZone());
+  const tradeDate = tradeDateEarly;
   const { data: trade, error: te } = await supabase
     .from("etf_trades")
     .insert({
@@ -485,6 +585,20 @@ export async function updateEtfTrade(input: {
   if (accountError) return { error: accountError.message };
   if (!account) return { error: "Akun broker tidak ditemukan" };
 
+  const tradeDateEarly = input.tradeDate
+    ? normalizeISODate(input.tradeDate, await getUserTimeZone())
+    : trade.trade_date;
+  try {
+    const ledgerTrades = await fetchEtfLedgerTrades(supabase, user.id, account.id, trade.ticker);
+    const candidate = ledgerTrades.map((entry) =>
+      entry.id === input.id ? { ...entry, quantity: qty, trade_date: tradeDateEarly } : entry,
+    );
+    const ledgerError = validateEtfLedger(candidate);
+    if (ledgerError) return { error: ledgerError };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Gagal memvalidasi riwayat ETF." };
+  }
+
   const { data: linkedFee, error: linkedFeeError } = await supabase
     .from("transactions")
     .select("id, amount")
@@ -546,16 +660,15 @@ export async function updateEtfTrade(input: {
   }
 
   const nextBalance = trade.type === "buy" ? balance - grossDelta : balance + grossDelta;
-  const { error: balanceError } = await supabase
-    .from("accounts")
-    .update({ current_balance: nextBalance })
-    .eq("id", account.id)
-    .eq("user_id", user.id);
-  if (balanceError) return { error: balanceError.message };
+  let updateBalOk: boolean;
+  try {
+    updateBalOk = await casUpdateAccountBalance(supabase, account.id, user.id, balance, nextBalance, account.currency || "IDR");
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
+  }
+  if (!updateBalOk) return { error: BALANCE_CONFLICT_ERROR };
 
-  const tradeDate = input.tradeDate
-    ? normalizeISODate(input.tradeDate, await getUserTimeZone())
-    : trade.trade_date;
+  const tradeDate = tradeDateEarly;
 
   const { error: updErr } = await supabase
     .from("etf_trades")
@@ -680,7 +793,7 @@ export async function deleteEtfTrade(id: string) {
 
   const { data: account, error: accountError } = await supabase
     .from("accounts")
-    .select("id, current_balance")
+    .select("id, current_balance, currency")
     .eq("id", trade.account_id)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -697,6 +810,18 @@ export async function deleteEtfTrade(id: string) {
   const gross = Number(trade.gross_amount) || 0;
   const fee = Number(linkedFee?.amount) || 0;
 
+  // Deleting a buy that later sells depend on must be rejected BEFORE any
+  // balance moves (deleting a sell is always ledger-safe).
+  if (trade.type === "buy") {
+    try {
+      const ledgerTrades = await fetchEtfLedgerTrades(supabase, user.id, trade.account_id, trade.ticker);
+      const ledgerError = validateEtfLedger(ledgerTrades.filter((entry) => entry.id !== id));
+      if (ledgerError) return { error: `Tidak dapat menghapus: ${ledgerError}` };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "Gagal memvalidasi riwayat ETF." };
+    }
+  }
+
   if (account) {
     const bal = Number(account.current_balance) || 0;
     // Manual reversal handles gross only. Fee expense tx is deleted below and
@@ -707,12 +832,13 @@ export async function deleteEtfTrade(id: string) {
     if (projected < -EPS)
       return { error: "Saldo tidak cukup untuk membatalkan transaksi ini" };
     const next = trade.type === "buy" ? bal + gross : bal - gross;
-    const { error: be } = await supabase
-      .from("accounts")
-      .update({ current_balance: next })
-      .eq("id", account.id)
-      .eq("user_id", user.id);
-    if (be) return { error: be.message };
+    let deleteBalOk: boolean;
+    try {
+      deleteBalOk = await casUpdateAccountBalance(supabase, account.id, user.id, bal, next, account.currency || "IDR");
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
+    }
+    if (!deleteBalOk) return { error: BALANCE_CONFLICT_ERROR };
   }
 
   if (!account) return { error: "Akun broker tidak ditemukan" };

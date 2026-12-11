@@ -46,6 +46,7 @@ import {
   Target,
   Scale,
   Repeat,
+  TrendingUp,
 } from "lucide-react";
 import { formatInstantInTimeZone } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
@@ -79,8 +80,13 @@ export function TransactionDetailView({
   const debtRefId = refTag?.inner.startsWith("debt-") ? refTag.inner.slice(5) : null;
   const debtId = debtRefId ?? debtIdProp;
   const recurringId = transaction.recurring_id ?? null;
+  const isInvestmentTx = !!(
+    transaction.stock_trade_id ||
+    transaction.crypto_trade_id ||
+    transaction.etf_trade_id
+  );
   const isGoalTx = !!goalId;
-  const isManagedTx = isGoalTx || !!debtId || !!recurringId;
+  const isManagedTx = isGoalTx || !!debtId || !!recurringId || isInvestmentTx;
   const [isEditing, setIsEditing] = useState(initialEditing && !isManagedTx);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
@@ -279,7 +285,16 @@ export function TransactionDetailView({
             href: `/recurring/${recurringId}`,
             cta: t.transactions.recurringManagedCta,
           }
-        : null;
+        : isInvestmentTx
+          ? {
+              icon: <TrendingUp className="w-4 h-4" />,
+              iconSmall: <TrendingUp className="w-3.5 h-3.5" />,
+              title: t.transactions.investmentManagedTitle,
+              desc: t.transactions.investmentManagedDesc,
+              href: `/investments`,
+              cta: t.transactions.investmentManagedCta,
+            }
+          : null;
 
   const isExpense = transaction.type === "expense";
 
@@ -343,28 +358,38 @@ export function TransactionDetailView({
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-right text-[10px] leading-tight text-foreground-secondary/80">
               <div>
                 {t.transactions.createdAt}{" "}
-                {formatInstantInTimeZone(transaction.created_at, timeZone, {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hour12: language === "en",
-                })}
+                {formatInstantInTimeZone(
+                  transaction.created_at,
+                  timeZone,
+                  {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hour12: language === "en",
+                  },
+                  language === "en" ? "en-US" : "id-ID",
+                )}
               </div>
               {wasUpdated && (
                 <>
                   <div className="h-3 w-px shrink-0 bg-border" aria-hidden="true" />
                   <div>
                     {t.transactions.updatedAt}{" "}
-                    {formatInstantInTimeZone(transaction.updated_at, timeZone, {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hour12: language === "en",
-                    })}
+                    {formatInstantInTimeZone(
+                      transaction.updated_at,
+                      timeZone,
+                      {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: language === "en",
+                      },
+                      language === "en" ? "en-US" : "id-ID",
+                    )}
                   </div>
                 </>
               )}
@@ -423,12 +448,17 @@ export function TransactionDetailView({
         <div className="flex items-center gap-2 p-3 rounded-lg glass-soft text-xs">
           <Calendar className="w-4 h-4 text-foreground-secondary shrink-0" />
           <span className="font-medium text-foreground">
-            {formatInstantInTimeZone(transaction.transaction_date, timeZone, {
-              weekday: "long",
-              day: "2-digit",
-              month: "long",
-              year: "numeric",
-            })}
+            {formatInstantInTimeZone(
+              transaction.transaction_date,
+              timeZone,
+              {
+                weekday: "long",
+                day: "2-digit",
+                month: "long",
+                year: "numeric",
+              },
+              language === "en" ? "en-US" : "id-ID",
+            )}
           </span>
         </div>
 

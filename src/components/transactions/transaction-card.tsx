@@ -291,11 +291,16 @@ export function TransactionCard({
               )}
             </span>
             <span className="block text-[9px]">
-              {formatInstantInTimeZone(transaction.transaction_date, timeZone, {
-                hour: "2-digit",
-                minute: "2-digit",
-                hour12: language === "en",
-              })}
+              {formatInstantInTimeZone(
+                transaction.transaction_date,
+                timeZone,
+                {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: language === "en",
+                },
+                language === "en" ? "en-US" : "id-ID",
+              )}
             </span>
           </span>
         </div>

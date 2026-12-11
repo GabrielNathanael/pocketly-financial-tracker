@@ -347,16 +347,26 @@ export function GlobalAuditLogView({
                   </div>
 
                   <span className="text-[11px] font-mono text-foreground-secondary shrink-0">
-                    {`${formatInstantInTimeZone(log.changed_at, timeZone, {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })} - ${formatInstantInTimeZone(log.changed_at, timeZone, {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hour12: language === "en",
-                    })}`}
+                    {`${formatInstantInTimeZone(
+                      log.changed_at,
+                      timeZone,
+                      {
+                        weekday: "long",
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      },
+                      language === "en" ? "en-US" : "id-ID",
+                    )} - ${formatInstantInTimeZone(
+                      log.changed_at,
+                      timeZone,
+                      {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: language === "en",
+                      },
+                      language === "en" ? "en-US" : "id-ID",
+                    )}`}
                   </span>
                 </div>
 

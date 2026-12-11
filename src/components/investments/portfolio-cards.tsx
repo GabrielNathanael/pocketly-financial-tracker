@@ -49,13 +49,18 @@ export function EtfCard({
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
   const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
-    ? formatInstantInTimeZone(quote.fetchedAt, timeZone, {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: isEn,
-      })
+    ? formatInstantInTimeZone(
+        quote.fetchedAt,
+        timeZone,
+        {
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: isEn,
+        },
+        isEn ? "en-US" : "id-ID",
+      )
     : "";
   return (
     <div className="overflow-hidden glass rounded-2xl">
@@ -205,13 +210,18 @@ export function StockCard({
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
   const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
-    ? formatInstantInTimeZone(quote.fetchedAt, timeZone, {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: isEn,
-      })
+    ? formatInstantInTimeZone(
+        quote.fetchedAt,
+        timeZone,
+        {
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: isEn,
+        },
+        isEn ? "en-US" : "id-ID",
+      )
     : "";
 
   return (
@@ -365,13 +375,18 @@ export function CryptoCard({
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
   const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
   const marketDate = quote?.fetchedAt
-    ? formatInstantInTimeZone(quote.fetchedAt, timeZone, {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: isEn,
-      })
+    ? formatInstantInTimeZone(
+        quote.fetchedAt,
+        timeZone,
+        {
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: isEn,
+        },
+        isEn ? "en-US" : "id-ID",
+      )
     : "";
 
   return (

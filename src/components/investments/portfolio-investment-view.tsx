@@ -848,8 +848,8 @@ export function PortfolioInvestmentView({
       ? `${Number(lots) || 0} ${isEn ? "lots" : "lot"} · ${Math.round((Number(lots) || 0) * 100)} ${i18n.stockShares}`
       : `${quantity || "0"} ${assetKind === "etf" ? i18n.etf.title : symbol}`;
 
-  const loadTradesIfNeeded = async () => {
-    if (tradesLoaded || isTradesLoading) return;
+  const loadTradesIfNeeded = async (force = false) => {
+    if ((!force && tradesLoaded) || isTradesLoading) return;
     setIsTradesLoading(true);
     try {
       const [{ getInvestmentTradesHistory }, { getCryptoTrades }, { getEtfTrades }, { getTransfers }] =
@@ -1208,6 +1208,7 @@ export function PortfolioInvestmentView({
       );
       closeModal();
       router.refresh();
+      void loadTradesIfNeeded(true);
     } finally {
       setBusy(false);
     }
@@ -1242,6 +1243,7 @@ export function PortfolioInvestmentView({
             : i18n.deleteSuccess,
       );
       router.refresh();
+      void loadTradesIfNeeded(true);
     }
     setIsDeleting(false);
     setDeleteTarget(null);
@@ -1829,6 +1831,9 @@ export function PortfolioInvestmentView({
                             setEditSettlementCurrency((trade as { currency?: string; account?: { currency?: string } }).currency || trade.account?.currency || "IDR");
                             setTicker(trade.ticker);
                             setLots(String(trade.lots || 1));
+                            setPrice(
+                              trade.price_per_share ? String(trade.price_per_share) : "",
+                            );
                             setAmount(String(trade.net_amount));
                             setDate(instantToDateStringInTimeZone(trade.trade_date, timeZone));
                             setNotes(trade.notes || "");
@@ -2925,6 +2930,7 @@ export function PortfolioInvestmentView({
           <Select
             value={accountId ?? undefined}
             onValueChange={handleAccountChange}
+            disabled={!!selectedId && (modal === "sell" || modal === "edit")}
           >
             <SelectTrigger>
               <SelectValue placeholder={i18n.accountFallback} />
@@ -2988,7 +2994,10 @@ export function PortfolioInvestmentView({
                   const l = Number(nextLots) || 0;
                   const p = Number(price) || 0;
                   if ((modal === "sell" || (modal === "edit" && editTradeType === "sell")) && l > 0 && p > 0) {
-                    setAmount(String(Math.round(l * 100 * p)));
+                    // Autofill only into an empty amount: the sell amount is
+                    // NET proceeds (after broker fee), typing lots/price
+                    // must never overwrite a user-entered net figure.
+                    if (!amount) setAmount(String(Math.round(l * 100 * p)));
                   } else if ((modal === "sell" || (modal === "edit" && editTradeType === "sell")) && (!nextLots || !price)) {
                     setAmount("");
                   }
@@ -3023,7 +3032,7 @@ export function PortfolioInvestmentView({
                       const l = Number(lots) || 0;
                       const p = Number(nextPrice) || 0;
                       if (l > 0 && p > 0) {
-                        setAmount(String(Math.round(l * 100 * p)));
+                        if (!amount) setAmount(String(Math.round(l * 100 * p)));
                       } else if (!nextPrice || !lots) {
                         setAmount("");
                       }
@@ -3031,7 +3040,7 @@ export function PortfolioInvestmentView({
                     required
                   />
                   <Input
-                    label={`${isEn ? "Gross sale proceeds" : "Hasil jual bruto"} (${formSettlementCurrency})`}
+                    label={`${i18n.grossSaleProceeds} (${formSettlementCurrency})`}
                     type="number"
                     step="1"
                     numberMode="currency"
