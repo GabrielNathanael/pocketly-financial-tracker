@@ -16,6 +16,16 @@ export const recurringTransactionSchema = z.object({
   isActive: z.boolean().default(true),
   autoProcess: z.boolean().default(false),
   notes: z.string().max(500, 'Notes too long').optional().nullable(),
+}).superRefine((v, ctx) => {
+  // A template whose end predates its next occurrence can never be
+  // processed or deactivated by cron — it would sit "overdue" forever.
+  if (v.endDate && v.nextDueDate && v.endDate.slice(0, 10) < v.nextDueDate.slice(0, 10)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['endDate'],
+      message: 'End date cannot be before the next due date',
+    })
+  }
 })
 
 export type RecurringTransactionInput = z.infer<typeof recurringTransactionSchema>

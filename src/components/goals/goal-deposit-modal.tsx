@@ -163,6 +163,23 @@ export function GoalDepositModal({
       return;
     }
 
+    if (
+      type === "deposit" &&
+      !isChallengeLocked &&
+      numAmount > Math.max(0, Number(goal.target_amount) - currentAmt)
+    ) {
+      setErrorMsg(
+        t.goals.errorDepositExceed.replace(
+          "{amount}",
+          maskCurrency(
+            formatCurrency(Math.max(0, Number(goal.target_amount) - currentAmt), goal.currency),
+            isPrivate,
+          ),
+        ),
+      );
+      return;
+    }
+
     if (type === "withdraw" && numAmount > currentAmt) {
       setErrorMsg(
         t.goals.errorWithdrawExceed.replace(

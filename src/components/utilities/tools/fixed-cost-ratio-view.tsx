@@ -147,6 +147,9 @@ function computeStats(data: AnalyzedData, currency: string): CurrencyStats {
     if (debt.status !== "active") continue;
     if (debt.type !== "debt") continue;
     if ((debt.currency || "IDR") !== currency) continue;
+    // One-off / legacy single-row debts are not a recurring monthly charge
+    // (same guard as the detail payoff simulator).
+    if ((debt.summary?.installmentCount ?? debt.installments?.length ?? 0) <= 1) continue;
     let basePayment = deriveBasePayment(debt, debt.summary);
     if (!(basePayment > 0)) {
       // Fallback: the next installment's remaining total.

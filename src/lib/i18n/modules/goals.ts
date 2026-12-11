@@ -28,6 +28,8 @@ export const goals = {
         "misal: Dana Darurat 6 Bulan, Liburan ke Jepang, Beli Laptop",
       targetAmountLabel: "Nominal Target",
       initialSavedLabel: "Dana Terkumpul Awal (Opsional)",
+      initialSavedHint:
+        "Saldo yang sudah terkumpul sebelum target dibuat, di luar rekening. Ikut terhitung di net worth.",
       depositModalTitle: "Setor / Tarik Dana Celengan",
       sourceAccountLabel: "Rekening Sumber / Tujuan",
       recordTransactionCheck: "Catat transaksi mutasi otomatis di rekening ini",
@@ -95,6 +97,7 @@ export const goals = {
       errorSelectAccount:
         "Silakan pilih akun sumber/tujuan (Kas Tunai atau Bank)",
       errorWithdrawExceed: "Nominal tarik melebihi saldo tabungan ({amount})",
+      errorDepositExceed: "Nominal setoran melebihi sisa target ({amount})",
       remainingTargetLabel: "Sisa Target",
       depositDestinationAccountLabel: "Rekening Tujuan",
       depositNotesPlaceholder: "misal: Setoran THR, Bonus Kerja",
@@ -177,6 +180,8 @@ export const goals = {
       namePlaceholder: "e.g. 6-Month Emergency Fund, Japan Trip, New Laptop",
       targetAmountLabel: "Target Amount",
       initialSavedLabel: "Current Saved Amount (Optional)",
+      initialSavedHint:
+        "Amount already saved before this goal existed, held outside accounts. Counts toward net worth.",
       depositModalTitle: "Deposit / Withdraw Goal Funds",
       sourceAccountLabel: "Source / Destination Account",
       recordTransactionCheck:
@@ -245,6 +250,7 @@ export const goals = {
       errorSelectAccount: "Please select an account (Cash or Bank)",
       errorWithdrawExceed:
         "Withdrawal cannot exceed saved balance ({amount})",
+      errorDepositExceed: "Deposit cannot exceed remaining target ({amount})",
       remainingTargetLabel: "Remaining Target",
       depositDestinationAccountLabel: "Destination Account",
       depositNotesPlaceholder: "e.g. Holiday bonus, work bonus",

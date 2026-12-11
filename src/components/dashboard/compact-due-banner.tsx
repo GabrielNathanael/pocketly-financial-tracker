@@ -5,7 +5,8 @@ import Link from 'next/link'
 import type { DashboardRecurringTransaction } from '@/actions/recurring'
 import type { DashboardGoal } from '@/actions/goals'
 import type { EnrichedDebtWithPayments } from '@/actions/debts'
-import { summarizeDebt } from '@/lib/debts/debt-schedule'
+import { installmentRemaining, summarizeDebt } from '@/lib/debts/debt-schedule'
+import { goalNextDueInfo } from '@/lib/goals/challenge'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { convertAmountSafe, type ForexRatesMap } from '@/lib/utils/currency'
@@ -66,34 +67,74 @@ export function CompactDueBanner({
     }
   })
 
-  // 2. Debts — next unpaid installment drives urgency & amount
+  // 2. Debts — canonical overdue semantics: count contracts once, sum
+  // ALL overdue installments' remaining amounts (not just the next one).
   debts.forEach((debt) => {
     if (debt.status !== 'active') return
-    const summary = summarizeDebt(debt)
-    const nextDue = summary.nextDueDate ?? debt.due_date
-    if (!nextDue) return
-    const dueDate = parseISO(nextDue)
-    const diff = differenceInCalendarDays(dueDate, today)
-    const nextAmount = summary.nextDueAmount > 0 ? summary.nextDueAmount : Number(debt.remaining_amount)
+    if (!debt.installments?.length) {
+      // Legacy debts without schedule rows: synthetic next-due fallback.
+      const summary = summarizeDebt(debt)
+      const nextDue = summary.nextDueDate ?? debt.due_date
+      if (!nextDue) return
+      const diff = differenceInCalendarDays(parseISO(nextDue), today)
+      const nextAmount = summary.nextDueAmount > 0 ? summary.nextDueAmount : Number(debt.remaining_amount)
+      if (diff < 0) {
+        overdueCount++
+        addUrgentAmount(nextAmount, debt.currency)
+      } else if (diff === 0) {
+        todayCount++
+        addUrgentAmount(nextAmount, debt.currency)
+      } else if (diff <= 7) {
+        upcomingWeekCount++
+      }
+      return
+    }
 
-    if (diff < 0) {
+    let overdueAmount = 0
+    let todayAmount = 0
+    let hasOverdue = false
+    let hasToday = false
+    let nextFutureDiff = Infinity
+    for (const inst of debt.installments) {
+      const rem = installmentRemaining(inst)
+      if (rem.total <= 0 || !inst.due_date) continue
+      const diff = differenceInCalendarDays(parseISO(inst.due_date), today)
+      if (diff < 0) {
+        hasOverdue = true
+        overdueAmount += rem.total
+      } else if (diff === 0) {
+        hasToday = true
+        todayAmount += rem.total
+      } else if (diff < nextFutureDiff) {
+        nextFutureDiff = diff
+      }
+    }
+    if (hasOverdue) {
       overdueCount++
-      addUrgentAmount(nextAmount, debt.currency)
-    } else if (diff === 0) {
+      addUrgentAmount(overdueAmount + todayAmount, debt.currency)
+    } else if (hasToday) {
       todayCount++
-      addUrgentAmount(nextAmount, debt.currency)
-    } else if (diff <= 7) {
+      addUrgentAmount(todayAmount, debt.currency)
+    } else if (nextFutureDiff <= 7) {
       upcomingWeekCount++
     }
   })
 
-  // 3. Goals (same 7-day upcoming window as bills/recurring)
+  // 3. Goals — same next-due semantics as Due Center (challenge goals use
+  // their next period, regular goals their deadline), overdue included.
   let upcomingGoalsCount = 0
   goals.forEach((goal) => {
-    if (goal.status !== 'in_progress' || !goal.target_date) return
-    const dueDate = parseISO(goal.target_date)
-    const diff = differenceInCalendarDays(dueDate, today)
-    if (diff >= 0 && diff <= 7) {
+    if (goal.status !== 'in_progress') return
+    const dueInfo = goalNextDueInfo(goal)
+    if (!dueInfo.dueDateStr) return
+    const diff = differenceInCalendarDays(parseISO(dueInfo.dueDateStr), today)
+    if (diff < 0) {
+      overdueCount++
+      addUrgentAmount(dueInfo.amount, goal.currency)
+    } else if (diff === 0) {
+      todayCount++
+      addUrgentAmount(dueInfo.amount, goal.currency)
+    } else if (diff <= 7) {
       upcomingGoalsCount++
     }
   })

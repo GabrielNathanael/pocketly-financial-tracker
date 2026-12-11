@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import {
+  deactivateStuckEndedRules,
   processOneRecurringPeriod,
   type DueRecurringRule,
   type RecurringSupabaseClient,
@@ -98,6 +99,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: dueErr.message }, { status: 500 });
   }
 
+  // Templates whose end_date already precedes next_due_date can never be
+  // processed or self-deactivate — sweep them off before the due loop.
+  const deactivatedStuckEnded = await deactivateStuckEndedRules(admin);
+
   let processed = 0;
   let checked = 0;
   const skipped: Array<{ id: string; name: string; reason: string }> = [];
@@ -187,7 +192,7 @@ export async function GET(req: NextRequest) {
     today: todayUtc,
     rates,
     prices,
-    recurring: { checked, processed, skipped, failed },
+    recurring: { checked, processed, skipped, failed, deactivatedStuckEnded },
     snapshots: { users: userIds.length, snapshotted, failed: snapshotFailed },
   });
 }

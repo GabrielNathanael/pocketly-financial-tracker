@@ -33,7 +33,19 @@ export interface RecurringSupabaseClient {
         eq: (
           column: string,
           value: unknown,
-        ) => PromiseLike<{ error: { message?: string } | null }>;
+        ) => PromiseLike<{ error: { message?: string } | null }> & {
+          eq: (
+            column: string,
+            value: unknown,
+          ) => {
+            select: (
+              columns: string,
+            ) => PromiseLike<{
+              data: Array<Record<string, unknown>> | null;
+              error: { message?: string } | null;
+            }>;
+          };
+        };
       };
     };
   };
@@ -54,6 +66,9 @@ export interface DueRecurringRule {
   end_date: string | null;
   is_active: boolean;
   notes: string | null;
+  start_date?: string | null;
+  last_processed_date?: string | null;
+  anchor_day?: number | null;
 }
 
 export type ProcessDueResult =
@@ -72,9 +87,46 @@ export type ProcessDueResult =
         | "currency_mismatch"
         | "insufficient_balance"
         | "insert_failed"
-        | "update_failed";
+        | "update_failed"
+        | "conflict";
       error?: string;
     };
+
+/**
+ * Deactivate templates whose end_date already precedes next_due_date.
+ * Such rows can never be processed (cron requires next_due <= end_date)
+ * and never reach the post-insert deactivation, so without this sweep
+ * they linger as permanently "overdue". Returns how many were deactivated.
+ */
+export async function deactivateStuckEndedRules(
+  supabase: RecurringSupabaseClient,
+): Promise<number> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any;
+  const { data } = await client
+    .from("recurring_transactions")
+    .select("id, user_id, next_due_date, end_date")
+    .eq("is_active", true)
+    .not("end_date", "is", null);
+  let count = 0;
+  for (const row of (data ?? []) as Array<{
+    id: string;
+    user_id: string;
+    next_due_date: string;
+    end_date: string;
+  }>) {
+    if (String(row.next_due_date).slice(0, 10) <= String(row.end_date).slice(0, 10)) continue;
+    const { error } = await client
+      .from("recurring_transactions")
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .eq("id", row.id)
+      .eq("user_id", row.user_id)
+      .eq("next_due_date", String(row.next_due_date).slice(0, 10))
+      .select("id");
+    if (!error) count++;
+  }
+  return count;
+}
 
 /**
  * Process ONE period of a recurring rule.
@@ -155,6 +207,50 @@ export async function processOneRecurringPeriod(
     [],
   );
 
+  const anchorDay =
+    rule.anchor_day ??
+    (Number(String(rule.start_date ?? dueDateStr).substring(8, 10)) || undefined);
+  const nextDueDate = calculateNextDueDate(
+    dueDateStr,
+    rule.frequency as RecurringFrequency,
+    rule.interval_count || 1,
+    anchorDay,
+  );
+  const shouldDeactivate =
+    !!rule.end_date && parseISO(nextDueDate) > parseISO(rule.end_date);
+
+  // Claim this occurrence BEFORE inserting the transaction: the schedule
+  // advances only if next_due_date still equals the value we read, so two
+  // concurrent runs (daily + recurring cron, double-clicks, retries) can
+  // never both book the same period. The loser gets a conflict and skips.
+  const { data: claimed, error: claimErr } = await supabase
+    .from("recurring_transactions")
+    .update({
+      next_due_date: nextDueDate,
+      last_processed_date: processedDate,
+      is_active: shouldDeactivate ? false : rule.is_active,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", rule.id)
+    .eq("user_id", rule.user_id)
+    .eq("next_due_date", dueDateStr)
+    .select("id");
+
+  if (claimErr) {
+    return {
+      ok: false,
+      reason: "update_failed",
+      error: claimErr.message,
+    };
+  }
+  if (!claimed || claimed.length === 0) {
+    return {
+      ok: false,
+      reason: "conflict",
+      error: "Periode ini sudah diproses di tempat lain.",
+    };
+  }
+
   const { data: tx, error: txErr } = await supabase
     .from("transactions")
     .insert({
@@ -173,37 +269,23 @@ export async function processOneRecurringPeriod(
     .single();
 
   if (txErr || !tx) {
+    // Compensate the claim so the next run retries this period instead of
+    // silently skipping it (the schedule was already advanced above).
+    await supabase
+      .from("recurring_transactions")
+      .update({
+        next_due_date: dueDateStr,
+        last_processed_date: rule.last_processed_date ?? null,
+        is_active: rule.is_active,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", rule.id)
+      .eq("user_id", rule.user_id)
+      .eq("next_due_date", nextDueDate);
     return {
       ok: false,
       reason: "insert_failed",
       error: txErr?.message || "insert failed",
-    };
-  }
-
-  const nextDueDate = calculateNextDueDate(
-    dueDateStr,
-    rule.frequency as RecurringFrequency,
-    rule.interval_count || 1,
-  );
-  const shouldDeactivate =
-    !!rule.end_date && parseISO(nextDueDate) > parseISO(rule.end_date);
-
-  const { error: updErr } = await supabase
-    .from("recurring_transactions")
-    .update({
-      next_due_date: nextDueDate,
-      last_processed_date: processedDate,
-      is_active: shouldDeactivate ? false : rule.is_active,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", rule.id)
-    .eq("user_id", rule.user_id);
-
-  if (updErr) {
-    return {
-      ok: false,
-      reason: "update_failed",
-      error: updErr.message,
     };
   }
 

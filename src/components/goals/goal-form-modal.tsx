@@ -871,6 +871,7 @@ export function GoalFormModal({
               placeholder="0"
               className="text-xs font-mono"
             />
+            <p className="text-[10px] text-foreground-secondary">{t.goals.initialSavedHint}</p>
           </div>
         )}
 

@@ -3,9 +3,6 @@
 import { useMemo, useState } from "react";
 import {
   addDays,
-  addMonths,
-  addWeeks,
-  addYears,
   format,
   parseISO,
   subDays,
@@ -28,6 +25,8 @@ import { getAccounts } from "@/actions/accounts";
 import { getRecurringForDueCenter } from "@/actions/recurring";
 import { getDebtsForList } from "@/actions/debts";
 import { installmentRemaining } from "@/lib/debts/debt-schedule";
+import { calculateNextDueDate } from "@/lib/utils/recurring";
+import type { RecurringFrequency } from "@/types/database";
 import { useLanguage } from "@/lib/i18n/language-context";
 
 const WINDOW_DAYS = 90;
@@ -98,11 +97,20 @@ function currenciesFromData(data: ForecastData): string[] {
   return sortCurrencies([...present]);
 }
 
-function stepDate(date: Date, frequency: string, interval: number): Date {
-  if (frequency === "daily") return addDays(date, interval);
-  if (frequency === "weekly") return addWeeks(date, interval);
-  if (frequency === "yearly") return addYears(date, interval);
-  return addMonths(date, interval);
+function stepDate(
+  date: Date,
+  frequency: string,
+  interval: number,
+  anchorDay?: number | null,
+): Date {
+  return parseISO(
+    calculateNextDueDate(
+      format(date, "yyyy-MM-dd"),
+      frequency as RecurringFrequency,
+      interval,
+      anchorDay,
+    ),
+  );
 }
 
 function computeForecast(data: ForecastData, currency: string): ForecastResult {
@@ -176,6 +184,9 @@ function computeForecast(data: ForecastData, currency: string): ForecastResult {
 
     let current = parseISO(nextKey);
     if (Number.isNaN(current.getTime())) continue;
+    const anchorDay =
+      rec.anchor_day ??
+      (Number(String(rec.start_date ?? nextKey).substring(8, 10)) || undefined);
     let steps = 0;
 
     if (nextKey < todayKey) {
@@ -186,18 +197,21 @@ function computeForecast(data: ForecastData, currency: string): ForecastResult {
         steps < MAX_STEPS &&
         format(current, "yyyy-MM-dd") <= todayKey
       ) {
-        current = stepDate(current, rec.frequency, interval);
+        current = stepDate(current, rec.frequency, interval, anchorDay);
         steps += 1;
       }
     }
 
-    while (steps < MAX_STEPS) {
+    // Separate budget: stepping up from a far-past due date must not
+    // consume the horizon projection allowance.
+    let horizonSteps = 0;
+    while (horizonSteps < MAX_STEPS) {
       const key = format(current, "yyyy-MM-dd");
       if (key > horizonEndKey) break;
       if (endKey && key > endKey) break;
       addOccurrence(key);
-      current = stepDate(current, rec.frequency, interval);
-      steps += 1;
+      current = stepDate(current, rec.frequency, interval, anchorDay);
+      horizonSteps += 1;
     }
   }
 

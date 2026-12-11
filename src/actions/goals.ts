@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { EnrichedSavingsGoal, EnrichedSavingsGoalDeposit, GoalChallengeConfig, GoalStatus, SavingsGoal } from '@/types/database'
 import { savingsGoalSchema, goalDepositSchema, SavingsGoalInput, GoalDepositInput } from '@/lib/validations/goal'
-import { zonedDateToUtc } from '@/lib/utils/date'
+import { getZonedDateString, zonedDateToUtc } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
 import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
 import { formatCurrency, roundMoney } from '@/lib/utils/currency'
@@ -63,7 +63,12 @@ export interface DashboardGoal {
   id: string
   status: GoalStatus
   target_date: string | null
+  target_amount: number
+  current_amount: number
   currency: string
+  challenge_config: GoalChallengeConfig | null
+  challenge_start_date: string | null
+  created_at: string
 }
 
 /**
@@ -78,7 +83,7 @@ export async function getGoalsForDashboard(): Promise<DashboardGoal[]> {
 
   const { data, error } = await supabase
     .from('savings_goals')
-    .select('id, status, target_date, currency')
+    .select('id, status, target_date, currency, target_amount, current_amount, challenge_config, challenge_start_date, created_at')
     .eq('user_id', user.id)
 
   if (error) {
@@ -236,15 +241,15 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
     }
     currency = normalizedCurrency
   }
-  const targetAmount = roundMoney(validated.data.targetAmount, currency)
+  let targetAmount = roundMoney(validated.data.targetAmount, currency)
   const initialCurrent = Math.max(0, roundMoney(validated.data.initialSaved || 0, currency))
   if (!Number.isFinite(targetAmount) || targetAmount <= 0) {
     return { error: 'Target amount must be greater than 0' }
   }
 
   // Savings challenge (optional): round amounts by goal currency. The
-  // client form already derives targetAmount/targetDate from the schedule;
-  // they are stored as sent, never recomputed here.
+  // server is authoritative for the target total: it is recomputed from
+  // the ROUNDED per-period amounts so target and schedule always agree.
   let challengeConfig: SavingsGoalInput['challengeConfig'] = null
   if (validated.data.challengeConfig) {
     const cc = validated.data.challengeConfig
@@ -262,6 +267,10 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
       stepAmount: roundedStep,
       periods: cc.periods,
     }
+    targetAmount = roundMoney(
+      cc.periods * roundedStart + (roundedStep * cc.periods * (cc.periods - 1)) / 2,
+      currency,
+    )
   }
 
   // Validasi kepemilikan kategori dari client sebelum INSERT.
@@ -322,6 +331,13 @@ export async function createSavingsGoal(input: SavingsGoalInput) {
     })
     if (depErr) {
       console.error('Error creating initial goal deposit:', depErr)
+      // Roll back the goal row so a failed history insert never leaves a
+      // phantom balance behind.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase.from('savings_goals') as any)
+        .delete()
+        .eq('id', data.id)
+        .eq('user_id', user.id)
       return { error: friendlyDbError(depErr, depErr.message) }
     }
   }
@@ -413,10 +429,23 @@ export async function updateSavingsGoal(
       } else if (existingStatus === 'paused') {
         // Resume: shift the challenge anchor + deadline forward by the whole
         // days spent paused so the schedule resumes where it froze.
-        const pausedAtMs = existingGoal.paused_at ? new Date(existingGoal.paused_at).getTime() : NaN
-        const daysPaused = Number.isFinite(pausedAtMs)
-          ? Math.max(0, Math.floor((Date.now() - pausedAtMs) / 86400000))
-          : 0
+        // Calendar-day difference in the user's timezone (the schedule
+        // index itself is calendar-based; elapsed 24h floors drift by a
+        // day depending on the time of day). Rows paused before paused_at
+        // existed fall back to updated_at as the pause moment.
+        const pausedAtIso = existingGoal.paused_at || existingGoal.updated_at || null
+        let daysPaused = 0
+        if (pausedAtIso) {
+          const tz = await getUserTimeZone()
+          const pausedDay = getZonedDateString(new Date(String(pausedAtIso)), tz)
+          const todayDay = getZonedDateString(new Date(), tz)
+          const [py, pm, pd] = pausedDay.split('-').map(Number)
+          const [ty, tm, td] = todayDay.split('-').map(Number)
+          daysPaused = Math.max(
+            0,
+            Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(py, pm - 1, pd)) / 86400000),
+          )
+        }
         if (daysPaused > 0) {
           const shiftDate = (value: string) => {
             const d = new Date(`${value.slice(0, 10)}T00:00:00Z`)
@@ -480,6 +509,21 @@ export async function updateSavingsGoal(
         startAmount: roundedStart,
         stepAmount: roundedStep,
         periods: cc.periods,
+      }
+      // Server-authoritative target from the rounded schedule (mirrors create).
+      const challengeTarget = roundMoney(
+        cc.periods * roundedStart + (roundedStep * cc.periods * (cc.periods - 1)) / 2,
+        challengeCurrency,
+      )
+      updateData.target_amount = challengeTarget
+      if (!explicitStatusChange) {
+        const currentAmount = Number(existingGoal.current_amount)
+        if (currentAmount >= challengeTarget) {
+          updateData.status = 'completed'
+          if (canTouchPausedAt) updateData.paused_at = null
+        } else {
+          updateData.status = existingStatus === 'paused' ? 'paused' : 'in_progress'
+        }
       }
       updateData.challenge_preset = input.challengePreset ?? null
       updateData.challenge_start_date = input.challengeStartDate ?? null
@@ -696,6 +740,12 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     return { error: 'Amount must be greater than 0' }
   }
 
+  // Paused goals are frozen: no deposits until resumed (the resume shift
+  // keeps the challenge schedule aligned with the pause window).
+  if (type === 'deposit' && (goal.status === 'paused' || goal.paused_at)) {
+    return { error: 'Target ini sedang dijeda. Aktifkan kembali sebelum menyetor.' }
+  }
+
   // Currency matching check: goal, input, and source/destination account must align
   if (currency !== goalCurrency) {
     return {
@@ -705,6 +755,20 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
   if (accountCurrency !== goalCurrency) {
     return {
       error: `Mata uang akun (${accountCurrency}) tidak sesuai dengan mata uang target (${goalCurrency})`,
+    }
+  }
+
+  // Cap deposits at the remaining target — overfunding used to be
+  // silently absorbed into current_amount beyond target_amount.
+  if (type === 'deposit') {
+    const remainingTarget = roundMoney(
+      Math.max(0, Number(goal.target_amount) - Number(goal.current_amount)),
+      goalCurrency,
+    )
+    if (amount > remainingTarget) {
+      return {
+        error: `Nominal setoran melebihi sisa target (${formatCurrency(remainingTarget, goalCurrency)}).`,
+      }
     }
   }
 
@@ -761,9 +825,11 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     return { error: friendlyDbError(depositErr, depositErr.message) }
   }
 
-  // 4. Update savings_goals current_amount and status
+  // 4. Update savings_goals current_amount and status — guarded on the
+  // amount we read, so two concurrent deposits cannot both base their
+  // write on the same stale current_amount and lose one increment.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error: goalUpdErr } = await (supabase.from('savings_goals') as any)
+  const { data: updatedGoalRows, error: goalUpdErr } = await (supabase.from('savings_goals') as any)
     .update({
       current_amount: newGoalAmount,
       status: newStatus,
@@ -772,6 +838,19 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
     })
     .eq('id', goalId)
     .eq('user_id', user.id)
+    .eq('current_amount', goal.current_amount)
+    .select('id')
+  if (!goalUpdErr && (!updatedGoalRows || updatedGoalRows.length === 0)) {
+    // Lost a concurrent-update race: drop the deposit row we just made.
+    if (depositRowId) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase.from('savings_goal_deposits') as any)
+        .delete()
+        .eq('id', depositRowId)
+        .eq('user_id', user.id)
+    }
+    return { error: 'Saldo target berubah bersamaan. Muat ulang lalu coba lagi.' }
+  }
   if (goalUpdErr) {
     console.error('Error updating savings goal after deposit:', goalUpdErr)
     // Compensating rollback: remove the just-inserted deposit row so history

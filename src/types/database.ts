@@ -567,6 +567,7 @@ export interface Database {
           auto_process: boolean;
           notes: string | null;
           last_processed_date: string | null;
+          anchor_day: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -582,6 +583,7 @@ export interface Database {
           frequency: RecurringFrequency;
           interval_count?: number;
           start_date?: string;
+          anchor_day?: number | null;
           next_due_date: string;
           end_date?: string | null;
           is_active?: boolean;
@@ -609,6 +611,7 @@ export interface Database {
           auto_process?: boolean;
           notes?: string | null;
           last_processed_date?: string | null;
+          anchor_day?: number | null;
           created_at?: string;
           updated_at?: string;
         };

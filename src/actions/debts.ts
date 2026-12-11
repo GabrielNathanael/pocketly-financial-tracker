@@ -18,11 +18,14 @@ import {
   debtRescheduleSchema,
 } from '@/lib/validations/debt'
 import { formatCurrency, roundMoney } from '@/lib/utils/currency'
+import { getZonedDateString } from '@/lib/utils/date'
+import { getUserTimeZone } from '@/lib/utils/timezone-server'
 import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
 import {
   allocatePayment,
   buildSchedule,
   dateOnly,
+  installmentRemaining,
   intervalFromLegacyFrequency,
   isValidScheduleInterval,
   scheduleIntervalToLegacyFrequency,
@@ -271,6 +274,7 @@ async function recomputeDebt(
       allocByInst.set(a.installment_id, cur)
     }
     const sorted = [...installments].sort((x, y) => x.sequence - y.sequence)
+    let nextDueKey = '9999-12-31'
     for (const inst of sorted) {
       writtenPrincipal += toNum(inst.written_off_principal_amount)
       const paid = allocByInst.get(inst.id) ?? { p: 0, i: 0, f: 0 }
@@ -279,11 +283,16 @@ async function recomputeDebt(
       const remPrincipal = Math.max(0, toNum(inst.principal_amount) - paid.p - toNum(inst.written_off_principal_amount))
       interestRemaining += remInterest
       feeRemaining += remFee
-      // First unpaid row wins even when its due_date is null (undated
-      // "no schedule" debts): never borrow a later row's date.
-      if (!nextDueFound && remPrincipal + remInterest + remFee > 0) {
-        nextDue = dateOnly(inst.due_date)
-        nextDueFound = true
+      // Earliest due date among unpaid rows wins (undated rows sort
+      // last), matching summarizeDebt and FIFO allocation order. Ties
+      // keep the lower sequence because rows arrive sequence-sorted.
+      if (remPrincipal + remInterest + remFee > 0) {
+        const key = dateOnly(inst.due_date) ?? '9999-12-31'
+        if (!nextDueFound || key < nextDueKey) {
+          nextDue = dateOnly(inst.due_date)
+          nextDueKey = key
+          nextDueFound = true
+        }
       }
     }
     const allocPrincipal = [...allocByInst.values()].reduce((s, v) => s + v.p, 0)
@@ -521,6 +530,12 @@ async function getDebtsListInternal(
   const { supabase, user } = await getCachedAuthClient()
   if (!user) return []
 
+  // Server-computed summaries (overdue amounts) must use the same
+  // calendar "today" as the client, i.e. the user's profile timezone —
+  // not the server's local date, which flips a day early/late.
+  const summaryTimeZone = await getUserTimeZone()
+  const summaryToday = new Date(`${getZonedDateString(new Date(), summaryTimeZone)}T12:00:00.000Z`)
+
   let debtsQuery = supabase
     .from('debts')
     .select('*')
@@ -567,13 +582,16 @@ async function getDebtsListInternal(
 
   return debts.map((d) => {
     const installments = instByDebt.get(d.id) ?? []
-    const fullSummary = summarizeDebt({
-      initial_amount: d.initial_amount,
-      remaining_amount: d.remaining_amount,
-      due_date: d.due_date,
-      installments,
-      payments: paymentsByDebt.get(d.id) ?? [],
-    })
+    const fullSummary = summarizeDebt(
+      {
+        initial_amount: d.initial_amount,
+        remaining_amount: d.remaining_amount,
+        due_date: d.due_date,
+        installments,
+        payments: paymentsByDebt.get(d.id) ?? [],
+      },
+      summaryToday,
+    )
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { installments: _summaryInstallments, ...summary } = fullSummary
 
@@ -810,7 +828,7 @@ export async function createDebt(input: {
   const annualRate = Math.round((sched?.annualRatePercent ?? 0) * 100) / 100 // percent, 2dp
   const upfrontFee = roundMoney(sched?.upfrontFeeAmount ?? 0, currency)
   const plannedPayment = sched?.plannedPaymentAmount ?? null
-  const todayStr = new Date().toISOString().slice(0, 10)
+  const todayStr = getZonedDateString(new Date(), await getUserTimeZone())
   // Scheduled installments need an anchor date (decision: required, the UI
   // blocks empty submissions too). "No schedule" debts may stay undated:
   // firstDue is then null and the single schedule row carries no deadline
@@ -848,7 +866,9 @@ export async function createDebt(input: {
           total_amount: roundMoney(initialAmount + upfrontFee, currency),
         },
       ]
-      plannedStored = plannedPayment ? roundMoney(plannedPayment, currency) : null
+      // "Once" debts have no repeating period, so a planned per-period
+      // amount is meaningless there — never persist one for them.
+      plannedStored = null
     }
   } catch (err) {
     const code = err instanceof Error ? err.message : 'INVALID_SCHEDULE'
@@ -1119,6 +1139,51 @@ function resolveDebtCurrency(debt: { currency?: string | null }): string | null 
   return normalizeCurrencyCodeStrict(debt.currency)
 }
 
+/**
+ * Server-side guard for payment/write-off mutations: the debt must accept
+ * the mutation in its current status, and the amount must not exceed what
+ * is still owed (plus any capacity freed by reversing the payment being
+ * edited). Returns an error message, or null when the mutation may proceed.
+ * The UI hiding settled debts is not a substitute for this check.
+ */
+async function guardDebtMutation(
+  supabase: ServerSupabase,
+  userId: string,
+  debt: {
+    id: string
+    currency: string
+    status?: string | null
+    initial_amount?: number | string | null
+    remaining_amount?: number | string | null
+    due_date?: string | null
+  },
+  amount: number,
+  currency: string,
+  options?: { allowSettled?: boolean; extraCapacity?: number },
+): Promise<string | null> {
+  if (debt.status === 'cancelled') {
+    return 'Catatan utang/piutang ini sudah dibatalkan dan tidak dapat diubah.'
+  }
+  if (!options?.allowSettled && debt.status && debt.status !== 'active') {
+    return 'Catatan utang/piutang ini sudah selesai dan tidak dapat menerima pembayaran atau perubahan baru.'
+  }
+  const { rows: installments, available } = await fetchInstallmentsForDebts(supabase, [debt.id])
+  const totalRemaining =
+    available && installments.length > 0
+      ? summarizeDebt({
+          initial_amount: debt.initial_amount ?? 0,
+          remaining_amount: debt.remaining_amount ?? 0,
+          due_date: debt.due_date ?? null,
+          installments,
+        }).totalRemaining
+      : Math.max(0, toNum(debt.remaining_amount))
+  const capacity = roundMoney(totalRemaining + (options?.extraCapacity ?? 0), currency)
+  if (amount > capacity) {
+    return `Nominal melebihi sisa kewajiban (${formatCurrency(capacity, currency)}).`
+  }
+  return null
+}
+
 export async function addDebtPayment(input: {
   debtId: string
   amount: number
@@ -1149,6 +1214,8 @@ export async function addDebtPayment(input: {
   if (!Number.isFinite(amount) || amount <= 0) {
     return { error: 'Amount must be greater than 0' }
   }
+  const guardError = await guardDebtMutation(supabase, user.id, debt, amount, debtCurrency)
+  if (guardError) return { error: guardError }
 
   let linkedTxId: string | null = null
 
@@ -1275,6 +1342,13 @@ export async function updateDebtPayment(input: {
   if (!Number.isFinite(newAmount) || newAmount <= 0) {
     return { error: 'Amount must be greater than 0' }
   }
+  // Editing a payment on a debt it settled is legitimate: capacity is the
+  // current remaining plus what this payment itself frees when reversed.
+  const editGuardError = await guardDebtMutation(supabase, user.id, debt, newAmount, debtCurrency, {
+    allowSettled: true,
+    extraCapacity: roundMoney(Number(payment.amount) || 0, debtCurrency),
+  })
+  if (editGuardError) return { error: editGuardError }
   let linkedTxId: string | null = payment.linked_transaction_id
 
   if (input.accountId) {
@@ -1301,20 +1375,54 @@ export async function updateDebtPayment(input: {
 
     const oldAmount = roundMoney(Number(payment.amount) || 0, debtCurrency)
 
+    // Where did the existing linked transaction actually move money? The
+    // balance guard differs per direction and per account switch: staying
+    // on the same account only needs the delta covered, while switching
+    // accounts must cover the full new amount on the target (payable) and
+    // the full old amount clawed back from the source (receivable).
+    let oldTxAccountId: string | null = null
+    if (linkedTxId) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: oldTx } = await (supabase.from('transactions') as any)
+        .select('account_id')
+        .eq('id', linkedTxId)
+        .eq('user_id', user.id)
+        .maybeSingle()
+      oldTxAccountId = oldTx?.account_id ?? null
+    }
+    const sameAccount = !!oldTxAccountId && oldTxAccountId === input.accountId
+
     if (debt.type === 'debt') {
       const currentBal = Number(targetAcc.current_balance) || 0
-      const delta = newAmount - oldAmount
-      if (currentBal - delta < 0) {
+      const needed = sameAccount ? newAmount - oldAmount : newAmount
+      if (currentBal - needed < 0) {
         return {
-          error: `Perubahan gagal: Saldo akun ${targetAcc.name} tidak mencukupi untuk kenaikan pembayaran. (Tersedia: ${formatCurrency(currentBal, targetAccCurrency)})`,
+          error: `Perubahan gagal: Saldo akun ${targetAcc.name} tidak mencukupi untuk pembayaran ini. (Tersedia: ${formatCurrency(currentBal, targetAccCurrency)})`,
         }
       }
-    } else {
-      const currentBal = Number(targetAcc.current_balance) || 0
-      const delta = oldAmount - newAmount
-      if (currentBal - delta < 0) {
-        return {
-          error: `Perubahan gagal: Saldo akun ${targetAcc.name} tidak mencukupi untuk menarik kembali kelebihan dana (${formatCurrency(delta, targetAccCurrency)}).`,
+    } else if (linkedTxId) {
+      // Receivable clawback comes out of the OLD account: same-account
+      // edits only lose the delta, a switch loses the whole old amount.
+      if (sameAccount) {
+        const currentBal = Number(targetAcc.current_balance) || 0
+        const delta = oldAmount - newAmount
+        if (delta > 0 && currentBal - delta < 0) {
+          return {
+            error: `Perubahan gagal: Saldo akun ${targetAcc.name} tidak mencukupi untuk menarik kembali kelebihan dana (${formatCurrency(delta, targetAccCurrency)}).`,
+          }
+        }
+      } else if (oldTxAccountId) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data: oldAcc } = await (supabase.from('accounts') as any)
+          .select('name, current_balance')
+          .eq('id', oldTxAccountId)
+          .eq('user_id', user.id)
+          .maybeSingle()
+        const oldBal = Number(oldAcc?.current_balance) || 0
+        if (oldBal - oldAmount < 0) {
+          return {
+            error: `Perubahan gagal: Saldo akun ${oldAcc?.name ?? 'lama'} tidak mencukupi untuk menarik kembali dana pembayaran (${formatCurrency(oldAmount, targetAccCurrency)}).`,
+          }
         }
       }
     }
@@ -1472,6 +1580,8 @@ export async function writeOffDebt(input: { debtId: string; amount: number }) {
 
   const amount = roundMoney(validation.data.amount, debtCurrency)
   if (!(amount > 0)) return { error: 'Nominal harus lebih dari 0.' }
+  const writeOffGuardError = await guardDebtMutation(supabase, user.id, debt, amount, debtCurrency)
+  if (writeOffGuardError) return { error: writeOffGuardError }
 
   const { rows: installments, available } = await fetchInstallmentsForDebts(supabase, [debt.id])
   if (!available || installments.length === 0) {
@@ -1562,11 +1672,19 @@ export async function rescheduleInstallment(input: { installmentId: string; newD
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: inst, error: fetchErr } = await (supabase.from('debt_installments') as any)
-    .select('id, debt_id, debt:debts(user_id)')
+    .select(
+      'id, debt_id, principal_amount, interest_amount, fee_amount, paid_principal_amount, paid_interest_amount, paid_fee_amount, written_off_principal_amount, written_off_interest_amount, written_off_fee_amount, debt:debts(user_id, status)',
+    )
     .eq('id', input.installmentId)
     .single()
   if (fetchErr || !inst || inst.debt?.user_id !== user.id) {
     return { error: 'Cicilan tidak ditemukan' }
+  }
+  if (inst.debt?.status !== 'active') {
+    return { error: 'Catatan utang/piutang ini sudah selesai dan tidak dapat diubah jadwalnya.' }
+  }
+  if (installmentRemaining(inst).total <= 0) {
+    return { error: 'Cicilan ini sudah lunas dan tidak dapat di-reschedule.' }
   }
 
   const { error } = await supabase

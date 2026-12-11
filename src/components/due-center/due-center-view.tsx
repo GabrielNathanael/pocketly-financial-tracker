@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Account } from '@/types/database'
+import { Account, type RecurringFrequency } from '@/types/database'
+import { calculateNextDueDate } from '@/lib/utils/recurring'
 import type { DebtListItem } from '@/actions/debts'
 import { installmentRemaining } from '@/lib/debts/debt-schedule'
 import { processRecurringPayment, type DueCenterRecurringItem } from '@/actions/recurring'
@@ -28,17 +29,9 @@ import {
   CalendarDays,
 } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
-import {
-  challengeCurrentIndex,
-  challengeExpectedThrough,
-  challengeNextDue,
-  isValidChallengeConfig,
-} from '@/lib/goals/challenge'
+import { goalNextDueInfo } from '@/lib/goals/challenge'
 import {
   addDays,
-  addMonths,
-  addWeeks,
-  addYears,
   differenceInCalendarDays,
   eachMonthOfInterval,
   format,
@@ -169,29 +162,13 @@ export function DueCenterView({
 
   // Challenge goals surface their next scheduled period here (date + amount
   // needed), not the far-away final deadline with the full remaining total.
-  const getGoalDueInfo = (goal: DueCenterGoal) => {
-    const remainingAmount = Math.max(0, Number(goal.target_amount) - Number(goal.current_amount))
-    if (!isValidChallengeConfig(goal.challenge_config) || !goal.challenge_config) {
-      return { dueDateStr: goal.target_date as string, amount: remainingAmount }
-    }
-    const anchor = goal.challenge_start_date ?? goal.created_at
-    const effectiveNow =
-      goal.status === 'paused' && goal.paused_at ? new Date(goal.paused_at) : undefined
-    const next = challengeNextDue(goal.challenge_config, anchor, Number(goal.current_amount), effectiveNow)
-    if (!next) return { dueDateStr: goal.target_date as string, amount: remainingAmount }
-    const idx = challengeCurrentIndex(goal.challenge_config, anchor, effectiveNow)
-    const expected = challengeExpectedThrough(goal.challenge_config, idx)
-    const behind = expected - Number(goal.current_amount)
-    return {
-      dueDateStr: next.dateIso ?? (goal.target_date as string),
-      amount: behind > 0 ? behind : next.remaining,
-    }
-  }
+  const getGoalDueInfo = (goal: DueCenterGoal) => goalNextDueInfo(goal)
 
   // 3. Process Goals
   goals.forEach((goal) => {
     if (goal.status !== 'in_progress' || !goal.target_date) return
     const dueInfo = getGoalDueInfo(goal)
+    if (!dueInfo.dueDateStr) return
     const dueDate = parseISO(dueInfo.dueDateStr)
     const daysDiff = differenceInCalendarDays(dueDate, today)
     const remainingAmount = dueInfo.amount
@@ -246,12 +223,15 @@ export function DueCenterView({
   // Future occurrences are stepped with the same frequency rules the processor
   // uses; totals stay per currency and are never summed across currencies.
   const recurringTimeline = React.useMemo(() => {
-    const stepDate = (date: Date, frequency: string, interval: number): Date => {
-      if (frequency === 'daily') return addDays(date, interval)
-      if (frequency === 'weekly') return addWeeks(date, interval)
-      if (frequency === 'yearly') return addYears(date, interval)
-      return addMonths(date, interval)
-    }
+    const stepDate = (date: Date, frequency: string, interval: number, anchorDay?: number | null): Date =>
+      parseISO(
+        calculateNextDueDate(
+          format(date, 'yyyy-MM-dd'),
+          frequency as RecurringFrequency,
+          interval,
+          anchorDay,
+        ),
+      )
 
     const todayStart = startOfDay(new Date())
     const horizon = addDays(todayStart, 30)
@@ -273,11 +253,16 @@ export function DueCenterView({
       if (Number.isNaN(current.getTime())) return
       const endLimit = rec.end_date ? parseISO(rec.end_date) : null
       const interval = rec.interval_count || 1
+      const anchorDay =
+        rec.anchor_day ?? (Number(String(rec.start_date ?? rec.next_due_date).substring(8, 10)) || undefined)
       let guard = 0
       while (current < todayStart && guard++ < 400) {
-        current = stepDate(current, rec.frequency, interval)
+        current = stepDate(current, rec.frequency, interval, anchorDay)
       }
-      while (current <= horizon && guard++ < 400) {
+      // Separate budget for horizon collection: a far-past rule must not
+      // spend the whole guard just stepping up to today.
+      let horizonGuard = 0
+      while (current <= horizon && horizonGuard++ < 400) {
         if (!endLimit || current <= endLimit) {
           occurrences.push({
             dateKey: format(current, 'yyyy-MM-dd'),
@@ -289,7 +274,7 @@ export function DueCenterView({
             recurringId: rec.id,
           })
         }
-        current = stepDate(current, rec.frequency, interval)
+        current = stepDate(current, rec.frequency, interval, anchorDay)
       }
     })
 
@@ -326,8 +311,15 @@ export function DueCenterView({
     const d = parseISO(item.dueDate)
     return !min || d < min ? d : min
   }, null)
+  // Cap the strip at ~12 months back so one ancient overdue item cannot
+  // render years of empty month grids; older items stay reachable via the
+  // overdue chip/day popovers of the months that still render... items in
+  // capped months remain in the counts above.
+  const stripFloor = addDays(startOfDay(new Date()), -366)
   const timelineMonths = eachMonthOfInterval({
-    start: startOfMonth(earliestOverdueDate ?? new Date()),
+    start: startOfMonth(
+      earliestOverdueDate && earliestOverdueDate < stripFloor ? stripFloor : (earliestOverdueDate ?? new Date()),
+    ),
     end: addDays(startOfDay(new Date()), 30),
   })
   const weekdayLabels = Array.from({ length: 7 }, (_, i) =>
@@ -366,6 +358,9 @@ export function DueCenterView({
 
     const byDate = new Map<string, CalDay>()
     let calendarOverdueCount = 0
+    // Canonical count is per contract: a debt with three overdue
+    // installments counts once here, matching the list/banner semantics.
+    const overdueDebtIds = new Set<string>()
     const addItem = (dateKey: string, item: CalItem) => {
       const day =
         byDate.get(dateKey) ||
@@ -458,7 +453,10 @@ export function DueCenterView({
           if (rem.total <= 0) return
           const due = parseISO(inst.due_date)
           if (Number.isNaN(due.getTime()) || due > horizon) return
-          if (differenceInCalendarDays(due, todayStart) < 0) calendarOverdueCount += 1
+          if (differenceInCalendarDays(due, todayStart) < 0 && !overdueDebtIds.has(debt.id)) {
+            overdueDebtIds.add(debt.id)
+            calendarOverdueCount += 1
+          }
           if (!matchesUrgency(due)) return
           addItem(format(due, 'yyyy-MM-dd'), {
             kind: 'debt',
@@ -479,6 +477,7 @@ export function DueCenterView({
       goals.forEach((goal) => {
         if (goal.status !== 'in_progress' || !goal.target_date) return
         const dueInfo = getGoalDueInfo(goal)
+        if (!dueInfo.dueDateStr) return
         const due = parseISO(dueInfo.dueDateStr)
         if (Number.isNaN(due.getTime()) || due > horizon) return
         if (!matchesSearch(goal.name)) return

@@ -491,6 +491,7 @@ export function summarizeDebt(debt: DebtScheduleSource, today: Date = new Date()
   let overdueAmount = 0;
   let settledCount = 0;
   let nextInstallment: InstallmentLike | null = null;
+  let nextInstallmentKey = "9999-12-31";
 
   for (const inst of installments) {
     const rem = installmentRemaining(inst);
@@ -506,7 +507,14 @@ export function summarizeDebt(debt: DebtScheduleSource, today: Date = new Date()
     if (rem.total <= 0) {
       settledCount++;
     } else {
-      if (!nextInstallment) nextInstallment = inst;
+      // Next = earliest due date among unpaid rows (undated rows sort
+      // last), matching FIFO allocation order. Ties keep the lower
+      // sequence because rows arrive sequence-sorted.
+      const key = dateOnly(inst.due_date) ?? "9999-12-31";
+      if (!nextInstallment || key < nextInstallmentKey) {
+        nextInstallment = inst;
+        nextInstallmentKey = key;
+      }
       const st = installmentStatus(inst, today);
       if (st.state === "overdue") overdueAmount += rem.total;
     }

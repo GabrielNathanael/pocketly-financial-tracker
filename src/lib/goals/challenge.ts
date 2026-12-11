@@ -10,6 +10,8 @@
  * from both client components and server actions.
  */
 
+import { getCurrencyMinorUnit } from '@/lib/utils/currency-minor-unit'
+
 export interface GoalChallengeConfig {
   frequency: 'weekly' | 'daily'
   /** Amount for period 0. Must be > 0. */
@@ -98,9 +100,15 @@ export function challengePresetUnits(currencyCode: string): {
   dailyStep: number
   weeklyFlat: number
 } {
-  return String(currencyCode || 'IDR').trim().toUpperCase() === 'IDR'
-    ? { weeklyStep: 10000, dailyStep: 100, weeklyFlat: 25000 }
-    : { weeklyStep: 1, dailyStep: 0.01, weeklyFlat: 25 }
+  const code = String(currencyCode || 'IDR').trim().toUpperCase()
+  if (code === 'IDR') return { weeklyStep: 10000, dailyStep: 100, weeklyFlat: 25000 }
+  // Scale preset steps to the currency's minor unit so amounts survive
+  // rounding: zero-decimal currencies (JPY/VND/KRW) need integer steps,
+  // three-decimal ones (KWD/BHD) need coarser steps than USD-like units.
+  const minor = getCurrencyMinorUnit(code)
+  if (minor === 0) return { weeklyStep: 1000, dailyStep: 10, weeklyFlat: 25000 }
+  if (minor >= 3) return { weeklyStep: 10, dailyStep: 0.1, weeklyFlat: 250 }
+  return { weeklyStep: 1, dailyStep: 0.01, weeklyFlat: 25 }
 }
 
 /** Linear schedule for a named preset in the given currency. */
@@ -292,6 +300,47 @@ export function challengePeriodDateIso(
   const stepDays = config.frequency === 'weekly' ? 7 : 1
   const ms = start + clampIndex(config, index) * stepDays * MS_PER_DAY
   return new Date(ms).toISOString().slice(0, 10)
+}
+
+export interface GoalDueInfoInput {
+  target_date: string | null
+  target_amount: number | string
+  current_amount: number | string
+  challenge_config?: GoalChallengeConfig | null
+  challenge_start_date?: string | null
+  created_at?: string | null
+  status?: string | null
+  paused_at?: string | null
+}
+
+/**
+ * Single source of truth for "when is this goal next due, and how much is
+ * needed": challenge goals surface their next uncovered period (with the
+ * behind-schedule shortfall when payments lag), regular goals their final
+ * deadline with the full remaining amount. Shared by Due Center and the
+ * dashboard banner so the two surfaces cannot drift apart.
+ */
+export function goalNextDueInfo(
+  goal: GoalDueInfoInput,
+  now?: Date,
+): { dueDateStr: string | null; amount: number } {
+  const remainingAmount = Math.max(0, Number(goal.target_amount) - Number(goal.current_amount))
+  const config = goal.challenge_config
+  if (!isValidChallengeConfig(config)) {
+    return { dueDateStr: goal.target_date, amount: remainingAmount }
+  }
+  const anchor = goal.challenge_start_date ?? goal.created_at ?? ''
+  const effectiveNow =
+    goal.status === 'paused' && goal.paused_at ? new Date(goal.paused_at) : now
+  const next = anchor ? challengeNextDue(config, anchor, Number(goal.current_amount), effectiveNow) : null
+  if (!next) return { dueDateStr: goal.target_date, amount: remainingAmount }
+  const idx = anchor ? challengeCurrentIndex(config, anchor, effectiveNow) : 0
+  const expected = challengeExpectedThrough(config, idx)
+  const behind = expected - Number(goal.current_amount)
+  return {
+    dueDateStr: next.dateIso ?? goal.target_date,
+    amount: behind > 0 ? behind : next.remaining,
+  }
 }
 
 /** Parse the date-only (YYYY-MM-DD) part of an ISO string to UTC millis, or null. */
