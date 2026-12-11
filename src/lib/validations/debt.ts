@@ -37,7 +37,6 @@ export const debtSchema = z.object({
   notes: z.string().max(255).optional().nullable(),
   accountId: z.string().uuid().optional().nullable(),
   recordTransaction: z.boolean().optional(),
-  promiseDate: z.string().optional().nullable(),
   startDate: z.string().optional().nullable(),
   schedule: debtScheduleSchema.optional(),
 })

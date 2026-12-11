@@ -308,7 +308,6 @@ export interface Database {
           interest_rate_percent: number;
           upfront_fee_amount: number;
           written_off_amount: number;
-          promise_date: string | null;
           schedule_frequency: DebtScheduleFrequency;
           schedule_interval_count: number;
           schedule_interval_unit: DebtScheduleIntervalUnit;
@@ -330,7 +329,6 @@ export interface Database {
           interest_rate_percent?: number;
           upfront_fee_amount?: number;
           written_off_amount?: number;
-          promise_date?: string | null;
           schedule_frequency?: DebtScheduleFrequency;
           schedule_interval_count?: number;
           schedule_interval_unit?: DebtScheduleIntervalUnit;
@@ -352,7 +350,6 @@ export interface Database {
           interest_rate_percent?: number;
           upfront_fee_amount?: number;
           written_off_amount?: number;
-          promise_date?: string | null;
           schedule_frequency?: DebtScheduleFrequency;
           schedule_interval_count?: number;
           schedule_interval_unit?: DebtScheduleIntervalUnit;

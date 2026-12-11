@@ -649,7 +649,7 @@ export function simulatePayoff(params: {
   };
 }
 
-export interface PartyGroup<TDebt = DebtScheduleSource & { id: string; type: string; currency: string; status: string; counterparty_name: string; due_date?: string | null; promise_date?: string | null }> {
+export interface PartyGroup<TDebt = DebtScheduleSource & { id: string; type: string; currency: string; status: string; counterparty_name: string; due_date?: string | null }> {
   key: string;
   name: string;
   debts: TDebt[];
@@ -659,7 +659,7 @@ export interface PartyGroup<TDebt = DebtScheduleSource & { id: string; type: str
 }
 
 /** Group debts by normalized counterparty name (for the per-person book). */
-export function groupDebtsByCounterparty<T extends DebtScheduleSource & { id: string; type: string; currency: string; status: string; counterparty_name: string; promise_date?: string | null }>(
+export function groupDebtsByCounterparty<T extends DebtScheduleSource & { id: string; type: string; currency: string; status: string; counterparty_name: string }>(
   debts: T[],
   today: Date = new Date(),
 ): PartyGroup<T>[] {
@@ -683,7 +683,7 @@ export function groupDebtsByCounterparty<T extends DebtScheduleSource & { id: st
     group.debts.push(debt);
     group.count = group.debts.length;
     if (summary.overdueAmount > 0) group.hasOverdue = true;
-    const candidate = summary.nextDueDate ?? dateOnly((debt as { promise_date?: string | null }).promise_date ?? null);
+    const candidate = summary.nextDueDate;
     if (candidate && (!group.nextDueDate || candidate < group.nextDueDate)) group.nextDueDate = candidate;
     map.set(key, group);
   }

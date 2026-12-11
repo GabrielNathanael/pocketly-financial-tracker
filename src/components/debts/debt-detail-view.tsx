@@ -42,7 +42,6 @@ import {
   Edit2,
   FileText,
   History,
-  Flag,
   Clock,
   Eraser,
   Check,
@@ -412,31 +411,6 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
             )}
           </div>
         </div>
-
-        {/* Promise-to-pay (receivables) */}
-        {!isDebt && (
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl glass-soft text-xs">
-            <span className="inline-flex items-center gap-1.5 text-foreground-secondary font-semibold min-w-0">
-              <Flag className="w-3.5 h-3.5 shrink-0" />
-              <span className="break-words">
-                {t.debts.promiseLabel}:{' '}
-                {debt.promise_date
-                  ? formatDate(debt.promise_date, 'd MMM yyyy', language)
-                  : '—'}
-                {debt.promise_date && !isPaid && diffCalendarDays(debt.promise_date) < 0 && (
-                  <span className="ml-1.5 inline-flex rounded-md bg-destructive-muted text-destructive border border-destructive/20 px-1.5 py-0.5 font-bold">{t.debts.brokenPromise}</span>
-                )}
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsEditOpen(true)}
-              className="text-[11px] font-bold text-primary hover:underline cursor-pointer shrink-0"
-            >
-              {t.common.edit}
-            </button>
-          </div>
-        )}
 
         {/* Terms Notes */}
         {debt.notes && (

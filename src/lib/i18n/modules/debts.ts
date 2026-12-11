@@ -44,6 +44,8 @@ export const debts = {
       "Hanya mencatat kontrak perjanjian utang/piutang tanpa memotong saldo akun saat ini.",
     dueDateLabel: "Tenggat Waktu / Jatuh Tempo (Opsional)",
     dueDatePlaceholder: "Pilih tanggal jatuh tempo (opsional)",
+    editDueDateInstallmentsHint:
+      "Cicilan terjadwal: tanggal jatuh tempo diubah per cicilan di halaman detail, bukan di sini.",
     termsLabel: "Catatan Keterangan",
     termsPlaceholder:
       "Tulis catatan keterangan bebas di sini (misal: talangan tiket, pinjaman usaha, dll.)",
@@ -150,9 +152,6 @@ export const debts = {
     nextInstallment: "Cicilan berikutnya",
     installmentOf: "Cicilan {n} dari {m}",
     paidPct: "Terbayar {pct}%",
-    promiseLabel: "Janji Bayar",
-    promiseDateLabel: "Tanggal Janji Bayar (opsional)",
-    brokenPromise: "Janji bayar lewat",
     interestRemaining: "Bunga tersisa",
     feeRemaining: "Biaya tersisa",
     totalRemaining: "Total Sisa",
@@ -187,7 +186,6 @@ export const debts = {
     presetFull: "Lunas Penuh",
     perPersonTitle: "Per Orang / Pihak",
     perPersonEmpty: "Belum ada pihak tercatat.",
-    promiseSuccess: "Janji bayar disimpan",
     activeContractsLabel: "{count} kontrak aktif",
     agingFilterLabel: "Umur Tunggakan",
     agingAll: "Semua umur",
@@ -238,6 +236,8 @@ export const debts = {
       "Record debt/receivable contract only without adjusting current account balance.",
     dueDateLabel: "Due Date (Optional)",
     dueDatePlaceholder: "Select due date (optional)",
+    editDueDateInstallmentsHint:
+      "Scheduled installments: due dates are changed per installment on the detail page, not here.",
     termsLabel: "Notes",
     termsPlaceholder:
       "Write free-form notes here (e.g. concert ticket settlement, business capital, etc.)",
@@ -343,9 +343,6 @@ export const debts = {
     nextInstallment: "Next installment",
     installmentOf: "Installment {n} of {m}",
     paidPct: "{pct}% paid",
-    promiseLabel: "Promise to Pay",
-    promiseDateLabel: "Promise Date (optional)",
-    brokenPromise: "Promise date passed",
     interestRemaining: "Interest remaining",
     feeRemaining: "Fee remaining",
     totalRemaining: "Total Remaining",
@@ -380,7 +377,6 @@ export const debts = {
     presetFull: "Pay in Full",
     perPersonTitle: "Per Person / Party",
     perPersonEmpty: "No parties recorded yet.",
-    promiseSuccess: "Promise date saved",
     activeContractsLabel: "{count} contracts active",
     agingFilterLabel: "Aging",
     agingAll: "Any aging",

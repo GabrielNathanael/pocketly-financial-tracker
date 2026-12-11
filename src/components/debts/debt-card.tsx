@@ -12,7 +12,7 @@ import { MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { Button } from '@/components/ui/button'
 import { installmentStatus, diffCalendarDays, toNum } from '@/lib/debts/debt-schedule'
 import { cn } from '@/lib/utils/cn'
-import { ArrowDownRight, ArrowUpRight, ChevronRight, Calendar, Flag, Plus } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, ChevronRight, Calendar, Plus } from 'lucide-react'
 
 interface DebtCardProps {
   debt: DebtListItem
@@ -31,9 +31,6 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
   const isWrittenOff = debt.status === 'written_off' || (isPaid && summary.writtenOffTotal > 0)
   const progress = Math.min(100, Math.max(0, summary.settledPercent))
   const nextDaysDiff = summary.nextDueDate ? diffCalendarDays(summary.nextDueDate) : null
-  const promiseDate = debt.promise_date ? debt.promise_date.slice(0, 10) : null
-  const promiseDiff = promiseDate ? diffCalendarDays(promiseDate) : null
-  const promiseBroken = debt.type === 'receivable' && !isPaid && promiseDiff !== null && promiseDiff < 0
 
   const dueLabel = (days: number | null): string | null => {
     if (days === null) return null
@@ -69,17 +66,6 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
               {summary.nextDueDate && !isPaid && (
                 <span className="inline-flex items-center gap-0.5 text-[10px] font-mono">
                   <Calendar className="w-3 h-3" /> {formatDate(summary.nextDueDate, 'dd MMM', language)}
-                </span>
-              )}
-              {promiseDate && !isPaid && debt.type === 'receivable' && (
-                <span className={cn(
-                  'inline-flex items-center gap-0.5 text-[10px] font-semibold',
-                  promiseBroken ? 'text-destructive' : 'text-foreground-secondary',
-                )}>
-                  <Flag className="w-3 h-3" />
-                  {promiseBroken
-                    ? t.debts.brokenPromise
-                    : `${t.debts.promiseLabel} ${formatDate(promiseDate, 'dd MMM', language)}`}
                 </span>
               )}
             </div>

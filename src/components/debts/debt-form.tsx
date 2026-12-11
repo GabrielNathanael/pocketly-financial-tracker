@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Account, Debt, DebtType } from "@/types/database";
+import { Account, Debt, DebtInstallment, DebtType } from "@/types/database";
 import { createDebt, updateDebt, deleteDebt } from "@/actions/debts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,7 +39,9 @@ import { formatDate } from "@/lib/utils/date";
 type FrequencyPreset = "monthly" | "weekly" | "biweekly" | "custom";
 
 interface DebtFormProps {
-  initialData?: Debt | null;
+  // Enriched detail payloads carry the schedule rows; the edit form needs
+  // the row count to know whether the header due date is editable here.
+  initialData?: (Debt & { installments?: DebtInstallment[] }) | null;
   accounts?: Account[];
   onSuccess?: () => void;
   counterpartySuggestions?: string[];
@@ -54,6 +56,10 @@ export function DebtForm({
   const router = useRouter();
   const { t } = useLanguage();
   const isEditing = !!initialData;
+  // Multi-row schedules keep their per-installment dates (rescheduled from
+  // the detail view), so the header due-date picker is hidden when editing
+  // them — updateDebt would silently ignore the value otherwise.
+  const isMultiInstallmentEdit = isEditing && (initialData?.installments?.length ?? 0) > 1;
 
   const initCurrency = initialData?.currency || DEFAULT_CURRENCY;
 
@@ -142,12 +148,6 @@ export function DebtForm({
     "firstDueDate",
     "",
   );
-  const [promiseDate, setPromiseDate] = useDraftState<string>(
-    formKey,
-    "promiseDate",
-    initialData?.promise_date ? String(initialData.promise_date).slice(0, 10) : "",
-  );
-
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -250,9 +250,8 @@ export function DebtForm({
       if (isEditing && initialData) {
         const res = await updateDebt(initialData.id, {
           counterpartyName,
-          dueDate: dueDate || null,
+          dueDate: isMultiInstallmentEdit ? undefined : dueDate || null,
           notes: notes || null,
-          promiseDate: promiseDate || null,
         });
         if (res.error) {
           setError(res.error);
@@ -274,7 +273,6 @@ export function DebtForm({
           notes: notes || null,
           accountId: shouldRecordTransaction ? accountId : null,
           recordTransaction: shouldRecordTransaction,
-          promiseDate: type === "receivable" ? promiseDate || null : null,
           schedule: {
             mode: scheduleMode,
             installmentCount:
@@ -765,26 +763,22 @@ export function DebtForm({
 
       {/* Due Date Picker (single-due & edit modes; installments use firstDue above) */}
       {!(!isEditing && scheduleMode === "installments") && (
-        <div className="flex flex-col gap-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-            {t.debts.dueDateLabel}
-          </label>
-          <DatePicker
-            value={dueDate}
-            onChange={setDueDate}
-            placeholder={t.debts.dueDatePlaceholder}
-          />
-        </div>
-      )}
-
-      {/* Promise-to-pay (receivables, and editable afterwards) */}
-      {(isEditing || type === "receivable") && (
-        <div className="flex flex-col gap-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-            {t.debts.promiseDateLabel}
-          </label>
-          <DatePicker value={promiseDate} onChange={setPromiseDate} />
-        </div>
+        isMultiInstallmentEdit ? (
+          <p className="rounded-xl glass-soft px-3.5 py-2.5 text-[11px] text-foreground-secondary">
+            {t.debts.editDueDateInstallmentsHint}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.debts.dueDateLabel}
+            </label>
+            <DatePicker
+              value={dueDate}
+              onChange={setDueDate}
+              placeholder={t.debts.dueDatePlaceholder}
+            />
+          </div>
+        )
       )}
 
       {/* Free-Text Notes */}

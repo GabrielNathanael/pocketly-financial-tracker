@@ -757,7 +757,6 @@ export async function createDebt(input: {
   notes?: string | null
   accountId?: string | null
   recordTransaction?: boolean
-  promiseDate?: string | null
   startDate?: string | null
   schedule?: {
     mode?: 'once' | 'installments'
@@ -903,7 +902,6 @@ export async function createDebt(input: {
     interest_rate_percent: annualRate,
     upfront_fee_amount: upfrontFee,
     written_off_amount: 0,
-    promise_date: dateOnly(validation.data.promiseDate),
     schedule_frequency: legacyFrequency,
     schedule_interval_count: interval.count,
     schedule_interval_unit: interval.unit,
@@ -916,7 +914,7 @@ export async function createDebt(input: {
     .single()
   let scheduleAvailable = true
   const NEW_COLUMN_PATTERN =
-    /start_date|interest_rate_percent|upfront_fee_amount|written_off_amount|promise_date|schedule_frequency|schedule_interval|planned_payment_amount/
+    /start_date|interest_rate_percent|upfront_fee_amount|written_off_amount|schedule_frequency|schedule_interval|planned_payment_amount/
   if (error && NEW_COLUMN_PATTERN.test(error.message || '')) {
     // Migration 037 not applied yet: fall back to the legacy column set so
     // creating a record still works (schedule simply is not persisted).
@@ -994,7 +992,6 @@ export async function updateDebt(
     dueDate?: string | null
     notes?: string | null
     status?: DebtStatus
-    promiseDate?: string | null
   }
 ) {
   const supabase = await createServerSupabaseClient()
@@ -1002,27 +999,18 @@ export async function updateDebt(
   if (!user) return { error: 'Unauthorized' }
   const patch: Record<string, unknown> = {
     counterparty_name: input.counterpartyName.trim(),
-    due_date: dateOnly(input.dueDate),
     notes: input.notes?.trim() || null,
   }
+  // Only touch the header due date when the caller actually edited it:
+  // the edit form omits it for multi-row schedules, whose per-installment
+  // dates are rescheduled from the detail view instead.
+  if (input.dueDate !== undefined) patch.due_date = dateOnly(input.dueDate)
   if (input.status) patch.status = input.status
-  if (input.promiseDate !== undefined) patch.promise_date = dateOnly(input.promiseDate)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let { error } = await (supabase.from('debts') as any)
+  const { error } = await (supabase.from('debts') as any)
     .update(patch)
     .eq('id', id)
     .eq('user_id', user.id)
-
-  if (error && 'promise_date' in patch && /promise_date/.test(error.message || '')) {
-    // Pre-migration database: retry without the new column.
-    delete patch.promise_date
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const retry = await (supabase.from('debts') as any)
-      .update(patch)
-      .eq('id', id)
-      .eq('user_id', user.id)
-    error = retry.error
-  }
 
   if (error) {
     return { error: error.message }
