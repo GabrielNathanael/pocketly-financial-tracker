@@ -21,9 +21,24 @@ const LEVEL_KEY = "pocky:level";
 const SIZE_KEY = "pocky:size";
 const COMPANION_KEY = "pocky:companion-enabled";
 const PETS_KEY = "pocky:pets";
+const PET_DAYS_KEY = "pocky:pet-days";
+const LAST_PET_DAY_KEY = "pocky:last-pet-day";
 const DISMISSALS_KEY = "pocky:dismissals";
 const FIRST_SEEN_KEY = "pocky:firstSeen";
 const BUBBLE_PREFIX = "pocky:bubble:";
+
+/** Same-tab notification that pet stats changed (Settings subscribes). */
+export const POCKY_STATS_EVENT = "pocky:stats-change";
+
+function notifyStatsChange(): void {
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(new Event(POCKY_STATS_EVENT));
+    } catch {
+      // Ignored (mocked/minimal window, etc.)
+    }
+  }
+}
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -167,9 +182,59 @@ export function getPeekVisibleWidth(mascotWidth: number): number {
   return Math.min(mascotWidth, Math.max(Math.round(mascotWidth * 0.6), 28));
 }
 
-/** Increments the cumulative pet count and returns the new count. */
+/**
+ * Increments the cumulative pet-episode count and returns the new count.
+ * One classified stroke episode counts once — taps (pokes) do not — so
+ * the count measures deliberate petting sessions, not raw taps. Values
+ * written by the older tap-based counting stay as-is (historical total).
+ */
 export function recordPet(): number {
-  return incrementCount(PETS_KEY);
+  const next = incrementCount(PETS_KEY);
+  notifyStatsChange();
+  return next;
+}
+
+/** Cumulative classified pet episodes (the legacy `pocky:pets` total). */
+export function getPetCount(): number {
+  return readCount(PETS_KEY);
+}
+
+/**
+ * Unique days (effective-zone YYYY-MM-DD) on which Pocky was petted at
+ * least once. This is the un-grindable companionship metric shown in
+ * Settings: 100 petted days means 100 days, not 100 quick taps.
+ */
+export function getPetDays(): number {
+  return readCount(PET_DAYS_KEY);
+}
+
+/**
+ * Records a petting day. Pass today's date string in the effective app
+ * timezone (never device-local). Returns the total and whether this
+ * call was the first petting of that day.
+ */
+export function recordPetDay(ymd: string): { days: number; isNewDay: boolean } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+    return { days: getPetDays(), isNewDay: false };
+  }
+  if (readStorage(LAST_PET_DAY_KEY) === ymd) {
+    return { days: getPetDays(), isNewDay: false };
+  }
+  writeStorage(LAST_PET_DAY_KEY, ymd);
+  const days = incrementCount(PET_DAYS_KEY);
+  notifyStatsChange();
+  return { days, isNewDay: true };
+}
+
+/** Petting-day milestones the Settings progress bar aims at. */
+const PET_DAY_MILESTONES = [7, 30, 100, 365] as const;
+
+/** Next petting-day milestone after `days` (365-day cycles afterwards). */
+export function getNextPetDayMilestone(days: number): number {
+  for (const milestone of PET_DAY_MILESTONES) {
+    if (days < milestone) return milestone;
+  }
+  return (Math.floor(days / 365) + 1) * 365;
 }
 
 /**

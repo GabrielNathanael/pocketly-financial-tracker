@@ -1,15 +1,19 @@
 "use client";
 
 import React, { useSyncExternalStore } from "react";
-import { Ghost } from "lucide-react";
+import { Ghost, Heart } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   getCompanionEnabled,
+  getDaysTogether,
+  getNextPetDayMilestone,
+  getPetDays,
   getPockyLevel,
   getPockySize,
   setCompanionEnabled,
   setPockyLevel,
   setPockySize,
+  POCKY_STATS_EVENT,
   type PockyLevel,
   type PockySize,
 } from "@/lib/pocky/presence";
@@ -43,6 +47,18 @@ function subscribeCompanion(onChange: () => void) {
   };
 }
 const getServerCompanionEnabled = (): boolean => true;
+function subscribeStats(onChange: () => void) {
+  window.addEventListener(POCKY_STATS_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(POCKY_STATS_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+const getServerStats = (): string => "1|0";
+function getStatsSnapshot(): string {
+  return `${getDaysTogether()}|${getPetDays()}`;
+}
 
 const LEVELS: PockyLevel[] = ["rame", "santai"];
 const SIZES: PockySize[] = ["kecil", "sedang", "besar"];
@@ -61,6 +77,35 @@ export function PockyPresenceCard() {
     subscribeCompanion,
     getCompanionEnabled,
     getServerCompanionEnabled
+  );
+  const statsRaw = useSyncExternalStore(subscribeStats, getStatsSnapshot, getServerStats);
+  const [daysTogether = 1, petDays = 0] = statsRaw
+    .split("|")
+    .map((part) => Number.parseInt(part, 10) || 0);
+  const nextPetDayMilestone = getNextPetDayMilestone(petDays);
+  // Closeness level: one level per pet-day milestone reached
+  // (7/30/100/365), then one more per 365-day cycle.
+  const reachedPetDayMilestones = [7, 30, 100, 365].filter(
+    (milestone) => petDays >= milestone,
+  ).length;
+  const petDayCycles = petDays >= 365 ? Math.floor((petDays - 365) / 365) : 0;
+  const closenessLevel = reachedPetDayMilestones + 1 + petDayCycles;
+  const filledHearts = Math.min(
+    5,
+    reachedPetDayMilestones + (petDays >= 365 ? 1 : 0),
+  );
+  // Closeness titles by level (past level 5 the number keeps climbing
+  // on 365-day cycles while the title stays at the final term).
+  const closenessTitles = isId
+    ? ["Tetangga Baru", "Kawan Jalan", "Sahabat Saku", "Karib Kental", "Kawan Seumur"]
+    : ["New Neighbor", "Travel Buddy", "Pocket Pal", "Tight Friend", "Lifelong Friend"];
+  const closenessTitle =
+    closenessTitles[Math.min(closenessLevel, 5) - 1];
+  const prevPetDayMilestone =
+    petDays < 7 ? 0 : petDays < 30 ? 7 : petDays < 100 ? 30 : petDays < 365 ? 100 : Math.floor(petDays / 365) * 365;
+  const petDayProgress = Math.min(
+    100,
+    Math.max(0, ((petDays - prevPetDayMilestone) / (nextPetDayMilestone - prevPetDayMilestone)) * 100),
   );
 
   const labels: Record<PockyLevel, string> = {
@@ -146,6 +191,68 @@ export function PockyPresenceCard() {
           value={companionEnabled ? "on" : "off"}
           onChange={(value) => setCompanionEnabled(value === "on")}
         />
+      </div>
+
+      <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
+          <p className="text-xs font-bold text-foreground">
+            {isId ? "Kedekatan" : "Closeness"}
+          </p>
+          <p className="text-xs font-bold text-foreground-secondary sm:text-right sm:min-w-0">
+            {`Level ${closenessLevel} — ${closenessTitle}`}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1" aria-hidden="true">
+          {Array.from({ length: 5 }, (_, index) => (
+            <Heart
+              key={index}
+              className={
+                index < filledHearts
+                  ? "h-4 w-4 text-[var(--token-primary)]"
+                  : "h-4 w-4 text-foreground-secondary opacity-40"
+              }
+              fill={index < filledHearts ? "currentColor" : "none"}
+            />
+          ))}
+        </div>
+
+        <p className="text-xs leading-relaxed text-foreground-secondary">
+          {petDays > 0
+            ? isId
+              ? `Sudah bersama ${daysTogether} hari. Pocky sudah ditemani ${petDays} hari. ${nextPetDayMilestone - petDays} hari lagi menuju level berikutnya.`
+              : `Together for ${daysTogether} days. Pocky has been petted for ${petDays} days. ${nextPetDayMilestone - petDays} more days to the next level.`
+            : isId
+              ? "Belum ada hari yang diisi elusan. Usap Pocky pelan-pelan ya."
+              : "No petted days yet. Stroke Pocky gently."}
+        </p>
+
+        {petDays > 0 && (
+          <div className="flex flex-col gap-1">
+            <div
+              className="h-1.5 rounded-full bg-surface-subtle overflow-hidden"
+              role="progressbar"
+              aria-valuenow={Math.round(petDayProgress)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={
+                isId
+                  ? `Menuju ${nextPetDayMilestone} hari dielus`
+                  : `Towards ${nextPetDayMilestone} petted days`
+              }
+            >
+              <div
+                className="h-full rounded-full bg-[var(--token-primary)] transition-[width] duration-300"
+                style={{ width: `${petDayProgress}%` }}
+              />
+            </div>
+            <p className="text-xs text-foreground-secondary">
+              {isId
+                ? `${petDays} dari ${nextPetDayMilestone} hari`
+                : `${petDays} of ${nextPetDayMilestone} days`}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

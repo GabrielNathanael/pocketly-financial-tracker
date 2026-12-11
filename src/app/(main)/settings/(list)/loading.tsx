@@ -150,6 +150,63 @@ export default function SettingsLoading() {
               ))}
             </div>
           </div>
+
+          {/* Pocky presence card */}
+          <div className={`${CARD} flex flex-col gap-3`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <Skeleton className={ICON} />
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <Skeleton className="h-3.5 w-16 rounded-md" />
+                  <Skeleton className="h-2.5 w-52 max-w-full rounded-md" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 w-full sm:w-auto p-1 glass rounded-lg gap-1 shrink-0">
+                <Skeleton className="h-8 w-full sm:w-20 rounded-lg glass-strong" />
+                <Skeleton className="h-8 w-full sm:w-20 rounded-lg glass" />
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border/60 pt-3">
+              <Skeleton className="h-3.5 w-24 rounded-md" />
+              <div className="grid grid-cols-3 w-full sm:w-auto p-1 glass rounded-lg gap-1 shrink-0">
+                {[1, 2, 3].map((i) => (
+                  <Skeleton
+                    key={i}
+                    className="h-8 w-full sm:w-20 rounded-lg glass-strong"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border/60 pt-3">
+              <Skeleton className="h-3.5 w-28 rounded-md" />
+              <div className="grid grid-cols-2 w-full sm:w-auto p-1 glass rounded-lg gap-1 shrink-0">
+                <Skeleton className="h-8 w-full sm:w-20 rounded-lg glass-strong" />
+                <Skeleton className="h-8 w-full sm:w-20 rounded-lg glass" />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3">
+                <Skeleton className="h-3.5 w-24 rounded-md" />
+                <Skeleton className="h-3.5 w-40 max-w-full rounded-md sm:shrink-0" />
+              </div>
+              <div className="flex items-center gap-1" aria-hidden="true">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <Skeleton key={i} className="h-4 w-4 rounded-md" />
+                ))}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-2.5 w-full max-w-sm rounded-md" />
+                <Skeleton className="h-2.5 w-56 max-w-full rounded-md" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Skeleton className="h-1.5 w-full rounded-full" />
+                <Skeleton className="h-2.5 w-28 rounded-md" />
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

@@ -24,6 +24,10 @@ import {
   buildPockyExplanation,
   type PockyOverrideSource,
 } from "@/lib/pocky/mood-reason";
+import {
+  pockyDragThreshold,
+  type PockyGestureIntent,
+} from "@/lib/pocky/gesture";
 import { cn } from "@/lib/utils/cn";
 
 // Pocky clock follows the effective app timezone from TimezoneProvider
@@ -257,8 +261,8 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
  * Pocky floating companion — one instance for the whole (main) app.
  * Quiet by default: docked small at the screen edge, expression
  * follows the route (night hours → sleepy). Speech is rare and
- * budgeted (presence lib cooldowns + first-contact only); petting
- * triggers the baked squish segment. Hidden entirely when an inline
+ * budgeted (presence lib cooldowns + first-contact only); a tap pokes
+ * (squish) and a classified stroke pets (opens with `love`). Hidden entirely when an inline
  * EmptyState mascot is on screen (one Pocky per viewport), while
  * typing, while the keyboard is open, and on sensitive settings routes.
  * Free-dragged anywhere (persisted, double-click
@@ -333,8 +337,16 @@ export function PockyCompanion() {
   const lastSignalFetchAtRef = useRef(0);
   // Pet-reason sequence (Cara 1): full reason -> short confirmation ->
   // playful reminder -> playful rotations. Resets when the underlying
-  // cause changes or after a pause between pets.
+  // cause changes or after a pause between pets. One step per deliberate
+  // interaction (3s gate): rapid taps/strokes must not burn the whole
+  // sequence — Mascot falls back to its playful tips while gated.
   const petReasonSeqRef = useRef<{ step: number; at: number; key: string } | null>(null);
+  // Latest gesture intent classified by Mascot (capture phase, so it is
+  // already set when this wrapper's move handler runs for the event).
+  const gestureIntentRef = useRef<PockyGestureIntent>("undecided");
+  const handleGestureIntent = useCallback((intent: PockyGestureIntent) => {
+    gestureIntentRef.current = intent;
+  }, []);
   const breakpointAfterGreetingRef = useRef(false);
   const lastAutoBubbleAtRef = useRef(0);
   const bubbleRef = useRef<BubbleState>(null);
@@ -380,6 +392,11 @@ export function PockyCompanion() {
     });
     const now = Date.now();
     const prev = petReasonSeqRef.current;
+    // Same cause inside the gate window: stay silent (Mascot falls
+    // back to playful tips) instead of advancing the sequence.
+    if (prev && prev.key === explanation.key && now - prev.at < 3000) {
+      return null;
+    }
     const step =
       !prev || prev.key !== explanation.key || now - prev.at > 15000
         ? 0
@@ -858,6 +875,7 @@ export function PockyCompanion() {
         lastInteractRef.current = Date.now();
         lastWaveRef.current = Date.now();
         setMoodOverride(null);
+        gestureIntentRef.current = "undecided";
         const rect = e.currentTarget.getBoundingClientRect();
         dragRef.current = {
           pointerId: e.pointerId,
@@ -881,9 +899,17 @@ export function PockyCompanion() {
       onPointerMove={(e) => {
         const drag = dragRef.current;
         if (!drag || drag.pointerId !== e.pointerId) return;
+        // Classified pet stroke in progress: the press belongs to
+        // Pocky, not to dragging. (Peeking has no pet: its slice drags
+        // out immediately, as before.)
+        if (!drag.wasPeeked && gestureIntentRef.current === "pet") return;
         const dx = e.clientX - drag.startX;
         const dy = e.clientY - drag.startY;
-        if (!drag.moved && Math.hypot(dx, dy) > 14) {
+        const shouldDrag = drag.wasPeeked
+          ? Math.hypot(dx, dy) > 14
+          : gestureIntentRef.current === "drag" ||
+            Math.hypot(dx, dy) > pockyDragThreshold(drag.w);
+        if (!drag.moved && shouldDrag) {
           drag.moved = true;
           if (drag.wasPeeked) {
             // Dragging the slice out: drop the peek slide now and rebase
@@ -907,6 +933,7 @@ export function PockyCompanion() {
       onPointerUp={(e) => {
         const drag = dragRef.current;
         dragRef.current = null;
+        gestureIntentRef.current = "undecided";
         if (!drag || drag.pointerId !== e.pointerId) return;
         if (!drag.moved) {
           // Tap on the peeking slice = come back out (slides via the
@@ -980,6 +1007,7 @@ export function PockyCompanion() {
         if (dragRef.current?.moved) {
           setMoodOverride(null);
         }
+        gestureIntentRef.current = "undecided";
         dragRef.current = null;
       }}
       onDoubleClick={() => {
@@ -1042,18 +1070,11 @@ export function PockyCompanion() {
         >
           <Mascot
             mood={mood}
-            onMoodChange={(next) => {
-              // Manual cycle stays a momentary override, like react/signal
-              // reactions: ~3s, then back to the signal mood.
-              setMoodOverride({ mood: next, pathname, source: "manual" });
-              if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-              moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
-            }}
+            onGestureIntent={handleGestureIntent}
             petTipProvider={getPetReasonTip}
             showTip={false}
             bubbleAlign={bubbleMode}
             interactive={!activePeekSide}
-            carriedOnDrag
             className={SIZE_CLASSES[pockySize]}
           />
         </div>

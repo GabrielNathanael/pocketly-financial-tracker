@@ -20,6 +20,7 @@ const MOODS: MascotMood[] = [
   "shrug",
   "alarm",
   "peek",
+  "love",
 ];
 
 export default function MascotPreviewPage() {
@@ -32,12 +33,12 @@ export default function MascotPreviewPage() {
           Preview Pocky (sementara)
         </h1>
         <p className="text-sm text-foreground-secondary mt-1">
-          Animasi dari EffectCraft (Lottie). Elus Pocky (klik/tahan-geser) buat nampilin reaksi pet, klik biasa buat ganti mood, atau pilih mood langsung di bawah.
+          Animasi dari EffectCraft (Lottie). Sentuh Pocky buat poke, usap pelan-pelan bolak-balik buat mengelus, atau pilih mood langsung di bawah.
         </p>
       </div>
 
       <div className="mt-16">
-        <Mascot mood={mood} onMoodChange={setMood} className="w-64" />
+        <Mascot mood={mood} className="w-64" />
       </div>
 
       <div className="flex flex-wrap items-center justify-center gap-2">
