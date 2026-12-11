@@ -12,7 +12,7 @@ import { getUserTimeZone } from '@/lib/utils/timezone-server'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Due Dates & Bills | Pocketly',
+  title: 'Due Center | Pocketly',
   description: 'Track upcoming recurring bills, loan installments, and savings milestones',
 }
 

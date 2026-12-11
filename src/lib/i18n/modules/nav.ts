@@ -89,7 +89,7 @@ export const nav = {
       analytics: "Analytics",
       mainMenu: "Main Menu",
       planningDues: "Planning & Dues",
-      dueDatesBills: "Due Dates & Bills",
+      dueDatesBills: "Due Center",
       recurringShort: "Recurring",
       netWorthShort: "Net Worth",
       investmentsShort: "Invest",

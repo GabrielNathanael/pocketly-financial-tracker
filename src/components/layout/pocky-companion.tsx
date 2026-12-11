@@ -195,7 +195,7 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
   if (sig.overdueCount > 0) {
     candidates.push({
       tip: {
-        id: `Ada ${sig.overdueCount} tagihan terlewat. Cek Due Center ya.`,
+        id: `Ada ${sig.overdueCount} tagihan terlewat. Cek Pusat Tagihan ya.`,
         en: `You have ${sig.overdueCount} overdue bill${sig.overdueCount > 1 ? "s" : ""}. Check Due Center.`,
       },
       key: "signal-overdue",

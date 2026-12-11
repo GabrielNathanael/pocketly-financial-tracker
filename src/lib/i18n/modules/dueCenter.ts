@@ -1,7 +1,6 @@
 // dueCenter translations — split from translations.ts (refactor per module)
 export const dueCenter = {
   id: {
-      title: "Jatuh Tempo & Tagihan",
       subtitle:
         "Pembayaran dan tenggat yang semakin dekat.",
       dueToday: "Jatuh Tempo Hari Ini",
@@ -35,7 +34,6 @@ export const dueCenter = {
       payDebt: "Bayar Utang",
       collectLoan: "Tagih Piutang",
       billPaymentSuccess: "Pembayaran tagihan berhasil dicatat!",
-      centerTitle: "Pusat Tagihan & Jatuh Tempo",
       searchPlaceholder: "Cari nama tagihan, akun, catatan...",
       allSources: "Semua Sumber",
       allSourcesCount: "Semua Sumber ({count})",
@@ -53,7 +51,6 @@ export const dueCenter = {
       processing: "Memproses...",
   },
   en: {
-      title: "Due Dates & Bills",
       subtitle:
         "Payments and deadlines coming up soon.",
       dueToday: "Due Today",
@@ -87,7 +84,6 @@ export const dueCenter = {
       payDebt: "Pay Debt",
       collectLoan: "Collect Loan",
       billPaymentSuccess: "Bill payment recorded successfully!",
-      centerTitle: "Due Dates & Financial Center",
       searchPlaceholder: "Search by bill name, counterparty, account...",
       allSources: "All Sources",
       allSourcesCount: "All Sources ({count})",

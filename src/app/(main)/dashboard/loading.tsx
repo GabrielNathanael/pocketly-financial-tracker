@@ -4,19 +4,23 @@ import { Skeleton } from '@/components/ui/skeleton'
 export default function DashboardLoading() {
   return (
     <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
-      {/* 0. Compact Due Banner Skeleton */}
+      {/* 0. Compact Due Banner Skeleton — mirrors CompactDueBanner's shared
+          geometry in every state (stacked on mobile, row from sm): icon +
+          wrapping title/detail lines + full-width CTA. The second detail
+          line exists on mobile only, where the real sentence wraps. */}
       <div className="p-3.5 sm:p-4 rounded-2xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex flex-1 items-center gap-3 min-w-0">
           <Skeleton className="w-9 h-9 rounded-xl glass-strong shrink-0" />
-          <div className="flex flex-col gap-1.5 min-w-0">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-1 flex-col gap-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <Skeleton className="h-3.5 w-32 sm:w-40 rounded-md glass-strong" />
               <Skeleton className="h-5 w-20 rounded-md glass-strong" />
             </div>
             <Skeleton className="h-2.5 w-44 sm:w-56 rounded-md glass-strong" />
+            <Skeleton className="h-2.5 w-28 rounded-md glass-strong sm:hidden" />
           </div>
         </div>
-        <Skeleton className="h-9 w-full sm:w-28 rounded-xl glass-strong shrink-0" />
+        <Skeleton className="h-9 w-full sm:w-32 rounded-xl glass-strong shrink-0" />
       </div>
 
       {/* 1. Main Aggregate Balance Card Skeleton */}

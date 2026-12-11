@@ -96,7 +96,7 @@ function tierLines(
     case "alarm":
       return lines(
         {
-          id: `Duh, ada ${p.overdueCount} tagihan yang sudah lewat jatuh tempo. Cek Due Center ya.`,
+          id: `Duh, ada ${p.overdueCount} tagihan yang sudah lewat jatuh tempo. Cek Pusat Tagihan ya.`,
           en: `Oh no, ${p.overdueCount} overdue bill${p.overdueCount > 1 ? "s" : ""} — check Due Center.`,
         },
         {

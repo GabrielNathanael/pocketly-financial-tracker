@@ -53,7 +53,7 @@ export const guide = {
         ],
       },
       dueCenter: {
-        title: "4. Pusat Tagihan & Jadwal Jatuh Tempo (Due Dates & Bills Hub)",
+        title: "4. Pusat Tagihan & Jadwal Jatuh Tempo (Due Center)",
         subtitle:
           "Satu pusat kendali untuk seluruh tagihan rutin, cicilan utang, dan target tabungan",
         content:
@@ -266,11 +266,11 @@ export const guide = {
         ],
       },
       dueCenter: {
-        title: "4. Due Dates & Bills Center (Obligation Hub)",
+        title: "4. Due Center (Obligation Hub)",
         subtitle:
           "Unified command center for recurring bills, debt installments, and goal milestones",
         content:
-          "The Due Dates & Bills Center consolidates all your upcoming financial deadlines in one unified command center:",
+          "The Due Center consolidates all your upcoming financial deadlines in one unified command center:",
         steps: [
           "Unified Timelines: Merges Recurring Bills, Debt Installments, and Savings Goal Deadlines into a single chronological feed.",
           "Smart Dropdown Filters: Filter by Source and Urgency (Overdue, Due Today, Due in 7 Days, Later > 7 Days).",
