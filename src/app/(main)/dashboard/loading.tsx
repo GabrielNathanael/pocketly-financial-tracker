@@ -1,5 +1,6 @@
 import React from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
+import { TransactionCardSkeleton } from '@/components/transactions/transaction-skeleton'
 
 export default function DashboardLoading() {
   return (
@@ -208,7 +209,8 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* 6. Recent Transactions Skeleton */}
+      {/* 6. Recent Transactions Skeleton — shared card skeleton, mirrors
+          TransactionCard (also used in the Transactions list) */}
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between px-0.5">
           <Skeleton className="h-3 w-32 rounded-md" />
@@ -216,23 +218,7 @@ export default function DashboardLoading() {
         </div>
         <div className="flex flex-col gap-1.5">
           {[1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              className="flex items-center justify-between p-3 sm:p-3.5 rounded-xl glass"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <Skeleton className="w-8 h-8 rounded-lg glass-soft shrink-0" />
-                <div className="flex min-w-0 flex-col gap-1">
-                  <Skeleton className="h-3.5 w-24 sm:w-28 rounded-md glass-strong" />
-                  <Skeleton className="h-2.5 w-32 sm:w-40 rounded-md glass-strong" />
-                </div>
-              </div>
-              <div className="ml-3 flex shrink-0 flex-col items-end gap-1">
-                <Skeleton className="h-3.5 w-20 rounded-md glass-strong" />
-                <Skeleton className="h-2.5 w-12 rounded-md glass-strong" />
-                <Skeleton className="h-2 w-10 rounded-md glass-strong" />
-              </div>
-            </div>
+            <TransactionCardSkeleton key={i} />
           ))}
         </div>
       </div>

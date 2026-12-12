@@ -1,26 +1,38 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+
+function subscribeMinute(callback: () => void) {
+  const id = window.setInterval(callback, 60_000);
+  return () => window.clearInterval(id);
+}
+function getMinuteSnapshot() {
+  return Math.floor(Date.now() / 60_000);
+}
+function getServerMinuteSnapshot() {
+  return 0;
+}
 import { parseISO } from "date-fns";
 import { ArrowLeftRight, Check, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { fetchAndSaveForexRates } from "@/actions/exchange-rate";
 import { Button } from "@/components/ui/button";
+import { Mascot } from "@/components/ui/mascot";
 import {
   CurrencySelect,
   FieldLabel,
-  MetricTile,
+  InfoPopover,
   ToolSection,
   ToolShell,
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
 import { Input } from "@/components/ui/input";
+import { usePersistentState } from "../use-persistent-state";
+import { KNOWN_CURRENCY_CODES } from "@/lib/constants/currencies";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { formatNaturalForexRate, roundMoney } from "@/lib/utils/currency";
 import { formatDateTime } from "@/lib/utils/date";
-
-const CURRENCY_OPTIONS = ["IDR", "USD", "SGD"];
 
 /** USD-base rate for a currency code, or null when missing/invalid. USD defaults to 1. */
 function resolveRate(rates: Record<string, number>, code: string): number | null {
@@ -40,8 +52,20 @@ export function CurrencyConverterView({
   const [rates, setRates] = useState(initialRates);
   const [asOf, setAsOf] = useState(initialAsOf);
   const [amountInput, setAmountInput] = useState("");
-  const [from, setFrom] = useState("USD");
-  const [to, setTo] = useState("IDR");
+  const [pair, setPair] = usePersistentState<{ from: string; to: string }>(
+    "currency-converter-pair",
+    { from: "USD", to: "IDR" },
+  );
+  const from =
+    typeof pair?.from === "string" &&
+    (KNOWN_CURRENCY_CODES as readonly string[]).includes(pair.from)
+      ? pair.from
+      : "USD";
+  const to =
+    typeof pair?.to === "string" &&
+    (KNOWN_CURRENCY_CODES as readonly string[]).includes(pair.to)
+      ? pair.to
+      : "IDR";
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<number | null>(null);
@@ -93,24 +117,64 @@ export function CurrencyConverterView({
   const rounded =
     converted !== null && Number.isFinite(converted) ? roundMoney(converted, to) : null;
 
-  const rateText =
+  const inverseRate =
+    crossRate !== null && crossRate > 0 ? 1 / crossRate : null;
+
+  const formatRateNumber = (value: number) =>
+    new Intl.NumberFormat(language === "id" ? "id-ID" : "en-US", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 8,
+    }).format(value);
+
+  // formatNaturalForexRate flips to "1 stronger = N weaker" when the direct
+  // rate is < 1; reuse its text for whichever line is natural and format the
+  // sub-unit direction explicitly so both lines stay direction-consistent
+  // with the From/To form without duplicating the same line.
+  const naturalRate =
     crossRate !== null && Number.isFinite(crossRate)
-      ? formatNaturalForexRate(from, to, crossRate).formattedText
-      : "-";
+      ? formatNaturalForexRate(from, to, crossRate)
+      : null;
+  const isNaturalDirect =
+    naturalRate !== null && naturalRate.baseCurrency === from;
+  const rateText =
+    !naturalRate || crossRate === null
+      ? "-"
+      : isNaturalDirect
+        ? naturalRate.formattedText
+        : `1 ${from} = ${formatRateNumber(crossRate)} ${to}`;
+  const inverseText =
+    !naturalRate || inverseRate === null
+      ? "-"
+      : !isNaturalDirect
+        ? naturalRate.formattedText
+        : `1 ${to} = ${formatRateNumber(inverseRate)} ${from}`;
 
-  const asOfLabel = useMemo(() => {
-    if (!asOf) return null;
+  const asOfDate = useMemo(() => {
+    if (!asOf) return null as Date | null;
     const parsed = parseISO(asOf);
-    if (Number.isNaN(parsed.getTime())) return null;
-    // formatDateTime: EN uses 12h AM/PM (`h:mm a`), ID uses 24h (`HH:mm`).
-    const formatted = formatDateTime(parsed, language);
-    return t.utilities.currencyConverterAsOf.replace("{date}", formatted).trim();
-  }, [asOf, language, t]);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }, [asOf]);
+  const minuteNow = useSyncExternalStore(
+    subscribeMinute,
+    getMinuteSnapshot,
+    getServerMinuteSnapshot,
+  );
+  const isStale = asOfDate
+    ? minuteNow * 60_000 - asOfDate.getTime() > 24 * 60 * 60 * 1000
+    : false;
 
-  const swap = () => {
-    setFrom(to);
-    setTo(from);
-  };
+  // formatDateTime: EN uses 12h AM/PM (`h:mm a`), ID uses 24h (`HH:mm`).
+  const freshnessText = asOfDate
+    ? t.utilities.rateUpdatedAt.replace(
+        "{date}",
+        formatDateTime(asOfDate, language),
+      )
+    : t.utilities.rateDateUnavailable;
+
+  const handleFromChange = (next: string) => setPair({ from: next, to });
+  const handleToChange = (next: string) => setPair({ from, to: next });
+
+  const swap = () => setPair({ from: to, to: from });
 
   return (
     <ToolShell
@@ -137,11 +201,44 @@ export function CurrencyConverterView({
       }
     >
       <ToolSection>
+        <div className="flex flex-col min-[420px]:flex-row min-[420px]:items-end gap-2">
+          <CurrencySelect
+            label={t.utilities.currencyConverterFrom}
+            info={t.utilities.currencyConverterFromInfo}
+            value={from}
+            onChange={handleFromChange}
+            className="flex-1 min-w-0"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={swap}
+            aria-label={t.utilities.currencyConverterSwap}
+            title={t.utilities.currencyConverterSwap}
+            className="h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 self-center min-[420px]:self-auto rounded-full"
+          >
+            <ArrowLeftRight className="w-4 h-4 max-[419px]:rotate-90" />
+          </Button>
+          <CurrencySelect
+            label={t.utilities.currencyConverterTo}
+            info={t.utilities.currencyConverterToInfo}
+            value={to}
+            onChange={handleToChange}
+            className="flex-1 min-w-0"
+          />
+        </div>
+
         <div className="flex flex-col gap-1.5 min-w-0">
-          <FieldLabel>{t.utilities.toolAmountLabel}</FieldLabel>
+          <FieldLabel info={t.utilities.currencyConverterAmountInfo}>
+            {t.utilities.toolAmountLabel}
+          </FieldLabel>
           <Input
             type="number"
             step="any"
+            autoFocus
+            inputMode="decimal"
+            min="0"
             placeholder="0"
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value)}
@@ -151,51 +248,68 @@ export function CurrencyConverterView({
           />
         </div>
 
-        <div className="flex items-end gap-2">
-          <CurrencySelect
-            label={t.utilities.currencyConverterFrom}
-            value={from}
-            onChange={setFrom}
-            options={CURRENCY_OPTIONS}
-            className="flex-1"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={swap}
-            aria-label={t.utilities.currencyConverterSwap}
-            title={t.utilities.currencyConverterSwap}
-            className="h-10 w-10 shrink-0 rounded-full"
-          >
-            <ArrowLeftRight className="w-4 h-4" />
-          </Button>
-          <CurrencySelect
-            label={t.utilities.currencyConverterTo}
-            value={to}
-            onChange={setTo}
-            options={CURRENCY_OPTIONS}
-            className="flex-1"
-          />
-        </div>
-      </ToolSection>
+        <div aria-hidden="true" className="border-t border-border" />
 
-      <ToolSection title={t.utilities.toolResultLabel}>
-        {missing ? (
-          <p className="text-xs font-semibold text-foreground-secondary">
-            {t.utilities.currencyConverterMissing}
+        <div className="w-full min-w-0">
+          <p className="text-2xl sm:text-3xl font-extrabold break-words tracking-tight text-foreground">
+            {missing
+              ? "—"
+              : hasAmount && rounded !== null
+                ? formatMoney(rounded, to)
+                : "-"}
           </p>
-        ) : null}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <MetricTile
-            label={t.utilities.toolResultLabel}
-            value={hasAmount && rounded !== null ? formatMoney(rounded, to) : "-"}
-          />
-          <MetricTile
-            label={t.utilities.currencyConverterRateUsed}
-            value={rateText}
-            sublabel={asOfLabel ?? undefined}
-          />
+          {missing ? (
+            <div className="mt-1 flex items-center gap-2 min-w-0">
+              <Mascot mood="shrug" interactive={false} showTip={false} className="w-9 shrink-0" />
+              <p className="min-w-0 flex-1 text-xs font-semibold text-foreground-secondary break-words">
+                {t.utilities.currencyConverterMissing}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="mt-2">
+                <FieldLabel info={t.utilities.currencyConverterRateInfo}>
+                  {t.utilities.currencyConverterRateUsed}
+                </FieldLabel>
+              </div>
+              <p className="mt-1 text-sm font-semibold text-foreground-secondary break-words">
+                {rateText}
+              </p>
+              <p className="text-sm font-semibold text-foreground-secondary break-words">
+                {inverseText}
+              </p>
+            </>
+          )}
+          <div className="mt-3 flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between min-[420px]:gap-3">
+            <p
+              className={
+                isStale
+                  ? "min-w-0 flex-1 text-[11px] font-semibold text-warning break-words"
+                  : "min-w-0 flex-1 text-[11px] text-foreground-secondary break-words"
+              }
+            >
+              {freshnessText}
+              {isStale ? ` ${t.utilities.rateStale}` : ""}{" "}
+              <InfoPopover
+                text={t.utilities.currencyConverterFreshnessInfo}
+              />
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleSyncRate}
+              disabled={isSyncing}
+              className="shrink-0"
+            >
+              {isSyncing ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              {t.utilities.refreshRates}
+            </Button>
+          </div>
         </div>
       </ToolSection>
     </ToolShell>

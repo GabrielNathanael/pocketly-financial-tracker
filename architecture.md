@@ -100,8 +100,9 @@ public/           # Static assets
     - `/utilities/need-analysis`, `/utilities/purchase-interval` (need-based spending & purchase-interval utilities; need definitions & interval dismissals synced in DB tables `spending_needs`/`purchase_interval_dismissals` (migration 036), transactions fetched on demand)
     - Quick calculators (pure client math, no fetching): `/utilities/currency-converter` (fetches stored forex meta on its own route only, with a Settings-style icon refresh button via `fetchAndSaveForexRates`), `/discount-bill`, `/percentage-calculator`, `/unit-price-compare`, `/loan-simulator`, `/investment-simulator`, `/inflation-calculator`, `/salary-calculator`, `/rent-vs-buy`, `/vehicle-cost`, `/credit-card-minimum`, `/retirement-calculator`, `/freelance-rate`, `/umkm-tax`, `/electricity-cost`, `/hpp-calculator`, `/rental-compare`
     - Data analyses (fetch only on the tool's Analyze click via `getUtilityAnalysisTransactions`/`getAccounts`/recurring/debts reads in `src/actions/utilities-tools.ts`, bounded windows, per-currency aggregation): `/utilities/safe-to-spend` (incl. in-page item price test), `/emergency-fund`, `/price-tracker`, `/micro-spending`, `/spending-patterns`, `/cashflow-forecast`, `/payday-pattern`, `/yearly-bills`, `/fixed-cost-ratio`, `/age-of-money`, `/budget-ratio`
-    - Planners/simulators: `/utilities/spending-cut-simulator`, `/roundup-savings`, `/wishlist`
-    - Data health: `/utilities/data-health`, `/tag-candidates` (deep-link to `/tags?tab=rules`)
+    - Planners/simulators: `/utilities/spending-cut-simulator`, `/roundup-savings`, `/wishlist` (wishlist items + monthly-saving/planning-currency settings persisted in DB tables `wishlist_items`/`wishlist_settings` (migration 053); each item carries its own currency and is converted to the planning currency for ranking/totals/estimates)
+    - Data health: `/utilities/data-health`, `/tag-candidates` (deep-link to `/tags?tab=rules`), `/utilities/text-merge` (text-variant unification: preview + per-transaction exclude, then apply by id through `src/actions/text-merge.ts`; scans full history in pages server-side, amounts untouched)
+    - Tool persistence (migrations 054–055): named scenarios in `utilities_scenarios` (payload validated per slug in `src/actions/utilities-scenarios.ts`; shared `ScenarioBar` in `src/components/utilities/scenario-bar.tsx`), electricity profile in `electricity_settings` + `electricity_items` (`src/actions/utilities-electricity.ts`), 50/30/20 assignments on `categories.bucket` (`src/actions/category-buckets.ts`), per-device calculator profiles/preferences via `usePersistentState` (`src/components/utilities/use-persistent-state.ts`); tag-candidates deep-links into `/tags?tab=rules` with keyword/tag prefill consumed by the rules form
   - `/tags` (`?tag=...` opens per-tag analytics; tabs for analytics, auto rules, management, bulk)
   - `/investments`
   - `/net-worth`
@@ -115,7 +116,7 @@ public/           # Static assets
 - `GET /api/cron/recurring`: recurring auto-processing catch-up only (overlaps recurring responsibility with daily cron)
 
 ### 5.4 UX/loading patterns
-- Most main routes provide `loading.tsx` skeletons; some pages also use `Suspense` fallbacks (e.g. transactions/accounts/net-worth patterns)
+- Most main routes provide `loading.tsx` skeletons; some pages also use `Suspense` fallbacks (e.g. transactions/accounts/net-worth patterns). Utilities included: the home page sits in the `utilities/(home)` route group with its own skeleton (mirrors the launcher: featured cards + 4 tool-group grids), so the utilities segment itself has no `loading.tsx` — each of the 36 tool sub-routes shows only its own skeleton, composed from shared blocks in `src/components/utilities/tool-skeletons.tsx` (ToolShell header, field grid, metric tiles with the view's exact responsive grid class, table/chart/list extras with matching min-widths; legacy single-card variants for need-analysis pockets list, purchase-interval item picker, and text-merge form). In-view inline skeletons in tools are interaction-only (Analyze/search/recents), never a second route-level skeleton.
 - Split-bill routes include mode/state-aware loading and UI-state restoration (query params/cookies) to preserve draft/step flow
 
 ## 6. Server Actions layer (`src/actions`)
@@ -262,6 +263,7 @@ Migrations are ordered `001`-`044` and represent the authoritative schema evolut
 - **045:** `savings_goals.challenge_preset` (authoritative preset kind chosen at creation) + `challenge_start_date` (explicit schedule anchor, backfilled from `created_at`); written together with `challenge_config` and omitted for plain goals until applied
 - **046:** `savings_goals.paused_at` — pause freezes challenge schedules (evaluated as-of pause moment; anchor + deadline shift on resume)
 - **047:** `transactions.recurring_id` FK set by recurring processing, so generated rows are identifiable/guarded like goal rows ([Ref:goal-…]) and debt payments (linked via `debt_payments.linked_transaction_id` / [Ref:debt-…] disbursements); module-managed ledger rows are blocked from edit/delete in the Transactions module
+- **052:** audit triggers on `split_bills` + `split_bill_contacts` only (child tables excluded — the save flow deletes and re-inserts them, so per-row audits would flood `audit_logs` with INSERT/DELETE pairs); matching audit-humanizer handlers render header/contact changes, and `crypto_holdings`/`etf_holdings` gained handlers mirroring `stock_holdings` (holdings rows stay hidden in the global audit query as derived data)
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)

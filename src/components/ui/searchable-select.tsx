@@ -118,7 +118,7 @@ export function SearchableSelect({
               triggerClassName,
             )}
           >
-            <div className="flex items-center gap-2 min-w-0 flex-1 truncate">
+            <div className="flex items-center gap-2 min-w-0 flex-1 whitespace-normal">
               {selectedOption?.icon && (
                 <DynamicIcon
                   name={selectedOption.icon}
@@ -128,7 +128,7 @@ export function SearchableSelect({
                   )}
                 />
               )}
-              <span className="truncate">
+              <span className="min-w-0 whitespace-normal break-words leading-snug">
                 {selectedOption
                   ? selectedOption.label
                   : allowCustomValue && value
@@ -194,7 +194,7 @@ export function SearchableSelect({
                   className="relative flex w-full cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-2.5 pr-2.5 text-left text-xs font-semibold outline-none transition-colors text-foreground hover:glass-soft"
                 >
                   <Plus className="h-3.5 w-3.5 shrink-0 text-foreground-secondary" />
-                  <span className="truncate">{customLabel}</span>
+                  <span className="whitespace-normal break-words">{customLabel}</span>
                 </button>
               )}
               {filteredOptions.length === 0 && !showCustomOption ? (
@@ -242,7 +242,7 @@ export function SearchableSelect({
 
                       {/* Label and Badge */}
                       <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
-                        <span className="truncate">{opt.label}</span>
+                        <span className="whitespace-normal break-words">{opt.label}</span>
                         {opt.badge && (
                           <span
                             className={cn(

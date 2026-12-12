@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Info } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { KNOWN_CURRENCY_CODES } from "@/lib/constants/currencies";
 import { formatCurrency } from "@/lib/utils/currency";
@@ -16,6 +16,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils/cn";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 
 /**
  * Shared chrome for the newer utilities tools. Mirrors the existing
@@ -27,11 +32,14 @@ export function ToolShell({
   title,
   description,
   headerAction,
+  badge,
   children,
 }: {
   title: string;
   description?: string;
   headerAction?: ReactNode;
+  /** Small chip next to the title (e.g. "Indonesia only" for geo-specific tools). */
+  badge?: string;
   children: ReactNode;
 }) {
   const { t } = useLanguage();
@@ -48,11 +56,24 @@ export function ToolShell({
           <ArrowLeft className="w-4 h-4" />
         </Link>
         <div className="flex-1 min-w-0">
-          <h1 className="text-base font-bold tracking-tight text-foreground truncate">
-            {title}
-          </h1>
+          <div className="flex items-center gap-2 min-w-0">
+            <h1
+              title={title}
+              className="text-base font-bold tracking-tight text-foreground break-words"
+            >
+              {title}
+            </h1>
+            {badge ? (
+              <span className="shrink-0 rounded-full border border-border bg-surface-subtle px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {badge}
+              </span>
+            ) : null}
+          </div>
           {description ? (
-            <p className="text-[11px] text-foreground-secondary line-clamp-2">
+            <p
+              title={description}
+              className="text-[11px] text-foreground-secondary break-words"
+            >
               {description}
             </p>
           ) : null}
@@ -95,27 +116,80 @@ export function ToolSection({
   );
 }
 
+/** Circled-i button (tap/click) opening a compact explanation popover. */
+export function InfoPopover({ text }: { text: string }) {
+  const { t } = useLanguage();
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={t.utilities.infoButtonLabel}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground-secondary hover:text-foreground"
+        >
+          <Info className="h-3.5 w-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-auto max-w-[min(320px,calc(100vw-2rem))] p-2.5 text-xs leading-relaxed"
+      >
+        {text}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function MetricTile({
   label,
   value,
   sublabel,
+  info,
   className,
+  size = "default",
+  tone = "default",
 }: {
   label: string;
   value: ReactNode;
   sublabel?: string;
+  info?: string;
   className?: string;
+  /** "hero" renders the value large (headline figure); label/sublabel may wrap. */
+  size?: "default" | "hero";
+  /** "danger" renders the value in the destructive color (e.g. below zero). */
+  tone?: "default" | "danger";
 }) {
+  const hero = size === "hero";
   return (
-    <div className={cn("glass-soft rounded-xl p-3.5 min-w-0", className)}>
-      <div className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary truncate">
-        {label}
+    <div
+      className={cn(
+        "glass-soft rounded-xl min-w-0",
+        hero ? "p-5" : "p-3.5",
+        className,
+      )}
+    >
+      <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+        <span className="min-w-0">{label}</span>
+        {info ? <InfoPopover text={info} /> : null}
       </div>
-      <div className="mt-1 text-base font-extrabold tracking-tight text-foreground truncate">
+      <div
+        title={typeof value === "string" ? value : undefined}
+        className={cn(
+          "mt-1 font-extrabold tracking-tight break-words",
+          hero
+            ? "text-2xl sm:text-3xl"
+            : "text-base sm:text-lg",
+          tone === "danger" ? "text-destructive" : "text-foreground",
+        )}
+      >
         {value}
       </div>
       {sublabel ? (
-        <div className="mt-0.5 text-[11px] text-foreground-secondary truncate">
+        <div
+          title={sublabel}
+          className="mt-0.5 text-[11px] text-foreground-secondary break-words"
+        >
           {sublabel}
         </div>
       ) : null}
@@ -123,17 +197,24 @@ export function MetricTile({
   );
 }
 
-/** Formatter honoring Privacy Mode, for ledger-derived money values. */
+/** Formatter honoring Privacy Mode, for money outputs (ledger-derived and calculator results). */
 export function useUtilityMoney() {
   const isPrivate = usePrivacyMode();
   return (value: number, currency: string) =>
     maskCurrency(formatCurrency(value, currency), isPrivate);
 }
 
-export function FieldLabel({ children }: { children: ReactNode }) {
+export function FieldLabel({
+  children,
+  info,
+}: {
+  children: ReactNode;
+  info?: string;
+}) {
   return (
-    <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
+    <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
       {children}
+      {info ? <InfoPopover text={info} /> : null}
     </span>
   );
 }
@@ -146,11 +227,13 @@ function PlainSelect({
   onChange,
   options,
   placeholder,
+  ariaLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
   options: Array<{ value: string; label: string }>;
   placeholder?: string;
+  ariaLabel?: string;
 }) {
   return (
     <Select
@@ -159,7 +242,10 @@ function PlainSelect({
         onChange(next === EMPTY_SELECT_VALUE ? "" : next)
       }
     >
-      <SelectTrigger className="w-full px-3 py-2.5 text-sm font-semibold">
+      <SelectTrigger
+        aria-label={ariaLabel}
+        className="w-full px-3 py-2.5 text-sm font-semibold"
+      >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
@@ -178,12 +264,14 @@ function PlainSelect({
 
 export function CurrencySelect({
   label,
+  info,
   value,
   onChange,
   options = KNOWN_CURRENCY_CODES,
   className,
 }: {
   label?: string;
+  info?: string;
   value: string;
   onChange: (value: string) => void;
   options?: string[];
@@ -192,7 +280,7 @@ export function CurrencySelect({
   const selectOptions = options.map((code) => ({ value: code, label: code }));
   return (
     <div className={cn("flex flex-col gap-1.5 min-w-0", className)}>
-      {label ? <FieldLabel>{label}</FieldLabel> : null}
+      {label ? <FieldLabel info={info}>{label}</FieldLabel> : null}
       {selectOptions.length > SEARCHABLE_THRESHOLD ? (
         <SearchableSelect
           value={value}
@@ -208,6 +296,7 @@ export function CurrencySelect({
           onChange={onChange}
           options={selectOptions}
           placeholder={label}
+          ariaLabel={label}
         />
       )}
     </div>
@@ -216,12 +305,14 @@ export function CurrencySelect({
 
 export function ToolSelect({
   label,
+  info,
   value,
   onChange,
   options,
   className,
 }: {
   label?: string;
+  info?: string;
   value: string;
   onChange: (value: string) => void;
   options: Array<{ value: string; label: string }>;
@@ -229,7 +320,7 @@ export function ToolSelect({
 }) {
   return (
     <div className={cn("flex flex-col gap-1.5 min-w-0", className)}>
-      {label ? <FieldLabel>{label}</FieldLabel> : null}
+      {label ? <FieldLabel info={info}>{label}</FieldLabel> : null}
       {options.length > SEARCHABLE_THRESHOLD ? (
         <SearchableSelect
           value={value}
@@ -245,6 +336,7 @@ export function ToolSelect({
           onChange={onChange}
           options={options}
           placeholder={label}
+          ariaLabel={label}
         />
       )}
     </div>

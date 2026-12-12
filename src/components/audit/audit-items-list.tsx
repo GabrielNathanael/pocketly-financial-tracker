@@ -12,6 +12,8 @@ interface AuditItemsListProps {
   items: TransactionItem[];
   currency: string;
   muted?: boolean;
+  /** Hide the Total/My portion footer (audit UPDATE diffs list only changed rows, so a subset sum labelled "Total" would lie). */
+  hideTotal?: boolean;
 }
 
 /** Structured per-item list for audit logs — same row layout as detail view. */
@@ -19,6 +21,7 @@ export function AuditItemsList({
   items,
   currency,
   muted = false,
+  hideTotal = false,
 }: AuditItemsListProps) {
   if (items.length === 0) return null;
   const total = items.reduce((s, i) => s + getItemTotal(i, currency), 0);
@@ -79,7 +82,7 @@ export function AuditItemsList({
           </div>
         );
       })}
-      {!muted && (
+      {!muted && !hideTotal && (
         <div className="flex flex-col gap-0.5 border-t border-border pt-1 font-mono text-[11px]">
           <div className="flex items-center justify-between">
             <span className="text-foreground-secondary">Total</span>

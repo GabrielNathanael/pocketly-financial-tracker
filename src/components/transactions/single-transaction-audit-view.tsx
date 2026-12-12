@@ -136,20 +136,19 @@ export function SingleTransactionAuditView({
                               </span>
                               <AuditItemsList
                                 items={c.itemsFrom}
-                                currency={c.currency || "IDR"}
+                                currency={c.currencyFrom || c.currency || "IDR"}
                                 muted
                               />
-                              {c.items.length > 0 && (
-                                <span className="mt-2 border-t border-border pt-2 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                                  {t.transactions.toLabel}
-                                </span>
-                              )}
+                              <span className="mt-2 border-t border-border pt-2 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                                {t.transactions.toLabel}
+                              </span>
                             </>
                           )}
                           {c.items.length > 0 ? (
                             <AuditItemsList
                               items={c.items}
                               currency={c.currency || "IDR"}
+                              hideTotal={c.itemsDiff}
                             />
                           ) : (
                             <span className="font-mono text-foreground-secondary">
@@ -166,7 +165,9 @@ export function SingleTransactionAuditView({
                             {c.from && (
                               <>
                                 <span className="break-all text-destructive line-through [overflow-wrap:anywhere]">{maskMoneyText(c.from)}</span>
-                                <ArrowRight className="h-3 w-3 shrink-0 text-foreground-secondary" />
+                                {c.to && (
+                                  <ArrowRight className="h-3 w-3 shrink-0 text-foreground-secondary" />
+                                )}
                               </>
                             )}
                             {c.to && (

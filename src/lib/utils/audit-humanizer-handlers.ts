@@ -4,8 +4,12 @@ import {
   normalizeCurrencyCodeOrNull,
 } from "@/lib/utils/currency";
 import { formatDate, instantToDateStringInTimeZone } from "@/lib/utils/date";
-import { getCleanDescription } from "@/lib/utils/description";
-import { findBracketTag } from "@/lib/utils/bracket-tags";
+import {
+  getCleanDescription,
+  getCleanTransferDescription,
+} from "@/lib/utils/description";
+import { findBracketTag, stripSystemTags } from "@/lib/utils/bracket-tags";
+import { diffStringList, diffTransactionItems } from "@/lib/utils/audit-diff";
 import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import {
   formatItemsSummary,
@@ -55,6 +59,10 @@ export interface HumanizedAuditLog {
     items?: import("@/lib/utils/transaction-items").TransactionItem[];
     itemsFrom?: import("@/lib/utils/transaction-items").TransactionItem[];
     currency?: string;
+    /** Currency of `itemsFrom` when it differs from `currency` (e.g. currency edited together with items). */
+    currencyFrom?: string;
+    /** True for UPDATE item diffs: lists hold only changed rows, so a receipt-style Total footer would be wrong. */
+    itemsDiff?: boolean;
   }>;
   badgeType: "create" | "update" | "delete";
   badgeLabel: string;
@@ -431,29 +439,40 @@ export function handleStockHoldings(
   }
 
   if (log.action === "UPDATE") {
+    // Only rows that actually changed — previously all three were shown
+    // unconditionally, so a lot-only change listed unchanged modal/avg rows.
+    const holdingChanges: Array<{ field: string; from?: string; to?: string }> =
+      [];
+    if (Number(oldVal.lots || 0) !== Number(newVal.lots || 0)) {
+      holdingChanges.push({
+        field: isId ? "Jumlah Lot" : "Lots",
+        from: `${oldVal.lots || 0} Lot`,
+        to: `${newVal.lots || 0} Lot`,
+      });
+    }
+    if (Number(oldVal.total_cost || 0) !== Number(newVal.total_cost || 0)) {
+      holdingChanges.push({
+        field: isId ? "Total Modal" : "Total Capital",
+        from: formatCurrency(Number(oldVal.total_cost || 0), currency),
+        to: totalCost,
+      });
+    }
+    if (
+      Number(oldVal.avg_buy_price || 0) !== Number(newVal.avg_buy_price || 0)
+    ) {
+      holdingChanges.push({
+        field: isId ? "Harga Rata-Rata" : "Avg Buy Price",
+        from: `${formatCurrency(Number(oldVal.avg_buy_price || 0), currency)} / lbr`,
+        to: `${avgPrice} / lbr`,
+      });
+    }
     return {
       moduleName: isId ? "Portofolio Saham" : "Stock Portfolio",
       title: `${ticker} (${lots} Lot)`,
       summary: isId
         ? `Memperbarui akumulasi lot dan modal saham ${ticker}`
         : `Updated accumulated lots and cost basis for ${ticker}`,
-      changes: [
-        {
-          field: isId ? "Jumlah Lot" : "Lots",
-          from: `${oldVal.lots || 0} Lot`,
-          to: `${newVal.lots || 0} Lot`,
-        },
-        {
-          field: isId ? "Total Modal" : "Total Capital",
-          from: formatCurrency(Number(oldVal.total_cost || 0), currency),
-          to: totalCost,
-        },
-        {
-          field: isId ? "Harga Rata-Rata" : "Avg Buy Price",
-          from: `${formatCurrency(Number(oldVal.avg_buy_price || 0), currency)} / lbr`,
-          to: `${avgPrice} / lbr`,
-        },
-      ],
+      changes: holdingChanges,
       badgeType: "update",
       badgeLabel: isId ? "Diubah" : "Updated",
     };
@@ -631,6 +650,161 @@ export function handleCryptoTrades(
         ? `Memperbarui data transaksi kripto ${symbol}`
         : `Updated crypto trade details for ${symbol}`,
       changes: cryptoChanges,
+      badgeType: "update",
+      badgeLabel: isId ? "Diubah" : "Updated",
+    };
+  }
+  return null;
+}
+
+
+// ==========================================
+// 0b2. CRYPTO HOLDINGS (mirror of stock holdings)
+// ==========================================
+export function handleCryptoHoldings(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "crypto_holdings") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const symbol = (
+    asStr(newVal.symbol) || asStr(oldVal.symbol) || "CRYPTO"
+  ).toUpperCase();
+  const cur = resolveAuditCurrency(
+    newVal.price_currency,
+    oldVal.price_currency,
+  );
+  const fmtQty = (q: number) =>
+    q === 0
+      ? "0"
+      : q < 0.0001
+        ? q.toFixed(8)
+        : q < 1
+          ? q.toFixed(6)
+          : q.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  const qty = Number(newVal.quantity || oldVal.quantity || 0);
+  const costBasis = formatAuditMoney(
+    Number(newVal.cost_basis || oldVal.cost_basis || 0),
+    cur,
+  );
+  const avgPrice = formatAuditMoney(
+    Number(newVal.average_buy_price || oldVal.average_buy_price || 0),
+    cur,
+  );
+
+  if (log.action === "INSERT") {
+    return {
+      moduleName: isId ? "Portofolio Kripto" : "Crypto Portfolio",
+      title: `${symbol} (${fmtQty(qty)} ${symbol})`,
+      summary: isId
+        ? `Membuka posisi kepemilikan baru kripto ${symbol} (${fmtQty(qty)} ${symbol})`
+        : `Opened new crypto holding position for ${symbol} (${fmtQty(qty)} ${symbol})`,
+      changes: [
+        { field: isId ? "Aset" : "Asset", to: symbol },
+        ...(asStr(newVal.name)
+          ? [{ field: isId ? "Nama" : "Name", to: asStr(newVal.name) }]
+          : []),
+        {
+          field: isId ? "Jumlah" : "Quantity",
+          to: `${fmtQty(qty)} ${symbol}`,
+        },
+        { field: isId ? "Modal" : "Cost Basis", to: costBasis },
+        { field: isId ? "Harga Rata-Rata" : "Avg Buy Price", to: avgPrice },
+        ...(asStr(newVal.notes)
+          ? [{ field: isId ? "Catatan" : "Notes", to: asStr(newVal.notes) }]
+          : []),
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+
+  if (log.action === "DELETE") {
+    return {
+      moduleName: isId ? "Portofolio Kripto" : "Crypto Portfolio",
+      title: `${symbol} (${isId ? "Posisi Ditutup" : "Position Closed"})`,
+      summary: isId
+        ? `Menutup / menghapus kepemilikan kripto ${symbol}`
+        : `Closed / removed crypto holding for ${symbol}`,
+      changes: [
+        { field: isId ? "Aset" : "Asset", from: symbol },
+        {
+          field: isId ? "Jumlah" : "Quantity",
+          from: `${fmtQty(Number(oldVal.quantity || 0))} ${symbol}`,
+        },
+        {
+          field: isId ? "Modal Sebelumnya" : "Previous Cost",
+          from: formatAuditMoney(Number(oldVal.cost_basis || 0), cur),
+        },
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  if (log.action === "UPDATE") {
+    const changes: Array<{ field: string; from?: string; to?: string }> = [];
+    if (asStr(oldVal.symbol) !== asStr(newVal.symbol) && (oldVal.symbol || newVal.symbol)) {
+      changes.push({
+        field: isId ? "Aset" : "Asset",
+        from: asStr(oldVal.symbol).toUpperCase() || "-",
+        to: asStr(newVal.symbol).toUpperCase() || "-",
+      });
+    }
+    if (asStr(oldVal.name) !== asStr(newVal.name) && (oldVal.name || newVal.name)) {
+      changes.push({
+        field: isId ? "Nama" : "Name",
+        from: asStr(oldVal.name) || "-",
+        to: asStr(newVal.name) || "-",
+      });
+    }
+    if (Number(oldVal.quantity || 0) !== Number(newVal.quantity || 0)) {
+      changes.push({
+        field: isId ? "Jumlah" : "Quantity",
+        from: `${fmtQty(Number(oldVal.quantity || 0))} ${symbol}`,
+        to: `${fmtQty(Number(newVal.quantity || 0))} ${symbol}`,
+      });
+    }
+    if (Number(oldVal.cost_basis || 0) !== Number(newVal.cost_basis || 0)) {
+      changes.push({
+        field: isId ? "Modal" : "Cost Basis",
+        from: formatAuditMoney(Number(oldVal.cost_basis || 0), cur),
+        to: costBasis,
+      });
+    }
+    if (
+      Number(oldVal.average_buy_price || 0) !==
+      Number(newVal.average_buy_price || 0)
+    ) {
+      changes.push({
+        field: isId ? "Harga Rata-Rata" : "Avg Buy Price",
+        from: formatAuditMoney(Number(oldVal.average_buy_price || 0), cur),
+        to: avgPrice,
+      });
+    }
+    if (
+      oldVal.price_currency !== newVal.price_currency &&
+      (oldVal.price_currency || newVal.price_currency)
+    ) {
+      changes.push({
+        field: isId ? "Mata Uang Harga" : "Price Currency",
+        from: asStr(oldVal.price_currency) || "-",
+        to: asStr(newVal.price_currency) || "-",
+      });
+    }
+    if (asStr(oldVal.notes) !== asStr(newVal.notes) && (oldVal.notes || newVal.notes)) {
+      changes.push({
+        field: isId ? "Catatan" : "Notes",
+        from: asStr(oldVal.notes) || (isId ? "(Kosong)" : "(Empty)"),
+        to: asStr(newVal.notes) || (isId ? "(Kosong)" : "(Empty)"),
+      });
+    }
+    return {
+      moduleName: isId ? "Portofolio Kripto" : "Crypto Portfolio",
+      title: `${symbol} (${fmtQty(qty)} ${symbol})`,
+      summary: isId
+        ? `Memperbarui akumulasi jumlah dan modal kripto ${symbol}`
+        : `Updated accumulated quantity and cost basis for ${symbol}`,
+      changes,
       badgeType: "update",
       badgeLabel: isId ? "Diubah" : "Updated",
     };
@@ -828,6 +1002,152 @@ export function handleEtfTrades(
 
 
 // ==========================================
+// 0c2. ETF HOLDINGS (mirror of stock holdings)
+// ==========================================
+export function handleEtfHoldings(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "etf_holdings") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const ticker = (
+    asStr(newVal.ticker) || asStr(oldVal.ticker) || "ETF"
+  ).toUpperCase();
+  const cur =
+    resolveAuditCurrency(newVal.currency, oldVal.currency) ?? "IDR";
+  const fmtQty = (q: number) =>
+    q.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  const qty = Number(newVal.quantity || oldVal.quantity || 0);
+  const totalCost = formatCurrency(
+    Number(newVal.total_cost || oldVal.total_cost || 0),
+    cur,
+  );
+  const avgPrice = formatCurrency(
+    Number(newVal.avg_buy_price || oldVal.avg_buy_price || 0),
+    cur,
+  );
+
+  if (log.action === "INSERT") {
+    return {
+      moduleName: isId ? "Portofolio ETF" : "ETF Portfolio",
+      title: `${ticker} (${fmtQty(qty)} ${ticker})`,
+      summary: isId
+        ? `Membuka posisi kepemilikan baru ETF ${ticker} (${fmtQty(qty)} unit)`
+        : `Opened new ETF holding position for ${ticker} (${fmtQty(qty)} units)`,
+      changes: [
+        { field: isId ? "Kode ETF" : "Ticker", to: ticker },
+        {
+          field: isId ? "Jumlah" : "Quantity",
+          to: `${fmtQty(qty)} ${ticker}`,
+        },
+        { field: isId ? "Total Modal" : "Total Cost", to: totalCost },
+        { field: isId ? "Harga Rata-Rata" : "Avg Buy Price", to: avgPrice },
+        ...(asStr(newVal.broker_name)
+          ? [
+              {
+                field: isId ? "Broker" : "Broker",
+                to: asStr(newVal.broker_name),
+              },
+            ]
+          : []),
+        ...(asStr(newVal.notes)
+          ? [{ field: isId ? "Catatan" : "Notes", to: asStr(newVal.notes) }]
+          : []),
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+
+  if (log.action === "DELETE") {
+    return {
+      moduleName: isId ? "Portofolio ETF" : "ETF Portfolio",
+      title: `${ticker} (${isId ? "Posisi Ditutup" : "Position Closed"})`,
+      summary: isId
+        ? `Menutup / menghapus kepemilikan ETF ${ticker}`
+        : `Closed / removed ETF holding for ${ticker}`,
+      changes: [
+        { field: isId ? "Kode ETF" : "Ticker", from: ticker },
+        {
+          field: isId ? "Jumlah" : "Quantity",
+          from: `${fmtQty(Number(oldVal.quantity || 0))} ${ticker}`,
+        },
+        {
+          field: isId ? "Modal Sebelumnya" : "Previous Cost",
+          from: formatCurrency(Number(oldVal.total_cost || 0), cur),
+        },
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  if (log.action === "UPDATE") {
+    const changes: Array<{ field: string; from?: string; to?: string }> = [];
+    if (asStr(oldVal.ticker) !== asStr(newVal.ticker) && (oldVal.ticker || newVal.ticker)) {
+      changes.push({
+        field: isId ? "Kode ETF" : "Ticker",
+        from: asStr(oldVal.ticker).toUpperCase() || "-",
+        to: asStr(newVal.ticker).toUpperCase() || "-",
+      });
+    }
+    if (Number(oldVal.quantity || 0) !== Number(newVal.quantity || 0)) {
+      changes.push({
+        field: isId ? "Jumlah" : "Quantity",
+        from: `${fmtQty(Number(oldVal.quantity || 0))} ${ticker}`,
+        to: `${fmtQty(Number(newVal.quantity || 0))} ${ticker}`,
+      });
+    }
+    if (Number(oldVal.total_cost || 0) !== Number(newVal.total_cost || 0)) {
+      changes.push({
+        field: isId ? "Total Modal" : "Total Cost",
+        from: formatCurrency(Number(oldVal.total_cost || 0), cur),
+        to: totalCost,
+      });
+    }
+    if (Number(oldVal.avg_buy_price || 0) !== Number(newVal.avg_buy_price || 0)) {
+      changes.push({
+        field: isId ? "Harga Rata-Rata" : "Avg Buy Price",
+        from: formatCurrency(Number(oldVal.avg_buy_price || 0), cur),
+        to: avgPrice,
+      });
+    }
+    if (oldVal.currency !== newVal.currency && (oldVal.currency || newVal.currency)) {
+      changes.push({
+        field: isId ? "Mata Uang" : "Currency",
+        from: asStr(oldVal.currency) || "-",
+        to: asStr(newVal.currency) || "-",
+      });
+    }
+    if (asStr(oldVal.broker_name) !== asStr(newVal.broker_name) && (oldVal.broker_name || newVal.broker_name)) {
+      changes.push({
+        field: isId ? "Broker" : "Broker",
+        from: asStr(oldVal.broker_name) || "-",
+        to: asStr(newVal.broker_name) || "-",
+      });
+    }
+    if (asStr(oldVal.notes) !== asStr(newVal.notes) && (oldVal.notes || newVal.notes)) {
+      changes.push({
+        field: isId ? "Catatan" : "Notes",
+        from: asStr(oldVal.notes) || (isId ? "(Kosong)" : "(Empty)"),
+        to: asStr(newVal.notes) || (isId ? "(Kosong)" : "(Empty)"),
+      });
+    }
+    return {
+      moduleName: isId ? "Portofolio ETF" : "ETF Portfolio",
+      title: `${ticker} (${fmtQty(qty)} ${ticker})`,
+      summary: isId
+        ? `Memperbarui akumulasi jumlah dan modal ETF ${ticker}`
+        : `Updated accumulated quantity and cost for ${ticker}`,
+      changes,
+      badgeType: "update",
+      badgeLabel: isId ? "Diubah" : "Updated",
+    };
+  }
+  return null;
+}
+
+
+// ==========================================
 // 1. TRANSFERS
 // ==========================================
 export function handleTransfers(
@@ -915,6 +1235,127 @@ export function handleTransfers(
       ],
       badgeType: "delete",
       badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  // UPDATE transfer — previously fell through to the generic renderer,
+  // which prints raw DB field names, unformatted amounts, and hides the
+  // account changes entirely. Only changed fields, formatted like INSERT.
+  if (log.action === "UPDATE") {
+    const transferChanges: Array<{ field: string; from?: string; to?: string }> =
+      [];
+    if (
+      oldVal.amount !== newVal.amount &&
+      (oldVal.amount !== undefined || newVal.amount !== undefined)
+    ) {
+      transferChanges.push({
+        field: isId ? "Nominal Transfer" : "Transfer Amount",
+        from: formatAuditMoney(Number(oldVal.amount || 0), fromCur),
+        to: formatAuditMoney(Number(newVal.amount || 0), fromCur),
+      });
+    }
+    if (oldVal.fee_amount !== newVal.fee_amount) {
+      const feeCur = resolveAuditCurrency(
+        newVal.fee_currency,
+        fromCur,
+      );
+      transferChanges.push({
+        field: isId ? "Biaya" : "Fee",
+        from: formatAuditMoney(Number(oldVal.fee_amount || 0), feeCur),
+        to: formatAuditMoney(Number(newVal.fee_amount || 0), feeCur),
+      });
+    }
+    if (oldVal.fee_mode !== newVal.fee_mode && (oldVal.fee_mode || newVal.fee_mode)) {
+      const feeModeLabel = (v?: string) =>
+        v === "deducted_from_amount"
+          ? isId ? "Dipotong dari nominal" : "Deducted from amount"
+          : isId ? "Ditambahkan ke sumber" : "Added to source";
+      transferChanges.push({
+        field: isId ? "Mode Biaya" : "Fee Mode",
+        from: feeModeLabel(oldVal.fee_mode),
+        to: feeModeLabel(newVal.fee_mode),
+      });
+    }
+    if (oldVal.net_amount !== newVal.net_amount) {
+      transferChanges.push({
+        field: isId ? "Nominal Bersih" : "Net Amount",
+        from: formatAuditMoney(Number(oldVal.net_amount || 0), fromCur),
+        to: formatAuditMoney(Number(newVal.net_amount || 0), fromCur),
+      });
+    }
+    if (
+      (oldVal.from_currency !== newVal.from_currency ||
+        oldVal.to_currency !== newVal.to_currency) &&
+      (oldVal.from_currency || newVal.from_currency)
+    ) {
+      transferChanges.push({
+        field: isId ? "Mata Uang" : "Currency",
+        from: `${oldVal.from_currency || "?"} → ${oldVal.to_currency || oldVal.from_currency || "?"}`,
+        to: `${newVal.from_currency || "?"} → ${newVal.to_currency || newVal.from_currency || "?"}`,
+      });
+    }
+    if (
+      oldVal.exchange_rate_used !== newVal.exchange_rate_used &&
+      (oldVal.exchange_rate_used !== undefined ||
+        newVal.exchange_rate_used !== undefined)
+    ) {
+      transferChanges.push({
+        field: isId ? "Kurs Digunakan" : "Exchange Rate Used",
+        from: `1 ${fromCurLabel} = ${oldVal.exchange_rate_used ?? 1} ${toCurLabel}`,
+        to: `1 ${fromCurLabel} = ${newVal.exchange_rate_used ?? 1} ${toCurLabel}`,
+      });
+    }
+    if (
+      oldVal.from_account_id !== newVal.from_account_id &&
+      (oldVal.from_account_id || newVal.from_account_id)
+    ) {
+      transferChanges.push({
+        field: isId ? "Akun Asal" : "Source Account",
+        from: oldVal.from_account_id ? String(oldVal.from_account_id).slice(0, 8) : "-",
+        to: newVal.from_account_id ? String(newVal.from_account_id).slice(0, 8) : "-",
+      });
+    }
+    if (
+      oldVal.to_account_id !== newVal.to_account_id &&
+      (oldVal.to_account_id || newVal.to_account_id)
+    ) {
+      transferChanges.push({
+        field: isId ? "Akun Tujuan" : "Destination Account",
+        from: oldVal.to_account_id ? String(oldVal.to_account_id).slice(0, 8) : "-",
+        to: newVal.to_account_id ? String(newVal.to_account_id).slice(0, 8) : "-",
+      });
+    }
+    const normTransferDate = (d?: string) =>
+      d ? instantToDateStringInTimeZone(d, ctx.timeZone) : "";
+    if (
+      normTransferDate(oldVal.transfer_date) !==
+        normTransferDate(newVal.transfer_date) &&
+      (oldVal.transfer_date || newVal.transfer_date)
+    ) {
+      transferChanges.push({
+        field: isId ? "Tanggal Transfer" : "Date",
+        from: oldVal.transfer_date ? formatInstantDate(ctx, oldVal.transfer_date) : "-",
+        to: newVal.transfer_date ? formatInstantDate(ctx, newVal.transfer_date) : "-",
+      });
+    }
+    const oldTransferDesc = getCleanTransferDescription(asStr(oldVal.description));
+    const newTransferDesc = getCleanTransferDescription(asStr(newVal.description));
+    if (oldTransferDesc !== newTransferDesc) {
+      transferChanges.push({
+        field: isId ? "Keterangan" : "Note",
+        from: oldTransferDesc || (isId ? "(Kosong)" : "(Empty)"),
+        to: newTransferDesc || (isId ? "(Kosong)" : "(Empty)"),
+      });
+    }
+    return {
+      moduleName: isId ? "Transfer" : "Transfer",
+      title: `${formatAuditMoney(Number(newVal.amount || oldVal.amount || 0), fromCur)}`,
+      summary: isId
+        ? `Memperbarui catatan transfer dana`
+        : `Updated fund transfer record`,
+      changes: transferChanges,
+      badgeType: "update",
+      badgeLabel: isId ? "Diubah" : "Updated",
     };
   }
   return null;
@@ -1196,6 +1637,42 @@ export function handleDebtPayments(
       ],
       badgeType: "delete",
       badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  if (log.action === "UPDATE") {
+    const paymentChanges: Array<{ field: string; from?: string; to?: string }> =
+      [];
+    if (oldVal.amount !== newVal.amount) {
+      paymentChanges.push({
+        field: isId ? "Nominal Pembayaran" : "Payment Amount",
+        from: formatAuditMoney(Number(oldVal.amount || 0), cur),
+        to: formatAuditMoney(Number(newVal.amount || 0), cur),
+      });
+    }
+    if (oldVal.payment_date !== newVal.payment_date && (oldVal.payment_date || newVal.payment_date)) {
+      paymentChanges.push({
+        field: isId ? "Tanggal Bayar" : "Payment Date",
+        from: oldVal.payment_date ? formatDate(oldVal.payment_date, "d MMM yyyy", lang) : "-",
+        to: newVal.payment_date ? formatDate(newVal.payment_date, "d MMM yyyy", lang) : "-",
+      });
+    }
+    if (oldVal.notes !== newVal.notes) {
+      paymentChanges.push({
+        field: isId ? "Catatan" : "Notes",
+        from: oldVal.notes || (isId ? "(Kosong)" : "(Empty)"),
+        to: newVal.notes || (isId ? "(Kosong)" : "(Empty)"),
+      });
+    }
+    return {
+      moduleName: isId ? "Cicilan" : "Payments",
+      title: `${formatAuditMoney(Number(newVal.amount || oldVal.amount || 0), cur)}`,
+      summary: isId
+        ? `Memperbarui catatan pembayaran cicilan`
+        : `Updated installment payment record`,
+      changes: paymentChanges,
+      badgeType: "update",
+      badgeLabel: isId ? "Diubah" : "Updated",
     };
   }
   return null;
@@ -1995,6 +2472,46 @@ export function handleSavingsGoalDeposits(
       badgeLabel: isId ? "Dihapus" : "Deleted",
     };
   }
+
+  if (log.action === "UPDATE") {
+    const depositChanges: Array<{ field: string; from?: string; to?: string }> =
+      [];
+    if (oldVal.type !== newVal.type && (oldVal.type || newVal.type)) {
+      const typeLabelOf = (v?: string) =>
+        v === "withdraw"
+          ? isId ? "Penarikan" : "Withdrawal"
+          : isId ? "Setoran" : "Deposit";
+      depositChanges.push({
+        field: isId ? "Jenis Mutasi" : "Type",
+        from: typeLabelOf(oldVal.type),
+        to: typeLabelOf(newVal.type),
+      });
+    }
+    if (oldVal.amount !== newVal.amount) {
+      depositChanges.push({
+        field: isId ? "Nominal" : "Amount",
+        from: formatAuditMoney(Number(oldVal.amount || 0), cur),
+        to: formatAuditMoney(Number(newVal.amount || 0), cur),
+      });
+    }
+    if (oldVal.deposit_date !== newVal.deposit_date && (oldVal.deposit_date || newVal.deposit_date)) {
+      depositChanges.push({
+        field: isId ? "Tanggal" : "Date",
+        from: oldVal.deposit_date ? formatDate(oldVal.deposit_date, "d MMM yyyy", lang) : "-",
+        to: newVal.deposit_date ? formatDate(newVal.deposit_date, "d MMM yyyy", lang) : "-",
+      });
+    }
+    return {
+      moduleName: isId ? "Setoran Tabungan" : "Goal Deposits",
+      title: `${actionLabel} ${amt}`,
+      summary: isId
+        ? `Memperbarui catatan mutasi tabungan`
+        : `Updated goal deposit record`,
+      changes: depositChanges,
+      badgeType: "update",
+      badgeLabel: isId ? "Diubah" : "Updated",
+    };
+  }
   return null;
 }
 
@@ -2042,8 +2559,25 @@ export function handleTagRules(
   if (ruleLabel(oldVal) !== ruleLabel(newVal)) {
     changes.push({ field: isId ? "Kondisi" : "Condition", from: ruleLabel(oldVal), to: ruleLabel(newVal) });
   }
-  if (tagsOf(oldVal) !== tagsOf(newVal)) {
-    changes.push({ field: isId ? "Tag Diterapkan" : "Applied Tags", from: tagsOf(oldVal) || "-", to: tagsOf(newVal) || "-" });
+  const oldRuleTags = Array.isArray(oldVal.tags)
+    ? oldVal.tags.filter((t): t is string => typeof t === "string")
+    : [];
+  const newRuleTags = Array.isArray(newVal.tags)
+    ? newVal.tags.filter((t): t is string => typeof t === "string")
+    : [];
+  const ruleTagDiff = diffStringList(oldRuleTags, newRuleTags);
+  if (ruleTagDiff.removed.length > 0 || ruleTagDiff.added.length > 0) {
+    changes.push({
+      field: isId ? "Tag Diterapkan" : "Applied Tags",
+      from:
+        ruleTagDiff.removed.length > 0
+          ? ruleTagDiff.removed.map((t) => `-#${t}`).join(", ")
+          : undefined,
+      to:
+        ruleTagDiff.added.length > 0
+          ? ruleTagDiff.added.map((t) => `+#${t}`).join(", ")
+          : undefined,
+    });
   }
   if (oldVal.is_active !== newVal.is_active) {
     changes.push({
@@ -2068,11 +2602,58 @@ export function handleSpendingNeeds(
   if (ctx.table !== "spending_needs") return null;
   const { log, isId, oldVal, newVal } = ctx;
   const name = asStr(newVal.name) || asStr(oldVal.name) || (isId ? "Kebutuhan" : "Spending Need");
-  const countOf = (v: Record<string, unknown>, key: string) =>
-    Array.isArray(v[key]) ? String((v[key] as unknown[]).length) : "-";
   const joinOf = (v: Record<string, unknown>, key: string) =>
     Array.isArray(v[key]) ? (v[key] as unknown[]).map((x) => asStr(x)).filter(Boolean).join(", ") : "";
+  // Member lists hold UUIDs. Names are resolved server-side and injected
+  // into the snapshot (category_names / transaction_names — see
+  // attachSpendingNeedNames in actions/audit-logs.ts); manual transaction
+  // labels also live in the snapshot's own manual_meta. Fall back to a
+  // short ID prefix when a name is unavailable (e.g. since-deleted rows).
+  const idsOf = (v: Record<string, unknown>, key: string): string[] =>
+    Array.isArray(v[key])
+      ? (v[key] as unknown[]).filter((x): x is string => typeof x === "string")
+      : [];
+  const mapOf = (v: Record<string, unknown>, key: string): Record<string, unknown> => {
+    const m = v[key];
+    return m && typeof m === "object" && !Array.isArray(m)
+      ? (m as Record<string, unknown>)
+      : {};
+  };
+  const shortId = (id: string) => `${id.slice(0, 8)}…`;
+  const catLabel = (snap: Record<string, unknown>, id: string) =>
+    asStr(mapOf(snap, "category_names")[id]) || shortId(id);
+  const cleanTxLabel = (raw: string, id: string) => {
+    const clean = getCleanDescription(raw);
+    if (!clean) return shortId(id);
+    return clean.length > 48 ? `${clean.slice(0, 48)}…` : clean;
+  };
+  const txLabel = (
+    snap: Record<string, unknown>,
+    id: string,
+    metaKey?: string,
+  ) => {
+    if (metaKey) {
+      const meta = mapOf(snap, metaKey)[id];
+      if (meta && typeof meta === "object") {
+        const desc = asStr((meta as Record<string, unknown>).description);
+        if (desc) return cleanTxLabel(desc, id);
+      }
+    }
+    const raw = asStr(mapOf(snap, "transaction_names")[id]);
+    return raw ? cleanTxLabel(raw, id) : shortId(id);
+  };
+  const joinLabels = (
+    ids: string[],
+    snap: Record<string, unknown>,
+    label: (snap: Record<string, unknown>, id: string) => string,
+  ) =>
+    ids.length > 10
+      ? `${ids.slice(0, 10).map((id) => label(snap, id)).join(", ")}… (+${ids.length - 10})`
+      : ids.map((id) => label(snap, id)).join(", ");
   if (log.action === "INSERT") {
+    const newCategoryIds = idsOf(newVal, "category_ids");
+    const newManualIds = idsOf(newVal, "manual_ids");
+    const newExcludedIds = idsOf(newVal, "excluded_ids");
     return {
       moduleName: isId ? "Kebutuhan Belanja" : "Spending Needs",
       title: name,
@@ -2080,18 +2661,32 @@ export function handleSpendingNeeds(
       changes: [
         { field: isId ? "Nama" : "Name", to: name },
         ...(joinOf(newVal, "keywords") ? [{ field: isId ? "Kata Kunci" : "Keywords", to: joinOf(newVal, "keywords") }] : []),
-        { field: isId ? "Kategori Terkait" : "Linked Categories", to: countOf(newVal, "category_ids") },
+        ...(newCategoryIds.length > 0
+          ? [{ field: isId ? "Kategori Terkait" : "Linked Categories", to: joinLabels(newCategoryIds, newVal, catLabel) }]
+          : []),
+        ...(newManualIds.length > 0
+          ? [{ field: isId ? "Transaksi Manual" : "Manual Transactions", to: joinLabels(newManualIds, newVal, (s, id) => txLabel(s, id, "manual_meta")) }]
+          : []),
+        ...(newExcludedIds.length > 0
+          ? [{ field: isId ? "Dikecualikan" : "Excluded", to: joinLabels(newExcludedIds, newVal, (s, id) => txLabel(s, id)) }]
+          : []),
       ],
       badgeType: "create",
       badgeLabel: isId ? "Dibuat" : "Created",
     };
   }
   if (log.action === "DELETE") {
+    const oldCategoryIds = idsOf(oldVal, "category_ids");
     return {
       moduleName: isId ? "Kebutuhan Belanja" : "Spending Needs",
       title: name,
       summary: isId ? `Menghapus kelompok kebutuhan "${name}"` : `Deleted spending need "${name}"`,
-      changes: [{ field: isId ? "Nama" : "Name", from: name }],
+      changes: [
+        { field: isId ? "Nama" : "Name", from: name },
+        ...(oldCategoryIds.length > 0
+          ? [{ field: isId ? "Kategori Terkait" : "Linked Categories", from: joinLabels(oldCategoryIds, oldVal, catLabel) }]
+          : []),
+      ],
       badgeType: "delete",
       badgeLabel: isId ? "Dihapus" : "Deleted",
     };
@@ -2100,18 +2695,51 @@ export function handleSpendingNeeds(
   if (asStr(oldVal.name) !== asStr(newVal.name)) {
     changes.push({ field: isId ? "Nama" : "Name", from: asStr(oldVal.name) || "-", to: asStr(newVal.name) || "-" });
   }
-  if (joinOf(oldVal, "keywords") !== joinOf(newVal, "keywords")) {
-    changes.push({ field: isId ? "Kata Kunci" : "Keywords", from: joinOf(oldVal, "keywords") || "-", to: joinOf(newVal, "keywords") || "-" });
+  const oldKeywords = Array.isArray(oldVal.keywords)
+    ? (oldVal.keywords as unknown[]).map((x) => asStr(x)).filter(Boolean)
+    : [];
+  const newKeywords = Array.isArray(newVal.keywords)
+    ? (newVal.keywords as unknown[]).map((x) => asStr(x)).filter(Boolean)
+    : [];
+  const keywordDiff = diffStringList(oldKeywords, newKeywords);
+  if (keywordDiff.removed.length > 0 || keywordDiff.added.length > 0) {
+    changes.push({
+      field: isId ? "Kata Kunci" : "Keywords",
+      from:
+        keywordDiff.removed.length > 0
+          ? keywordDiff.removed.map((k) => `-${k}`).join(", ")
+          : undefined,
+      to:
+        keywordDiff.added.length > 0
+          ? keywordDiff.added.map((k) => `+${k}`).join(", ")
+          : undefined,
+    });
   }
-  if (countOf(oldVal, "category_ids") !== countOf(newVal, "category_ids")) {
-    changes.push({ field: isId ? "Kategori Terkait" : "Linked Categories", from: countOf(oldVal, "category_ids"), to: countOf(newVal, "category_ids") });
-  }
-  if (countOf(oldVal, "manual_ids") !== countOf(newVal, "manual_ids")) {
-    changes.push({ field: isId ? "Transaksi Manual" : "Manual Transactions", from: countOf(oldVal, "manual_ids"), to: countOf(newVal, "manual_ids") });
-  }
-  if (countOf(oldVal, "excluded_ids") !== countOf(newVal, "excluded_ids")) {
-    changes.push({ field: isId ? "Dikecualikan" : "Excluded", from: countOf(oldVal, "excluded_ids"), to: countOf(newVal, "excluded_ids") });
-  }
+  // Membership deltas by name (not just counts): swapping one category for
+  // another keeps the count identical but must still appear here.
+  const pushIdDelta = (
+    field: string,
+    key: string,
+    label: (snap: Record<string, unknown>, id: string) => string,
+  ) => {
+    const diff = diffStringList(idsOf(oldVal, key), idsOf(newVal, key));
+    if (diff.removed.length > 0 || diff.added.length > 0) {
+      changes.push({
+        field,
+        from:
+          diff.removed.length > 0
+            ? diff.removed.map((id) => `-${label(oldVal, id)}`).join(", ")
+            : undefined,
+        to:
+          diff.added.length > 0
+            ? diff.added.map((id) => `+${label(newVal, id)}`).join(", ")
+            : undefined,
+      });
+    }
+  };
+  pushIdDelta(isId ? "Kategori Terkait" : "Linked Categories", "category_ids", catLabel);
+  pushIdDelta(isId ? "Transaksi Manual" : "Manual Transactions", "manual_ids", (s, id) => txLabel(s, id, "manual_meta"));
+  pushIdDelta(isId ? "Dikecualikan" : "Excluded", "excluded_ids", (s, id) => txLabel(s, id));
   return {
     moduleName: isId ? "Kebutuhan Belanja" : "Spending Needs",
     title: name,
@@ -2211,6 +2839,33 @@ export function handleUnknownAuditLog(
     const keys = new Set([...Object.keys(oldVal), ...Object.keys(newVal)]);
     for (const key of keys) {
       if (skip.has(key) || key.endsWith("_id")) continue;
+      // Primitive arrays: show only the entries that were added/removed,
+      // not the whole list re-printed on both sides.
+      const oldArr = oldVal[key];
+      const newArr = newVal[key];
+      const isPrimitiveArray = (v: unknown) =>
+        Array.isArray(v) &&
+        v.every((x) => ["string", "number", "boolean"].includes(typeof x));
+      if (isPrimitiveArray(oldArr) || isPrimitiveArray(newArr)) {
+        const listDiff = diffStringList(
+          isPrimitiveArray(oldArr) ? (oldArr as unknown[]).map(String) : [],
+          isPrimitiveArray(newArr) ? (newArr as unknown[]).map(String) : [],
+        );
+        if (listDiff.removed.length > 0 || listDiff.added.length > 0) {
+          changes.push({
+            field: key,
+            from:
+              listDiff.removed.length > 0
+                ? listDiff.removed.map((v) => `-${v}`).join(", ")
+                : undefined,
+            to:
+              listDiff.added.length > 0
+                ? listDiff.added.map((v) => `+${v}`).join(", ")
+                : undefined,
+          });
+        }
+        continue;
+      }
       const from = renderVal(oldVal[key]);
       const to = renderVal(newVal[key]);
       if (from !== to && (from !== "-" || to !== "-")) {
@@ -2246,6 +2901,259 @@ export function handleUnknownAuditLog(
           : isId ? "Diubah" : "Updated",
   };
 }
+
+// ==========================================
+// 9c. SPLIT BILLS (header + contacts)
+// Only these two tables carry audit triggers (migration 052): child rows
+// are deleted + re-inserted on every save, so per-row child audits would
+// flood the log with meaningless INSERT/DELETE pairs.
+// ==========================================
+export function handleSplitBills(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "split_bills") return null;
+  const { log, lang, isId, oldVal, newVal } = ctx;
+  const titleOf = (v: Record<string, unknown>) =>
+    asStr(v.title) || (isId ? "Split Bill" : "Split Bill");
+  const cur = resolveAuditCurrency(newVal.currency, oldVal.currency);
+  const statusLabelOf = (v?: string) =>
+    v === "balanced"
+      ? isId ? "Selesai" : "Done"
+      : v
+        ? isId ? "Draf" : "Draft"
+        : "-";
+  const splitModeLabelOf = (v?: string) =>
+    v === "equal"
+      ? isId ? "Bagi Rata" : "Equal"
+      : isId ? "Proporsional" : "Proportional";
+  const grandTotal = formatAuditMoney(
+    Number(newVal.grand_total_amount || oldVal.grand_total_amount || 0),
+    cur,
+  );
+  const dateOf = (v: unknown) => {
+    const s = asStr(v).slice(0, 10);
+    return s ? formatDate(s, "d MMM yyyy", lang) : "";
+  };
+
+  if (log.action === "INSERT") {
+    const subtotal = Number(newVal.subtotal_amount || 0);
+    const grand = Number(newVal.grand_total_amount || 0);
+    return {
+      moduleName: isId ? "Split Bill" : "Split Bill",
+      title: titleOf(newVal),
+      summary: isId
+        ? `Membuat split bill "${titleOf(newVal)}" sebesar ${grandTotal}`
+        : `Created split bill "${titleOf(newVal)}" totaling ${grandTotal}`,
+      changes: [
+        ...(asStr(newVal.title)
+          ? [{ field: isId ? "Judul" : "Title", to: asStr(newVal.title) }]
+          : []),
+        { field: isId ? "Total" : "Total", to: grandTotal },
+        ...(subtotal > 0 && subtotal !== grand
+          ? [
+              {
+                field: isId ? "Subtotal" : "Subtotal",
+                to: formatAuditMoney(subtotal, cur),
+              },
+            ]
+          : []),
+        { field: isId ? "Status" : "Status", to: statusLabelOf(asStr(newVal.status)) },
+        ...(asStr(newVal.split_mode) === "equal"
+          ? [
+              {
+                field: isId ? "Mode Bagi" : "Split Mode",
+                to: splitModeLabelOf(asStr(newVal.split_mode)),
+              },
+            ]
+          : []),
+        ...(dateOf(newVal.bill_date)
+          ? [
+              {
+                field: isId ? "Tanggal" : "Date",
+                to: dateOf(newVal.bill_date),
+              },
+            ]
+          : []),
+        ...(asStr(newVal.notes)
+          ? [{ field: isId ? "Catatan" : "Notes", to: asStr(newVal.notes) }]
+          : []),
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+
+  if (log.action === "DELETE") {
+    return {
+      moduleName: isId ? "Split Bill" : "Split Bill",
+      title: titleOf(oldVal),
+      summary: isId
+        ? `Menghapus split bill "${titleOf(oldVal)}" (${formatAuditMoney(Number(oldVal.grand_total_amount || 0), cur)})`
+        : `Deleted split bill "${titleOf(oldVal)}" (${formatAuditMoney(Number(oldVal.grand_total_amount || 0), cur)})`,
+      changes: [
+        { field: isId ? "Judul" : "Title", from: titleOf(oldVal) },
+        {
+          field: isId ? "Total Dihapus" : "Deleted Total",
+          from: formatAuditMoney(
+            Number(oldVal.grand_total_amount || 0),
+            cur,
+          ),
+        },
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  // UPDATE split bill header — only fields that actually changed.
+  // Link columns (my_participant_id, my_recorded_transaction_id) and the
+  // internal manual_draft_key are not shown.
+  const changes: Array<{ field: string; from?: string; to?: string }> = [];
+  if (asStr(oldVal.title) !== asStr(newVal.title) && (oldVal.title || newVal.title)) {
+    changes.push({
+      field: isId ? "Judul" : "Title",
+      from: asStr(oldVal.title) || "-",
+      to: asStr(newVal.title) || "-",
+    });
+  }
+  if (asStr(oldVal.status) !== asStr(newVal.status) && (oldVal.status || newVal.status)) {
+    changes.push({
+      field: isId ? "Status" : "Status",
+      from: statusLabelOf(asStr(oldVal.status)),
+      to: statusLabelOf(asStr(newVal.status)),
+    });
+  }
+  if (
+    Number(oldVal.grand_total_amount || 0) !==
+    Number(newVal.grand_total_amount || 0)
+  ) {
+    changes.push({
+      field: isId ? "Total" : "Total",
+      from: formatAuditMoney(Number(oldVal.grand_total_amount || 0), resolveAuditCurrency(oldVal.currency, newVal.currency, cur)),
+      to: formatAuditMoney(Number(newVal.grand_total_amount || 0), resolveAuditCurrency(newVal.currency, oldVal.currency, cur)),
+    });
+  }
+  if (
+    Number(oldVal.subtotal_amount || 0) !== Number(newVal.subtotal_amount || 0)
+  ) {
+    changes.push({
+      field: isId ? "Subtotal" : "Subtotal",
+      from: formatAuditMoney(Number(oldVal.subtotal_amount || 0), resolveAuditCurrency(oldVal.currency, newVal.currency, cur)),
+      to: formatAuditMoney(Number(newVal.subtotal_amount || 0), resolveAuditCurrency(newVal.currency, oldVal.currency, cur)),
+    });
+  }
+  if (oldVal.currency !== newVal.currency && (oldVal.currency || newVal.currency)) {
+    changes.push({
+      field: isId ? "Mata Uang" : "Currency",
+      from: asStr(oldVal.currency) || "-",
+      to: asStr(newVal.currency) || "-",
+    });
+  }
+  if (
+    asStr(oldVal.split_mode) !== asStr(newVal.split_mode) &&
+    (oldVal.split_mode || newVal.split_mode)
+  ) {
+    changes.push({
+      field: isId ? "Mode Bagi" : "Split Mode",
+      from: splitModeLabelOf(asStr(oldVal.split_mode)),
+      to: splitModeLabelOf(asStr(newVal.split_mode)),
+    });
+  }
+  if (dateOf(oldVal.bill_date) !== dateOf(newVal.bill_date) && (oldVal.bill_date || newVal.bill_date)) {
+    changes.push({
+      field: isId ? "Tanggal" : "Date",
+      from: dateOf(oldVal.bill_date) || "-",
+      to: dateOf(newVal.bill_date) || "-",
+    });
+  }
+  if (Boolean(oldVal.my_recorded_at) !== Boolean(newVal.my_recorded_at)) {
+    const recordedLabel = (v: boolean) =>
+      v ? (isId ? "Sudah dicatat" : "Recorded") : isId ? "Belum dicatat" : "Not recorded";
+    changes.push({
+      field: isId ? "Porsi Saya Tercatat" : "My Portion Recorded",
+      from: recordedLabel(Boolean(oldVal.my_recorded_at)),
+      to: recordedLabel(Boolean(newVal.my_recorded_at)),
+    });
+  }
+  if (asStr(oldVal.notes) !== asStr(newVal.notes) && (oldVal.notes || newVal.notes)) {
+    changes.push({
+      field: isId ? "Catatan" : "Notes",
+      from: asStr(oldVal.notes) || (isId ? "(Kosong)" : "(Empty)"),
+      to: asStr(newVal.notes) || (isId ? "(Kosong)" : "(Empty)"),
+    });
+  }
+  return {
+    moduleName: isId ? "Split Bill" : "Split Bill",
+    title: titleOf(newVal),
+    summary: isId
+      ? `Memperbarui split bill "${titleOf(newVal)}"`
+      : `Updated split bill "${titleOf(newVal)}"`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
+export function handleSplitBillContacts(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "split_bill_contacts") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const contactName =
+    asStr(newVal.name) || asStr(oldVal.name) || (isId ? "Kontak" : "Contact");
+
+  if (log.action === "INSERT") {
+    return {
+      moduleName: isId ? "Kontak Split Bill" : "Split Bill Contacts",
+      title: contactName,
+      summary: isId
+        ? `Menambahkan kontak split bill "${contactName}"`
+        : `Added split bill contact "${contactName}"`,
+      changes: [
+        { field: isId ? "Nama Kontak" : "Contact Name", to: contactName },
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+
+  if (log.action === "DELETE") {
+    return {
+      moduleName: isId ? "Kontak Split Bill" : "Split Bill Contacts",
+      title: contactName,
+      summary: isId
+        ? `Menghapus kontak split bill "${contactName}"`
+        : `Deleted split bill contact "${contactName}"`,
+      changes: [
+        { field: isId ? "Kontak Dihapus" : "Deleted Contact", from: contactName },
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  // UPDATE contact — name only; avatar style/seed changes are internal
+  // generation parameters and would read as noise here.
+  const changes: Array<{ field: string; from?: string; to?: string }> = [];
+  if (asStr(oldVal.name) !== asStr(newVal.name) && (oldVal.name || newVal.name)) {
+    changes.push({
+      field: isId ? "Nama Kontak" : "Contact Name",
+      from: asStr(oldVal.name) || "-",
+      to: asStr(newVal.name) || "-",
+    });
+  }
+  return {
+    moduleName: isId ? "Kontak Split Bill" : "Split Bill Contacts",
+    title: contactName,
+    summary: isId
+      ? `Memperbarui kontak split bill "${contactName}"`
+      : `Updated split bill contact "${contactName}"`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
 
 // ==========================================
 // 10. TRANSACTIONS (Default / Existing)
@@ -2410,19 +3318,91 @@ export function handleGenericTransactions(
     });
   }
 
+  // Memo bracket changes were invisible whenever a plain description was
+  // also present (getCleanDescription strips [Memo: ...] then). Only add a
+  // memo row when there is real clean text — otherwise the description row
+  // above already carried the memo via its fallback.
+  const oldMemo =
+    findBracketTag(asStr(oldVal.description), "Memo")?.inner.trim() ?? "";
+  const newMemo =
+    findBracketTag(asStr(newVal.description), "Memo")?.inner.trim() ?? "";
+  if (
+    oldMemo !== newMemo &&
+    (stripSystemTags(asStr(oldVal.description)) ||
+      stripSystemTags(asStr(newVal.description)))
+  ) {
+    changes.push({
+      field: isId ? "Catatan Memo" : "Memo",
+      from: oldMemo || (isId ? "(Kosong)" : "(Empty)"),
+      to: newMemo || (isId ? "(Kosong)" : "(Empty)"),
+    });
+  }
+
   const oldItems = getTxItems(oldVal);
   const newItems = getTxItems(newVal);
   if (!sameItems(oldItems, newItems)) {
-    const oldCur = resolveAuditCurrency(oldVal.currency, newVal.currency, (log as any).metadata?.currency);
-    const newCur = resolveAuditCurrency(newVal.currency, oldVal.currency, (log as any).metadata?.currency);
-    changes.push({
-      field: isId ? "Rincian Item" : "Items Breakdown",
-      from: oldItems.length ? formatItemsSummary(oldItems, oldCur ?? "???") : (isId ? "(Kosong)" : "(Empty)"),
-      to: newItems.length ? formatItemsSummary(newItems, newCur ?? "???") : (isId ? "(Kosong)" : "(Empty)"),
-      itemsFrom: oldItems.length ? oldItems : undefined,
-      items: newItems.length ? newItems : undefined,
-      currency: newCur,
-    });
+    // Show only the rows that changed: old versions of modified/removed
+    // rows on the From side, new versions of modified/added rows on the
+    // To side. Untouched rows are hidden instead of re-listing the whole
+    // receipt twice when a single item was edited.
+    const { from: changedFrom, to: changedTo } = diffTransactionItems(
+      oldItems,
+      newItems,
+    );
+    if (changedFrom.length > 0 || changedTo.length > 0) {
+      const oldCur = resolveAuditCurrency(oldVal.currency, newVal.currency, (log as any).metadata?.currency);
+      const newCur = resolveAuditCurrency(newVal.currency, oldVal.currency, (log as any).metadata?.currency);
+      changes.push({
+        field: isId ? "Rincian Item" : "Items Breakdown",
+        from:
+          changedFrom.length > 0
+            ? formatItemsSummary(changedFrom, oldCur ?? "???")
+            : oldItems.length === 0
+              ? (isId ? "(Kosong)" : "(Empty)")
+              : undefined,
+        to:
+          changedTo.length > 0
+            ? formatItemsSummary(changedTo, newCur ?? "???")
+            : (isId ? "(Dihapus)" : "(Removed)"),
+        itemsFrom: changedFrom.length > 0 ? changedFrom : undefined,
+        // Empty array (not undefined) for pure removals so the views take
+        // the items branch and render the From list + "(Dihapus)" instead
+        // of falling back to a plain-text diff.
+        items: changedTo,
+        currency: newCur,
+        currencyFrom: oldCur,
+        itemsDiff: true,
+      });
+    }
+  }
+
+  // [Charges: ...] bracket (tax/service/discount rows) — previously not
+  // traced on UPDATE at all. Diff per segment so only the charge rows that
+  // were added/removed/rebased are shown.
+  const oldChargesInner =
+    findBracketTag(asStr(oldVal.description), "Charges")?.inner.trim() ?? "";
+  const newChargesInner =
+    findBracketTag(asStr(newVal.description), "Charges")?.inner.trim() ?? "";
+  if (oldChargesInner !== newChargesInner) {
+    const splitSegments = (inner: string) =>
+      inner.split(";").map((s) => s.trim()).filter(Boolean);
+    const chargesDiff = diffStringList(
+      splitSegments(oldChargesInner),
+      splitSegments(newChargesInner),
+    );
+    if (chargesDiff.removed.length > 0 || chargesDiff.added.length > 0) {
+      changes.push({
+        field: isId ? "Biaya Struk" : "Receipt Charges",
+        from:
+          chargesDiff.removed.length > 0
+            ? chargesDiff.removed.map((s) => `-${s}`).join("; ")
+            : undefined,
+        to:
+          chargesDiff.added.length > 0
+            ? chargesDiff.added.map((s) => `+${s}`).join("; ")
+            : undefined,
+      });
+    }
   }
 
   if (oldVal.type !== newVal.type && (oldVal.type || newVal.type)) {
@@ -2501,24 +3481,26 @@ export function handleGenericTransactions(
     });
   }
 
-  // Trace tags change in UPDATE
-  const oldTags = Array.isArray(oldVal.tags) ? oldVal.tags.join(",") : "";
-  const newTags = Array.isArray(newVal.tags) ? newVal.tags.join(",") : "";
-  if (oldTags !== newTags) {
+  // Trace tags change in UPDATE — only the tags that were removed/added,
+  // not the whole tag list re-printed on both sides.
+  const oldTagList = Array.isArray(oldVal.tags)
+    ? oldVal.tags.filter((t): t is string => typeof t === "string")
+    : [];
+  const newTagList = Array.isArray(newVal.tags)
+    ? newVal.tags.filter((t): t is string => typeof t === "string")
+    : [];
+  const tagDiff = diffStringList(oldTagList, newTagList);
+  if (tagDiff.removed.length > 0 || tagDiff.added.length > 0) {
     changes.push({
       field: isId ? "Tagar (#tags)" : "Tags",
       from:
-        oldVal.tags && oldVal.tags.length > 0
-          ? oldVal.tags.map((t: string) => `#${t}`).join(", ")
-          : isId
-            ? "(Tanpa Tagar)"
-            : "(No Tags)",
+        tagDiff.removed.length > 0
+          ? tagDiff.removed.map((t) => `-#${t}`).join(", ")
+          : undefined,
       to:
-        newVal.tags && newVal.tags.length > 0
-          ? newVal.tags.map((t: string) => `#${t}`).join(", ")
-          : isId
-            ? "(Tanpa Tagar)"
-            : "(No Tags)",
+        tagDiff.added.length > 0
+          ? tagDiff.added.map((t) => `+#${t}`).join(", ")
+          : undefined,
     });
   }
 
@@ -2546,7 +3528,9 @@ export const auditHumanizerHandlers: AuditHumanizerHandler[] = [
   handleStockTrades,
   handleStockHoldings,
   handleCryptoTrades,
+  handleCryptoHoldings,
   handleEtfTrades,
+  handleEtfHoldings,
   handleTransfers,
   handleDebts,
   handleDebtPayments,
@@ -2559,6 +3543,8 @@ export const auditHumanizerHandlers: AuditHumanizerHandler[] = [
   handleTagRules,
   handleSpendingNeeds,
   handlePurchaseDismissals,
+  handleSplitBills,
+  handleSplitBillContacts,
   handleGenericTransactions,
   handleUnknownAuditLog,
 ];

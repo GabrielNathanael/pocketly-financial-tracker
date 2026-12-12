@@ -32,6 +32,12 @@ export interface UtilityAnalysisParams {
   /** Defaults to expenses only; pass ["expense", "income"] for data-health scans. */
   types?: Array<"expense" | "income">;
   limit?: number;
+  /**
+   * Include the `items` JSONB payload. Only data-health and price-tracker
+   * read line items; every other caller should leave this off. Rows are
+   * returned in mixed currencies — callers must group by `currency`.
+   */
+  includeItems?: boolean;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,6 +52,8 @@ function isValidDateString(value: string | undefined): value is string {
   );
 }
 const ANALYSIS_SELECT =
+  "id, type, amount, currency, transaction_date, description, tags, category_id, account_id, category:categories(name)";
+const ANALYSIS_SELECT_WITH_ITEMS =
   "id, type, amount, currency, transaction_date, description, tags, items, category_id, account_id, category:categories(name)";
 
 export async function getUtilityAnalysisTransactions(
@@ -63,12 +71,21 @@ export async function getUtilityAnalysisTransactions(
   );
   if (types.length === 0) return [];
 
+  // A provided-but-invalid date is a caller bug: fail loudly (callers map
+  // the throw to a sanitized load-failed message) instead of silently
+  // widening the query to an unbounded window.
+  if (params.startDate !== undefined && !isValidDateString(params.startDate)) {
+    throw new Error("Invalid startDate for utility analysis transactions.");
+  }
+  if (params.endDate !== undefined && !isValidDateString(params.endDate)) {
+    throw new Error("Invalid endDate for utility analysis transactions.");
+  }
   const startDate = isValidDateString(params.startDate) ? params.startDate : undefined;
   const endDate = isValidDateString(params.endDate) ? params.endDate : undefined;
 
   let query = supabase
     .from("transactions")
-    .select(ANALYSIS_SELECT)
+    .select(params.includeItems ? ANALYSIS_SELECT_WITH_ITEMS : ANALYSIS_SELECT)
     .eq("user_id", user.id)
     .in("type", types);
 
@@ -95,7 +112,10 @@ export async function getUtilityAnalysisTransactions(
 
   if (error) {
     console.error("Error fetching utility analysis transactions:", error);
-    return [];
+    // Throw so callers show a load-failed state instead of mistaking a
+    // database failure for an empty ledger. Callers must never surface
+    // this message (or the raw DB error) to the user.
+    throw new Error("Failed to load utility analysis transactions.");
   }
   return (data ?? []) as unknown as UtilityAnalysisTransaction[];
 }

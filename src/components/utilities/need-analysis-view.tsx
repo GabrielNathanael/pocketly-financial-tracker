@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Category } from "@/types/database";
 import { formatCurrency } from "@/lib/utils/currency";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
@@ -31,7 +32,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { getCleanDescription } from "@/lib/utils/description";
 import {
-  getItemTotal,
+  getItemMyTotal,
   normalizeStoredItems,
   parseItemsFromDescription,
   type TransactionItem,
@@ -39,6 +40,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Mascot } from "@/components/ui/mascot";
 import { Input } from "@/components/ui/input";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -61,6 +63,7 @@ interface NeedAnalysisViewProps {
   initialNeeds: SpendingNeed[];
   initialGroupId?: string;
   initialNew?: boolean;
+  initialLoadFailed?: boolean;
 }
 
 interface NeedDefinition {
@@ -154,6 +157,7 @@ export function NeedAnalysisView({
   initialNeeds,
   initialGroupId,
   initialNew,
+  initialLoadFailed,
 }: NeedAnalysisViewProps) {
   const { t, language } = useLanguage();
   const isPrivate = usePrivacyMode();
@@ -179,6 +183,7 @@ export function NeedAnalysisView({
   );
   const [keywordDraft, setKeywordDraft] = useState("");
   const [catQuery, setCatQuery] = useState("");
+  const [catOpen, setCatOpen] = useState(false);
   const [manualQuery, setManualQuery] = useState("");
   const [manualResults, setManualResults] = useState<UtilityExpenseTransaction[]>([]);
   const [manualLoading, setManualLoading] = useState(false);
@@ -204,6 +209,16 @@ export function NeedAnalysisView({
     draft.manualIds.length > 0;
   const nameValid = draft.name.trim().length > 0;
 
+  // Combobox kategori selalu mulai bersih setiap form ditutup.
+  const [prevFormOpen, setPrevFormOpen] = useState(formOpen);
+  if (formOpen !== prevFormOpen) {
+    setPrevFormOpen(formOpen);
+    if (!formOpen) {
+      setCatOpen(false);
+      setCatQuery("");
+    }
+  }
+
   useEffect(() => {
     const q = manualQuery.trim();
     if (q.length < 2) return;
@@ -217,6 +232,9 @@ export function NeedAnalysisView({
       })
         .then((data) => {
           if (!cancelled) setManualResults(data);
+        })
+        .catch(() => {
+          if (!cancelled) setManualResults([]);
         })
         .finally(() => {
           if (!cancelled) setManualLoading(false);
@@ -287,6 +305,9 @@ export function NeedAnalysisView({
       setExpandedIds([]);
       setDetailTab("included");
       setScreen("detail");
+    } catch {
+      toast.error(t.utilities.toolLoadFailed);
+      if (!applied) setScreen("pockets");
     } finally {
       setIsAnalyzing(false);
     }
@@ -420,8 +441,11 @@ export function NeedAnalysisView({
         const lines = linesOf(tx);
         const excludedKeys = draft.excludedItems[tx.id] ?? [];
         const excludedSum = lines.reduce((sum, item, i) => {
+          // Subtract only my portion: tx.amount is already my actual spend,
+          // so a shared line must come off at its portion, not the full
+          // receipt line.
           return excludedKeys.includes(lineKey(i, item))
-            ? sum + getItemTotal(item, tx.currency)
+            ? sum + getItemMyTotal(item, tx.currency)
             : sum;
         }, 0);
         const effective = Math.max(0, (Number(tx.amount) || 0) - excludedSum);
@@ -542,30 +566,30 @@ export function NeedAnalysisView({
           className="flex items-center justify-between gap-2 cursor-pointer"
           onClick={() => lines.length > 0 && toggleExpanded(tx.id)}
         >
-          <div className="min-w-0">
+          <div className="flex-1 min-w-0">
             <Link
               href={`/transactions/${tx.id}`}
               onClick={(e) => e.stopPropagation()}
-              className="block truncate text-xs font-bold text-foreground hover:text-primary"
+              className="block line-clamp-2 break-words text-xs font-bold text-foreground hover:text-primary"
             >
               {getCleanDescription(tx.description) ||
                 tx.category?.name ||
                 t.reports.uncategorized}
             </Link>
-            <div className="text-[10px] font-mono text-foreground-secondary truncate">
+            <div className="text-[10px] font-mono text-foreground-secondary break-words">
               {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                 locale: dateFnsLocale,
               })}
               {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}
             </div>
           </div>
-          <span className="flex items-center gap-1.5 shrink-0">
-            <span className="text-right">
-              <span className="block font-mono text-xs font-bold tnum text-foreground">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="text-right min-w-0">
+              <span className="block min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground">
                 -{fmt(effectiveAmount, tx.currency)}
               </span>
               {effectiveAmount !== fullAmount && (
-                <span className="block font-mono text-[9px] tnum text-foreground-secondary line-through">
+                <span className="block min-w-0 break-words [overflow-wrap:anywhere] font-mono text-[9px] tnum text-foreground-secondary line-through">
                   -{fmt(fullAmount, tx.currency)}
                 </span>
               )}
@@ -608,15 +632,15 @@ export function NeedAnalysisView({
                 >
                   <span
                     className={cn(
-                      "truncate text-[11px] font-bold text-foreground min-w-0",
+                      "flex-1 break-words text-[11px] font-bold text-foreground min-w-0",
                       excluded && "line-through",
                     )}
                   >
                     {item.name}
                   </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    <span className="font-mono text-[10px] tnum text-foreground-secondary">
-                      {fmt(getItemTotal(item, tx.currency), tx.currency)}
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-[10px] tnum text-foreground-secondary">
+                      {fmt(getItemMyTotal(item, tx.currency), tx.currency)}
                     </span>
                     <button
                       type="button"
@@ -659,6 +683,11 @@ export function NeedAnalysisView({
     return list;
   }, [categories, catQuery, language]);
 
+  const selectedCategories = useMemo(
+    () => categories.filter((c) => draft.categoryIds.includes(c.id)),
+    [categories, draft.categoryIds],
+  );
+
   const periodChips: { key: PeriodKey; label: string }[] = [
     { key: "this_month", label: t.utilities.periodThisMonth },
     { key: "last30", label: t.utilities.period30h },
@@ -700,35 +729,158 @@ export function NeedAnalysisView({
             <label className={labelClassName}>
               {t.utilities.categoriesLabel}
             </label>
-            <Input
-              type="text"
-              value={catQuery}
-              onChange={(e) => setCatQuery(e.target.value)}
-              placeholder={t.quickAdd.searchCategory}
-              leftIcon={<Search className="w-3.5 h-3.5" />}
-              className="glass-soft pl-9 pr-4 py-2 rounded-full text-xs font-medium"
-            />
-            <div className="flex flex-wrap gap-1.5 mt-1">
-              {filteredCategories.map((c) => {
-                const active = draft.categoryIds.includes(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => toggleCategory(c.id)}
-                    aria-pressed={active}
-                    className={cn(
-                      "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors",
-                      active
-                        ? "bg-surface border border-border-strong text-foreground"
-                        : "glass-soft text-foreground-secondary hover:text-foreground",
+            <PopoverPrimitive.Root
+              open={catOpen}
+              onOpenChange={(next) => {
+                setCatOpen(next);
+                if (!next) setCatQuery("");
+              }}
+            >
+              <PopoverPrimitive.Trigger asChild>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-haspopup="listbox"
+                  aria-expanded={catOpen}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setCatOpen((v) => !v);
+                    }
+                  }}
+                  className="glass-soft flex w-full cursor-pointer flex-col gap-2 rounded-2xl px-3.5 py-3 text-xs font-medium text-foreground transition-colors focus:border-border-strong focus:outline-none"
+                >
+                  {selectedCategories.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedCategories.map((c) => (
+                        <span
+                          key={c.id}
+                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-border-strong bg-surface px-3 py-1.5 text-[11px] font-bold text-foreground"
+                        >
+                          <span className="min-w-0 whitespace-normal break-words">
+                            {formatCategoryName(c.name, language)}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={formatCategoryName(c.name, language)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleCategory(c.id);
+                            }}
+                            className="shrink-0 cursor-pointer text-foreground-secondary hover:text-destructive"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex w-full items-center gap-2">
+                    <Search className="h-3.5 w-3.5 shrink-0 text-foreground-secondary" />
+                    <span className="min-w-0 flex-1 break-words text-left text-foreground-secondary">
+                      {t.quickAdd.searchCategory}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        "h-4 w-4 shrink-0 text-foreground-secondary transition-transform",
+                        catOpen && "rotate-180",
+                      )}
+                    />
+                  </div>
+                </div>
+              </PopoverPrimitive.Trigger>
+              <PopoverPrimitive.Portal>
+                <PopoverPrimitive.Content
+                  align="start"
+                  sideOffset={4}
+                  className="glass-strong z-[60] w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm overflow-hidden rounded-xl p-1 text-foreground animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
+                >
+                  <div className="mb-1 border-b border-border p-1 pb-1.5">
+                    <div className="relative flex items-center">
+                      <Search className="pointer-events-none absolute left-2.5 z-10 h-3.5 w-3.5 text-foreground-secondary" />
+                      <input
+                        type="text"
+                        value={catQuery}
+                        onChange={(e) => setCatQuery(e.target.value)}
+                        placeholder={t.quickAdd.searchCategory}
+                        className="w-full rounded-md py-1.5 pl-8 pr-7 text-xs text-foreground glass placeholder:text-foreground-secondary transition-all focus:border-border-strong focus:outline-none"
+                      />
+                      {catQuery && (
+                        <button
+                          type="button"
+                          aria-label={t.common.close}
+                          onClick={() => setCatQuery("")}
+                          className="absolute right-2 flex h-6 w-6 items-center justify-center rounded-full text-foreground-secondary hover:text-foreground"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto overscroll-contain p-0.5">
+                    {filteredCategories.length === 0 ? (
+                      <div className="py-4 text-center text-xs text-foreground-secondary">
+                        {t.quickAdd.noCategoryFound}
+                      </div>
+                    ) : (
+                      filteredCategories.map((c) => {
+                        const checked = draft.categoryIds.includes(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={checked}
+                            onClick={() => toggleCategory(c.id)}
+                            className={cn(
+                              "relative flex min-h-11 w-full cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-2.5 pr-2.5 text-left text-xs outline-none transition-colors",
+                              checked
+                                ? "font-semibold gloss-strong text-foreground"
+                                : "text-foreground-secondary hover:glass-soft hover:text-foreground",
+                            )}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                                checked
+                                  ? "border-border-strong bg-surface text-foreground"
+                                  : "border-border text-transparent",
+                              )}
+                            >
+                              <Check className="h-3 w-3" strokeWidth={3} />
+                            </span>
+                            <span className="min-w-0 flex-1 font-semibold">
+                              {formatCategoryName(c.name, language)}
+                            </span>
+                          </button>
+                        );
+                      })
                     )}
-                  >
-                    {formatCategoryName(c.name, language)}
-                  </button>
-                );
-              })}
-            </div>
+                  </div>
+                  {selectedCategories.length > 0 && (
+                    <div className="flex items-center justify-between border-t border-border px-2.5 pb-1 pt-2">
+                      <span className="text-[11px] font-bold text-foreground-secondary">
+                        {t.utilities.categoriesSelectedCount.replace(
+                          "{count}",
+                          String(selectedCategories.length),
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft({ ...draft, categoryIds: [] })
+                        }
+                        className="cursor-pointer text-[11px] font-bold text-foreground-secondary hover:text-destructive"
+                      >
+                        {t.utilities.categoriesClearAll}
+                      </button>
+                    </div>
+                      )}
+                </PopoverPrimitive.Content>
+              </PopoverPrimitive.Portal>
+            </PopoverPrimitive.Root>
           </div>
 
           <div className="flex flex-col gap-1">
@@ -838,21 +990,21 @@ export function NeedAnalysisView({
                             key={tx.id}
                             className="flex items-center justify-between gap-2 py-2"
                           >
-                            <div className="min-w-0">
-                              <div className="truncate text-xs font-bold text-foreground">
+                            <div className="flex-1 min-w-0">
+                              <div className="line-clamp-2 break-words text-xs font-bold text-foreground">
                                 {getCleanDescription(tx.description) ||
                                   tx.category?.name ||
                                   t.reports.uncategorized}
                               </div>
-                              <div className="text-[10px] font-mono text-foreground-secondary truncate">
+                              <div className="text-[10px] font-mono text-foreground-secondary break-words">
                                 {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                                   locale: dateFnsLocale,
                                 })}
                                 {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}
                               </div>
                             </div>
-                            <span className="flex items-center gap-1.5 shrink-0">
-                              <span className="font-mono text-xs font-bold tnum text-foreground">
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-xs font-bold tnum text-foreground">
                                 -{fmt(Number(tx.amount) || 0, tx.currency)}
                               </span>
                               {added ? (
@@ -886,11 +1038,11 @@ export function NeedAnalysisView({
                           key={id}
                           className="flex items-center justify-between gap-2 text-[11px] font-bold text-foreground-secondary py-2"
                         >
-                          <span className="truncate">
+                          <span className="flex-1 min-w-0 break-words">
                             {meta.description || meta.categoryName || id}
                           </span>
-                          <span className="flex items-center gap-2 shrink-0">
-                            <span className="font-mono tnum">
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono tnum">
                               -{fmt(meta.amount, meta.currency)}
                             </span>
                             <button
@@ -904,7 +1056,7 @@ export function NeedAnalysisView({
                                   ),
                                 })
                               }
-                              className="cursor-pointer hover:text-destructive"
+                              className="shrink-0 cursor-pointer hover:text-destructive"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
@@ -973,10 +1125,10 @@ export function NeedAnalysisView({
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+            <h1 className="text-base font-bold tracking-tight text-foreground break-words">
               {applied.def.name || t.utilities.needTitle}
             </h1>
-            <p className="text-[11px] text-foreground-secondary line-clamp-2">
+            <p className="text-[11px] text-foreground-secondary break-words">
               {t.utilities.includedCount.replace(
                 "{count}",
                 String(resultRows.length),
@@ -1054,7 +1206,7 @@ export function NeedAnalysisView({
                         <div className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                           {t.utilities.totalLabel} {cur}
                         </div>
-                        <div className="font-mono text-2xl font-bold tnum text-foreground mt-0.5">
+                        <div className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-2xl font-bold tnum text-foreground mt-0.5">
                           -{fmt(s.total, cur)}
                         </div>
                       </div>
@@ -1063,7 +1215,7 @@ export function NeedAnalysisView({
                           <div className="text-[10px] font-bold leading-tight text-foreground-secondary">
                             {t.utilities.avgPerDayLabel}
                           </div>
-                          <div className="font-mono text-xs font-bold tnum text-foreground truncate mt-0.5">
+                          <div className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground mt-0.5">
                             -{fmt(s.total / applied.elapsedDays, cur)}
                           </div>
                         </div>
@@ -1071,7 +1223,7 @@ export function NeedAnalysisView({
                           <div className="text-[10px] font-bold leading-tight text-foreground-secondary">
                             {t.utilities.avgPerPurchaseDayLabel}
                           </div>
-                          <div className="font-mono text-xs font-bold tnum text-foreground truncate mt-0.5">
+                          <div className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground mt-0.5">
                             -{fmt(s.dates.size > 0 ? s.total / s.dates.size : 0, cur)}
                           </div>
                         </div>
@@ -1079,7 +1231,7 @@ export function NeedAnalysisView({
                           <div className="text-[10px] font-bold leading-tight text-foreground-secondary">
                             {t.reports.transactionCount}
                           </div>
-                          <div className="font-mono text-xs font-bold tnum text-foreground mt-0.5">
+                          <div className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground mt-0.5">
                             {s.count}
                           </div>
                         </div>
@@ -1087,7 +1239,7 @@ export function NeedAnalysisView({
                           <div className="text-[10px] font-bold leading-tight text-foreground-secondary">
                             {t.utilities.purchaseDaysLabel}
                           </div>
-                          <div className="font-mono text-xs font-bold tnum text-foreground mt-0.5">
+                          <div className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground mt-0.5">
                             {s.dates.size}
                           </div>
                         </div>
@@ -1108,15 +1260,15 @@ export function NeedAnalysisView({
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-foreground-secondary">
                           {topCats.map(([cat, amount], i) => (
-                            <span key={cat} className="inline-flex items-center gap-1.5">
+                            <span key={cat} className="inline-flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                               <span
                                 className={cn(
                                   "w-2 h-2 rounded-full shrink-0",
                                   breakdownColors[i % breakdownColors.length],
                                 )}
                               />
-                              <span className="truncate max-w-[140px]">{cat}</span>
-                              <span className="font-mono tnum">
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{cat}</span>
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono tnum">
                                 {fmt(amount, cur)}
                               </span>
                             </span>
@@ -1266,10 +1418,10 @@ export function NeedAnalysisView({
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="flex-1 min-w-0">
-              <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+              <h1 className="text-base font-bold tracking-tight text-foreground break-words">
                 {draft.name || t.utilities.needTitle}
               </h1>
-              <p className="text-[11px] text-foreground-secondary line-clamp-2">
+              <p className="text-[11px] text-foreground-secondary break-words">
                 {format(parseISO(range.start), "d MMM yyyy", {
                   locale: dateFnsLocale,
                 })}{" "}
@@ -1332,7 +1484,7 @@ export function NeedAnalysisView({
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-2 gap-y-2.5">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="flex flex-col gap-1.5 px-1">
+                <div key={i} className="flex flex-col gap-1.5 px-1 min-w-0">
                   <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
                   <Skeleton className="h-3.5 w-16 max-w-full rounded-full" />
                 </div>
@@ -1348,8 +1500,8 @@ export function NeedAnalysisView({
           <div className="px-4 py-3 flex flex-col gap-5">
             {[1, 2, 3].map((i) => (
               <div key={i} className="flex items-center justify-between gap-3">
-                <div className="flex flex-col gap-2 min-w-0">
-                  <Skeleton className="h-3 w-44 max-w-[40vw] rounded-full" />
+                <div className="flex flex-1 flex-col gap-2 min-w-0">
+                  <Skeleton className="h-3 w-44 max-w-full rounded-full" />
                   <Skeleton className="h-2.5 w-28 max-w-full rounded-full" />
                 </div>
                 <span className="flex items-center gap-2 shrink-0">
@@ -1380,10 +1532,10 @@ export function NeedAnalysisView({
           <ArrowLeft className="w-4 h-4" />
         </Link>
         <div className="flex-1 min-w-0">
-          <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+          <h1 className="text-base font-bold tracking-tight text-foreground break-words">
             {t.utilities.needTitle}
           </h1>
-          <p className="text-[11px] text-foreground-secondary line-clamp-2">
+          <p className="text-[11px] text-foreground-secondary break-words">
             {t.utilities.needPageSubtitle}
           </p>
         </div>
@@ -1399,10 +1551,18 @@ export function NeedAnalysisView({
         </button>
       </div>
 
-      {needsList.length === 0 ? (
-        <p className="text-[11px] text-foreground-secondary px-4 py-3.5">
-          {t.utilities.selectGroupHint}
+      {initialLoadFailed ? (
+        <p className="text-xs font-bold text-destructive px-4 pt-3.5">
+          {t.utilities.toolLoadFailed}
         </p>
+      ) : null}
+      {needsList.length === 0 ? (
+        <div className={`flex items-center gap-3 px-4 py-3.5 ${initialLoadFailed ? "pt-1.5" : ""}`}>
+          <Mascot mood="shrug" interactive={false} showTip={false} className="w-12 h-12 shrink-0" />
+          <p className="flex-1 min-w-0 break-words text-[11px] text-foreground-secondary">
+            {t.utilities.selectGroupHint}
+          </p>
+        </div>
       ) : (
         <div className="px-4 py-3 flex flex-col">
           {needsList.map((need) => (
@@ -1416,7 +1576,7 @@ export function NeedAnalysisView({
                   onClick={() => openDetail(need)}
                   className="flex-1 min-w-0 text-left cursor-pointer"
                 >
-                  <span className="block truncate text-sm font-bold text-foreground">
+                  <span className="block break-words text-sm font-bold text-foreground">
                     {need.name}
                   </span>
                 </button>

@@ -61,7 +61,11 @@ export interface PockyExplanation {
   tier: PockyReasonTier;
   /** Stable identity of the underlying cause; pet-sequence resets when it changes. */
   key: string;
-  /** [full reason, short confirmation, playful reminder, ...playful rotations] */
+  /**
+   * [full reason, short confirmation, playful reminder, ...playful rotations].
+   * Empty only for `idle-clear`: no signal or event worth reporting, so the
+   * poke reaction is animation-only (the companion maps this to silence).
+   */
   lines: PockyReasonLine[];
 }
 
@@ -206,14 +210,10 @@ function tierLines(
       );
     case "idle-clear":
     default:
-      return lines(
-        {
-          id: "Aku santai kok. Belum ada yang lewat.",
-          en: "I'm calm. Nothing overdue.",
-        },
-        { id: "Masih santai kok.", en: "Still calm." },
-        { id: "Hehe, geli... Aku temani di sini ya.", en: "Hehe, tickles... I'm right here with you." },
-      );
+      // Nothing to explain: no overdue bills, no budget pressure, no
+      // deadline. Idle stays quiet — a poke gets the squish animation
+      // only, not a spoken status report.
+      return [];
   }
 }
 

@@ -13,11 +13,21 @@ type TagsTab = "analytics" | "rules" | "manage";
 export default async function TagsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tag?: string; tab?: string }>;
+  searchParams: Promise<{ tag?: string; tab?: string; keyword?: string }>;
 }) {
-  const { tag, tab: tabParam } = await searchParams;
+  const { tag, tab: tabParam, keyword } = await searchParams;
   const tab: TagsTab =
     tabParam === "rules" || tabParam === "manage" ? tabParam : "analytics";
+
+  // Deep-link prefill for a new rule (rules tab only). The analytics
+  // branch below keeps using the raw ?tag= value, unchanged.
+  const trimmedKeyword = keyword?.trim() ?? "";
+  const initialRuleKeyword =
+    trimmedKeyword.length >= 3 && trimmedKeyword.length <= 120
+      ? trimmedKeyword
+      : undefined;
+  const initialRuleTag =
+    tag && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(tag) ? tag : undefined;
 
   // Tab-scoped data: previously every cold load fetched rules + stats +
   // allTags + categories + accounts + forex + analytics for all three
@@ -33,6 +43,8 @@ export default async function TagsPage({
     return (
       <TagsView
         tab={tab}
+        initialRuleKeyword={initialRuleKeyword}
+        initialRuleTag={initialRuleTag}
         initialRules={rules}
         allTags={allTags}
         categories={categories.map((c) => ({ id: c.id, name: c.name, type: c.type }))}

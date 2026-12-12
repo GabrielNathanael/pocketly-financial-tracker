@@ -54,7 +54,9 @@ type ModuleFilter =
   | "budgets"
   | "tag_rules"
   | "spending_needs"
-  | "purchase_interval_dismissals";
+  | "purchase_interval_dismissals"
+  | "split_bills"
+  | "split_bill_contacts";
 type ActionFilter = "all" | "INSERT" | "UPDATE" | "DELETE";
 
 const PAGE_SIZE = 50;
@@ -152,6 +154,8 @@ export function GlobalAuditLogView({
     { label: t.auditLog.modules.tagRules, value: "tag_rules" },
     { label: t.auditLog.modules.spendingNeeds, value: "spending_needs" },
     { label: t.auditLog.modules.purchaseDismissals, value: "purchase_interval_dismissals" },
+    { label: t.auditLog.modules.splitBills, value: "split_bills" },
+    { label: t.auditLog.modules.splitBillContacts, value: "split_bill_contacts" },
   ];
 
   const actionOptions: Array<{ label: string; value: ActionFilter }> = [
@@ -391,20 +395,19 @@ export function GlobalAuditLogView({
                               </span>
                               <AuditItemsList
                                 items={c.itemsFrom}
-                                currency={c.currency || "IDR"}
+                                currency={c.currencyFrom || c.currency || "IDR"}
                                 muted
                               />
-                              {c.items.length > 0 && (
-                                <span className="mt-2 border-t border-border pt-2 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                                  {t.transactions.toLabel}
-                                </span>
-                              )}
+                              <span className="mt-2 border-t border-border pt-2 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                                {t.transactions.toLabel}
+                              </span>
                             </>
                           )}
                           {c.items.length > 0 ? (
                             <AuditItemsList
                               items={c.items}
                               currency={c.currency || "IDR"}
+                              hideTotal={c.itemsDiff}
                             />
                           ) : (
                             <span className="font-mono text-foreground-secondary">

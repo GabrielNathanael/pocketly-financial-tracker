@@ -9,10 +9,17 @@ import {
   type UtilityAnalysisTransaction,
 } from "@/actions/utilities-tools";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
+import {
+  instantToDateStringInTimeZone,
+  zonedTodayLocalNoon,
+} from "@/lib/utils/date";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Mascot } from "@/components/ui/mascot";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  InfoPopover,
   ToolSection,
   ToolShell,
   useUtilityMoney,
@@ -29,10 +36,19 @@ interface CandidateGroup {
   keyText: string;
   currency: string;
   displayName: string;
+  examples: string[];
   slug: string;
   count: number;
   total: number;
   lastDate: string;
+}
+
+interface CandidateGroupsResult {
+  groups: CandidateGroup[];
+  /** Rows passing the untagged + clean-description + length>=3 filters. */
+  untaggedValidTotal: number;
+  /** Sum of counts of groups meeting MIN_OCCURRENCES, before slicing to MAX_GROUPS. */
+  candidateTxnTotal: number;
 }
 
 interface GroupAccumulator {
@@ -49,10 +65,14 @@ function finiteOrZero(value: number): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-function localDateOf(tx: UtilityAnalysisTransaction): string {
+function localDateOf(
+  tx: UtilityAnalysisTransaction,
+  timeZone: string,
+): string {
   if (!tx.transaction_date) return "";
   const parsed = parseISO(tx.transaction_date);
-  return Number.isNaN(parsed.getTime()) ? "" : format(parsed, "yyyy-MM-dd");
+  if (Number.isNaN(parsed.getTime())) return "";
+  return instantToDateStringInTimeZone(tx.transaction_date, timeZone);
 }
 
 /**
@@ -72,23 +92,24 @@ function suggestTagSlug(keyText: string): string {
     .replace(/^[-_]+/, "");
 }
 
-/** Most frequent display variant; ties keep the first one seen. */
-function mostFrequentDisplay(displayCounts: Map<string, number>): string {
-  let best = "";
-  let bestCount = 0;
-  for (const [value, count] of displayCounts) {
-    if (count > bestCount) {
-      best = value;
-      bestCount = count;
-    }
-  }
-  return best;
+/** Display variants ordered by count desc; ties keep first-seen order. */
+function topDisplayVariants(
+  displayCounts: Map<string, number>,
+  limit = 3,
+): string[] {
+  return Array.from(displayCounts.entries())
+    .map(([value, count], index) => ({ value, count, index }))
+    .sort((a, b) => b.count - a.count || a.index - b.index)
+    .slice(0, limit)
+    .map((entry) => entry.value);
 }
 
 function buildCandidateGroups(
   rows: UtilityAnalysisTransaction[],
-): CandidateGroup[] {
+  timeZone: string,
+): CandidateGroupsResult {
   const groups = new Map<string, GroupAccumulator>();
+  let untaggedValidTotal = 0;
 
   for (const tx of rows) {
     // Untagged rows only.
@@ -100,6 +121,7 @@ function buildCandidateGroups(
       .replace(/[^a-z0-9]+/g, " ")
       .trim();
     if (!keyText || keyText.length < 3) continue;
+    untaggedValidTotal += 1;
 
     const currency = tx.currency || "IDR";
     const amount = Number.isFinite(tx.amount) ? tx.amount : 0;
@@ -121,7 +143,7 @@ function buildCandidateGroups(
     group.count += 1;
     group.total += amount;
 
-    const localDate = localDateOf(tx);
+    const localDate = localDateOf(tx, timeZone);
     if (localDate && localDate > group.lastDate) {
       group.lastDate = localDate;
     }
@@ -140,10 +162,12 @@ function buildCandidateGroups(
     if (group.count < MIN_OCCURRENCES) continue;
     const slug = suggestTagSlug(group.keyText);
     if (!slug) continue;
+    const examples = topDisplayVariants(group.displayCounts);
     candidates.push({
       keyText: group.keyText,
       currency: group.currency,
-      displayName: mostFrequentDisplay(group.displayCounts) || group.keyText,
+      displayName: examples[0] || group.keyText,
+      examples,
       slug,
       count: group.count,
       total: roundMoney(finiteOrZero(group.total), group.currency),
@@ -160,29 +184,61 @@ function buildCandidateGroups(
       a.displayName.localeCompare(b.displayName),
   );
 
-  return candidates.slice(0, MAX_GROUPS);
+  const candidateTxnTotal = candidates.reduce((sum, group) => sum + group.count, 0);
+
+  return {
+    groups: candidates.slice(0, MAX_GROUPS),
+    untaggedValidTotal,
+    candidateTxnTotal,
+  };
 }
 
 export function TagCandidatesView() {
   const { t, language } = useLanguage();
+  const timeZone = useTimeZone();
   const formatMoney = useUtilityMoney();
   const dateLocale = language === "id" ? idLocale : enUS;
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<UtilityAnalysisTransaction[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [hasAnalyzedEver, setHasAnalyzedEver] = useState(false);
+  const [analyzedAt, setAnalyzedAt] = useState<Date | null>(null);
 
-  const groups = useMemo(
-    () => (rows === null ? [] : buildCandidateGroups(rows)),
-    [rows],
+  const analysis = useMemo(
+    () =>
+      rows === null
+        ? { groups: [] as CandidateGroup[], untaggedValidTotal: 0, candidateTxnTotal: 0 }
+        : buildCandidateGroups(rows, timeZone),
+    [rows, timeZone],
   );
+  const { groups, untaggedValidTotal, candidateTxnTotal } = analysis;
   const scannedCount = rows?.length ?? 0;
+
+  const analyzedAtLabel = analyzedAt
+    ? t.utilities.analyzedAt.replace(
+        "{time}",
+        new Intl.DateTimeFormat(language === "id" ? "id-ID" : "en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone,
+        }).format(analyzedAt),
+      )
+    : null;
+
+  const coveragePctLabel =
+    untaggedValidTotal > 0
+      ? new Intl.NumberFormat(language === "id" ? "id-ID" : "en-US", {
+          style: "percent",
+          maximumFractionDigits: 1,
+        }).format(candidateTxnTotal / untaggedValidTotal)
+      : null;
 
   const handleAnalyze = async () => {
     if (loading) return;
     setLoading(true);
     setLoadFailed(false);
     try {
-      const today = new Date();
+      const today = zonedTodayLocalNoon(timeZone);
       const fetched = await getUtilityAnalysisTransactions({
         startDate: format(subDays(today, WINDOW_DAYS), "yyyy-MM-dd"),
         endDate: format(today, "yyyy-MM-dd"),
@@ -190,8 +246,9 @@ export function TagCandidatesView() {
         limit: ROW_LIMIT,
       });
       setRows(fetched);
+      setHasAnalyzedEver(true);
+      setAnalyzedAt(new Date());
     } catch {
-      setRows([]);
       setLoadFailed(true);
     } finally {
       setLoading(false);
@@ -210,69 +267,167 @@ export function TagCandidatesView() {
             onClick={handleAnalyze}
             isLoading={loading}
             disabled={loading}
-            aria-label={t.utilities.analyzeNow}
+            aria-label={analyzedAt ? t.utilities.analyzeAgain : t.utilities.analyzeNow}
             className="w-full sm:w-auto"
           >
-            {loading ? t.utilities.analyzing : t.utilities.analyzeNow}
+            {loading
+              ? t.utilities.analyzing
+              : analyzedAt
+                ? t.utilities.analyzeAgain
+                : t.utilities.analyzeNow}
           </Button>
-          {loadFailed ? (
-            <p className="text-[11px] font-semibold text-destructive">
+          <p className="text-[11px] text-foreground-secondary">
+            {t.utilities.tagCandidatesScope}
+          </p>
+          {analyzedAtLabel ? (
+            <p className="text-[11px] text-foreground-secondary">{analyzedAtLabel}</p>
+          ) : null}
+          {loadFailed && hasAnalyzedEver ? (
+            <p className="text-xs font-bold text-destructive">
               {t.utilities.toolLoadFailed}
             </p>
           ) : null}
         </div>
-      </ToolSection>
-
-      <ToolSection title={t.utilities.toolResultLabel}>
-        {loading && rows === null ? (
+        <div className="flex flex-col gap-3 border-t border-border pt-4 min-w-0">
+          <div className="flex items-center gap-1">
+            <h3 className="text-sm font-bold text-foreground">
+              {t.utilities.toolResultLabel}
+            </h3>
+            <InfoPopover text={t.utilities.tagCandidatesCandidatesInfo} />
+          </div>
+        <div
+          aria-busy={loading || undefined}
+          className={
+            loading && rows !== null
+              ? "flex flex-col gap-3 opacity-50 pointer-events-none transition-opacity"
+              : "flex flex-col gap-3 transition-opacity"
+          }
+        >
+          {rows !== null && untaggedValidTotal > 0 ? (
+            <div className="flex flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-1">
+                <p className="text-sm font-bold text-foreground min-w-0 break-words">
+                  {t.utilities.tagCandidatesCoverage
+                    .replace("{count}", String(candidateTxnTotal))
+                    .replace("{total}", String(untaggedValidTotal))}
+                </p>
+                <InfoPopover text={t.utilities.tagCandidatesCoverageInfo} />
+              </div>
+              {coveragePctLabel ? (
+                <p className="text-[11px] text-foreground-secondary">
+                  {t.utilities.tagCandidatesCoveragePct.replace(
+                    "{pct}",
+                    coveragePctLabel,
+                  )}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {loading && rows === null ? (
           <ul className="flex flex-col gap-2.5">
             {[1, 2, 3].map((i) => (
               <li
                 key={i}
-                className="glass-soft rounded-xl px-3.5 py-3 flex items-start justify-between gap-3 min-w-0"
+                className="glass-soft rounded-xl px-3.5 py-3 flex flex-col gap-3 min-w-0 sm:flex-row sm:items-start sm:justify-between"
               >
-                <div className="flex flex-col gap-1.5 min-w-0">
-                  <Skeleton className="h-3.5 w-36 max-w-[45vw] rounded-full" />
-                  <div className="flex items-center gap-1.5">
-                    <Skeleton className="h-5 w-24 rounded-md" />
-                    <Skeleton className="h-2.5 w-20 rounded-full" />
+                <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                  <Skeleton className="h-3.5 w-36 max-w-full rounded-full" />
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <Skeleton className="h-5 w-24 max-w-full rounded-md" />
+                    <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
                   </div>
                   <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
                 </div>
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
-                  <Skeleton className="h-2.5 w-12 rounded-full" />
-                  <Skeleton className="h-3.5 w-20 rounded-full" />
+                <div className="flex flex-col items-end gap-1.5 min-w-0 sm:shrink-0">
+                  <Skeleton className="h-2.5 w-12 max-w-full rounded-full" />
+                  <Skeleton className="h-3.5 w-20 max-w-full rounded-full" />
                 </div>
               </li>
             ))}
           </ul>
+        ) : rows === null && loadFailed && !hasAnalyzedEver ? (
+          <div className="glass-soft flex flex-col items-center justify-center rounded-xl px-4 py-10 text-center">
+            <div className="flex items-center justify-center gap-2.5 min-w-0">
+              <Mascot mood="worried" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
+              <p className="text-sm font-bold text-destructive break-words min-w-0">
+                {t.utilities.toolLoadFailed}
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleAnalyze}
+              isLoading={loading}
+              disabled={loading}
+              className="mt-3 min-h-[44px]"
+            >
+              {t.utilities.dataHealthRetry}
+            </Button>
+          </div>
         ) : rows === null ? (
           <EmptyState
             title={t.utilities.toolResultLabel}
             description={t.utilities.toolNoCandidateYet}
           />
         ) : groups.length === 0 ? (
-          <EmptyState
-            title={t.utilities.toolResultLabel}
-            description={t.utilities.needNoData}
-          />
+          scannedCount === 0 ? (
+            <EmptyState
+              mascot="shrug"
+              mascotSize="sm"
+              title={t.utilities.toolResultLabel}
+              description={t.utilities.tagCandidatesNoExpenses}
+            />
+          ) : untaggedValidTotal === 0 ? (
+            <EmptyState
+              mascot="proud"
+              mascotSize="sm"
+              title={t.utilities.toolResultLabel}
+              description={t.utilities.tagCandidatesAllTagged}
+            />
+          ) : (
+            <EmptyState
+              mascot="search"
+              mascotSize="sm"
+              title={t.utilities.tagCandidatesNoGroupTitle}
+              description={t.utilities.tagCandidatesDispersedBelowThreshold}
+            />
+          )
         ) : (
           <>
             <ul className="flex flex-col gap-2.5">
               {groups.map((group) => (
                 <li
                   key={`${group.keyText}|${group.currency}`}
-                  className="glass-soft rounded-xl px-3.5 py-3 flex items-start justify-between gap-3 min-w-0"
+                  className="glass-soft rounded-xl px-3.5 py-3 flex flex-col gap-3 min-w-0 sm:flex-row sm:items-start sm:justify-between"
                 >
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <p className="text-sm font-bold text-foreground truncate">
+                  <div className="flex flex-col gap-1 min-w-0 flex-1">
+                    <p
+                      className="text-sm font-bold text-foreground line-clamp-2 break-words"
+                      title={group.displayName}
+                    >
                       {group.displayName}
                     </p>
+                    {group.examples.length > 0 ? (
+                      <ul className="flex flex-col gap-0.5">
+                        {group.examples.map((example) => (
+                          <li
+                            key={example}
+                            className="text-[11px] text-foreground-secondary line-clamp-2 break-words"
+                            title={example}
+                          >
+                            {example}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                      <span className="glass-soft rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                      <span
+                        className="glass-soft rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground max-w-full break-all whitespace-normal leading-snug"
+                        title={`#${group.slug}`}
+                      >
                         #{group.slug}
                       </span>
-                      <span className="text-[11px] text-foreground-secondary">
+                      <span className="text-[11px] text-foreground-secondary min-w-0 break-words">
                         {t.utilities.tagCandidatesOccurrences.replace(
                           "{count}",
                           String(group.count),
@@ -280,31 +435,33 @@ export function TagCandidatesView() {
                       </span>
                     </div>
                     {group.lastDate ? (
-                      <p className="text-[11px] text-foreground-secondary">
+                      <p className="text-[11px] text-foreground-secondary break-words">
                         {format(parseISO(group.lastDate), "d MMM yyyy", {
                           locale: dateLocale,
                         })}
                       </p>
                     ) : null}
                   </div>
-                  <div className="flex flex-col items-end gap-0.5 shrink-0">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                      {t.utilities.totalLabel}
-                    </p>
-                    <p className="text-sm font-extrabold font-mono tnum text-foreground">
-                      {formatMoney(group.total, group.currency)}
-                    </p>
+                  <div className="flex flex-col gap-2 min-w-0 sm:items-end sm:shrink-0">
+                    <div className="flex flex-col gap-0.5 min-w-0 sm:items-end">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary break-words">
+                        {t.utilities.totalLabel}
+                      </p>
+                      <p className="text-sm font-extrabold font-mono tnum text-foreground break-words [overflow-wrap:anywhere] leading-snug">
+                        {formatMoney(group.total, group.currency)}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/tags?tab=rules&keyword=${encodeURIComponent(group.keyText)}&tag=${group.slug}`}
+                      prefetch={false}
+                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold gloss-strong hover:brightness-105 cursor-pointer select-none text-center whitespace-normal break-words leading-snug sm:shrink-0"
+                    >
+                      {t.utilities.tagCandidatesCreateRule}
+                    </Link>
                   </div>
                 </li>
               ))}
             </ul>
-            <Link
-              href="/tags?tab=rules"
-              prefetch={false}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold gloss-strong hover:brightness-105 cursor-pointer select-none text-center sm:text-sm shrink-0 self-start w-full sm:w-auto"
-            >
-              {t.utilities.tagCandidatesOpenTags}
-            </Link>
           </>
         )}
         {rows !== null ? (
@@ -322,6 +479,8 @@ export function TagCandidatesView() {
             ) : null}
           </div>
         ) : null}
+        </div>
+        </div>
       </ToolSection>
     </ToolShell>
   );

@@ -42,6 +42,8 @@ interface Props {
   tab: Tab;
   stats?: TagStat[];
   allTags: string[];
+  initialRuleKeyword?: string;
+  initialRuleTag?: string;
   initialRules?: TagRule[];
   categories?: Pick<Category, "id" | "name" | "type">[];
   accounts?: Pick<Account, "id" | "name">[];
@@ -54,6 +56,8 @@ export function TagsView({
   tab,
   stats = EMPTY_STATS,
   allTags,
+  initialRuleKeyword,
+  initialRuleTag,
   initialRules = EMPTY_RULES,
   categories = EMPTY_CATEGORIES,
   accounts = EMPTY_ACCOUNTS,
@@ -227,6 +231,8 @@ export function TagsView({
             )}
             {activeTab === "rules" && (
               <TagRulesManager
+                initialRuleKeyword={activeTab === tab ? initialRuleKeyword : undefined}
+                initialRuleTag={activeTab === tab ? initialRuleTag : undefined}
                 initialRules={activeSnapshot.initialRules}
                 allTags={activeSnapshot.allTags}
                 categories={activeSnapshot.categories}

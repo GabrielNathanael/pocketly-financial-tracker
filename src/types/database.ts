@@ -100,6 +100,7 @@ export interface Database {
           icon: string;
           is_default: boolean;
           parent_id: string | null;
+          bucket: string | null;
           created_at: string;
         };
         Insert: {
@@ -110,6 +111,7 @@ export interface Database {
           icon?: string;
           is_default?: boolean;
           parent_id?: string | null;
+          bucket?: string | null;
           created_at?: string;
         };
         Update: {
@@ -120,6 +122,7 @@ export interface Database {
           icon?: string;
           is_default?: boolean;
           parent_id?: string | null;
+          bucket?: string | null;
           created_at?: string;
         };
       };
@@ -1176,6 +1179,153 @@ export interface Database {
           keyword?: string;
           transaction_ids?: string[];
           item_exclusions?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      utilities_scenarios: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          slug: string;
+          name: string;
+          payload: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          slug: string;
+          name: string;
+          payload?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          slug?: string;
+          name?: string;
+          payload?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      electricity_settings: {
+        Relationships: [];
+        Row: {
+          user_id: string;
+          tariff_per_kwh: number;
+          currency: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          tariff_per_kwh?: number;
+          currency?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          tariff_per_kwh?: number;
+          currency?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      electricity_items: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          watts: number;
+          hours_per_day: number;
+          days_per_month: number;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name?: string;
+          watts?: number;
+          hours_per_day?: number;
+          days_per_month?: number;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          watts?: number;
+          hours_per_day?: number;
+          days_per_month?: number;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      wishlist_settings: {
+        Relationships: [];
+        Row: {
+          user_id: string;
+          monthly_saving: number;
+          currency: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          monthly_saving?: number;
+          currency?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          monthly_saving?: number;
+          currency?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      wishlist_items: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          price: number;
+          currency: string;
+          importance: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name?: string;
+          price?: number;
+          currency?: string;
+          importance?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          price?: number;
+          currency?: string;
+          importance?: string;
           created_at?: string;
           updated_at?: string;
         };

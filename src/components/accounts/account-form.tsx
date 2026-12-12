@@ -18,10 +18,9 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { AVAILABLE_ICONS } from "@/lib/constants/default-categories";
+import { IconPicker } from "@/components/ui/icon-picker";
 import { getCurrencyOptions } from "@/lib/constants/currencies";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import {
   getDefaultAccountId,
   setDefaultAccountId,
@@ -29,7 +28,6 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { toast } from "sonner";
 import { Trash2, AlertCircle } from "lucide-react";
-import { cn } from "@/lib/utils/cn";
 import { setDefaultAccount } from "@/actions/accounts";
 import { clearFormDraft, useDraftState } from "@/lib/storage/form-draft";
 
@@ -194,14 +192,31 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
           <span className="leading-relaxed">{error}</span>
         </div>
       )}
-      <Input
-        label={t.accounts.nameLabel}
-        type="text"
-        placeholder={t.accounts.namePlaceholder}
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        required
-      />
+      {/* Account Name Input with Icon Picker (like the goal form) */}
+      <div className="flex flex-col gap-1.5">
+        <label
+          htmlFor="account-name"
+          className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary"
+        >
+          {t.accounts.nameLabel} <span className="text-destructive">*</span>
+        </label>
+        <div className="flex items-center gap-2">
+          <IconPicker
+            value={icon}
+            onChange={setIcon}
+            label={t.accounts.iconLabel}
+          />
+          <Input
+            id="account-name"
+            type="text"
+            placeholder={t.accounts.namePlaceholder}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            className="text-xs flex-1"
+          />
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 gap-2.5">
         {/* Type */}
@@ -272,30 +287,6 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
           {t.accounts.defaultAccountCheck}
         </span>
       </label>
-
-      {/* Icon Picker */}
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {t.accounts.iconLabel}
-        </label>
-        <div className="grid grid-cols-6 sm:grid-cols-8 gap-2 max-h-36 overflow-y-auto p-0.5 no-scrollbar">
-          {AVAILABLE_ICONS.map((ic) => (
-            <button
-              key={ic}
-              type="button"
-              onClick={() => setIcon(ic)}
-              className={cn(
-                "p-2 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-                icon === ic
-                  ? "gloss-strong border-primary/40"
-                  : "glass-soft text-foreground hover:text-primary",
-              )}
-            >
-              <DynamicIcon name={ic} className="w-4 h-4" />
-            </button>
-          ))}
-        </div>
-      </div>
 
       {error && <p className="text-xs font-semibold text-destructive">{error}</p>}
 

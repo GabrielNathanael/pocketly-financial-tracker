@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:description": "node --experimental-strip-types --test tests/description-tags.test.mjs"
+    "test:description": "node --experimental-strip-types --test tests/description-tags.test.mjs",
+    "test:audit-diff": "node --experimental-strip-types --test tests/audit-diff.test.mjs"
   },
   "dependencies": {
     "@dicebear/core": "^10.7.0",

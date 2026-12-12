@@ -10,6 +10,7 @@ import {
 } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
 import {
+  InfoPopover,
   MetricTile,
   ToolSection,
   ToolSelect,
@@ -18,6 +19,7 @@ import {
 } from "@/components/utilities/tool-ui";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Mascot } from "@/components/ui/mascot";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   getUtilityAnalysisTransactions,
@@ -26,7 +28,12 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getCleanDescription } from "@/lib/utils/description";
 import { medianOf } from "@/lib/utilities/tool-math";
-import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import {
+  diffDateStrings,
+  formatInstantInTimeZone,
+  instantToDateStringInTimeZone,
+  zonedTodayLocalNoon,
+} from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const WINDOW_DAYS = 365;
@@ -44,6 +51,7 @@ interface YearlyBillCandidate {
   occurrences: number;
   lastDateKey: string;
   nextDateKey: string;
+  medianGapDays: number;
   typicalAmount: number;
   annualized: number;
   setAsidePerMonth: number;
@@ -174,6 +182,7 @@ function detectCandidates(
       occurrences: days.length,
       lastDateKey: last.dateKey,
       nextDateKey: dateKeyOf(addDays(last.date, Math.round(medianGapDays))),
+      medianGapDays,
       typicalAmount,
       annualized,
       setAsidePerMonth: annualized / 12,
@@ -187,7 +196,9 @@ export function YearlyBillsView() {
   const formatMoney = useUtilityMoney();
   const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
+  const [analyzedAt, setAnalyzedAt] = useState<Date | null>(null);
   const [scannedCount, setScannedCount] = useState(0);
   const [rows, setRows] = useState<UtilityAnalysisTransaction[] | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState("IDR");
@@ -197,6 +208,7 @@ export function YearlyBillsView() {
   const analyze = async () => {
     if (loading) return;
     setLoading(true);
+    setLoadFailed(false);
     try {
       const now = zonedTodayLocalNoon(timeZone);
       const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
@@ -220,10 +232,10 @@ export function YearlyBillsView() {
             ? "IDR"
             : (candidateCurrencies[0] ?? "IDR"),
       );
+      setAnalyzedAt(new Date());
       setAnalyzed(true);
     } catch {
-      setRows([]);
-      setAnalyzed(true);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -244,19 +256,81 @@ export function YearlyBillsView() {
       ? (currencies[0] ?? "IDR")
       : selectedCurrency;
 
-  const displayed = useMemo(
+  const currencyCandidates = useMemo(
     () =>
       candidates
         .filter((candidate) => candidate.currency === effectiveCurrency)
-        .sort((a, b) => b.setAsidePerMonth - a.setAsidePerMonth)
-        .slice(0, MAX_ROWS),
+        .sort((a, b) => a.nextDateKey.localeCompare(b.nextDateKey)),
     [candidates, effectiveCurrency],
   );
 
-  const totalSetAside = displayed.reduce(
+  const displayed = currencyCandidates.slice(0, MAX_ROWS);
+
+  // Sum every candidate for the currency, not only the sliced rows shown.
+  const totalSetAside = currencyCandidates.reduce(
     (sum, candidate) => sum + candidate.setAsidePerMonth,
     0,
   );
+  const totalAnnualized = currencyCandidates.reduce(
+    (sum, candidate) => sum + candidate.annualized,
+    0,
+  );
+
+  const todayKey = useMemo(
+    () => format(zonedTodayLocalNoon(timeZone), "yyyy-MM-dd"),
+    [timeZone],
+  );
+
+  const analyzedAtLabel = useMemo(() => {
+    if (!analyzedAt) return null;
+    return t.utilities.analyzedAt.replace(
+      "{time}",
+      formatInstantInTimeZone(
+        analyzedAt,
+        timeZone,
+        {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        },
+        language === "id" ? "id-ID" : "en-US",
+      ),
+    );
+  }, [analyzedAt, timeZone, language, t]);
+
+  const scopeCaption = t.utilities.yearlyBillsScope
+    .replace("{windowDays}", String(WINDOW_DAYS))
+    .replace("{minOccurrences}", String(MIN_OCCURRENCES))
+    .replace("{minGap}", String(MIN_MEDIAN_GAP_DAYS))
+    .replace("{maxGap}", String(MAX_MEDIAN_GAP_DAYS));
+
+  const urgencyBadge = (candidate: YearlyBillCandidate) => {
+    const daysUntil = diffDateStrings(todayKey, candidate.nextDateKey);
+    if (daysUntil < 0) {
+      return {
+        label: t.utilities.yearlyBillsOverdue,
+        className: "border-destructive/20 bg-destructive-muted text-destructive",
+      };
+    }
+    if (daysUntil === 0) {
+      return {
+        label: t.utilities.yearlyBillsDueToday,
+        className: "border-warning/20 bg-warning-muted text-warning",
+      };
+    }
+    if (daysUntil <= 30) {
+      return {
+        label: t.utilities.yearlyBillsInDays.replace(
+          "{days}",
+          String(daysUntil),
+        ),
+        className: "border-warning/20 bg-warning-muted text-warning",
+      };
+    }
+    return null;
+  };
 
   const fmt = (value: number) =>
     formatMoney(Number.isFinite(value) ? value : 0, effectiveCurrency);
@@ -273,26 +347,36 @@ export function YearlyBillsView() {
       description={t.utilities.yearlyBillsDesc}
     >
       <ToolSection>
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-3 min-w-0 sm:flex-row sm:flex-wrap sm:items-end">
           <Button
             onClick={analyze}
             isLoading={loading}
             disabled={loading}
-            aria-label={t.utilities.analyzeNow}
+            aria-label={
+              analyzed ? t.utilities.analyzeAgain : t.utilities.analyzeNow
+            }
           >
-            {loading ? t.utilities.analyzing : t.utilities.analyzeNow}
+            {loading
+              ? t.utilities.analyzing
+              : analyzed
+                ? t.utilities.analyzeAgain
+                : t.utilities.analyzeNow}
           </Button>
-          {analyzed && currencies.length > 0 ? (
+          {analyzed && currencies.length > 1 ? (
             <ToolSelect
               label={t.utilities.toolCurrencyLabel}
+              info={t.utilities.yearlyBillsCurrencyInfo}
               value={effectiveCurrency}
               onChange={setSelectedCurrency}
               options={currencies.map((code) => ({ value: code, label: code }))}
-              className="w-40"
+              className="w-full min-w-0 sm:w-40 sm:shrink-0"
             />
           ) : null}
-          {analyzed && !loading ? (
-            <div className="flex flex-col gap-0.5 min-w-0">
+          {analyzedAtLabel ? (
+            <div className="flex flex-col gap-0.5 min-w-0 break-words">
+              <p className="text-[11px] text-foreground-secondary">
+                {analyzedAtLabel}
+              </p>
               <p className="text-[11px] text-foreground-secondary">
                 {t.utilities.toolScannedCount.replace(
                   "{count}",
@@ -307,10 +391,25 @@ export function YearlyBillsView() {
             </div>
           ) : null}
         </div>
-      </ToolSection>
-
-      {loading && !analyzed ? (
-        <ToolSection title={t.utilities.toolResultLabel}>
+        <p className="text-[11px] text-foreground-secondary break-words">{scopeCaption}</p>
+        {loadFailed ? (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Mascot mood="worried" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
+            <p className="text-xs font-bold break-words text-destructive min-w-0 flex-1">
+              {t.utilities.toolLoadFailed}
+            </p>
+          </div>
+        ) : null}
+        <div
+          aria-busy={loading}
+          className={
+            loading && analyzed
+              ? "flex flex-col gap-4 border-t border-border pt-4 min-w-0 opacity-50 pointer-events-none transition-opacity"
+              : "flex flex-col gap-4 border-t border-border pt-4 min-w-0 transition-opacity"
+          }
+        >
+          {loading && !analyzed ? (
+            <>
           <div className="grid grid-cols-1 gap-2">
             <div className="glass-soft rounded-xl p-3.5 flex flex-col gap-2 min-w-0">
               <Skeleton className="h-2.5 w-36 max-w-full rounded-full" />
@@ -321,86 +420,153 @@ export function YearlyBillsView() {
             {[1, 2, 3].map((i) => (
               <div
                 key={i}
-                className="glass-soft rounded-xl px-3.5 py-3 flex items-start justify-between gap-3 min-w-0"
+                className="glass-soft rounded-xl px-3.5 py-3 flex flex-col gap-2 min-w-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
               >
-                <div className="flex flex-col gap-2 min-w-0">
+                <div className="flex flex-col gap-2 min-w-0 flex-1 w-full">
                   <Skeleton className="h-3.5 w-40 max-w-[40vw] rounded-full" />
                   <Skeleton className="h-2.5 w-32 max-w-full rounded-full" />
                   <Skeleton className="h-2.5 w-48 max-w-full rounded-full" />
                   <Skeleton className="h-2.5 w-44 max-w-full rounded-full" />
                 </div>
-                <div className="flex flex-col items-end gap-2 shrink-0">
+                <div className="flex flex-col items-start gap-2 min-w-0 sm:items-end sm:shrink-0">
                   <Skeleton className="h-3.5 w-24 rounded-full" />
                   <Skeleton className="h-2.5 w-28 rounded-full" />
                 </div>
               </div>
             ))}
           </div>
-        </ToolSection>
-      ) : !analyzed ? (
-        <ToolSection>
-          <p className="text-xs text-foreground-secondary">
-            {t.utilities.toolNoCandidateYet}
-          </p>
-        </ToolSection>
-      ) : candidates.length === 0 ? (
-        <EmptyState
-          title={t.utilities.toolNoCandidateYet}
-          description={t.utilities.yearlyBillsDesc}
-        />
-      ) : displayed.length > 0 ? (
-        <ToolSection title={t.utilities.toolResultLabel}>
-          <div className="grid grid-cols-1 gap-2">
-            <MetricTile
-              label={t.utilities.yearlyBillsTotalSetAside}
-              value={fmt(totalSetAside)}
+            </>
+          ) : !analyzed ? (
+            <p className="text-xs text-foreground-secondary">
+              {t.utilities.toolNoCandidateYet}
+            </p>
+          ) : scannedCount === 0 ? (
+            <EmptyState
+              mascot="shrug"
+              mascotSize="sm"
+              title={t.utilities.toolResultLabel}
+              description={t.utilities.yearlyBillsNoExpenses}
             />
-          </div>
+          ) : candidates.length === 0 ? (
+            <EmptyState
+              mascot="search"
+              mascotSize="sm"
+              title={t.utilities.toolResultLabel}
+              description={t.utilities.yearlyBillsNoCandidates}
+            />
+          ) : displayed.length > 0 ? (
+            <>
+              <div className="flex flex-col gap-3 min-w-0">
+                <h2 className="text-sm font-bold text-foreground">
+                  {t.utilities.yearlyBillsDetectedHeading}
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <MetricTile
+                    label={t.utilities.yearlyBillsTotalSetAside}
+                    info={t.utilities.yearlyBillsSetAsideInfo}
+                    value={fmt(totalSetAside)}
+                    size="hero"
+                  />
+                  <MetricTile
+                    label={t.utilities.yearlyBillsTotalAnnual}
+                    info={t.utilities.yearlyBillsAnnualInfo}
+                    value={fmt(totalAnnualized)}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-col gap-3 border-t border-border pt-4 min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
+                  <h2 className="text-sm font-bold text-foreground">
+                    {t.utilities.yearlyBillsListHeading}
+                  </h2>
+                  <InfoPopover text={t.utilities.yearlyBillsListInfo} />
+                </div>
           <ul className="grid grid-cols-1 lg:grid-cols-2 gap-2 items-start">
-            {displayed.map((candidate) => (
-              <li
-                key={candidate.key}
-                className="glass-soft rounded-xl px-3.5 py-3 flex items-start justify-between gap-3 min-w-0"
-              >
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <p className="text-sm font-bold text-foreground truncate">
-                    {candidate.merchant}
-                  </p>
-                  <p className="text-[11px] text-foreground-secondary truncate">
-                    {candidate.category}
-                    {" / "}
-                    {t.utilities.purchasesCount.replace(
-                      "{count}",
-                      String(candidate.occurrences),
-                    )}
-                  </p>
-                  <p className="text-[11px] text-foreground-secondary">
-                    {t.utilities.yearlyBillsLastNext
-                      .replace("{last}", formatDateKey(candidate.lastDateKey))
-                      .replace("{next}", formatDateKey(candidate.nextDateKey))}
-                  </p>
-                  <p className="text-[11px] text-foreground-secondary">
-                    {t.utilities.yearlyBillsTypical}: {fmt(candidate.typicalAmount)}
-                    {" / "}
-                    {t.utilities.yearlyBillsAnnualized}: {fmt(candidate.annualized)}
-                  </p>
-                </div>
-                <div className="flex flex-col items-end gap-0.5 shrink-0">
-                  <p className="text-sm font-extrabold font-mono tnum text-foreground">
-                    {formatMoney(candidate.setAsidePerMonth, candidate.currency)}
-                  </p>
-                  <p className="text-[11px] text-foreground-secondary">
-                    {t.utilities.yearlyBillsSetAsidePerMonth}
-                  </p>
-                </div>
-              </li>
-            ))}
+            {displayed.map((candidate) => {
+              const badge = urgencyBadge(candidate);
+              return (
+                <li
+                  key={candidate.key}
+                  className="glass-soft rounded-xl px-3.5 py-3 flex flex-col gap-2 min-w-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
+                >
+                  <div className="flex flex-col gap-0.5 min-w-0 flex-1 w-full">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <p className="text-sm font-bold text-foreground line-clamp-2 break-words min-w-0">
+                        {candidate.merchant}
+                      </p>
+                      {badge ? (
+                        <span
+                          className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-bold break-words ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 min-w-0">
+                      <span className="text-[11px] text-foreground-secondary break-words">
+                        {candidate.category}
+                      </span>
+                      <span className="text-[11px] text-foreground-secondary break-words">
+                        {t.utilities.purchasesCount.replace(
+                          "{count}",
+                          String(candidate.occurrences),
+                        )}
+                      </span>
+                      <span className="text-[11px] text-foreground-secondary break-words">
+                        {t.utilities.yearlyBillsLast.replace(
+                          "{date}",
+                          formatDateKey(candidate.lastDateKey),
+                        )}
+                      </span>
+                      <span className="text-[11px] text-foreground-secondary break-words">
+                        {t.utilities.yearlyBillsNext.replace(
+                          "{date}",
+                          formatDateKey(candidate.nextDateKey),
+                        )}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-foreground-secondary break-words">
+                      {t.utilities.yearlyBillsMedianGap.replace(
+                        "{days}",
+                        String(Math.round(candidate.medianGapDays)),
+                      )}
+                    </p>
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 min-w-0">
+                      <span className="text-[11px] text-foreground-secondary break-words">
+                        {t.utilities.yearlyBillsTypical}:{" "}
+                        {fmt(candidate.typicalAmount)}
+                      </span>
+                      <span className="text-[11px] text-foreground-secondary break-words">
+                        {t.utilities.yearlyBillsAnnualized}:{" "}
+                        {fmt(candidate.annualized)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-start gap-0.5 min-w-0 text-left break-words sm:items-end sm:text-right sm:shrink-0">
+                    <p className="text-sm font-extrabold font-mono tnum text-foreground break-words [overflow-wrap:anywhere]">
+                      {formatMoney(candidate.setAsidePerMonth, candidate.currency)}
+                    </p>
+                    <p className="text-[11px] text-foreground-secondary break-words">
+                      {t.utilities.yearlyBillsSetAsidePerMonth}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
-          <p className="text-[11px] text-foreground-secondary">
+          <p className="text-[11px] text-foreground-secondary break-words">
+            {t.utilities.showingOf
+              .replace("{shown}", String(displayed.length))
+              .replace("{total}", String(currencyCandidates.length))}
+          </p>
+          <p className="text-[11px] text-foreground-secondary break-words">
             {t.utilities.toolDisclaimerEstimate}
           </p>
-        </ToolSection>
-      ) : null}
+              </div>
+            </>
+          ) : null}
+        </div>
+      </ToolSection>
     </ToolShell>
   );
 }

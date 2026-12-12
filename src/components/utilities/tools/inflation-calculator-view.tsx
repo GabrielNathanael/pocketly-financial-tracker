@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import {
   CurrencySelect,
+  FieldLabel,
+  InfoPopover,
   MetricTile,
   ToolSection,
   ToolShell,
@@ -13,6 +15,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+import { Mascot } from "@/components/ui/mascot";
 
 const MAX_YEARS = 100;
 const MAX_RATE_PERCENT = 100;
@@ -46,74 +49,155 @@ export function InflationCalculatorView() {
   const presentValue = direction === "future" ? amount : growthValid ? amount / growthFactor : amount;
   const futureValue = direction === "future" ? (growthValid ? amount * growthFactor : amount) : amount;
 
+  const hasAmount = amount > 0;
+  const hasGrowth = annualRatePercent > 0 && years > 0;
+  const derivedValue = direction === "future" ? futureValue : presentValue;
+  const erosionPercent = growthValid ? (1 - 1 / growthFactor) * 100 : 0;
+  const sentence =
+    direction === "future"
+      ? t.utilities.futureSentence
+          .replace("{fromAmount}", money(amount, currency))
+          .replace("{toAmount}", money(futureValue, currency))
+          .replace("{years}", String(years))
+      : t.utilities.presentSentence
+          .replace("{fromAmount}", money(amount, currency))
+          .replace("{toAmount}", money(presentValue, currency))
+          .replace("{years}", String(years));
+
   return (
     <ToolShell
       title={t.utilities.inflationCalculatorTitle}
       description={t.utilities.inflationCalculatorDesc}
     >
       <ToolSection>
-        <SegmentedSwitch
-          ariaLabel={t.utilities.inflationCalculatorTitle}
-          layout="grid"
-          gridColumnsClassName="grid-cols-2"
-          containerClassName="glass-soft rounded-xl w-full"
-          buttonClassName="px-3 py-2.5"
-          value={direction}
-          onChange={(value) => setDirection(value as "future" | "present")}
-          options={[
-            { value: "future", label: t.utilities.inflationCalculatorModeFuture },
-            { value: "present", label: t.utilities.inflationCalculatorModePresent },
-          ]}
-        />
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <FieldLabel info={t.utilities.inflationCalculatorDirectionInfo}>
+            <span className="min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]">
+              {t.utilities.inflationCalculatorDirectionLabel}
+            </span>
+          </FieldLabel>
+          <SegmentedSwitch
+            ariaLabel={t.utilities.inflationCalculatorTitle}
+            layout="grid"
+            gridColumnsClassName="grid-cols-2"
+            containerClassName="glass-soft rounded-xl w-full min-w-0"
+            buttonClassName="min-w-0 whitespace-normal px-2 py-2.5 text-[10px] leading-tight break-words [overflow-wrap:anywhere] sm:px-3 sm:text-[11px]"
+            value={direction}
+            onChange={(value) => setDirection(value as "future" | "present")}
+            options={[
+              { value: "future", label: t.utilities.inflationCalculatorModeFuture },
+              { value: "present", label: t.utilities.inflationCalculatorModePresent },
+            ]}
+          />
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input
-            type="number"
-            label={t.utilities.toolAmountLabel}
-            currency={currency}
-            value={amountInput}
-            onChange={(e) => setAmountInput(e.target.value)}
-          />
-          <Input
-            type="number"
-            label={t.utilities.investmentSimulatorInflation}
-            numberMode="decimal"
-            numberDecimalScale={2}
-            max={MAX_RATE_PERCENT}
-            value={rateInput}
-            onChange={(e) => setRateInput(e.target.value)}
-          />
-          <Input
-            type="number"
-            label={t.utilities.inflationCalculatorYears}
-            numberMode="decimal"
-            numberDecimalScale={0}
-            max={MAX_YEARS}
-            value={yearsInput}
-            onChange={(e) => setYearsInput(e.target.value)}
-          />
           <CurrencySelect
             label={t.utilities.toolCurrencyLabel}
+            info={t.utilities.inflationCalculatorCurrencyInfo}
             value={currency}
             onChange={setCurrency}
+            className="w-full min-w-0"
           />
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <FieldLabel info={t.utilities.inflationCalculatorAmountInfo}>
+              <span className="min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]">
+                {direction === "future"
+                  ? t.utilities.inflationCalculatorAmountToday
+                  : t.utilities.inflationCalculatorAmountFuture}
+              </span>
+            </FieldLabel>
+            <Input
+              className="w-full min-w-0"
+              type="number"
+              aria-label={
+                direction === "future"
+                  ? t.utilities.inflationCalculatorAmountToday
+                  : t.utilities.inflationCalculatorAmountFuture
+              }
+              currency={currency}
+              value={amountInput}
+              onChange={(e) => setAmountInput(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <FieldLabel info={t.utilities.inflationCalculatorRateInfo}>
+              <span className="min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]">
+                {t.utilities.investmentSimulatorInflation}
+              </span>
+            </FieldLabel>
+            <Input
+              className="w-full min-w-0"
+              type="number"
+              aria-label={t.utilities.investmentSimulatorInflation}
+              numberMode="decimal"
+              numberDecimalScale={2}
+              max={MAX_RATE_PERCENT}
+              value={rateInput}
+              onChange={(e) => setRateInput(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <FieldLabel info={t.utilities.inflationCalculatorYearsInfo}>
+              <span className="min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]">
+                {t.utilities.inflationCalculatorYears}
+              </span>
+            </FieldLabel>
+            <Input
+              className="w-full min-w-0"
+              type="number"
+              aria-label={t.utilities.inflationCalculatorYears}
+              numberMode="decimal"
+              numberDecimalScale={0}
+              max={MAX_YEARS}
+              value={yearsInput}
+              onChange={(e) => setYearsInput(e.target.value)}
+            />
+          </div>
         </div>
-      </ToolSection>
 
-      <ToolSection title={t.utilities.toolResultLabel}>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <MetricTile
-            label={t.utilities.inflationCalculatorPresentValue}
-            value={money(presentValue, currency)}
-          />
-          <MetricTile
-            label={t.utilities.inflationCalculatorFutureValue}
-            value={money(futureValue, currency)}
-          />
-        </div>
-        <p className="text-center text-sm font-bold text-foreground">
-          {money(presentValue, currency)} {"≈"} {money(futureValue, currency)}
-        </p>
-        <p className="text-[11px] text-foreground-secondary">
+        {!hasAmount ? (
+          <div className="glass-soft rounded-xl p-4 flex items-center gap-2 min-w-0">
+            <Mascot mood="shrug" interactive={false} showTip={false} className="w-9 shrink-0" />
+            <p className="min-w-0 flex-1 text-sm text-foreground-secondary break-words">
+              {t.utilities.enterAmount}
+            </p>
+          </div>
+        ) : !hasGrowth ? (
+          <div className="glass-soft rounded-xl p-4 flex items-center gap-2 min-w-0">
+            <Mascot mood="shrug" interactive={false} showTip={false} className="w-9 shrink-0" />
+            <p className="min-w-0 flex-1 text-sm text-foreground-secondary break-words">
+              {t.utilities.noGrowth}
+            </p>
+          </div>
+        ) : (
+          <>
+            <MetricTile
+              size="hero"
+              info={t.utilities.inflationCalculatorHeroInfo}
+              label={
+                direction === "future"
+                  ? t.utilities.inflationCalculatorFutureValue
+                  : t.utilities.inflationCalculatorPresentValue
+              }
+              value={money(derivedValue, currency)}
+            />
+            <p className="min-w-0 whitespace-normal text-center text-sm font-bold text-foreground break-words [overflow-wrap:anywhere]">
+              {sentence}
+            </p>
+            {growthValid ? (
+              <div className="flex flex-wrap items-center justify-center gap-1 text-center">
+                <p className="min-w-0 flex-1 whitespace-normal text-[11px] text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                  {t.utilities.purchasingPowerEroded.replace(
+                    "{pct}",
+                    erosionPercent.toFixed(1),
+                  )}
+                </p>
+                <InfoPopover text={t.utilities.inflationCalculatorErosionInfo} />
+              </div>
+            ) : null}
+          </>
+        )}
+        <p className="min-w-0 whitespace-normal text-[11px] text-foreground-secondary break-words [overflow-wrap:anywhere]">
           {t.utilities.toolDisclaimerEstimate}
         </p>
       </ToolSection>

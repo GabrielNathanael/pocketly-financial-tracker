@@ -176,7 +176,7 @@ export function NumberInput({
           {currency}
         </span>
       )}
-      <span className={cn("min-w-0 flex-1 truncate font-mono font-bold tracking-tight text-right")}>
+      <span className={cn("min-w-0 flex-1 whitespace-normal break-words [overflow-wrap:anywhere] font-mono font-bold tracking-tight text-right")}>
         {mainDisplayValue}
       </span>
       {suffix && <span className="ml-2 shrink-0">{suffix}</span>}
@@ -266,7 +266,7 @@ export function NumberInput({
       >
         <span className={cn("flex min-w-0 flex-1 items-baseline gap-2 text-base", bare && "justify-end")}>
           {leftIcon}
-          <span className={cn("flex min-w-0 flex-1 items-baseline gap-2 truncate", !value && "text-foreground-secondary", compact ? "text-sm" : "text-base", bare && "justify-end text-right")}>
+          <span className={cn("flex min-w-0 flex-1 items-baseline gap-2 whitespace-normal break-words", !value && "text-foreground-secondary", compact ? "text-sm" : "text-base", bare && "justify-end text-right")}>
             {display}
           </span>
         </span>

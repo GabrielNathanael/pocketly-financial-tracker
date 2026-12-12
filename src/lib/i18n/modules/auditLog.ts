@@ -33,6 +33,8 @@ export const auditLog = {
         tagRules: "Aturan Tag",
         spendingNeeds: "Kebutuhan Belanja",
         purchaseDismissals: "Interval Pembelian",
+        splitBills: "Split Bill",
+        splitBillContacts: "Kontak Split Bill",
       },
       actions: {
         all: "Semua Aksi",
@@ -79,6 +81,8 @@ export const auditLog = {
         tagRules: "Tag Rules",
         spendingNeeds: "Spending Needs",
         purchaseDismissals: "Purchase Intervals",
+        splitBills: "Split Bill",
+        splitBillContacts: "Split Bill Contacts",
       },
       actions: {
         all: "All Actions",

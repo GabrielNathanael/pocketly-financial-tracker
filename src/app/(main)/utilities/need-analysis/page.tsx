@@ -11,10 +11,14 @@ export default async function NeedAnalysisPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const params = await searchParams
-  const [categories, needs] = await Promise.all([
-    getCategories('expense'),
-    listSpendingNeeds(),
-  ])
+  const categories = await getCategories('expense')
+  let needs: Awaited<ReturnType<typeof listSpendingNeeds>> = []
+  let needsLoadFailed = false
+  try {
+    needs = await listSpendingNeeds()
+  } catch {
+    needsLoadFailed = true
+  }
   const groupParam = params.group
   const newParam = params.new
 
@@ -22,6 +26,7 @@ export default async function NeedAnalysisPage({
     <NeedAnalysisView
       categories={categories}
       initialNeeds={needs}
+      initialLoadFailed={needsLoadFailed}
       initialGroupId={typeof groupParam === 'string' ? groupParam : undefined}
       initialNew={newParam === '1'}
     />

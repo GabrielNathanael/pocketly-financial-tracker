@@ -383,13 +383,17 @@ export function PockyCompanion() {
   // Cara 1 pet lines for the floating companion: the explanation behind
   // the currently shown mood, walked through full -> short -> playful.
   // Milestone/burst pets never reach this (handled inside Mascot first).
-  const getPetReasonTip = useCallback((): { id: string; en: string } | null => {
+  // `false` = animation-only poke: idle-clear has no spoken lines, and
+  // Mascot must not fall back to its playful rotation for it. `null` =
+  // in-gate (Mascot falls back to playful tips).
+  const getPetReasonTip = useCallback((): { id: string; en: string } | null | false => {
     const explanation = buildPockyExplanation({
       signals,
       pathname,
       isNight,
       override: activeOverride,
     });
+    if (explanation.lines.length === 0) return false;
     const now = Date.now();
     const prev = petReasonSeqRef.current;
     // Same cause inside the gate window: stay silent (Mascot falls

@@ -98,6 +98,94 @@ async function attachTransferAccountNames(
   return logs;
 }
 
+/**
+ * Spending-need audit rows only snapshot member UUIDs (category_ids,
+ * manual_ids, excluded_ids). Resolve display names from `categories` /
+ * `transactions` and inject them into each snapshot as
+ * `category_names` / `transaction_names` maps (id -> name / raw
+ * description). The humanizer labels members by name and falls back to a
+ * short ID prefix when a name is unavailable (e.g. since-deleted rows).
+ * Manual transaction labels prefer the snapshot's own `manual_meta`.
+ */
+async function attachSpendingNeedNames(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  logs: AuditLog[],
+  userId: string,
+): Promise<AuditLog[]> {
+  const needLogs = logs.filter((log) => log.table_name === "spending_needs");
+  if (needLogs.length === 0) return logs;
+
+  const categoryIds = new Set<string>();
+  const transactionIds = new Set<string>();
+  const collect = (target: Set<string>, snap: unknown, key: string) => {
+    if (!snap || typeof snap !== "object" || Array.isArray(snap)) return;
+    const row = snap as Record<string, unknown>;
+    const list = row[key];
+    if (!Array.isArray(list)) return;
+    for (const id of list) {
+      if (typeof id === "string") target.add(id);
+    }
+  };
+  for (const log of needLogs) {
+    for (const snapshot of [log.new_values, log.old_values]) {
+      collect(categoryIds, snapshot, "category_ids");
+      collect(transactionIds, snapshot, "manual_ids");
+      collect(transactionIds, snapshot, "excluded_ids");
+    }
+  }
+  if (categoryIds.size === 0 && transactionIds.size === 0) return logs;
+
+  const [categoriesRes, transactionsRes] = await Promise.all([
+    categoryIds.size > 0
+      ? supabase
+          .from("categories")
+          .select("id, name")
+          .eq("user_id", userId)
+          .in("id", Array.from(categoryIds))
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+    transactionIds.size > 0
+      ? supabase
+          .from("transactions")
+          .select("id, description")
+          .eq("user_id", userId)
+          .in("id", Array.from(transactionIds))
+      : Promise.resolve({
+          data: [] as Array<{ id: string; description: string | null }>,
+        }),
+  ]);
+
+  const categoryNames: Record<string, string> = {};
+  for (const c of categoriesRes.data ?? []) categoryNames[c.id] = c.name;
+  const transactionNames: Record<string, string> = {};
+  for (const t of transactionsRes.data ?? []) {
+    if (t.description) transactionNames[t.id] = t.description;
+  }
+  if (
+    Object.keys(categoryNames).length === 0 &&
+    Object.keys(transactionNames).length === 0
+  ) {
+    return logs;
+  }
+
+  for (const log of needLogs) {
+    for (const key of ["new_values", "old_values"] as const) {
+      const snapshot = log[key];
+      if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+        continue;
+      }
+      const row = snapshot as Record<string, unknown>;
+      if (Object.keys(categoryNames).length > 0) {
+        row.category_names = categoryNames;
+      }
+      if (Object.keys(transactionNames).length > 0) {
+        row.transaction_names = transactionNames;
+      }
+    }
+  }
+
+  return logs;
+}
+
 export async function getGlobalAuditLogs(
   options: GlobalAuditLogsOptions = {},
 ): Promise<{ logs: AuditLog[]; total: number }> {
@@ -140,7 +228,7 @@ export async function getGlobalAuditLogs(
   const q = (search || "").trim().replace(/[,()\\%_]/g, "").slice(0, 100);
   if (q) {
     query = query.or(
-      `table_name.ilike.%${q}%,action.ilike.%${q}%,new_values->>description.ilike.%${q}%,old_values->>description.ilike.%${q}%,new_values->>counterparty_name.ilike.%${q}%,old_values->>counterparty_name.ilike.%${q}%,new_values->>name.ilike.%${q}%,old_values->>name.ilike.%${q}%,new_values->>amount.ilike.%${q}%,old_values->>amount.ilike.%${q}%`,
+      `table_name.ilike.%${q}%,action.ilike.%${q}%,new_values->>description.ilike.%${q}%,old_values->>description.ilike.%${q}%,new_values->>title.ilike.%${q}%,old_values->>title.ilike.%${q}%,new_values->>counterparty_name.ilike.%${q}%,old_values->>counterparty_name.ilike.%${q}%,new_values->>name.ilike.%${q}%,old_values->>name.ilike.%${q}%,new_values->>amount.ilike.%${q}%,old_values->>amount.ilike.%${q}%`,
     );
   }
 
@@ -178,12 +266,13 @@ export async function getGlobalAuditLogs(
     return { logs: [], total: 0 };
   }
 
+  const enriched = await attachTransferAccountNames(
+    supabase,
+    (data as unknown as AuditLog[]) || [],
+    user.id,
+  );
   return {
-    logs: await attachTransferAccountNames(
-      supabase,
-      (data as unknown as AuditLog[]) || [],
-      user.id,
-    ),
+    logs: await attachSpendingNeedNames(supabase, enriched, user.id),
     total: count ?? 0,
   };
 }

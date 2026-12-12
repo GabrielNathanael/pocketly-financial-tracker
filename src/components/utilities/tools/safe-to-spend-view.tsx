@@ -5,12 +5,12 @@ import {
   addDays,
   addMonths,
   addWeeks,
-  addYears,
   differenceInCalendarDays,
   endOfMonth,
   format,
   parseISO,
 } from "date-fns";
+import { enUS, id as idLocale } from "date-fns/locale";
 import { getAccounts } from "@/actions/accounts";
 import {
   getRecurringForDueCenter,
@@ -18,10 +18,17 @@ import {
 } from "@/actions/recurring";
 import { getDebtsForList, type DebtListItem } from "@/actions/debts";
 import { dateOnly, installmentRemaining } from "@/lib/debts/debt-schedule";
-import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
+import { calculateNextDueDate } from "@/lib/utils/recurring";
+import type { RecurringFrequency } from "@/types/database";
+import {
+  useTimeZone,
+  useTodayDateStringInTimeZone,
+} from "@/lib/timezone/timezone-context";
+import { formatInstantInTimeZone } from "@/lib/utils/date";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Mascot } from "@/components/ui/mascot";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import {
@@ -32,6 +39,7 @@ import {
   ToolShell,
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
+import { usePersistentState } from "../use-persistent-state";
 
 const LIQUID_ACCOUNT_TYPES = new Set(["bank", "cash", "ewallet"]);
 
@@ -39,6 +47,24 @@ interface AnalyzedData {
   liquidByCurrency: Record<string, number>;
   recurring: DueCenterRecurringItem[];
   debts: DebtListItem[];
+}
+
+interface ObligationItem {
+  label: string;
+  dateKey: string | null;
+  amount: number;
+}
+
+interface ObligationsResult {
+  total: number;
+  items: ObligationItem[];
+}
+
+/** Chronological order for display (undated rows last); sums are unaffected. */
+function sortObligationItems(items: ObligationItem[]): ObligationItem[] {
+  return [...items].sort((a, b) =>
+    (a.dateKey ?? "9999-12-31").localeCompare(b.dateKey ?? "9999-12-31"),
+  );
 }
 
 /** Currencies present in liquid accounts, IDR first, then alphabetical. */
@@ -58,11 +84,29 @@ function finiteOrZero(value: number): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-function stepRecurringDate(date: Date, frequency: string, interval: number): Date {
+function stepRecurringDate(
+  date: Date,
+  frequency: string,
+  interval: number,
+  anchorDay?: number | null,
+): Date {
+  // Monthly/yearly go through the canonical helper so an anchor day of 29–31
+  // is preserved across shorter months/years instead of drifting.
+  if (frequency === "monthly" || frequency === "yearly") {
+    return parseISO(
+      calculateNextDueDate(
+        format(date, "yyyy-MM-dd"),
+        frequency as RecurringFrequency,
+        interval,
+        anchorDay,
+      ),
+    );
+  }
   if (frequency === "daily") return addDays(date, interval);
   if (frequency === "weekly") return addWeeks(date, interval);
+  // The helper has no biweekly case (it would fall back to monthly), so
+  // keep the explicit two-week step here.
   if (frequency === "biweekly") return addWeeks(date, interval * 2);
-  if (frequency === "yearly") return addYears(date, interval);
   return addMonths(date, interval);
 }
 
@@ -74,8 +118,10 @@ function recurringObligations(
   items: DueCenterRecurringItem[],
   currency: string,
   monthEndStr: string,
-): number {
+  fallbackLabel: string,
+): ObligationsResult {
   let total = 0;
+  const detail: ObligationItem[] = [];
   for (const item of items) {
     if (item.type !== "expense") continue;
     if (!item.is_active) continue;
@@ -83,6 +129,11 @@ function recurringObligations(
     if (itemCurrency !== currency) continue;
     const amount = Number(item.amount);
     if (!Number.isFinite(amount) || amount <= 0) continue;
+    const label =
+      item.name?.trim() ||
+      item.account?.name?.trim() ||
+      item.category?.name?.trim() ||
+      fallbackLabel;
 
     const startStr = dateOnly(item.next_due_date);
     if (!startStr) continue;
@@ -95,17 +146,24 @@ function recurringObligations(
       Number.isFinite(rawInterval) && rawInterval > 0
         ? Math.trunc(rawInterval)
         : 1;
+    const startDay = Number(String(item.start_date ?? startStr).substring(8, 10));
+    const anchorDay =
+      item.anchor_day ??
+      (Number.isFinite(startDay) && startDay >= 1 && startDay <= 31
+        ? startDay
+        : undefined);
 
     for (let step = 0; step < 200; step += 1) {
       const occurrenceStr = format(current, "yyyy-MM-dd");
       if (occurrenceStr > monthEndStr) break;
       if (endLimitStr && occurrenceStr > endLimitStr) break;
       total += amount;
-      current = stepRecurringDate(current, item.frequency, interval);
+      detail.push({ label, dateKey: occurrenceStr, amount });
+      current = stepRecurringDate(current, item.frequency, interval, anchorDay);
       if (Number.isNaN(current.getTime())) break;
     }
   }
-  return total;
+  return { total, items: sortObligationItems(detail) };
 }
 
 /**
@@ -117,12 +175,15 @@ function debtObligations(
   debts: DebtListItem[],
   currency: string,
   monthEndStr: string,
-): number {
+  fallbackLabel: string,
+): ObligationsResult {
   let total = 0;
+  const detail: ObligationItem[] = [];
   for (const debt of debts) {
     if (debt.status !== "active") continue;
     if (debt.type !== "debt") continue;
     if (debt.currency !== currency) continue;
+    const label = debt.counterparty_name?.trim() || fallbackLabel;
     const installments = debt.installments ?? [];
     if (installments.length === 0) {
       // Legacy debt without schedule rows: summary carries the remaining
@@ -130,7 +191,10 @@ function debtObligations(
       const dueStr = dateOnly(debt.due_date);
       if (dueStr && dueStr <= monthEndStr) {
         const remaining = Number(debt.summary?.totalRemaining);
-        if (Number.isFinite(remaining) && remaining > 0) total += remaining;
+        if (Number.isFinite(remaining) && remaining > 0) {
+          total += remaining;
+          detail.push({ label, dateKey: dueStr, amount: remaining });
+        }
       }
       continue;
     }
@@ -140,29 +204,51 @@ function debtObligations(
       const remaining = installmentRemaining(installment).total;
       if (!Number.isFinite(remaining) || remaining <= 0) continue;
       total += remaining;
+      detail.push({ label, dateKey: dueStr, amount: remaining });
     }
   }
-  return total;
+  return { total, items: sortObligationItems(detail) };
 }
 
 export function SafeToSpendView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
+  const timeZone = useTimeZone();
+  const dateLocale = language === "id" ? idLocale : enUS;
   const todayKey = useTodayDateStringInTimeZone();
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [analyzed, setAnalyzed] = useState<AnalyzedData | null>(null);
+  const [analyzedAt, setAnalyzedAt] = useState<Date | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState("IDR");
-  const [tryPriceInput, setTryPriceInput] = useState("");
-  const [keepBalanceInput, setKeepBalanceInput] = useState("0");
+  // Per-currency slots: switching currency only changes the selection,
+  // each currency keeps its own try-price / keep-balance values.
+  const [tryPriceByCurrency, setTryPriceByCurrency] = useState<
+    Record<string, string>
+  >({});
+  const [keepBalanceByCurrency, setKeepBalanceByCurrency] =
+    usePersistentState<Record<string, string>>(
+      "safe-to-spend-keep-balance",
+      {},
+    );
+  const tryPriceInput = tryPriceByCurrency[selectedCurrency] ?? "";
+  const keepBalanceInput = keepBalanceByCurrency[selectedCurrency] ?? "";
 
   const handleCurrencyChange = (currency: string) => {
     setSelectedCurrency(currency);
-    setTryPriceInput("");
-    setKeepBalanceInput("0");
+  };
+
+  const handleResetKeepBalance = () => {
+    setKeepBalanceByCurrency((prev) => {
+      const next = { ...prev };
+      delete next[selectedCurrency];
+      return next;
+    });
   };
 
   const handleAnalyze = async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const [accounts, recurring, debts] = await Promise.all([
         getAccounts(),
@@ -181,12 +267,14 @@ export function SafeToSpendView() {
           (Number.isFinite(balance) ? balance : 0);
       }
 
-      setSelectedCurrency(
-        pickDefaultCurrency(orderCurrencies(Object.keys(liquidByCurrency))),
+      const options = orderCurrencies(Object.keys(liquidByCurrency));
+      setSelectedCurrency((prev) =>
+        options.includes(prev) ? prev : pickDefaultCurrency(options),
       );
       setAnalyzed({ liquidByCurrency, recurring, debts });
+      setAnalyzedAt(new Date());
     } catch {
-      setAnalyzed({ liquidByCurrency: {}, recurring: [], debts: [] });
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -210,16 +298,30 @@ export function SafeToSpendView() {
   const liquid = finiteOrZero(
     analyzed?.liquidByCurrency[selectedCurrency] ?? 0,
   );
-  const obligations = useMemo(() => {
-    if (!analyzed) return 0;
-    return (
-      recurringObligations(
+  const obligationsDetail = useMemo(() => {
+    if (!analyzed) {
+      return {
+        recurring: { total: 0, items: [] } as ObligationsResult,
+        debt: { total: 0, items: [] } as ObligationsResult,
+      };
+    }
+    return {
+      recurring: recurringObligations(
         analyzed.recurring,
         selectedCurrency,
         monthEndStr,
-      ) + debtObligations(analyzed.debts, selectedCurrency, monthEndStr)
-    );
-  }, [analyzed, selectedCurrency, monthEndStr]);
+        t.utilities.safeToSpendRecurringGroup,
+      ),
+      debt: debtObligations(
+        analyzed.debts,
+        selectedCurrency,
+        monthEndStr,
+        t.utilities.safeToSpendDebtGroup,
+      ),
+    };
+  }, [analyzed, selectedCurrency, monthEndStr, t]);
+  const obligations =
+    obligationsDetail.recurring.total + obligationsDetail.debt.total;
 
   const safePerDay = finiteOrZero(Math.max(0, liquid - obligations) / daysLeft);
   const fmt = (value: number) =>
@@ -251,14 +353,65 @@ export function SafeToSpendView() {
       : verdict === "warning"
         ? "border-warning/20 bg-warning-muted text-warning"
         : "border-success/20 bg-success-muted text-success";
-  const verdictLabel =
+  const verdictDetail =
     verdict === "danger"
-      ? t.utilities.safeToSpendVerdictDanger
+      ? t.utilities.safeToSpendVerdictDangerDetail.replace(
+          "{shortfall}",
+          fmt(tryPrice - safePool),
+        )
       : verdict === "warning"
-        ? t.utilities.safeToSpendVerdictWarning
-        : t.utilities.safeToSpendVerdictSafe;
+        ? t.utilities.safeToSpendVerdictWarningDetail
+            .replace("{remaining}", fmt(afterPrice))
+            .replace("{keep}", fmt(keepBalance))
+        : t.utilities.safeToSpendVerdictSafeDetail
+            .replace("{remaining}", fmt(afterPrice))
+            .replace("{keep}", fmt(keepBalance));
   const fmtDays = (value: number) =>
     value.toFixed(1).replace(".", language === "id" ? "," : ".");
+
+  const analyzedAtLabel = analyzedAt
+    ? t.utilities.analyzedAt.replace(
+        "{time}",
+        formatInstantInTimeZone(
+          analyzedAt,
+          timeZone,
+          {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          },
+          language === "id" ? "id-ID" : "en-US",
+        ),
+      )
+    : null;
+
+  const currencySelectOptions =
+    currencyOptions.length > 0
+      ? currencyOptions.map((code) => ({ value: code, label: code }))
+      : [{ value: selectedCurrency, label: selectedCurrency }];
+
+  const formatObligationDate = (dateKey: string): string => {
+    const parsed = parseISO(dateKey);
+    if (Number.isNaN(parsed.getTime())) return dateKey;
+    return format(parsed, "d MMM yyyy", { locale: dateLocale });
+  };
+
+  const obligationGroups = [
+    {
+      title: t.utilities.safeToSpendRecurringGroup,
+      info: t.utilities.safeToSpendRecurringGroupInfo,
+      total: obligationsDetail.recurring.total,
+      items: obligationsDetail.recurring.items,
+    },
+    {
+      title: t.utilities.safeToSpendDebtGroup,
+      info: t.utilities.safeToSpendDebtGroupInfo,
+      total: obligationsDetail.debt.total,
+      items: obligationsDetail.debt.items,
+    },
+  ].filter((group) => group.items.length > 0);
 
   return (
     <ToolShell
@@ -266,35 +419,65 @@ export function SafeToSpendView() {
       description={t.utilities.safeToSpendDesc}
     >
       <ToolSection>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <Button
-            type="button"
-            onClick={handleAnalyze}
-            isLoading={loading}
-            disabled={loading}
-            className="w-full sm:w-auto"
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <Button
+              type="button"
+              onClick={handleAnalyze}
+              isLoading={loading}
+              disabled={loading}
+              className="w-full sm:w-auto"
+            >
+              {loading
+                ? t.utilities.analyzing
+                : analyzed
+                  ? t.utilities.analyzeAgain
+                  : t.utilities.analyzeNow}
+            </Button>
+            {analyzedAtLabel ? (
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <p className="text-[11px] text-foreground-secondary break-words">
+                  {analyzedAtLabel}
+                </p>
+                <p className="text-[11px] text-foreground-secondary break-words">
+                  {t.utilities.safeToSpendRefreshHint}
+                </p>
+              </div>
+            ) : null}
+          </div>
+          <div
+            inert={!analyzed || currencyOptions.length === 0}
+            className={
+              analyzed && currencyOptions.length > 0
+                ? "min-h-[68px] w-full min-w-0 sm:max-w-56 sm:flex-1"
+                : "min-h-[68px] w-full min-w-0 sm:max-w-56 sm:flex-1 opacity-50 pointer-events-none"
+            }
           >
-            {loading ? t.utilities.analyzing : t.utilities.analyzeNow}
-          </Button>
-          {analyzed && currencyOptions.length > 0 ? (
             <ToolSelect
               label={t.utilities.toolCurrencyLabel}
+              info={t.utilities.safeToSpendCurrencyInfo}
               value={selectedCurrency}
               onChange={handleCurrencyChange}
-              options={currencyOptions.map((code) => ({
-                value: code,
-                label: code,
-              }))}
-              className="sm:max-w-56 sm:flex-1"
+              options={currencySelectOptions}
+              className="w-full"
             />
-          ) : null}
+          </div>
         </div>
-      </ToolSection>
-
-      <ToolSection title={t.utilities.toolResultLabel}>
-        {loading && !analyzed ? (
-          <div className="grid grid-cols-2 gap-2">
-            <div className="glass-soft rounded-xl p-3.5 min-w-0 col-span-2">
+        {loadFailed ? (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Mascot mood="worried" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
+            <p className="text-xs font-bold break-words text-destructive min-w-0 flex-1">
+              {t.utilities.toolLoadFailed}
+            </p>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-4 border-t border-border pt-4">
+          <h2 className="text-sm font-bold text-foreground">
+            {t.utilities.safeToSpendSectionSafe}
+          </h2>
+          {loading && !analyzed ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="glass-soft rounded-xl p-3.5 min-w-0 sm:col-span-2">
               <div className="flex flex-col gap-1.5">
                 <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
                 <Skeleton className="h-4 w-32 max-w-full rounded-full" />
@@ -322,92 +505,182 @@ export function SafeToSpendView() {
           />
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <MetricTile
+                size="hero"
+                label={t.utilities.safeToSpendHeroLabel}
+                info={t.utilities.safeToSpendHeroInfo}
+                value={fmt(safePool)}
+                sublabel={t.utilities.safeToSpendHeroSublabel
+                  .replace("{perDay}", fmt(safePerDay))
+                  .replace("{days}", String(daysLeft))}
+                className="sm:col-span-2 [overflow-wrap:anywhere]"
+              />
               <MetricTile
                 label={t.utilities.safeToSpendPerDay}
+                info={t.utilities.safeToSpendPerDayInfo}
                 value={fmt(safePerDay)}
-                sublabel={t.utilities.safeToSpendDaysLeft.replace(
-                  "{count}",
-                  String(daysLeft),
-                )}
-                className="col-span-2"
+                className="[overflow-wrap:anywhere]"
               />
               <MetricTile
                 label={t.utilities.safeToSpendLiquid}
                 value={fmt(liquid)}
+                className="[overflow-wrap:anywhere]"
               />
               <MetricTile
                 label={t.utilities.safeToSpendUpcoming}
                 value={fmt(obligations)}
+                className="sm:col-span-2 [overflow-wrap:anywhere]"
               />
             </div>
             <p className="text-[11px] text-foreground-secondary">
               {t.utilities.toolDisclaimerEstimate}
             </p>
           </>
-        )}
-      </ToolSection>
+          )}
+        </div>
 
-      {analyzed && currencyOptions.length > 0 ? (
-        <ToolSection title={t.utilities.safeToSpendTryPriceTitle}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1.5 min-w-0">
-              <FieldLabel>{t.utilities.safeToSpendTryPriceLabel}</FieldLabel>
+        {analyzed && currencyOptions.length > 0 ? (
+          <div className="flex flex-col gap-4 border-t border-border pt-4">
+            <h2 className="text-sm font-bold text-foreground">
+              {t.utilities.safeToSpendSectionTryPrice}
+            </h2>
+            <div className="flex flex-col gap-4">
+            <label className="flex w-full flex-col gap-1.5 min-w-0">
+              <FieldLabel info={t.utilities.safeToSpendTryPriceInfo}>
+                {t.utilities.safeToSpendTryPriceLabel}
+              </FieldLabel>
               <Input
                 type="number"
                 currency={selectedCurrency}
                 step="any"
                 placeholder="0"
                 value={tryPriceInput}
-                onChange={(e) => setTryPriceInput(e.target.value)}
+                onChange={(e) =>
+                  setTryPriceByCurrency((prev) => ({
+                    ...prev,
+                    [selectedCurrency]: e.target.value,
+                  }))
+                }
                 aria-label={t.utilities.safeToSpendTryPriceLabel}
-                className="font-mono tnum"
+                className="h-11 w-full min-w-0 font-mono tnum text-base sm:text-lg"
               />
             </label>
-            <label className="flex flex-col gap-1.5 min-w-0">
-              <FieldLabel>{t.utilities.safeToSpendKeepBalanceLabel}</FieldLabel>
-              <Input
-                type="number"
-                currency={selectedCurrency}
-                step="any"
-                placeholder="0"
-                value={keepBalanceInput}
-                onChange={(e) => setKeepBalanceInput(e.target.value)}
-                aria-label={t.utilities.safeToSpendKeepBalanceLabel}
-                className="font-mono tnum"
-              />
-            </label>
+            <div className="flex w-full flex-col gap-1.5 min-w-0">
+              <label className="flex w-full flex-col gap-1.5 min-w-0">
+                <FieldLabel info={t.utilities.safeToSpendKeepBalanceInfo}>
+                  {t.utilities.safeToSpendKeepBalanceLabel}
+                </FieldLabel>
+                <Input
+                  type="number"
+                  currency={selectedCurrency}
+                  step="any"
+                  placeholder="0"
+                  value={keepBalanceInput}
+                  onChange={(e) =>
+                    setKeepBalanceByCurrency((prev) => ({
+                      ...prev,
+                      [selectedCurrency]: e.target.value,
+                    }))
+                  }
+                  aria-label={t.utilities.safeToSpendKeepBalanceLabel}
+                  className="w-full min-w-0 font-mono tnum"
+                />
+              </label>
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                <p className="text-[11px] text-foreground-secondary min-w-0 break-words">
+                  {t.utilities.safeToSpendKeepSavedFor.replace(
+                    "{currency}",
+                    selectedCurrency,
+                  )}
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResetKeepBalance}
+                  className="h-auto shrink-0 whitespace-normal self-start px-2 py-1 text-left sm:self-center"
+                >
+                  {t.utilities.resetToDefaults}
+                </Button>
+              </div>
+            </div>
           </div>
 
           {tryPrice > 0 && verdict ? (
             <>
               <p
-                className={`rounded-xl border px-3.5 py-2.5 text-sm font-bold ${verdictClass}`}
+                className={`rounded-xl border px-3.5 py-2.5 text-sm font-bold break-words [overflow-wrap:anywhere] ${verdictClass}`}
               >
-                {verdictLabel}
+                {verdictDetail}
               </p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <MetricTile
                   label={t.utilities.safeToSpendTryPriceLabel}
                   value={fmt(tryPrice)}
+                  className="[overflow-wrap:anywhere]"
                 />
                 <MetricTile
                   label={t.utilities.safeToSpendAfterPrice}
                   value={fmt(afterPrice)}
+                  className="[overflow-wrap:anywhere]"
                 />
                 <MetricTile
                   label={t.utilities.safeToSpendNewPerDay}
                   value={fmt(newPerDay)}
+                  className="[overflow-wrap:anywhere]"
                 />
                 <MetricTile
                   label={t.utilities.safeToSpendDaysWorth}
                   value={daysWorth !== null ? fmtDays(daysWorth) : "—"}
+                  className="[overflow-wrap:anywhere]"
                 />
               </div>
             </>
           ) : null}
-        </ToolSection>
-      ) : null}
+          </div>
+        ) : null}
+
+        {analyzed && currencyOptions.length > 0 && obligationGroups.length > 0 ? (
+          <div className="flex flex-col gap-4 border-t border-border pt-4">
+            <h2 className="text-sm font-bold text-foreground">
+              {t.utilities.safeToSpendSectionScheduled}
+            </h2>
+            {obligationGroups.map((group) => (
+              <div key={group.title} className="flex flex-col gap-2 min-w-0">
+                <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                  <FieldLabel info={group.info}>{group.title}</FieldLabel>
+                <span className="font-mono tnum text-sm font-bold min-w-0 break-words [overflow-wrap:anywhere] sm:shrink-0">
+                  {fmt(group.total)}
+                </span>
+              </div>
+              <ul className="flex flex-col divide-y divide-border/60">
+                {group.items.map((item, index) => (
+                  <li
+                    key={`${item.label}-${item.dateKey ?? "nodate"}-${index}`}
+                    className="flex flex-col gap-0.5 py-2 min-w-0 sm:flex-row sm:items-baseline sm:gap-3"
+                  >
+                    <span className="flex min-w-0 flex-1 items-baseline gap-3">
+                      {item.dateKey ? (
+                        <span className="font-mono tnum text-[11px] text-foreground-secondary shrink-0">
+                          {formatObligationDate(item.dateKey)}
+                        </span>
+                      ) : null}
+                      <span className="flex-1 min-w-0 line-clamp-2 break-words text-sm">
+                        {item.label}
+                      </span>
+                    </span>
+                    <span className="font-mono tnum text-sm font-bold min-w-0 break-words [overflow-wrap:anywhere] sm:shrink-0">
+                      {fmt(item.amount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </ToolSection>
     </ToolShell>
   );
 }

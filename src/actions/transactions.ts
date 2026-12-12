@@ -1104,11 +1104,23 @@ export async function getUtilityExpenseTransactions(
   if (!primary.error) return primary.data;
 
   console.error("Error fetching utility expense transactions:", primary.error);
-  if (criteria.length === 1) return [];
+  // Throw (never surface the raw message) so callers show a sanitized
+  // load-failed state instead of mistaking a DB failure for empty results.
+  if (criteria.length === 1) {
+    throw new Error("Failed to load utility expense transactions.");
+  }
 
   // Fallback: the OR string was rejected (exotic keyword characters) —
   // run each criterion separately and dedupe, mirroring the old fan-out.
   const groups = await Promise.all(criteria.map((c) => runQuery(c.apply(buildQuery()))));
+  const failedGroup = groups.find((g) => g.error);
+  if (failedGroup) {
+    console.error(
+      "Error fetching utility expense transactions (fallback):",
+      failedGroup.error,
+    );
+    throw new Error("Failed to load utility expense transactions.");
+  }
   const byId = new Map<string, UtilityExpenseTransaction>();
   for (const group of groups) {
     for (const tx of group.data) {

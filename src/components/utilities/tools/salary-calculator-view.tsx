@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Mascot } from "@/components/ui/mascot";
 import {
+  FieldLabel,
+  InfoPopover,
   MetricTile,
   ToolSection,
   ToolSelect,
@@ -12,6 +15,7 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
+import { usePersistentState } from "../use-persistent-state";
 
 // PTKP amounts and progressive PPh 21 brackets per Indonesian income-tax
 // rules (UU HPP). Verify against the prevailing regulation before relying
@@ -56,22 +60,24 @@ function annualTax(taxableIncome: number): number {
 }
 
 export function SalaryCalculatorView() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
   const moneyIdr = (value: number): string => {
     const safe = Number.isFinite(value) ? value : 0;
     return formatMoney(roundMoney(safe, "IDR"), "IDR");
   };
-  const [grossInput, setGrossInput] = useState("8000000");
-  const [otherDeductionsInput, setOtherDeductionsInput] = useState("500000");
-  const [ptkpStatus, setPtkpStatus] = useState("TK0");
+  const [grossInput, setGrossInput, resetGrossInput] =
+    usePersistentState<string>("salary-grossMonthly", "");
+  const [otherDeductionsInput, setOtherDeductionsInput, resetOtherDeductions] =
+    usePersistentState<string>("salary-otherDeductions", "");
+  const [ptkpStatus, setPtkpStatus, resetPtkpStatus] = usePersistentState<string>(
+    "salary-ptkp",
+    "TK0",
+  );
 
-  const labels = {
-    positionAllowanceMonthly: t.utilities.salaryCalculatorPositionAllowanceMonthly,
-    taxableIncomeYear: t.utilities.salaryCalculatorTaxableIncomeYear,
-    taxMonthly: t.utilities.salaryCalculatorTaxMonthly,
-    netMonthly: t.utilities.salaryCalculatorNetMonthly,
-  };
+  // PTKP options show only the code + nominal annual amount (e.g.
+  // "TK/0 (Rp54.000.000)"); the full TK/K golongan explanation lives in
+  // the info popover attached to the select label.
 
   const grossMonthly = clampNonNegative(parseNumberInput(grossInput));
   const otherDeductionsMonthly = clampNonNegative(
@@ -84,78 +90,213 @@ export function SalaryCalculatorView() {
     POSITION_ALLOWANCE_RATE * annualGross,
     POSITION_ALLOWANCE_ANNUAL_CAP,
   );
-  const positionAllowanceMonthly = positionAllowanceAnnual / 12;
   const taxableIncomeAnnual = Math.max(
     0,
     annualGross - positionAllowanceAnnual - ptkpAnnual,
   );
   const taxAnnual = annualTax(taxableIncomeAnnual);
   const taxMonthly = taxAnnual / 12;
+  // Receipt arithmetic: net = gross - tax - other deductions.
   const netMonthly = Math.max(
     0,
     grossMonthly - taxMonthly - otherDeductionsMonthly,
   );
 
+  const effectiveRateText =
+    grossMonthly > 0
+      ? ((taxMonthly / grossMonthly) * 100)
+          .toFixed(1)
+          .replace(".", language === "id" ? "," : ".")
+      : "0";
+
+  const resetAll = () => {
+    resetGrossInput();
+    resetOtherDeductions();
+    resetPtkpStatus();
+  };
+
   return (
     <ToolShell
       title={t.utilities.salaryCalculatorTitle}
       description={t.utilities.salaryCalculatorDesc}
+      badge={t.utilities.indonesiaOnlyBadge}
     >
       <ToolSection>
+        <div className="flex flex-col gap-1">
+          <h3 className="text-sm font-bold text-foreground">
+            {t.utilities.salaryInputSectionTitle}
+          </h3>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input
-            type="number"
-            label={t.utilities.salaryCalculatorGross}
-            currency="IDR"
-            value={grossInput}
-            onChange={(e) => setGrossInput(e.target.value)}
-          />
-          <Input
-            type="number"
-            label={t.utilities.salaryCalculatorOtherDeductions}
-            currency="IDR"
-            value={otherDeductionsInput}
-            onChange={(e) => setOtherDeductionsInput(e.target.value)}
-          />
           <ToolSelect
             label={t.utilities.salaryCalculatorMaritalStatus}
+            info={t.utilities.salaryPtkpInfo}
             value={ptkpStatus}
-            onChange={setPtkpStatus}
+            onChange={(value) => setPtkpStatus(value)}
+            className="sm:col-span-2 [&_button]:overflow-visible [&_button>span]:overflow-visible [&_button>span]:whitespace-normal [&_button>span]:break-words"
             options={Object.keys(PTKP_ANNUAL).map((code) => ({
               value: code,
-              label: code,
+              label: `${code.replace(/^(TK|K)(\d)$/, "$1/$2")} (${moneyIdr(PTKP_ANNUAL[code] ?? 0)})`,
             }))}
           />
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <FieldLabel info={t.utilities.salaryGrossInfo}>
+              {t.utilities.salaryCalculatorGross}
+            </FieldLabel>
+            <Input
+              type="number"
+              currency="IDR"
+              placeholder={moneyIdr(8_000_000)}
+              value={grossInput}
+              onChange={(e) => setGrossInput(e.target.value)}
+              aria-label={t.utilities.salaryCalculatorGross}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <FieldLabel info={t.utilities.salaryOtherDeductionsInfo}>
+              {t.utilities.salaryCalculatorOtherDeductions}
+            </FieldLabel>
+            <Input
+              type="number"
+              currency="IDR"
+              placeholder={moneyIdr(500_000)}
+              value={otherDeductionsInput}
+              onChange={(e) => setOtherDeductionsInput(e.target.value)}
+              aria-label={t.utilities.salaryCalculatorOtherDeductions}
+            />
+            <p className="text-[11px] text-foreground-secondary">
+              {t.utilities.salaryDeductionsHelper}
+            </p>
+          </div>
         </div>
-      </ToolSection>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-[11px] text-foreground-secondary">
+            {t.utilities.savedOnThisDevice}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={resetAll}
+            className="h-auto px-1 py-0.5 underline underline-offset-2"
+          >
+            {t.utilities.resetToDefaults}
+          </Button>
+        </div>
 
-      <ToolSection title={t.utilities.toolResultLabel}>
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-          <MetricTile
-            label={t.utilities.salaryCalculatorGross}
-            value={moneyIdr(grossMonthly)}
-          />
-          <MetricTile
-            label={labels.positionAllowanceMonthly}
-            value={moneyIdr(positionAllowanceMonthly)}
-          />
-          <MetricTile
-            label={labels.taxableIncomeYear}
-            value={moneyIdr(taxableIncomeAnnual)}
-          />
-          <MetricTile
-            label={labels.taxMonthly}
-            value={moneyIdr(taxMonthly)}
-          />
-          <MetricTile
-            label={labels.netMonthly}
-            value={moneyIdr(netMonthly)}
-            className="border border-border-strong"
-          />
-        </div>
+        <div className="flex flex-col gap-4 border-t border-border pt-4 min-w-0">
+          <div className="flex flex-col gap-1">
+            <h3 className="text-sm font-bold text-foreground">
+              {t.utilities.salaryResultSectionTitle}
+            </h3>
+          </div>
+        {grossMonthly <= 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-4 flex items-center gap-2 min-w-0">
+            <Mascot mood="shrug" interactive={false} showTip={false} className="w-9 shrink-0" />
+            <p className="min-w-0 flex-1 text-sm text-foreground-secondary break-words">
+              {t.utilities.salaryEnterGrossHint}
+            </p>
+          </div>
+        ) : (
+          <>
+            <MetricTile
+              label={t.utilities.salaryCalculatorNetMonthly}
+              value={moneyIdr(netMonthly)}
+              info={t.utilities.salaryNetInfo}
+              size="hero"
+              className="border border-border-strong"
+            />
+
+            <div className="flex flex-col gap-1.5 min-w-0">
+              <div className="flex flex-col gap-0.5 min-w-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                <span className="min-w-0 whitespace-normal break-words text-xs text-foreground-secondary">
+                  {t.utilities.salaryCalculatorGross}
+                </span>
+                <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] text-sm font-semibold text-foreground">
+                  +{moneyIdr(grossMonthly)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                <span className="min-w-0 whitespace-normal break-words text-xs text-foreground-secondary">
+                  {t.utilities.salaryCalculatorTaxMonthly}
+                </span>
+                <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] text-sm font-semibold text-foreground">
+                  −{moneyIdr(taxMonthly)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                <span className="min-w-0 whitespace-normal break-words text-xs text-foreground-secondary">
+                  {t.utilities.salaryCalculatorOtherDeductions}
+                </span>
+                <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] text-sm font-semibold text-foreground">
+                  −{moneyIdr(otherDeductionsMonthly)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 border-t border-border pt-1.5">
+                <span className="min-w-0 whitespace-normal break-words text-xs font-bold text-foreground">
+                  {t.utilities.salaryCalculatorNetMonthly}
+                </span>
+                <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] text-sm font-bold text-foreground">
+                  {moneyIdr(netMonthly)}
+                </span>
+              </div>
+            </div>
+
+            {grossMonthly > 0 ? (
+              <p className="text-[11px] text-foreground-secondary">
+                {t.utilities.salaryEffectiveRate.replace(
+                  "{pct}",
+                  effectiveRateText,
+                )}
+              </p>
+            ) : null}
+
+            <div className="flex flex-col gap-1 border-t border-border pt-3 min-w-0">
+              <div className="flex flex-col gap-0.5 min-w-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                <span className="min-w-0 whitespace-normal break-words text-[11px] text-foreground-secondary">
+                  {t.utilities.salaryGrossAnnual}
+                </span>
+                <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] text-[11px] text-foreground-secondary">
+                  {moneyIdr(annualGross)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                <span className="flex min-w-0 flex-wrap items-center gap-1 whitespace-normal break-words text-[11px] text-foreground-secondary">
+                  {t.utilities.salaryPositionAllowanceAnnual}
+                  <InfoPopover
+                    text={t.utilities.toolInfoSalaryPositionAllowance}
+                  />
+                </span>
+                <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] text-[11px] text-foreground-secondary">
+                  {moneyIdr(positionAllowanceAnnual)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                <span className="min-w-0 whitespace-normal break-words text-[11px] text-foreground-secondary">
+                  {t.utilities.salaryPtkpAnnual}
+                </span>
+                <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] text-[11px] text-foreground-secondary">
+                  {moneyIdr(ptkpAnnual)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                <span className="flex min-w-0 flex-wrap items-center gap-1 whitespace-normal break-words text-[11px] text-foreground-secondary">
+                  {t.utilities.salaryCalculatorTaxableIncomeYear}
+                  <InfoPopover
+                    text={t.utilities.salaryTaxableIncomeInfo}
+                  />
+                </span>
+                <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] text-[11px] text-foreground-secondary">
+                  {moneyIdr(taxableIncomeAnnual)}
+                </span>
+              </div>
+            </div>
+          </>
+        )}
         <p className="text-[11px] text-foreground-secondary">
           {t.utilities.salaryCalculatorDisclaimer}
         </p>
+        </div>
       </ToolSection>
     </ToolShell>
   );

@@ -121,7 +121,7 @@ export async function getRecurringForDueCenter(): Promise<DueCenterRecurringItem
   const { data, error } = await (supabase.from('recurring_transactions') as any)
     .select(`
       id, name, amount, currency, type, is_active, next_due_date, end_date,
-      frequency, interval_count, start_date, account_id,
+      frequency, interval_count, anchor_day, start_date, account_id,
       account:accounts(name, currency),
       category:categories(name, icon)
     `)

@@ -194,19 +194,24 @@ export function rescaleMySubtotalForNewTotal(
  * - Commas inside parentheses (decimal/thousands) are not separators.
  * - Commas inside a `$1,340.50` style subtotal `= $1,340.50` are not separators
  *   because they are not followed by a space.
+ * - Commas inside nested share metadata `[÷3, mine Rp 8.334]` are not
+ *   separators either — track bracket depth alongside paren depth.
  * - Real separator is `", "` at depth 0.
  */
 export function splitItemsRespectingParens(itemsText: string): string[] {
   const result: string[] = [];
   let depth = 0;
+  let bracketDepth = 0;
   let current = "";
 
   for (let i = 0; i < itemsText.length; i++) {
     const ch = itemsText[i];
     if (ch === "(") depth++;
     if (ch === ")") depth = Math.max(0, depth - 1);
+    if (ch === "[") bracketDepth++;
+    if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1);
 
-    if (ch === "," && depth === 0) {
+    if (ch === "," && depth === 0 && bracketDepth === 0) {
       const next = itemsText[i + 1];
       // Separator only if comma is followed by whitespace (or end).
       // Decimal/thousands commas are followed by a digit: "10.309,60" / "$1,340"
@@ -223,8 +228,28 @@ export function splitItemsRespectingParens(itemsText: string): string[] {
 }
 
 function parseSingleItem(raw: string): TransactionItem | null {
-  const text = raw.trim();
+  let text = raw.trim();
   if (!text) return null;
+
+  // Per-item share metadata written by formatItemsSummary:
+  // " [÷3, mine Rp 8.334]" or " [split, mine Rp 8.334]". Strip it first so
+  // the printed-subtotal (`= Rp ...`) capture below doesn't swallow the
+  // bracket digits, and so getItemMyTotal can recover the user's portion
+  // on the description-only fallback path (JSONB items carry these fields
+  // directly). The closing bracket is optional because split-bill
+  // descriptions clip the summary at 2000 chars, which can cut it off.
+  let shareCount: string | undefined;
+  let mySubtotal: string | undefined;
+  const shareMatch = text.match(
+    /\s*\[(?:÷\s*([0-9]+(?:[.,][0-9]+)?)|split)\s*,\s*mine\s+(.+?)\s*\]?$/i,
+  );
+  if (shareMatch && shareMatch.index !== undefined) {
+    if (shareMatch[1]) shareCount = shareMatch[1].replace(",", ".");
+    const mine = parseFormattedPriceToPlainString(shareMatch[2]);
+    if (mine) mySubtotal = mine;
+    text = text.slice(0, shareMatch.index).trim();
+    if (!text) return null;
+  }
 
   let main = text;
   let subtotal: string | undefined;
@@ -242,7 +267,10 @@ function parseSingleItem(raw: string): TransactionItem | null {
   const lastClose = main.lastIndexOf(")");
   if (lastOpen === -1 || lastClose === -1 || lastClose < lastOpen) {
     // No price at all: treat whole text as name
-    return { name: text, quantity: "1", price: "", subtotal };
+    const bare: TransactionItem = { name: text, quantity: "1", price: "", subtotal };
+    if (shareCount) bare.shareCount = shareCount;
+    if (mySubtotal) bare.mySubtotal = mySubtotal;
+    return bare;
   }
 
   const priceText = main.slice(lastOpen + 1, lastClose);
@@ -259,7 +287,10 @@ function parseSingleItem(raw: string): TransactionItem | null {
   }
 
   if (!name) return null;
-  return { name, quantity, price, subtotal };
+  const item: TransactionItem = { name, quantity, price, subtotal };
+  if (shareCount) item.shareCount = shareCount;
+  if (mySubtotal) item.mySubtotal = mySubtotal;
+  return item;
 }
 
 /** Parse the inner text of `[Items: ...]` into structured items. */

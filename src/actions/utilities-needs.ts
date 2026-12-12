@@ -126,7 +126,9 @@ export async function listSpendingNeeds(): Promise<SpendingNeed[]> {
 
   if (error) {
     console.error("Error listing spending needs:", error);
-    return [];
+    // Throw so the page can show a sanitized load-failed state instead of
+    // mistaking a database failure for "no saved groups".
+    throw new Error("Failed to list spending needs.");
   }
   return ((data ?? []) as SpendingNeedRow[]).map(mapNeedRow);
 }

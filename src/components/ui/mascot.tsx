@@ -149,8 +149,12 @@ interface MascotProps {
    * the playful rotation. The companion gates how often the sequence
    * advances; milestone and love interruptions still outrank it. Inline
    * mascots omit this and keep the playful rotation.
+   *
+   * Return `false` for an animation-only poke (no bubble, no playful
+   * fallback — the companion uses this for idle-clear, where there is
+   * nothing to report). `null` keeps the playful-rotation fallback.
    */
-  petTipProvider?: () => Tip | null;
+  petTipProvider?: () => Tip | null | false;
   className?: string;
 }
 
@@ -520,7 +524,18 @@ export function Mascot({
     lastPetAtRef.current = now;
     const milestoneLocked = now < milestoneLockUntilRef.current;
     let tip: Tip | null = null;
-    if (!milestoneLocked) tip = petTipProviderRef.current?.() ?? null;
+    if (!milestoneLocked) {
+      const providerTip = petTipProviderRef.current?.() ?? null;
+      if (providerTip === false) {
+        // Animation-only poke: squish (+ vibrate above) and nothing else.
+        // Clear any stale bubble so silence is actually silent.
+        if (tipTimerRef.current) clearTimeout(tipTimerRef.current);
+        setPetTip(null);
+        fireReactionSegment("pet", 918);
+        return;
+      }
+      tip = providerTip;
+    }
     if (!tip) {
       if (milestoneLocked && milestoneLockTipRef.current) {
         tip = milestoneLockTipRef.current;
@@ -578,7 +593,11 @@ export function Mascot({
       return;
     }
 
-    const providerTip = petTipProviderRef.current?.() ?? null;
+    // The provider's animation-only sentinel (`false`, idle-clear pokes)
+    // does not apply to pet episodes: a classified stroke still gets its
+    // directional reaction line here.
+    const rawProviderTip = petTipProviderRef.current?.() ?? null;
+    const providerTip = rawProviderTip === false ? null : rawProviderTip;
     const directionalTip =
       tipKind === "down"
         ? HEADPAT_TIPS[(count - 1) % HEADPAT_TIPS.length]

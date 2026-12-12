@@ -4,16 +4,21 @@ import { useMemo, useState } from "react";
 import {
   CurrencySelect,
   FieldLabel,
-  MetricTile,
   ToolSection,
   ToolShell,
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
 import { Input } from "@/components/ui/input";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { formatPercent, parseNumberInput, percentChange } from "@/lib/utilities/tool-math";
+import {
+  formatPercent,
+  parseNumberInput,
+  parseNumberInputOrNull,
+  percentChange,
+} from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+import { Mascot } from "@/components/ui/mascot";
 
 type PercentageMode = "change" | "of" | "markup" | "margin";
 
@@ -21,6 +26,7 @@ const hasValue = (value: string) => value.trim() !== "";
 
 function NumberField({
   label,
+  info,
   value,
   onChange,
   placeholder = "0",
@@ -28,6 +34,7 @@ function NumberField({
   decimal = false,
 }: {
   label: string;
+  info?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -36,7 +43,7 @@ function NumberField({
 }) {
   return (
     <div className="flex flex-col gap-1.5 min-w-0">
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel info={info}>{label}</FieldLabel>
       <Input
         type="number"
         {...(decimal ? { numberMode: "decimal" as const } : {})}
@@ -46,8 +53,23 @@ function NumberField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label}
-        className="font-mono tnum"
+        className="font-mono tnum w-full min-w-0"
       />
+    </div>
+  );
+}
+
+function HeroResult({ text, secondary }: { text: string; secondary?: string }) {
+  return (
+    <div className="flex flex-col gap-1 min-w-0">
+      <p className="text-xl sm:text-2xl font-extrabold break-words [overflow-wrap:anywhere] tracking-tight text-foreground">
+        {text}
+      </p>
+      {secondary ? (
+        <p className="text-sm font-semibold text-foreground-secondary break-words [overflow-wrap:anywhere]">
+          {secondary}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -120,11 +142,122 @@ export function PercentageCalculatorView() {
       ? "-"
       : `${value > 0 ? "+" : ""}${formatPercent(value, 1)}`;
 
+  // Hero templates carry their own "%", so placeholders take the bare
+  // signed number produced by the formatters above (e.g. "+10.0").
+  const formatPctBare = (value: number | null, digits = 1) => {
+    const formatted = formatPct(value, digits);
+    return formatted.endsWith("%") ? formatted.slice(0, -1) : formatted;
+  };
+  const formatChangePctBare = (value: number | null) => {
+    const formatted = formatChangePct(value);
+    return formatted.endsWith("%") ? formatted.slice(0, -1) : formatted;
+  };
+
+  const fromValue = parseNumberInputOrNull(fromInput);
+  const toValue = parseNumberInputOrNull(toInput);
+  const partValue = parseNumberInputOrNull(partInput);
+  const wholeValue = parseNumberInputOrNull(wholeInput);
+  const costValue = parseNumberInputOrNull(costInput);
+  const percentRaw = parseNumberInputOrNull(percentInput);
+  const percentValue = percentRaw === null ? null : Math.max(0, percentRaw);
+
+  const changeDelta = change.delta;
+  const changePct = change.pct;
+  const changeBothValid = fromValue !== null && toValue !== null;
+  const changeFromInvalid =
+    changeBothValid && fromValue !== null && !(fromValue > 0);
+  const changeReady =
+    changeBothValid &&
+    changeDelta !== null &&
+    changePct !== null &&
+    Number.isFinite(changeDelta) &&
+    Number.isFinite(changePct);
+  let changeHero: string | null = null;
+  if (
+    changeReady &&
+    fromValue !== null &&
+    toValue !== null &&
+    changeDelta !== null &&
+    changePct !== null
+  ) {
+    changeHero = (changePct < 0
+      ? t.utilities.percentageCalculatorChangeDownResult
+      : t.utilities.percentageCalculatorChangeUpResult)
+      .replace("{from}", formatPlain(fromValue))
+      .replace("{to}", formatPlain(toValue))
+      .replace("{pct}", formatChangePctBare(changePct));
+  }
+
+  const ofBothValid = partValue !== null && wholeValue !== null;
+  const wholeInvalid =
+    ofBothValid && wholeValue !== null && !(wholeValue > 0);
+  const ofPercentValue = ofPercent;
+  const ofReady =
+    ofBothValid &&
+    wholeValue !== null &&
+    wholeValue > 0 &&
+    ofPercentValue !== null &&
+    Number.isFinite(ofPercentValue);
+  let ofHero: string | null = null;
+  if (
+    ofReady &&
+    partValue !== null &&
+    wholeValue !== null &&
+    ofPercentValue !== null
+  ) {
+    ofHero = t.utilities.percentageCalculatorOfResult
+      .replace("{part}", formatPlain(partValue))
+      .replace("{whole}", formatPlain(wholeValue))
+      .replace("{pct}", formatPctBare(ofPercentValue, 2));
+  }
+
+  const pricingPrice = pricing?.price ?? null;
+  const pricingMargin = pricing?.margin ?? null;
+  const pricingBothValid = costValue !== null && percentValue !== null;
+  const marginInvalid =
+    mode === "margin" &&
+    pricingBothValid &&
+    percentValue !== null &&
+    !(percentValue < 100);
+  const pricingReady =
+    pricingBothValid &&
+    pricingPrice !== null &&
+    Number.isFinite(pricingPrice);
+  let pricingHero: string | null = null;
+  let pricingSecondary: string | undefined;
+  if (
+    pricingReady &&
+    pricingPrice !== null &&
+    costValue !== null &&
+    percentValue !== null
+  ) {
+    pricingHero = (mode === "markup"
+      ? t.utilities.percentageCalculatorMarkupResult
+      : t.utilities.percentageCalculatorMarginResult)
+      .replace("{cost}", formatMoney(costValue, currency))
+      .replace("{pct}", formatPctBare(percentValue, 1))
+      .replace("{price}", formatMoney(pricingPrice, currency));
+    if (mode === "markup" && pricingMargin !== null && Number.isFinite(pricingMargin)) {
+      pricingSecondary = t.utilities.percentageCalculatorMarkupMarginLine.replace(
+        "{pct}",
+        formatPctBare(pricingMargin, 1),
+      );
+    } else if (mode === "margin" && costValue !== 0) {
+      const markupPct = ((pricingPrice - costValue) / costValue) * 100;
+      if (Number.isFinite(markupPct)) {
+        pricingSecondary = t.utilities.percentageCalculatorMarginMarkupLine.replace(
+          "{pct}",
+          formatPctBare(markupPct, 1),
+        );
+      }
+    }
+  }
+
   const modeOptions: Array<{ value: PercentageMode; label: string }> = [
-    { value: "change", label: t.utilities.percentageCalculatorModeChange },
-    { value: "of", label: t.utilities.percentageCalculatorModeOf },
-    { value: "markup", label: t.utilities.percentageCalculatorModeMarkup },
-    { value: "margin", label: t.utilities.percentageCalculatorModeMargin },
+    { value: "change", label: t.utilities.percentageCalculatorModeChangeQuestion },
+    { value: "of", label: t.utilities.percentageCalculatorModeOfQuestion },
+    { value: "markup", label: t.utilities.percentageCalculatorModeMarkupHarga },
+    { value: "margin", label: t.utilities.percentageCalculatorModeMarginHarga },
   ];
 
   const percentLabel =
@@ -132,114 +265,134 @@ export function PercentageCalculatorView() {
       ? t.utilities.percentageCalculatorMarkupPercent
       : t.utilities.percentageCalculatorMarginPercent;
 
+  const percentInfo =
+    mode === "markup"
+      ? t.utilities.percentageCalculatorMarkupPercentInfo
+      : t.utilities.percentageCalculatorMarginPercentInfo;
+
   return (
     <ToolShell
       title={t.utilities.percentageCalculatorTitle}
       description={t.utilities.percentageCalculatorDesc}
     >
       <ToolSection>
+        <FieldLabel info={t.utilities.percentageCalculatorModeInfo}>
+          {t.utilities.percentageCalculatorModeLabel}
+        </FieldLabel>
         <SegmentedSwitch
           ariaLabel={t.utilities.percentageCalculatorTitle}
           layout="grid"
           gridColumnsClassName="grid-cols-2 sm:grid-cols-4"
           containerClassName="glass-soft rounded-xl w-full"
-          buttonClassName="px-2 py-2 leading-tight"
+          buttonClassName="px-2 py-2 min-h-11 whitespace-normal break-words text-center text-[10px] leading-tight sm:text-[11px] sm:leading-4"
           value={mode}
           onChange={(value) => setMode(value as PercentageMode)}
           options={modeOptions}
         />
 
-        {(mode === "markup" || mode === "margin") && (
-          <div className="w-40 max-w-full">
-            <CurrencySelect
-              label={t.utilities.toolCurrencyLabel}
-              value={currency}
-              onChange={setCurrency}
-            />
-          </div>
-        )}
-
         {mode === "change" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <NumberField
-              label={t.utilities.percentageCalculatorFrom}
-              value={fromInput}
-              onChange={setFromInput}
-              decimal
-            />
-            <NumberField
-              label={t.utilities.percentageCalculatorTo}
-              value={toInput}
-              onChange={setToInput}
-              decimal
-            />
-          </div>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <NumberField
+                label={t.utilities.percentageCalculatorFrom}
+                info={t.utilities.percentageCalculatorFromInfo}
+                value={fromInput}
+                onChange={setFromInput}
+                decimal
+              />
+              <NumberField
+                label={t.utilities.percentageCalculatorTo}
+                info={t.utilities.percentageCalculatorToInfo}
+                value={toInput}
+                onChange={setToInput}
+                decimal
+              />
+            </div>
+            {changeFromInvalid ? (
+              <p className="text-xs font-semibold text-warning break-words">
+                {t.utilities.percentageCalculatorFromMustBePositive}
+              </p>
+            ) : changeHero !== null ? (
+              <HeroResult
+                text={changeHero}
+                secondary={`${t.utilities.percentageCalculatorDelta}: ${formatPlain(change.delta)}`}
+              />
+            ) : (
+              <p className="text-sm text-foreground-secondary break-words">
+                {t.utilities.percentageCalculatorIncompleteHint}
+              </p>
+            )}
+          </>
         ) : null}
 
         {mode === "of" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <NumberField
-              label={t.utilities.percentageCalculatorPart}
-              value={partInput}
-              onChange={setPartInput}
-              decimal
-            />
-            <NumberField
-              label={t.utilities.percentageCalculatorWhole}
-              value={wholeInput}
-              onChange={setWholeInput}
-              decimal
-            />
-          </div>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <NumberField
+                label={t.utilities.percentageCalculatorPart}
+                info={t.utilities.percentageCalculatorPartInfo}
+                value={partInput}
+                onChange={setPartInput}
+                decimal
+              />
+              <NumberField
+                label={t.utilities.percentageCalculatorWhole}
+                info={t.utilities.percentageCalculatorWholeInfo}
+                value={wholeInput}
+                onChange={setWholeInput}
+                decimal
+              />
+            </div>
+            {wholeInvalid ? (
+              <p className="text-xs font-semibold text-warning break-words">
+                {t.utilities.percentageCalculatorWholeMustBePositive}
+              </p>
+            ) : ofHero !== null ? (
+              <HeroResult text={ofHero} />
+            ) : (
+              <p className="text-sm text-foreground-secondary break-words">
+                {t.utilities.percentageCalculatorIncompleteHint}
+              </p>
+            )}
+          </>
         ) : null}
 
         {mode === "markup" || mode === "margin" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <NumberField
-              label={t.utilities.percentageCalculatorCost}
-              value={costInput}
-              onChange={setCostInput}
-              currency={currency}
-            />
-            <NumberField label={percentLabel} value={percentInput} onChange={setPercentInput} decimal />
-          </div>
-        ) : null}
-      </ToolSection>
-
-      <ToolSection title={t.utilities.toolResultLabel}>
-        {mode === "change" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <MetricTile
-              label={t.utilities.percentageCalculatorDelta}
-              value={formatPlain(change.delta)}
-            />
-            <MetricTile
-              label={t.utilities.percentageCalculatorModeChange}
-              value={formatChangePct(change.pct)}
-            />
-          </div>
-        ) : null}
-
-        {mode === "of" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <MetricTile
-              label={t.utilities.percentageCalculatorModeOf}
-              value={formatPct(ofPercent, 2)}
-            />
-          </div>
-        ) : null}
-
-        {mode === "markup" || mode === "margin" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <MetricTile
-              label={t.utilities.percentageCalculatorPrice}
-              value={pricing ? formatMoney(pricing.price, currency) : "-"}
-            />
-            <MetricTile
-              label={t.utilities.percentageCalculatorResultMargin}
-              value={pricing ? formatPct(pricing.margin, 1) : "-"}
-            />
-          </div>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-[1fr_auto] gap-2 items-end min-w-0">
+                <NumberField
+                  label={t.utilities.percentageCalculatorCost}
+                  info={t.utilities.percentageCalculatorCostInfo}
+                  value={costInput}
+                  onChange={setCostInput}
+                  currency={currency}
+                />
+                <CurrencySelect
+                  label={t.utilities.toolCurrencyLabel}
+                  info={t.utilities.percentageCalculatorCurrencyInfo}
+                  value={currency}
+                  onChange={setCurrency}
+                  className="w-24 sm:w-28 shrink-0"
+                />
+              </div>
+              <NumberField label={percentLabel} info={percentInfo} value={percentInput} onChange={setPercentInput} decimal />
+            </div>
+            {marginInvalid ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <Mascot mood="shrug" interactive={false} showTip={false} className="w-9 h-9 shrink-0" />
+                <p className="min-w-0 flex-1 text-xs font-semibold text-warning break-words">
+                  {t.utilities.percentageCalculatorMarginMustBeBelow100}
+                </p>
+              </div>
+            ) : pricingHero !== null ? (
+              <HeroResult text={pricingHero} secondary={pricingSecondary} />
+            ) : (
+              <p className="text-sm text-foreground-secondary break-words">
+                {t.utilities.percentageCalculatorIncompleteHint}
+              </p>
+            )}
+          </>
         ) : null}
       </ToolSection>
     </ToolShell>

@@ -2,16 +2,22 @@
 
 import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { Mascot } from "@/components/ui/mascot";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import {
+  FieldLabel,
   MetricTile,
   ToolSection,
   ToolSelect,
   ToolShell,
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
+import { usePersistentState } from "../use-persistent-state";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { formatPercent, parseNumberInput } from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
+import { zonedTodayLocalNoon } from "@/lib/utils/date";
 
 type TaxpayerType = "personal" | "badan";
 
@@ -23,6 +29,7 @@ type TaxpayerType = "personal" | "badan";
 const UMKM_FINAL_RATE = 0.005;
 const PERSONAL_EXEMPTION_IDR = 500_000_000;
 const SET_ASIDE_BASE_IDR = 10_000;
+const PERIOD_MONTH_OPTIONS = [1, 3, 6, 12];
 
 function clampNonNegative(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
@@ -31,10 +38,31 @@ function clampNonNegative(value: number): number {
 export function UmkmTaxView() {
   const { t } = useLanguage();
   const formatMoney = useUtilityMoney();
-  const [taxpayerType, setTaxpayerType] = useState<TaxpayerType>("personal");
+  const timeZone = useTimeZone();
+  const currentYear = zonedTodayLocalNoon(timeZone).getFullYear();
+  const [profile, setProfile] = usePersistentState<{
+    taxYear: number;
+    taxpayerType: string;
+    priorOmzet: string;
+  }>("umkm-tax-profile", {
+    taxYear: currentYear,
+    taxpayerType: "personal",
+    priorOmzet: "",
+  });
   const [omzetInput, setOmzetInput] = useState("1200000000");
-  const [priorOmzetInput, setPriorOmzetInput] = useState("0");
   const [periodMonthsInput, setPeriodMonthsInput] = useState("12");
+
+  const taxpayerType: TaxpayerType =
+    profile?.taxpayerType === "badan" ? "badan" : "personal";
+  const priorOmzetInput =
+    profile?.taxYear === currentYear && typeof profile.priorOmzet === "string"
+      ? profile.priorOmzet
+      : "";
+
+  const handleTaxpayerTypeChange = (next: TaxpayerType) =>
+    setProfile((prev) => ({ ...prev, taxpayerType: next }));
+  const handlePriorOmzetChange = (next: string) =>
+    setProfile({ taxYear: currentYear, taxpayerType, priorOmzet: next });
 
   const typeOptions: Array<{ value: TaxpayerType; label: string }> = [
     { value: "personal", label: t.utilities.umkmTaxTypePersonal },
@@ -62,6 +90,9 @@ export function UmkmTaxView() {
     const monthlyTaxAverage = periodMonths > 0 ? taxDue / periodMonths : null;
 
     return {
+      omzet,
+      priorOmzet,
+      cumulativeOmzet: priorOmzet + omzet,
       taxable,
       taxDue,
       priorTaxDue,
@@ -74,79 +105,215 @@ export function UmkmTaxView() {
   const moneyIdr = (value: number) =>
     formatMoney(roundMoney(Number.isFinite(value) ? value : 0, "IDR"), "IDR");
 
+  const taxpayerNote =
+    taxpayerType === "personal"
+      ? t.utilities.umkmPersonalExemptionNote.replace(
+          "{amount}",
+          moneyIdr(PERSONAL_EXEMPTION_IDR),
+        )
+      : t.utilities.umkmCorporateNote;
+
+  const isStillFree =
+    taxpayerType === "personal" &&
+    result.cumulativeOmzet < PERSONAL_EXEMPTION_IDR;
+
+  const statusText =
+    taxpayerType === "personal"
+      ? isStillFree
+        ? t.utilities.umkmStillFree
+            .replace(
+              "{remaining}",
+              moneyIdr(PERSONAL_EXEMPTION_IDR - result.cumulativeOmzet),
+            )
+            .replace("{tax}", moneyIdr(result.taxDue))
+        : result.priorOmzet < PERSONAL_EXEMPTION_IDR
+          ? t.utilities.umkmCrossingThreshold.replace(
+              "{taxable}",
+              moneyIdr(result.taxable),
+            )
+          : t.utilities.umkmFullTaxable
+      : null;
+
+  const priorPercent = Math.min(
+    (result.priorOmzet / PERSONAL_EXEMPTION_IDR) * 100,
+    100,
+  );
+  const cumulativePercent = Math.min(
+    (result.cumulativeOmzet / PERSONAL_EXEMPTION_IDR) * 100,
+    100,
+  );
+  const currentPercent = Math.max(0, cumulativePercent - priorPercent);
+
   return (
-    <ToolShell title={t.utilities.umkmTaxTitle} description={t.utilities.umkmTaxDesc}>
+    <ToolShell
+      title={t.utilities.umkmTaxTitle}
+      description={t.utilities.umkmTaxDesc}
+      badge={t.utilities.indonesiaOnlyBadge}
+    >
       <ToolSection>
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="flex flex-col gap-1">
+          <p className="text-[11px] text-foreground-secondary">
+            {t.utilities.umkmTaxYearCaption.replace("{year}", String(currentYear))}
+          </p>
+          <p className="text-[11px] text-foreground-secondary">
+            {t.utilities.savedOnThisDevice}
+          </p>
+        </div>
+        <h3 className="text-sm font-bold text-foreground">
+          {t.utilities.umkmInputHeading}
+        </h3>
+
+        <div className="flex flex-col gap-1.5 min-w-0">
           <ToolSelect
             label={t.utilities.umkmTaxType}
+            info={t.utilities.umkmTaxTypeInfo}
             value={taxpayerType}
-            onChange={(value) => setTaxpayerType(value as TaxpayerType)}
+            onChange={(value) => handleTaxpayerTypeChange(value as TaxpayerType)}
             options={typeOptions}
           />
+          <p className="text-[11px] text-foreground-secondary break-words">{taxpayerNote}</p>
+        </div>
+
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <FieldLabel info={t.utilities.umkmPriorHelper}>
+            {t.utilities.umkmTaxPriorOmzet}
+          </FieldLabel>
           <Input
-            label={t.utilities.umkmTaxPeriodMonths}
             type="number"
-            numberMode="decimal"
+            currency="IDR"
             step="any"
-            placeholder="12"
-            value={periodMonthsInput}
-            onChange={(e) => setPeriodMonthsInput(e.target.value)}
+            placeholder="0"
+            value={priorOmzetInput}
+            onChange={(e) => handlePriorOmzetChange(e.target.value)}
+            aria-label={t.utilities.umkmTaxPriorOmzet}
             className="font-mono tnum"
           />
+        </div>
+
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <FieldLabel info={t.utilities.umkmTaxOmzetInfo}>
+            {t.utilities.umkmTaxOmzet}
+          </FieldLabel>
           <Input
-            label={t.utilities.umkmTaxOmzet}
             type="number"
             currency="IDR"
             step="any"
             placeholder="0"
             value={omzetInput}
             onChange={(e) => setOmzetInput(e.target.value)}
-            className="font-mono tnum"
-          />
-          <Input
-            label={t.utilities.umkmTaxPriorOmzet}
-            type="number"
-            currency="IDR"
-            step="any"
-            placeholder="0"
-            value={priorOmzetInput}
-            onChange={(e) => setPriorOmzetInput(e.target.value)}
+            aria-label={t.utilities.umkmTaxOmzet}
             className="font-mono tnum"
           />
         </div>
-      </ToolSection>
 
-      <ToolSection title={t.utilities.toolResultLabel}>
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-          <MetricTile label={t.utilities.umkmTaxTaxable} value={moneyIdr(result.taxable)} />
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <FieldLabel info={t.utilities.umkmTaxPeriodMonthsInfo}>
+            {t.utilities.umkmTaxPeriodMonths}
+          </FieldLabel>
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedSwitch
+              ariaLabel={t.utilities.umkmTaxPeriodMonths}
+              layout="grid"
+              containerClassName="glass-soft rounded-xl grow basis-40 min-w-0"
+              buttonClassName="px-3 py-2"
+              value={periodMonthsInput}
+              onChange={(value) => setPeriodMonthsInput(value)}
+              options={PERIOD_MONTH_OPTIONS.map((count) => ({
+                value: String(count),
+                label: String(count),
+              }))}
+            />
+            <div className="min-w-16 basis-20 sm:basis-24">
+              <Input
+                type="number"
+                numberMode="decimal"
+                step="any"
+                placeholder="12"
+                value={periodMonthsInput}
+                onChange={(e) => setPeriodMonthsInput(e.target.value)}
+                aria-label={t.utilities.umkmTaxPeriodMonths}
+                className="font-mono tnum"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4 border-t border-border pt-4 min-w-0">
+          <h3 className="text-sm font-bold text-foreground">
+            {t.utilities.toolResultLabel}
+          </h3>
           <MetricTile
             label={t.utilities.umkmTaxDue}
             value={moneyIdr(result.taxDue)}
+            info={t.utilities.umkmTaxDueInfo}
+            sublabel={`${t.utilities.umkmTaxTaxable}: ${moneyIdr(result.taxable)}`}
+            size="hero"
             className="border border-border-strong"
           />
-          <MetricTile
-            label={t.utilities.umkmTaxEffectiveRate}
-            value={formatPercent(result.effectivePercent, 2)}
-          />
-          <MetricTile
-            label={t.utilities.umkmTaxSetAsidePer10k}
-            value={moneyIdr(result.setAsidePer10k)}
-          />
-          <MetricTile
-            label={t.utilities.umkmTaxPriorTax}
-            value={moneyIdr(result.priorTaxDue)}
-          />
-          <MetricTile
-            label={t.utilities.umkmTaxMonthlyAverage}
-            value={
-              result.monthlyTaxAverage != null ? moneyIdr(result.monthlyTaxAverage) : "—"
-            }
-          />
+          {statusText ? (
+            <div className="flex items-center gap-2 min-w-0">
+              {isStillFree ? (
+                <Mascot
+                  mood="shrug"
+                  interactive={false}
+                  showTip={false}
+                  className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
+                />
+              ) : null}
+              <p className="flex-1 min-w-0 text-[11px] text-foreground-secondary break-words">
+                {statusText}
+              </p>
+            </div>
+          ) : null}
+          {taxpayerType === "personal" ? (
+            <div className="flex flex-col gap-1 min-w-0">
+              <FieldLabel info={t.utilities.umkmProgressInfo}>
+                {t.utilities.umkmProgressLabel}
+              </FieldLabel>
+              <div
+                aria-hidden="true"
+                className="h-2 rounded-full bg-muted overflow-hidden flex"
+              >
+                <div
+                  className="h-full bg-foreground/30 transition-all"
+                  style={{ width: `${priorPercent}%` }}
+                />
+                <div
+                  className="h-full bg-foreground transition-all"
+                  style={{ width: `${currentPercent}%` }}
+                />
+              </div>
+              <p className="text-right text-[11px] text-foreground-secondary break-words">
+                {moneyIdr(PERSONAL_EXEMPTION_IDR)}
+              </p>
+            </div>
+          ) : null}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <MetricTile
+              label={t.utilities.umkmTaxEffectiveRate}
+              value={formatPercent(result.effectivePercent, 2)}
+              info={t.utilities.umkmTaxEffectiveRateInfo}
+            />
+            <MetricTile
+              label={t.utilities.umkmTaxSetAsidePer10k}
+              value={moneyIdr(result.setAsidePer10k)}
+              info={t.utilities.umkmTaxSetAsideInfo}
+            />
+            <MetricTile
+              label={t.utilities.umkmTaxPriorTax}
+              value={moneyIdr(result.priorTaxDue)}
+            />
+            <MetricTile
+              label={t.utilities.umkmTaxMonthlyAverage}
+              value={
+                result.monthlyTaxAverage != null ? moneyIdr(result.monthlyTaxAverage) : "—"
+              }
+            />
+          </div>
+          <p className="text-[11px] text-foreground-secondary">
+            {t.utilities.umkmTaxDisclaimer}
+          </p>
         </div>
-        <p className="text-[11px] text-foreground-secondary">
-          {t.utilities.umkmTaxDisclaimer}
-        </p>
       </ToolSection>
     </ToolShell>
   );

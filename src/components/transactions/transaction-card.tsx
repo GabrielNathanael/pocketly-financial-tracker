@@ -214,16 +214,15 @@ export function TransactionCard({
             <span className="truncate text-xs font-bold text-foreground sm:text-sm">
               {formatCategoryName(cat?.name || "Uncategorized", language)}
             </span>
-            <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-foreground-secondary">
-              {cleanDesc && (
-                <>
-                  <span className="max-w-32.5 truncate text-foreground-secondary sm:max-w-55">
-                    {cleanDesc}
-                  </span>
-                  <span className="shrink-0">•</span>
-                </>
-              )}
-              <span className="min-w-0 truncate">{acc?.name || t.common.account}</span>
+            <div className="mt-0.5 flex min-w-0 flex-col gap-0.5 text-[11px] text-foreground-secondary">
+              {cleanDesc && <span className="truncate">{cleanDesc}</span>}
+              <span className="glass-soft flex max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
+                <DynamicIcon
+                  name={acc?.icon || "Wallet"}
+                  className="h-3 w-3 shrink-0"
+                />
+                <span className="truncate">{acc?.name || t.common.account}</span>
+              </span>
             </div>
 
             {allTags.length > 0 && (

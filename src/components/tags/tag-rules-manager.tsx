@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Hash, Pencil, Plus, Trash2, WandSparkles } from "lucide-react";
 import type { Account, Category, TagRule } from "@/types/database";
@@ -32,6 +33,8 @@ import {
 import { bulkAddTags } from "@/actions/bulk-tags";
 
 interface Props {
+  initialRuleKeyword?: string;
+  initialRuleTag?: string;
   initialRules: TagRule[];
   allTags: string[];
   categories: Pick<Category, "id" | "name" | "type">[];
@@ -59,10 +62,33 @@ const emptyForm = (): FormState => ({
 const inputClass =
   "glass-soft w-full rounded-xl px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30";
 
-export function TagRulesManager({ initialRules, allTags, categories, accounts, onDataChanged }: Props) {
+export function TagRulesManager({ initialRuleKeyword, initialRuleTag, initialRules, allTags, categories, accounts, onDataChanged }: Props) {
   const { t } = useLanguage();
+  const router = useRouter();
+  const pathname = usePathname();
   const [rules, setRules] = useState(initialRules);
-  const [form, setForm] = useState<FormState | null>(null);
+  // Mount-only deep-link prefill: the form is a modal that normally starts
+  // closed (null), so the first-render initializer opens a creating form
+  // (no id, emptyForm defaults) prefilled with the keyword/tag. Edit mode
+  // is untouched — it sets the form explicitly from the existing rule.
+  const [form, setForm] = useState<FormState | null>(() => {
+    if (!initialRuleKeyword && !initialRuleTag) return null;
+    return {
+      ...emptyForm(),
+      value: initialRuleKeyword ?? "",
+      tags: initialRuleTag ? [initialRuleTag] : [],
+    };
+  });
+  // Strip keyword/tag from the URL once after mount (guarded so re-renders
+  // and the post-strip prop change cannot loop) so a refresh does not
+  // refill the form. Keeps tab=rules.
+  const initialStripDoneRef = useRef(false);
+  useEffect(() => {
+    if (initialStripDoneRef.current) return;
+    if (!initialRuleKeyword && !initialRuleTag) return;
+    initialStripDoneRef.current = true;
+    router.replace(`${pathname}?tab=rules`, { scroll: false });
+  }, [initialRuleKeyword, initialRuleTag, pathname, router]);
   const [preview, setPreview] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 

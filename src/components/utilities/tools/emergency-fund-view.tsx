@@ -11,15 +11,23 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Mascot } from "@/components/ui/mascot";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  FieldLabel,
   MetricTile,
   ToolSection,
   ToolSelect,
   ToolShell,
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
-import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import { usePersistentState } from "../use-persistent-state";
+import {
+  formatInstantInTimeZone,
+  instantToDateStringInTimeZone,
+  zonedTodayLocalNoon,
+} from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const LIQUID_ACCOUNT_TYPES = new Set(["bank", "cash", "ewallet"]);
@@ -48,16 +56,23 @@ function finiteOrZero(value: number): number {
 }
 
 export function EmergencyFundView() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
   const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [analyzed, setAnalyzed] = useState<AnalyzedData | null>(null);
+  const [analyzedAt, setAnalyzedAt] = useState<Date | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState("IDR");
-  const [targetMonths, setTargetMonths] = useState("6");
+  const [targetMonths, setTargetMonths] = usePersistentState<number>(
+    "emergency-fund-target-months",
+    6,
+  );
 
   const handleAnalyze = async () => {
+    if (loading) return;
     setLoading(true);
+    setLoadFailed(false);
     try {
       const today = zonedTodayLocalNoon(timeZone);
       const startDate = format(subDays(today, 180), "yyyy-MM-dd");
@@ -99,8 +114,9 @@ export function EmergencyFundView() {
         pickDefaultCurrency(orderCurrencies(expenseCurrencies)),
       );
       setAnalyzed({ transactions, liquidByCurrency });
+      setAnalyzedAt(new Date());
     } catch {
-      setAnalyzed({ transactions: [], liquidByCurrency: {} });
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -139,17 +155,67 @@ export function EmergencyFundView() {
     );
   }, [statsByCurrency, selectedCurrency]);
 
+  const monthCount = statsByCurrency.get(selectedCurrency)?.size ?? 0;
+
   const averageMonthly = finiteOrZero(monthlyTotal / 6);
   const liquid = finiteOrZero(
     analyzed?.liquidByCurrency[selectedCurrency] ?? 0,
   );
-  const months = TARGET_MONTH_OPTIONS.includes(Number(targetMonths))
-    ? Number(targetMonths)
+  const months = TARGET_MONTH_OPTIONS.includes(targetMonths)
+    ? targetMonths
     : 6;
   const target = finiteOrZero(averageMonthly * months);
   const gap = finiteOrZero(target - liquid);
   const fmt = (value: number) =>
     formatMoney(finiteOrZero(value), selectedCurrency);
+
+  const monthsCovered =
+    averageMonthly > 0 ? finiteOrZero(liquid / averageMonthly) : 0;
+  const coveragePercent =
+    target > 0
+      ? Math.min(Math.max(finiteOrZero((liquid / target) * 100), 0), 100)
+      : 0;
+  const monthsCoveredText = t.utilities.emergencyFundMonthsCovered
+    .replace(
+      "{months}",
+      new Intl.NumberFormat(language === "id" ? "id-ID" : "en-US", {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }).format(monthsCovered),
+    )
+    .replace("{target}", String(months));
+  const gapValueLabel =
+    gap < 0
+      ? t.utilities.emergencyFundSurplus.replace("{amount}", fmt(-gap))
+      : t.utilities.emergencyFundShortfall.replace("{amount}", fmt(gap));
+
+  const currencySelectOptions =
+    currencyOptions.length > 0
+      ? currencyOptions.map((code) => ({ value: code, label: code }))
+      : [{ value: selectedCurrency, label: selectedCurrency }];
+
+  const analyzedAtLabel = useMemo(() => {
+    if (!analyzedAt) return null;
+    return t.utilities.analyzedAt.replace(
+      "{time}",
+      formatInstantInTimeZone(
+        analyzedAt,
+        timeZone,
+        {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        },
+        language === "id" ? "id-ID" : "en-US",
+      ),
+    );
+  }, [analyzedAt, timeZone, language, t]);
+
+  const resultsClassName = loading
+    ? "flex flex-col gap-4 opacity-50 pointer-events-none transition-opacity"
+    : "flex flex-col gap-4";
 
   const scannedCount = analyzed?.transactions.length ?? 0;
 
@@ -159,60 +225,99 @@ export function EmergencyFundView() {
       description={t.utilities.emergencyFundDesc}
     >
       <ToolSection>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-3 min-w-0">
+          <h3 className="text-sm font-bold text-foreground">
+            {t.utilities.toolTargetLabel}
+          </h3>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
           <Button
             type="button"
             onClick={handleAnalyze}
             isLoading={loading}
             disabled={loading}
+            aria-label={
+              loading
+                ? t.utilities.analyzing
+                : analyzed
+                  ? t.utilities.analyzeAgain
+                  : t.utilities.analyzeNow
+            }
             className="w-full sm:w-auto"
           >
-            {loading ? t.utilities.analyzing : t.utilities.analyzeNow}
+            {loading
+              ? t.utilities.analyzing
+              : analyzed
+                ? t.utilities.analyzeAgain
+                : t.utilities.analyzeNow}
           </Button>
-          {analyzed && currencyOptions.length > 0 ? (
-            <>
-              <ToolSelect
-                label={t.utilities.toolCurrencyLabel}
-                value={selectedCurrency}
-                onChange={setSelectedCurrency}
-                options={currencyOptions.map((code) => ({
-                  value: code,
-                  label: code,
-                }))}
-                className="sm:max-w-56 sm:flex-1"
-              />
-              <ToolSelect
-                label={t.utilities.toolTargetLabel}
-                value={targetMonths}
-                onChange={setTargetMonths}
-                options={TARGET_MONTH_OPTIONS.map((count) => ({
-                  value: String(count),
-                  label: t.utilities.emergencyFundMonths.replace(
-                    "{count}",
-                    String(count),
-                  ),
-                }))}
-                className="sm:max-w-56 sm:flex-1"
-              />
-            </>
-          ) : null}
+          <div
+            inert={!analyzed}
+            className={
+              analyzed
+                ? "min-h-[68px] w-full min-w-0 sm:flex-1"
+                : "min-h-[68px] w-full min-w-0 sm:flex-1 opacity-50 pointer-events-none"
+            }
+          >
+            <ToolSelect
+              label={t.utilities.toolCurrencyLabel}
+              info={t.utilities.toolInfoEmergencyFundCurrency}
+              value={selectedCurrency}
+              onChange={setSelectedCurrency}
+              options={currencySelectOptions}
+              className="w-full"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5 min-w-0 w-full sm:flex-1">
+            <FieldLabel info={t.utilities.toolInfoEmergencyFundTargetMonths}>
+              {t.utilities.emergencyFundTargetMonthsLabel}
+            </FieldLabel>
+            <SegmentedSwitch
+              ariaLabel={t.utilities.emergencyFundTargetMonthsLabel}
+              layout="grid"
+              containerClassName="glass-soft rounded-xl w-full min-w-0"
+              buttonClassName="px-3 py-2 min-w-0 whitespace-normal break-words"
+              value={String(months)}
+              onChange={(value) => setTargetMonths(Number(value))}
+              options={TARGET_MONTH_OPTIONS.map((count) => ({
+                value: String(count),
+                label: String(count),
+              }))}
+            />
+            <p className="text-[11px] text-foreground-secondary">
+              {t.utilities.savedOnThisDevice}
+            </p>
+          </div>
         </div>
-      </ToolSection>
+        {loadFailed ? (
+          <p className="text-xs font-bold text-destructive">
+            {t.utilities.toolLoadFailed}
+          </p>
+        ) : null}
+        </div>
 
-      <ToolSection title={t.utilities.toolResultLabel}>
+      <div className="flex flex-col gap-4 border-t border-border pt-4 min-w-0">
+        {analyzed && currencyOptions.length > 0 ? (
+          <h3 className="text-sm font-bold text-foreground">
+            {t.utilities.toolResultLabel}
+          </h3>
+        ) : null}
         {loading && !analyzed ? (
-          <div className="grid grid-cols-2 gap-2">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="glass-soft rounded-xl p-3.5 min-w-0">
-                <div className="flex flex-col gap-1.5">
-                  <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
-                  <Skeleton className="h-4 w-24 max-w-full rounded-full" />
-                  {i === 3 ? (
-                    <Skeleton className="h-2.5 w-16 max-w-full rounded-full" />
-                  ) : null}
+          <div className="flex flex-col gap-2">
+            <div className="glass-soft rounded-xl p-5 min-w-0 flex flex-col gap-2">
+              <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
+              <Skeleton className="h-7 w-44 max-w-full rounded-full" />
+              <Skeleton className="h-2.5 w-32 max-w-full rounded-full" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="glass-soft rounded-xl p-3.5 min-w-0">
+                  <div className="flex flex-col gap-1.5">
+                    <Skeleton className="h-2.5 w-20 max-w-full rounded-full" />
+                    <Skeleton className="h-4 w-24 max-w-full rounded-full" />
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         ) : !analyzed ? (
           <EmptyState
@@ -224,19 +329,52 @@ export function EmergencyFundView() {
             title={t.utilities.toolResultLabel}
             description={t.utilities.needNoData}
           />
+        ) : averageMonthly === 0 ? (
+          <div className={resultsClassName}>
+            <div className="glass-soft rounded-xl p-5 min-w-0 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+              <Mascot mood="shrug" interactive={false} showTip={false} className="w-12 h-12 shrink-0" />
+              <p className="text-sm leading-relaxed text-foreground min-w-0 flex-1 break-words">
+                {t.utilities.emergencyFundNoSpendingPanel}
+              </p>
+            </div>
+          </div>
         ) : (
-          <>
-            <div className="grid grid-cols-2 gap-2">
+          <div className={resultsClassName}>
+            <div className="flex flex-col gap-2 min-w-0">
               <MetricTile
-                label={t.utilities.emergencyFundMonthlySpend}
-                value={fmt(averageMonthly)}
+                label={t.utilities.emergencyFundCoverage}
+                info={t.utilities.toolInfoEmergencyFundCoverage}
+                value={monthsCoveredText}
+                sublabel={t.utilities.emergencyFundAveragePerMonth.replace(
+                  "{amount}",
+                  fmt(averageMonthly),
+                )}
+                size="hero"
               />
+              <div
+                aria-hidden="true"
+                className="h-2 rounded-full bg-muted overflow-hidden"
+              >
+                <div
+                  className="h-full rounded-full bg-foreground transition-all"
+                  style={{ width: `${coveragePercent}%` }}
+                />
+              </div>
+            </div>
+            {monthCount < 6 ? (
+              <p className="text-[11px] text-foreground-secondary">
+                {t.utilities.emergencyFundShortHistory}
+              </p>
+            ) : null}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <MetricTile
                 label={t.utilities.emergencyFundCurrent}
+                info={t.utilities.toolInfoEmergencyFundLiquid}
                 value={fmt(liquid)}
               />
               <MetricTile
-                label={t.utilities.toolTargetLabel}
+                label={t.utilities.emergencyFundTargetIdeal}
+                info={t.utilities.toolInfoEmergencyFundTargetIdeal}
                 value={fmt(target)}
                 sublabel={t.utilities.emergencyFundMonths.replace(
                   "{count}",
@@ -245,7 +383,8 @@ export function EmergencyFundView() {
               />
               <MetricTile
                 label={t.utilities.emergencyFundGap}
-                value={fmt(gap)}
+                info={t.utilities.toolInfoEmergencyFundGap}
+                value={gapValueLabel}
               />
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -255,15 +394,20 @@ export function EmergencyFundView() {
               <Link
                 href="/goals"
                 prefetch={false}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold gloss-strong hover:brightness-105 cursor-pointer select-none text-center sm:text-sm shrink-0"
+                className="inline-flex min-h-10 h-auto w-full sm:w-auto items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold gloss-strong hover:brightness-105 cursor-pointer select-none text-center whitespace-normal break-words sm:text-sm"
               >
                 {t.utilities.emergencyFundOpenGoals}
               </Link>
             </div>
-          </>
+          </div>
         )}
         {analyzed ? (
           <div className="flex flex-col gap-1">
+            {analyzedAtLabel ? (
+              <p className="text-[11px] text-foreground-secondary">
+                {analyzedAtLabel}
+              </p>
+            ) : null}
             <p className="text-[11px] text-foreground-secondary">
               {t.utilities.toolScannedCount.replace(
                 "{count}",
@@ -277,6 +421,7 @@ export function EmergencyFundView() {
             ) : null}
           </div>
         ) : null}
+      </div>
       </ToolSection>
     </ToolShell>
   );

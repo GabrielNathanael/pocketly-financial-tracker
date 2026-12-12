@@ -31,7 +31,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { getCleanDescription } from "@/lib/utils/description";
 import {
-  getItemTotal,
+  getItemMyTotal,
   normalizeStoredItems,
   parseItemsFromDescription,
   type TransactionItem,
@@ -47,6 +47,7 @@ import { searchItemSuggestions, type ItemSuggestion } from "@/actions/utilities"
 import { getIntervalDismissals, saveIntervalDismissals } from "@/actions/utilities-needs";
 import { readRecentItems, recordRecentItem } from "@/components/utilities/recent-items";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Mascot } from "@/components/ui/mascot";
 import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { Input } from "@/components/ui/input";
@@ -92,10 +93,10 @@ interface AnalyzedTx {
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="py-2.5 min-w-0">
-      <div className="text-[9px] font-bold uppercase tracking-wider text-foreground-secondary truncate">
+      <div className="text-[9px] font-bold uppercase tracking-wider text-foreground-secondary break-words [overflow-wrap:anywhere]">
         {label}
       </div>
-      <div className="text-sm font-bold font-mono tnum text-foreground truncate mt-0.5">
+      <div className="text-sm font-bold font-mono tnum text-foreground break-words [overflow-wrap:anywhere] min-w-0 mt-0.5">
         {value}
       </div>
     </div>
@@ -232,6 +233,9 @@ export function PurchaseIntervalView({
         .then((result) => {
           if (!cancelled) setSuggestions(result);
         })
+        .catch(() => {
+          if (!cancelled) setSuggestions([]);
+        })
         .finally(() => {
           if (!cancelled) setSuggestionsLoading(false);
         });
@@ -284,6 +288,11 @@ export function PurchaseIntervalView({
       setDismissedItemKeys(dismissals.itemExclusions);
       setSavedItemKeys(dismissals.itemExclusions);
       setScreen("detail");
+    } catch {
+      if (applyRequestRef.current === requestId) {
+        toast.error(t.utilities.toolLoadFailed);
+        setScreen("items");
+      }
     } finally {
       if (applyRequestRef.current === requestId) setIsLoading(false);
     }
@@ -355,8 +364,10 @@ export function PurchaseIntervalView({
 
       if (matchingIndexes.length > 0) {
         if (activeMatching.length === 0) return;
+        // My actual cost of the matched lines: printed subtotal (already
+        // net of per-item discount) reduced to my portion when shared.
         const amount = activeMatching.reduce(
-          (sum, i) => sum + getItemTotal(lines[i], tx.currency),
+          (sum, i) => sum + getItemMyTotal(lines[i], tx.currency),
           0,
         );
         let qty: number | null = null;
@@ -508,6 +519,7 @@ export function PurchaseIntervalView({
             value={draft}
             autoFocus
             autoComplete="off"
+            maxLength={80}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -521,9 +533,9 @@ export function PurchaseIntervalView({
           />
           <div className="flex flex-col">
           {draft.trim().length >= 2 && suggestionsLoading ? (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 px-3">
               {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-10 w-full rounded-full" />
+                <Skeleton key={i} className="h-10 w-full rounded-xl" />
               ))}
             </div>
           ) : draft.trim().length >= 2 ? (
@@ -534,7 +546,7 @@ export function PurchaseIntervalView({
                 onClick={() => void applyKeyword(s.label, range)}
                 className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-surface-subtle transition-colors cursor-pointer"
               >
-                <span className="truncate text-xs font-bold text-foreground">
+                <span className="min-w-0 flex-1 line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-bold text-foreground">
                   {s.label}
                 </span>
                 <span className="font-mono text-[10px] tnum text-foreground-secondary shrink-0">
@@ -550,7 +562,7 @@ export function PurchaseIntervalView({
                 onClick={() => void applyKeyword(label, range)}
                 className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-surface-subtle transition-colors cursor-pointer"
               >
-                <span className="truncate text-xs font-bold text-foreground">
+                <span className="min-w-0 flex-1 line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-bold text-foreground">
                   {label}
                 </span>
                 <ChevronRight className="w-4 h-4 text-foreground-secondary shrink-0" />
@@ -560,9 +572,12 @@ export function PurchaseIntervalView({
           {draft.trim().length >= 2 &&
             !suggestionsLoading &&
             suggestions.length === 0 && (
-              <p className="text-[11px] text-foreground-secondary px-3 py-2">
-                {t.utilities.purchaseNoMatch}
-              </p>
+              <div className="flex items-center gap-2 px-3 py-2 min-w-0">
+                <Mascot mood="search" interactive={false} showTip={false} className="w-9 shrink-0" />
+                <p className="min-w-0 flex-1 text-[11px] text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                  {t.utilities.purchaseNoMatch}
+                </p>
+              </div>
             )}
         </div>
         </div>
@@ -585,10 +600,10 @@ export function PurchaseIntervalView({
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div className="flex-1 min-w-0">
-            <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+            <h1 className="text-base font-bold tracking-tight text-foreground break-words [overflow-wrap:anywhere]">
               {t.utilities.intervalTitle}
             </h1>
-            <p className="text-[11px] text-foreground-secondary line-clamp-2">
+            <p className="text-[11px] text-foreground-secondary break-words">
               {t.utilities.intervalPageSubtitle}
             </p>
           </div>
@@ -601,7 +616,7 @@ export function PurchaseIntervalView({
             className="w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-left cursor-pointer hover:bg-surface-subtle transition-colors"
           >
             <Search className="w-4 h-4 text-foreground-secondary shrink-0" />
-            <span className="text-xs text-foreground-secondary truncate">
+            <span className="text-xs text-foreground-secondary line-clamp-2 break-words [overflow-wrap:anywhere] min-w-0">
               {t.utilities.searchItemPlaceholder}
             </span>
           </button>
@@ -614,7 +629,7 @@ export function PurchaseIntervalView({
                 key={i}
                 className="flex items-center justify-between gap-3 px-3 py-2.5"
               >
-                <Skeleton className="h-4 w-36 max-w-[50vw] rounded-full" />
+                <Skeleton className="h-4 min-w-0 flex-1 rounded-full" />
                 <Skeleton className="w-4 h-4 rounded-full shrink-0" />
               </div>
             ))}
@@ -632,7 +647,7 @@ export function PurchaseIntervalView({
                 onClick={() => void applyKeyword(label, range)}
                 className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left cursor-pointer hover:bg-surface-subtle transition-colors min-w-0"
               >
-                <span className="truncate text-sm font-bold text-foreground">
+                <span className="min-w-0 flex-1 line-clamp-2 break-words [overflow-wrap:anywhere] text-sm font-bold text-foreground">
                   {label}
                 </span>
                 <ChevronRight className="w-4 h-4 text-foreground-secondary shrink-0" />
@@ -662,10 +677,10 @@ export function PurchaseIntervalView({
           <ArrowLeft className="w-4 h-4" />
         </button>
         <div className="flex-1 min-w-0">
-          <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+          <h1 className="text-base font-bold tracking-tight text-foreground break-words [overflow-wrap:anywhere]">
             {appliedKw}
           </h1>
-          <p className="text-[11px] text-foreground-secondary line-clamp-2">
+          <p className="text-[11px] text-foreground-secondary break-words">
             {t.utilities.purchasesCount.replace(
               "{count}",
               isLoading ? "…" : String(analyzed.length),
@@ -723,14 +738,14 @@ export function PurchaseIntervalView({
       {isLoading ? (
         <>
           <div className="px-4 py-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <Skeleton className="h-3 w-28 rounded-full" />
-              <Skeleton className="h-3 w-24 rounded-full" />
+            <div className="flex flex-col items-start gap-1 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+              <Skeleton className="h-3 w-28 max-w-full rounded-full" />
+              <Skeleton className="h-3 w-24 max-w-full rounded-full" />
             </div>
             <Skeleton className="h-2 w-full rounded-full" />
-            <div className="flex items-center justify-between gap-2">
-              <Skeleton className="h-3 w-36 max-w-[45vw] rounded-full" />
-              <Skeleton className="h-3 w-36 max-w-[45vw] rounded-full" />
+            <div className="flex flex-col items-start gap-1 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+              <Skeleton className="h-3 w-36 max-w-full rounded-full" />
+              <Skeleton className="h-3 w-36 max-w-full rounded-full" />
             </div>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 px-4 py-2">
@@ -743,11 +758,11 @@ export function PurchaseIntervalView({
           </div>
           <div className="px-4 py-3 flex flex-col gap-5">
             {[1, 2].map((i) => (
-              <div key={i} className="flex items-center justify-between gap-2">
-                <Skeleton className="h-3 w-20 rounded-full" />
-                <span className="flex flex-col items-end gap-1.5 shrink-0">
-                  <Skeleton className="h-3 w-24 rounded-full" />
-                  <Skeleton className="h-2.5 w-32 rounded-full" />
+              <div key={i} className="flex flex-col items-start gap-1.5 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                <Skeleton className="h-3 w-20 max-w-full rounded-full" />
+                <span className="flex flex-col items-start gap-1.5 min-w-0 sm:items-end sm:shrink-0">
+                  <Skeleton className="h-3 w-24 max-w-full rounded-full" />
+                  <Skeleton className="h-2.5 w-32 max-w-full rounded-full" />
                 </span>
               </div>
             ))}
@@ -772,13 +787,13 @@ export function PurchaseIntervalView({
           </div>
           <div className="px-4 py-3 flex flex-col gap-5">
             {[1, 2, 3].map((i) => (
-              <div key={i} className="flex items-center justify-between gap-3">
+              <div key={i} className="flex flex-col items-start gap-1.5 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                 <div className="flex flex-col gap-2 min-w-0">
-                  <Skeleton className="h-3 w-44 max-w-[40vw] rounded-full" />
+                  <Skeleton className="h-3 w-44 max-w-full rounded-full" />
                   <Skeleton className="h-2.5 w-28 max-w-full rounded-full" />
                 </div>
-                <span className="flex items-center gap-2 shrink-0">
-                  <Skeleton className="h-3.5 w-20 rounded-full" />
+                <span className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
+                  <Skeleton className="h-3.5 w-20 max-w-full rounded-full" />
                   <Skeleton className="w-8 h-8 rounded-full" />
                 </span>
               </div>
@@ -786,17 +801,20 @@ export function PurchaseIntervalView({
           </div>
         </>
       ) : analyzed.length === 0 ? (
-        <p className="text-[11px] text-foreground-secondary px-4 py-4">
-          {t.utilities.purchaseNoMatch}
-        </p>
+        <div className="flex items-center gap-2.5 px-4 py-4 min-w-0">
+          <Mascot mood="shrug" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
+          <p className="min-w-0 flex-1 text-[11px] text-foreground-secondary break-words [overflow-wrap:anywhere]">
+            {t.utilities.purchaseNoMatch}
+          </p>
+        </div>
       ) : (
         <>
           <section className="px-4 py-4 flex flex-col gap-3 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary min-w-0 break-words [overflow-wrap:anywhere]">
                 {t.utilities.predictionTitle}
               </span>
-              <span className="font-mono text-[11px] font-bold tnum text-foreground shrink-0">
+              <span className="font-mono text-[11px] font-bold tnum text-foreground break-words [overflow-wrap:anywhere] min-w-0 sm:shrink-0">
                 {cycleStatus}
               </span>
             </div>
@@ -806,11 +824,11 @@ export function PurchaseIntervalView({
                 style={{ width: `${cycleProgress ?? 0}%` }}
               />
             </div>
-            <div className="flex items-center justify-between gap-2 text-[10px] font-mono tnum text-foreground-secondary">
-              <span>
+            <div className="flex flex-col gap-0.5 text-[10px] font-mono tnum text-foreground-secondary sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                 {t.utilities.lastPurchase}: {formatDay(stats.lastDay)}
               </span>
-              <span>
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                 {t.utilities.nextEstimated}: {formatDay(stats.nextDay)}
               </span>
             </div>
@@ -827,17 +845,17 @@ export function PurchaseIntervalView({
             {Array.from(stats.byCurrency.entries()).map(([cur, s]) => (
               <div
                 key={cur}
-                className="py-2.5 flex items-center justify-between gap-2 min-w-0"
+                className="py-2.5 flex flex-col items-start gap-1 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
               >
-                <span className="flex items-center gap-2 text-[11px] font-mono text-foreground-secondary truncate">
-                  <span>{cur}</span>
-                  <span>{s.count}×</span>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 text-[11px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                  <span className="break-words [overflow-wrap:anywhere]">{cur}</span>
+                  <span className="break-words [overflow-wrap:anywhere]">{s.count}×</span>
                 </span>
-                <span className="shrink-0 text-right">
-                  <span className="block font-mono text-xs font-bold tnum text-foreground">
+                <span className="min-w-0 break-words [overflow-wrap:anywhere] sm:shrink-0 sm:text-right">
+                  <span className="block font-mono text-xs font-bold tnum text-foreground break-words [overflow-wrap:anywhere]">
                     -{fmt(s.count > 0 ? s.total / s.count : 0, cur)}
                   </span>
-                  <span className="block text-[9px] text-foreground-secondary">
+                  <span className="block text-[9px] text-foreground-secondary break-words [overflow-wrap:anywhere]">
                     {t.utilities.avgPerPurchase} {t.utilities.totalLabel} -
                     {fmt(s.total, cur)}
                   </span>
@@ -845,11 +863,11 @@ export function PurchaseIntervalView({
               </div>
             ))}
             {stats.qtyTotal != null && (
-              <div className="py-2.5 flex items-center justify-between gap-2 min-w-0">
-                <span className="text-[11px] font-mono text-foreground-secondary truncate">
+              <div className="py-2.5 flex flex-col items-start gap-1 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                <span className="min-w-0 text-[11px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]">
                   {t.utilities.totalQtyLabel}
                 </span>
-                <span className="font-mono text-xs font-bold tnum text-foreground shrink-0">
+                <span className="font-mono text-xs font-bold tnum text-foreground break-words [overflow-wrap:anywhere] min-w-0 sm:shrink-0">
                   {formatQty(stats.qtyTotal)}
                 </span>
               </div>
@@ -895,12 +913,12 @@ export function PurchaseIntervalView({
                             i === 0 && "bg-foreground",
                           )}
                         />
-                        <span className="w-full truncate font-mono text-[11px] tnum text-foreground">
+                        <span className="w-full break-words [overflow-wrap:anywhere] leading-snug font-mono text-[11px] tnum text-foreground">
                           {format(parseISO(currentDate), "d MMM", {
                             locale: dateFnsLocale,
                           })}
                         </span>
-                        <span className="w-full truncate font-mono text-[10px] tnum text-foreground-secondary">
+                        <span className="w-full break-words [overflow-wrap:anywhere] leading-snug font-mono text-[10px] tnum text-foreground-secondary">
                           {formatGap(gap)}
                         </span>
                       </li>
@@ -968,29 +986,31 @@ export function PurchaseIntervalView({
                 return (
                   <div key={tx.id} className="py-2.5">
                     <div
-                      className="flex items-center justify-between gap-2 cursor-pointer"
+                      className="flex flex-col items-start gap-1.5 cursor-pointer min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
                       onClick={() => a.lines.length > 0 && toggleExpanded(tx.id)}
                     >
                       <div className="min-w-0">
                         <Link
                           href={`/transactions/${tx.id}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="block truncate text-xs font-bold text-foreground hover:text-primary"
+                          className="block line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-bold text-foreground hover:text-primary"
                         >
                           {getCleanDescription(tx.description) ||
                             tx.category?.name ||
                             t.reports.uncategorized}
                         </Link>
-                        <div className="text-[10px] font-mono text-foreground-secondary truncate">
-                          {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
-                            locale: dateFnsLocale,
-                          })}
-                          {a.qty != null ? <span className="ml-2">x{formatQty(a.qty)}</span> : ""}
-                          {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}
+                        <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                          <span className="break-words [overflow-wrap:anywhere]">
+                            {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
+                              locale: dateFnsLocale,
+                            })}
+                          </span>
+                          {a.qty != null ? <span className="break-words [overflow-wrap:anywhere]">x{formatQty(a.qty)}</span> : ""}
+                          {tx.category?.name ? <span className="break-words [overflow-wrap:anywhere]">{tx.category.name}</span> : ""}
                         </div>
                       </div>
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-mono text-xs font-bold tnum text-foreground">
+                      <span className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
+                        <span className="font-mono text-xs font-bold tnum text-foreground break-words [overflow-wrap:anywhere]">
                           -{fmt(a.amount, tx.currency)}
                         </span>
                         {a.lines.length > 0 && (
@@ -1021,15 +1041,15 @@ export function PurchaseIntervalView({
                         {visibleLines.map(({ item, i }) => (
                           <div
                             key={lineKey(i, item)}
-                            className="flex items-center justify-between gap-2 py-1"
+                            className="flex flex-col items-start gap-1 py-1 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
                           >
-                            <span className="truncate text-[11px] font-bold text-foreground min-w-0">
+                            <span className="line-clamp-2 break-words [overflow-wrap:anywhere] text-[11px] font-bold text-foreground min-w-0">
                               {item.name}
                             </span>
-                            <span className="flex items-center gap-1.5 shrink-0">
-                              <span className="font-mono text-[10px] tnum text-foreground-secondary">
+                            <span className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
+                              <span className="font-mono text-[10px] tnum text-foreground-secondary break-words [overflow-wrap:anywhere]">
                                 x{formatQty(parseFloat(item.quantity) || 0)}{" "}
-                                {fmt(getItemTotal(item, tx.currency), tx.currency)}
+                                {fmt(getItemMyTotal(item, tx.currency), tx.currency)}
                               </span>
                               {matchingLines.length > 0 ? (
                                 <button
@@ -1061,12 +1081,12 @@ export function PurchaseIntervalView({
                   className="flex items-center justify-between gap-2 py-2.5"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-bold text-foreground-secondary">
+                    <div className="line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-bold text-foreground-secondary">
                       {getCleanDescription(tx.description) ||
                         tx.category?.name ||
                         t.reports.uncategorized}
                     </div>
-                    <div className="text-[10px] font-mono text-foreground-secondary truncate">
+                    <div className="text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]">
                       {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                         locale: dateFnsLocale,
                       })}
@@ -1086,25 +1106,28 @@ export function PurchaseIntervalView({
               {excludedItemEntries.map(({ tx, item, key }) => (
                 <div
                   key={`${tx.id}:${key}`}
-                  className="flex items-center justify-between gap-2 py-2.5"
+                  className="flex flex-col items-start gap-1.5 py-2.5 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-bold text-foreground-secondary">
+                    <div className="line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-bold text-foreground-secondary">
                       {item.name}
                     </div>
-                    <div className="text-[10px] font-mono text-foreground-secondary truncate">
-                      {getCleanDescription(tx.description) ||
-                        tx.category?.name ||
-                        t.reports.uncategorized}
-                      {" / "}
-                      {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
-                        locale: dateFnsLocale,
-                      })}
+                    <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                      <span className="break-words [overflow-wrap:anywhere]">
+                        {getCleanDescription(tx.description) ||
+                          tx.category?.name ||
+                          t.reports.uncategorized}
+                      </span>
+                      <span className="break-words [overflow-wrap:anywhere]">
+                        {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
+                          locale: dateFnsLocale,
+                        })}
+                      </span>
                     </div>
                   </div>
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    <span className="font-mono text-[10px] tnum text-foreground-secondary">
-                      {fmt(getItemTotal(item, tx.currency), tx.currency)}
+                  <span className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
+                    <span className="font-mono text-[10px] tnum text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                      {fmt(getItemMyTotal(item, tx.currency), tx.currency)}
                     </span>
                     <button
                       type="button"

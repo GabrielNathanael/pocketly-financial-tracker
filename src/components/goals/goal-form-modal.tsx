@@ -18,9 +18,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
-import { AVAILABLE_ICONS, AVAILABLE_ICON_GROUPS } from '@/lib/constants/default-categories'
+import { IconPicker } from '@/components/ui/icon-picker'
 import { Category, GoalStatus, SavingsGoal } from '@/types/database'
 import { DEFAULT_CURRENCY, getCurrencyOptions } from '@/lib/constants/currencies'
 import { createSavingsGoal, updateSavingsGoal, type GoalListItem } from '@/actions/goals'
@@ -37,40 +36,12 @@ import {
 import { format, addMonths, addWeeks, addDays, parseISO, differenceInCalendarMonths } from 'date-fns'
 import { zonedTodayLocalNoon } from '@/lib/utils/date'
 import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
-import { AlertCircle, AlignLeft, Search } from 'lucide-react'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { AlertCircle, AlignLeft } from 'lucide-react'
 
 /** Create-mode goal kind: a free-form goal, or a goal driven by a savings-challenge schedule. */
 type GoalMode = 'regular' | 'challenge'
 
 type ChallengeFrequency = GoalChallengeConfig['frequency']
-
-// Recently picked goal icons, surfaced first in the icon picker popover.
-const RECENT_ICONS_STORAGE_KEY = 'pocketly_recent_goal_icons'
-const RECENT_ICONS_LIMIT = 12
-
-function loadRecentGoalIcons(): string[] {
-  try {
-    const raw = window.localStorage.getItem(RECENT_ICONS_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (entry): entry is string =>
-        typeof entry === 'string' && AVAILABLE_ICONS.includes(entry),
-    )
-  } catch {
-    return []
-  }
-}
-
-/** "ShoppingCart" -> "shopping cart", so search matches spaced keywords too. */
-function iconSearchTokens(name: string): string {
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .toLowerCase()
-}
 
 interface GoalFormModalProps {
   isOpen: boolean
@@ -107,13 +78,6 @@ export function GoalFormModal({
   const [showMemo, setShowMemo] = useDraftState(formKey, 'showMemo', false)
 
   const [loading, setLoading] = useState(false)
-  const [iconPickerOpen, setIconPickerOpen] = useState(false)
-  const [iconSearch, setIconSearch] = useState('')
-  const [recentIcons, setRecentIcons] = useState<string[]>([])
-
-  useEffect(() => {
-    queueMicrotask(() => setRecentIcons(loadRecentGoalIcons()))
-  }, [])
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [confirmCurrencyChange, setConfirmCurrencyChange] = useState(false)
 
@@ -172,8 +136,6 @@ export function GoalFormModal({
       }
       setErrorMsg(null)
       setConfirmCurrencyChange(false)
-      setIconSearch('')
-      setIconPickerOpen(false)
       setGoalMode('regular')
       setActivePreset('weekly52Up')
       const defaultPreset = challengePresetConfig('weekly52Up', DEFAULT_CURRENCY)
@@ -183,7 +145,7 @@ export function GoalFormModal({
       setChallengePeriods(String(defaultPreset.periods))
       setAnnualReturnPct('')
     })
-  }, [formKey, editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setStatus, setNotes, setShowMemo, setGoalMode, setActivePreset, setIconSearch, setIconPickerOpen, setChallengeFrequency, setChallengeStartAmount, setChallengeStepAmount, setChallengePeriods, setAnnualReturnPct, todayNoon])
+  }, [formKey, editItem, isOpen, setName, setTargetAmount, setInitialSaved, setCurrency, setTargetDate, setIcon, setStatus, setNotes, setShowMemo, setGoalMode, setActivePreset, setChallengeFrequency, setChallengeStartAmount, setChallengeStepAmount, setChallengePeriods, setAnnualReturnPct, todayNoon])
 
   const originalCurrency = editItem?.currency || DEFAULT_CURRENCY
   const isCurrencyChange = !!editItem && currency !== originalCurrency
@@ -283,56 +245,6 @@ export function GoalFormModal({
     if (!Number.isFinite(startAmount) || startAmount <= 0) return
     applyChallengeSchedule({ frequency: 'weekly', startAmount, stepAmount: 0, periods: 52 })
   }
-
-  const handlePickIcon = (picked: string) => {
-    setIcon(picked)
-    const nextRecents = [
-      picked,
-      ...recentIcons.filter((entry) => entry !== picked),
-    ].slice(0, RECENT_ICONS_LIMIT)
-    setRecentIcons(nextRecents)
-    try {
-      window.localStorage.setItem(RECENT_ICONS_STORAGE_KEY, JSON.stringify(nextRecents))
-    } catch {
-      // Storage unavailable: recents just stay in-memory for this session.
-    }
-    setIconPickerOpen(false)
-  }
-
-  // Search matches the icon name (camelCase-split) and its group label in
-  // both languages, mirroring the category form's icon picker.
-  const filteredIconGroups = useMemo(() => {
-    const q = iconSearch.trim().toLowerCase()
-    if (!q) return AVAILABLE_ICON_GROUPS
-    return AVAILABLE_ICON_GROUPS.map((group) => ({
-      ...group,
-      icons: group.icons.filter(
-        (entry) =>
-          iconSearchTokens(entry).includes(q) ||
-          entry.toLowerCase().includes(q) ||
-          group.label.en.toLowerCase().includes(q) ||
-          group.label.id.toLowerCase().includes(q),
-      ),
-    })).filter((group) => group.icons.length > 0)
-  }, [iconSearch])
-
-  const renderIconChoice = (entry: string) => (
-    <button
-      key={entry}
-      type="button"
-      aria-label={entry}
-      aria-pressed={icon === entry}
-      onClick={() => handlePickIcon(entry)}
-      className={cn(
-        'p-2.5 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring',
-        icon === entry
-          ? 'gloss-strong border-primary/30'
-          : 'glass-soft text-foreground hover:text-foreground'
-      )}
-    >
-      <DynamicIcon name={entry} className="w-5 h-5" />
-    </button>
-  )
 
   const challengePresets: { id: ChallengePresetId; label: string; desc: string }[] = [
     { id: 'weekly52Up', label: t.goals.challengePreset52UpLabel, desc: t.goals.challengePreset52UpDesc },
@@ -553,64 +465,11 @@ export function GoalFormModal({
             {t.goals.nameLabel} <span className="text-destructive">*</span>
           </label>
           <div className="flex items-center gap-2">
-            <Popover
-              open={iconPickerOpen}
-              onOpenChange={(open) => {
-                setIconPickerOpen(open)
-                if (!open) setIconSearch('')
-              }}
-            >
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  title={t.categories.iconLabel}
-                  aria-label={t.categories.iconLabel}
-                  className="h-9 w-9 shrink-0 rounded-lg border glass-soft flex items-center justify-center cursor-pointer text-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <DynamicIcon name={icon} className="w-5 h-5" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))] p-3 overflow-hidden">
-                <div className="flex flex-col gap-2.5">
-                  <Input
-                    type="text"
-                    placeholder={t.categories.searchIcons}
-                    value={iconSearch}
-                    onChange={(e) => setIconSearch(e.target.value)}
-                    leftIcon={<Search className="w-3.5 h-3.5" />}
-                    className="text-xs"
-                  />
-                  <div className="flex flex-col gap-3 max-h-[46vh] overflow-y-auto pr-0.5">
-                    {!iconSearch.trim() && recentIcons.length > 0 && (
-                      <div className="flex flex-col gap-1.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-0.5">
-                          {t.goals.recentIconsLabel}
-                        </span>
-                        <div className="grid grid-cols-6 gap-1.5">
-                          {recentIcons.map((entry) => renderIconChoice(entry))}
-                        </div>
-                      </div>
-                    )}
-                    {filteredIconGroups.length === 0 ? (
-                      <div className="py-4 text-center text-xs text-foreground-secondary">
-                        {t.categories.noIconsMatch}
-                      </div>
-                    ) : (
-                      filteredIconGroups.map((group) => (
-                        <div key={group.id} className="flex flex-col gap-1.5">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-0.5">
-                            {language === 'en' ? group.label.en : group.label.id}
-                          </span>
-                          <div className="grid grid-cols-6 gap-1.5">
-                            {group.icons.map((entry) => renderIconChoice(entry))}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              </PopoverContent>
-            </Popover>
+            <IconPicker
+              value={icon}
+              onChange={setIcon}
+              recentLabel={t.goals.recentIconsLabel}
+            />
             <Input
               id="goal-name"
               value={name}

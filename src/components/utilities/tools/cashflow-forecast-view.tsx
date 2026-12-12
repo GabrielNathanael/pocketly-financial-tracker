@@ -1,20 +1,35 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   addDays,
+  differenceInCalendarDays,
   format,
   parseISO,
   subDays,
 } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
 import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ReferenceDot,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  FieldLabel,
   MetricTile,
   ToolSection,
   ToolSelect,
   ToolShell,
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
+import { Mascot } from "@/components/ui/mascot";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -28,7 +43,11 @@ import { installmentRemaining } from "@/lib/debts/debt-schedule";
 import { calculateNextDueDate } from "@/lib/utils/recurring";
 import type { RecurringFrequency } from "@/types/database";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
+import {
+  useTimeZone,
+  useTodayDateStringInTimeZone,
+} from "@/lib/timezone/timezone-context";
+import { formatInstantInTimeZone } from "@/lib/utils/date";
 
 const WINDOW_DAYS = 90;
 const HORIZON_DAYS = 90;
@@ -47,6 +66,18 @@ interface ForecastData {
   expenses: UtilityAnalysisTransaction[];
 }
 
+interface SeriesPoint {
+  dateKey: string;
+  balance: number;
+}
+
+interface TimelineEvent {
+  dateKey: string;
+  label: string;
+  /** Signed amount: income in is positive, expenses/debt out is negative. */
+  amount: number;
+}
+
 interface ForecastResult {
   endBalance: number;
   lowest: number;
@@ -54,6 +85,8 @@ interface ForecastResult {
   obligations: number;
   liquidStart: number;
   avgDaily: number;
+  series: SeriesPoint[];
+  events: TimelineEvent[];
 }
 
 function finiteNumber(value: number | string | null | undefined): number {
@@ -76,24 +109,13 @@ function sortCurrencies(currencies: string[]): string[] {
 }
 
 function currenciesFromData(data: ForecastData): string[] {
+  // Only currencies with a liquid account can anchor a forecast; expense-,
+  // recurring- or debt-only currencies would start from a misleading 0.
   const present = new Set<string>();
   for (const account of data.accounts) {
     if (!account.is_active) continue;
     if (!LIQUID_ACCOUNT_TYPES.has(account.type)) continue;
     present.add(account.currency || "IDR");
-  }
-  for (const rec of data.recurring) {
-    if (rec.is_active === false) continue;
-    present.add(rec.currency || rec.account?.currency || "IDR");
-  }
-  for (const debt of data.debts) {
-    if (debt.status !== "active") continue;
-    // Receivables are inflows; do not offer their currencies as forecasts.
-    if (debt.type !== "debt") continue;
-    present.add(debt.currency || "IDR");
-  }
-  for (const tx of data.expenses) {
-    present.add(tx.currency || "IDR");
   }
   return sortCurrencies([...present]);
 }
@@ -114,7 +136,7 @@ function stepDate(
   );
 }
 
-function computeForecast(data: ForecastData, currency: string, todayKey: string): ForecastResult {
+function computeForecast(data: ForecastData, currency: string, todayKey: string, horizonDays: number): ForecastResult {
   const todayDate = parseISO(todayKey);
   const horizonEndKey = format(addDays(todayDate, HORIZON_DAYS - 1), "yyyy-MM-dd");
 
@@ -156,7 +178,7 @@ function computeForecast(data: ForecastData, currency: string, todayKey: string)
   const avgDaily = total90d / WINDOW_DAYS;
 
   const recurringNet = new Map<string, number>();
-  let recurringExpenseTotal = 0;
+  const events90: TimelineEvent[] = [];
   for (const rec of data.recurring) {
     if (!rec.is_active) continue;
     const recCurrency = rec.currency || rec.account?.currency || "IDR";
@@ -173,7 +195,7 @@ function computeForecast(data: ForecastData, currency: string, todayKey: string)
     const delta = isIncome ? amount : -amount;
     const addOccurrence = (key: string) => {
       recurringNet.set(key, (recurringNet.get(key) ?? 0) + delta);
-      if (!isIncome) recurringExpenseTotal += amount;
+      events90.push({ dateKey: key, label: rec.name, amount: delta });
     };
 
     const rawInterval = finiteNumber(rec.interval_count);
@@ -216,10 +238,9 @@ function computeForecast(data: ForecastData, currency: string, todayKey: string)
   }
 
   const debtDue = new Map<string, number>();
-  let debtTotal = 0;
-  const addDebtDue = (key: string, amount: number) => {
+  const addDebtDue = (key: string, amount: number, label: string) => {
     debtDue.set(key, (debtDue.get(key) ?? 0) + amount);
-    debtTotal += amount;
+    events90.push({ dateKey: key, label, amount: -amount });
   };
 
   for (const debt of data.debts) {
@@ -237,7 +258,7 @@ function computeForecast(data: ForecastData, currency: string, todayKey: string)
         if (!dueKey) continue;
         const effectiveKey = dueKey < todayKey ? todayKey : dueKey;
         if (effectiveKey > horizonEndKey) continue;
-        addDebtDue(effectiveKey, remaining);
+        addDebtDue(effectiveKey, remaining, debt.counterparty_name);
       }
     } else {
       // Legacy debt without schedule rows: its summary carries the same
@@ -248,32 +269,57 @@ function computeForecast(data: ForecastData, currency: string, todayKey: string)
       if (!dueKey) continue;
       const effectiveKey = dueKey < todayKey ? todayKey : dueKey;
       if (effectiveKey > horizonEndKey) continue;
-      addDebtDue(effectiveKey, remaining);
+      addDebtDue(effectiveKey, remaining, debt.counterparty_name);
     }
   }
 
+  // Daily loop always runs the full 90-day window (occurrence maps above are
+  // built to 90d); the requested horizon only slices the results below.
   let balance = liquidStart;
-  let lowest = balance;
-  let lowestDateKey = todayKey;
+  const series90: SeriesPoint[] = [];
   for (let i = 0; i < HORIZON_DAYS; i += 1) {
     const key = format(addDays(todayDate, i), "yyyy-MM-dd");
     balance -= avgDaily;
     balance += recurringNet.get(key) ?? 0;
     balance -= debtDue.get(key) ?? 0;
     if (!Number.isFinite(balance)) balance = 0;
-    if (balance < lowest) {
-      lowest = balance;
-      lowestDateKey = key;
+    series90.push({ dateKey: key, balance });
+  }
+
+  const sliceEndKey = format(addDays(todayDate, horizonDays - 1), "yyyy-MM-dd");
+  const series = series90.filter((point) => point.dateKey <= sliceEndKey);
+  const events = events90
+    .filter((event) => event.dateKey <= sliceEndKey)
+    .sort(
+      (a, b) =>
+        a.dateKey.localeCompare(b.dateKey) || a.label.localeCompare(b.label),
+    );
+
+  let lowest = liquidStart;
+  let lowestDateKey = todayKey;
+  for (const point of series) {
+    if (point.balance < lowest) {
+      lowest = point.balance;
+      lowestDateKey = point.dateKey;
     }
   }
 
+  // Scheduled obligations within the horizon: magnitude of the negative
+  // (expense/debt) events, i.e. the same totals as before sliced by horizon.
+  let obligations = 0;
+  for (const event of events) {
+    if (event.amount < 0) obligations += -event.amount;
+  }
+
   return {
-    endBalance: balance,
+    endBalance: series[series.length - 1]?.balance ?? liquidStart,
     lowest,
     lowestDateKey,
-    obligations: recurringExpenseTotal + debtTotal,
+    obligations,
     liquidStart,
     avgDaily,
+    series,
+    events,
   };
 }
 
@@ -281,17 +327,23 @@ export function CashflowForecastView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
   const todayKey = useTodayDateStringInTimeZone();
+  const timeZone = useTimeZone();
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
   const [scannedCount, setScannedCount] = useState(0);
   const [data, setData] = useState<ForecastData | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState("IDR");
+  const [horizonDays, setHorizonDays] = useState(90);
+  const [analyzedAt, setAnalyzedAt] = useState<Date | null>(null);
+  const [showAllEvents, setShowAllEvents] = useState(false);
 
   const dateLocale = language === "id" ? idLocale : enUS;
 
   const analyze = async () => {
     if (loading) return;
     setLoading(true);
+    setLoadFailed(false);
     try {
       const startDate = format(subDays(parseISO(todayKey), WINDOW_DAYS), "yyyy-MM-dd");
       const endDate = todayKey;
@@ -319,9 +371,10 @@ export function CashflowForecastView() {
             : (currencies[0] ?? "IDR"),
       );
       setAnalyzed(true);
+      setAnalyzedAt(new Date());
+      setShowAllEvents(false);
     } catch {
-      setData({ accounts: [], recurring: [], debts: [], expenses: [] });
-      setAnalyzed(true);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -338,16 +391,90 @@ export function CashflowForecastView() {
       : selectedCurrency;
 
   const forecast = useMemo(
-    () => (data ? computeForecast(data, effectiveCurrency, todayKey) : null),
-    [data, effectiveCurrency, todayKey],
+    () =>
+      data
+        ? computeForecast(data, effectiveCurrency, todayKey, horizonDays)
+        : null,
+    [data, effectiveCurrency, todayKey, horizonDays],
+  );
+
+  const handleCurrencyChange = (value: string) => {
+    setSelectedCurrency(value);
+    setShowAllEvents(false);
+  };
+
+  const handleHorizonChange = (value: string) => {
+    setHorizonDays(Number(value));
+    setShowAllEvents(false);
+  };
+
+  const formatDateKey = useCallback(
+    (key: string) => {
+      const parsed = parseISO(key);
+      if (Number.isNaN(parsed.getTime())) return key;
+      return format(parsed, "d MMM yyyy", { locale: dateLocale });
+    },
+    [dateLocale],
   );
 
   const lowestDateLabel = useMemo(() => {
     if (!forecast) return undefined;
-    const parsed = parseISO(forecast.lowestDateKey);
-    if (Number.isNaN(parsed.getTime())) return undefined;
-    return format(parsed, "d MMM yyyy", { locale: dateLocale });
-  }, [forecast, dateLocale]);
+    return formatDateKey(forecast.lowestDateKey);
+  }, [forecast, formatDateKey]);
+
+  const analyzedAtLabel = useMemo(() => {
+    if (!analyzedAt) return null;
+    return t.utilities.analyzedAt.replace(
+      "{time}",
+      formatInstantInTimeZone(
+        analyzedAt,
+        timeZone,
+        {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        },
+        language === "id" ? "id-ID" : "en-US",
+      ),
+    );
+  }, [analyzedAt, timeZone, language, t]);
+
+  const balanceByDate = useMemo(
+    () =>
+      new Map<string, number>(
+        (forecast?.series ?? []).map((point) => [point.dateKey, point.balance]),
+      ),
+    [forecast],
+  );
+
+  const timelineGroups = useMemo(() => {
+    if (!forecast) return [];
+    const today = parseISO(todayKey);
+    const buckets: Array<{
+      id: "week" | "month" | "rest";
+      events: TimelineEvent[];
+      subtotal: number;
+    }> = [
+      { id: "week", events: [], subtotal: 0 },
+      { id: "month", events: [], subtotal: 0 },
+      { id: "rest", events: [], subtotal: 0 },
+    ];
+    for (const event of forecast.events) {
+      const diff = differenceInCalendarDays(parseISO(event.dateKey), today);
+      const bucket =
+        diff <= 6 ? buckets[0] : diff < 30 ? buckets[1] : buckets[2];
+      bucket.events.push(event);
+      bucket.subtotal += event.amount;
+    }
+    return buckets.filter((bucket) => bucket.events.length > 0);
+  }, [forecast, todayKey]);
+
+  const formatSignedMoney = (amount: number) =>
+    amount > 0
+      ? `+${formatMoney(amount, effectiveCurrency)}`
+      : formatMoney(amount, effectiveCurrency);
 
   const isFirstLoading = loading && !analyzed;
 
@@ -357,92 +484,397 @@ export function CashflowForecastView() {
       description={t.utilities.cashflowForecastDesc}
     >
       <ToolSection>
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-end gap-3 min-w-0">
           <Button
             onClick={analyze}
             isLoading={loading}
             disabled={loading}
-            aria-label={t.utilities.analyzeNow}
+            className="max-w-full"
+            aria-label={analyzed ? t.utilities.analyzeAgain : t.utilities.analyzeNow}
           >
-            {loading ? t.utilities.analyzing : t.utilities.analyzeNow}
+            {loading
+              ? t.utilities.analyzing
+              : analyzed
+                ? t.utilities.analyzeAgain
+                : t.utilities.analyzeNow}
           </Button>
-          {analyzed && currencies.length > 0 ? (
+          <div
+            inert={currencies.length === 0}
+            className={
+              currencies.length > 0
+                ? "min-w-0 w-full sm:w-auto"
+                : "min-w-0 w-full sm:w-auto opacity-50 pointer-events-none"
+            }
+          >
             <ToolSelect
               label={t.utilities.toolCurrencyLabel}
-              value={effectiveCurrency}
-              onChange={setSelectedCurrency}
-              options={currencies.map((code) => ({ value: code, label: code }))}
-              className="w-40"
+              info={t.utilities.toolInfoCashflowCurrency}
+              value={currencies.length > 0 ? effectiveCurrency : ""}
+              onChange={handleCurrencyChange}
+              options={
+                currencies.length > 0
+                  ? currencies.map((code) => ({ value: code, label: code }))
+                  : [
+                      {
+                        value: "",
+                        label: t.utilities.cashflowForecastCurrencyPlaceholder,
+                      },
+                    ]
+              }
+              className="w-full sm:w-40"
             />
-          ) : null}
-          {analyzed && !loading ? (
-            <div className="flex flex-col gap-0.5 min-w-0">
-              <p className="text-[11px] text-foreground-secondary">
-                {t.utilities.toolScannedCount.replace(
-                  "{count}",
-                  String(scannedCount),
-                )}
+          </div>
+          <div className="flex flex-col gap-1.5 min-w-0 w-full max-w-full sm:w-auto">
+            <FieldLabel info={t.utilities.toolInfoCashflowHorizon}>
+              {t.utilities.cashflowForecastHorizonLabel}
+            </FieldLabel>
+            <SegmentedSwitch
+              layout="grid"
+              ariaLabel={t.utilities.cashflowForecastHorizonLabel}
+              containerClassName="glass-soft rounded-xl w-full sm:w-auto"
+              buttonClassName="px-2 sm:px-3 py-2 min-w-0 whitespace-normal break-words"
+              value={String(horizonDays)}
+              onChange={handleHorizonChange}
+              options={[
+                {
+                  value: "30",
+                  label: t.utilities.cashflowForecastHorizon30d,
+                },
+                {
+                  value: "60",
+                  label: t.utilities.cashflowForecastHorizon60d,
+                },
+                {
+                  value: "90",
+                  label: t.utilities.cashflowForecastHorizon90d,
+                },
+              ]}
+            />
+          </div>
+          {analyzedAtLabel ? (
+            <div className="flex flex-col gap-0.5 min-w-0 max-w-full basis-full sm:basis-auto">
+              <p className="text-[11px] text-foreground-secondary break-words">
+                {analyzedAtLabel}
               </p>
               {scannedCount === ROW_LIMIT ? (
-                <p className="text-[11px] font-semibold text-foreground-secondary">
+                <p className="text-[11px] font-semibold text-foreground-secondary break-words">
                   {t.utilities.toolTruncatedWarning}
                 </p>
               ) : null}
             </div>
           ) : null}
         </div>
-      </ToolSection>
-
-      {isFirstLoading ? (
-        <ToolSection>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="glass-soft rounded-xl p-3.5 min-w-0 flex flex-col gap-2"
-              >
-                <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
-                <Skeleton className="h-4 w-32 max-w-full rounded-full" />
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-col gap-2.5">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="flex items-center justify-between gap-3">
-                <Skeleton className="h-3 w-44 max-w-[40vw] rounded-full" />
-                <Skeleton className="h-3 w-24 rounded-full" />
-              </div>
-            ))}
-          </div>
-        </ToolSection>
-      ) : !analyzed ? (
-        <ToolSection>
-          <p className="text-xs text-foreground-secondary">
-            {t.utilities.toolNoCandidateYet}
+        {loadFailed ? (
+          <p className="text-xs font-bold text-destructive">
+            {t.utilities.toolLoadFailed}
           </p>
-        </ToolSection>
-      ) : forecast ? (
-        <ToolSection>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <MetricTile
-              label={t.utilities.cashflowForecastEndBalance}
-              value={formatMoney(forecast.endBalance, effectiveCurrency)}
-            />
+        ) : null}
+
+        {isFirstLoading ? (
+          <div className="border-t border-border pt-4 flex flex-col gap-4 min-w-0">
+            <div className="glass-soft rounded-xl p-5 min-w-0 flex flex-col gap-2">
+              <Skeleton className="h-2.5 w-24 max-w-full rounded-full" />
+              <Skeleton className="h-7 w-44 max-w-full rounded-full" />
+              <Skeleton className="h-2.5 w-32 max-w-full rounded-full" />
+            </div>
+            <Skeleton className="h-[220px] w-full rounded-xl" />
+            <div className="flex flex-col gap-2.5">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="flex items-center justify-between gap-3"
+                >
+                  <Skeleton className="h-3.5 w-40 max-w-full rounded-full" />
+                  <Skeleton className="h-3.5 w-20 max-w-full rounded-full" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : !analyzed ? (
+          <div className="border-t border-border pt-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <Mascot mood="shrug" interactive={false} showTip={false} className="w-12 h-12 shrink-0" />
+              <p className="flex-1 min-w-0 text-xs text-foreground-secondary break-words">
+                {t.utilities.cashflowForecastPreAnalyzeEmpty}
+              </p>
+            </div>
+          </div>
+        ) : forecast && currencies.length > 0 ? (
+          <div className="border-t border-border pt-4">
+            <div
+              className={
+                loading
+                  ? "flex flex-col gap-4 opacity-50 pointer-events-none transition-opacity"
+                  : "flex flex-col gap-4"
+              }
+            >
             <MetricTile
               label={t.utilities.cashflowForecastLowest}
+              info={t.utilities.toolInfoCashflowLowest}
               value={formatMoney(forecast.lowest, effectiveCurrency)}
               sublabel={lowestDateLabel}
+              size="hero"
+              tone={forecast.lowest < 0 ? "danger" : "default"}
             />
-            <MetricTile
-              label={t.utilities.cashflowForecastObligations}
-              value={formatMoney(forecast.obligations, effectiveCurrency)}
-            />
+            {forecast.lowest < 0 && lowestDateLabel ? (
+              <div className="flex items-center gap-2.5 rounded-xl border border-destructive/20 bg-destructive-muted px-3.5 py-3 min-w-0">
+                <Mascot mood="alarm" interactive={false} showTip={false} className="w-9 h-9 shrink-0" />
+                <p className="min-w-0 flex-1 text-xs font-bold text-destructive break-words">
+                  {t.utilities.cashflowForecastBelowZeroBanner.replace(
+                    "{date}",
+                    lowestDateLabel,
+                  )}
+                </p>
+              </div>
+            ) : null}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <MetricTile
+                label={t.utilities.cashflowForecastEndBalance}
+                value={formatMoney(forecast.endBalance, effectiveCurrency)}
+              />
+              <MetricTile
+                label={t.utilities.cashflowForecastObligationsHorizon}
+                info={t.utilities.toolInfoCashflowObligations}
+                value={formatMoney(forecast.obligations, effectiveCurrency)}
+              />
+              <MetricTile
+                label={t.utilities.cashflowForecastLiquidStart}
+                value={formatMoney(forecast.liquidStart, effectiveCurrency)}
+              />
+            </div>
+            <div className="border-t border-border pt-4 flex flex-col gap-3 min-w-0">
+              <FieldLabel info={t.utilities.toolInfoCashflowChart}>
+                {t.utilities.cashflowForecastProjectionTitle}
+              </FieldLabel>
+              <div className="min-w-0">
+                <ResponsiveContainer width="100%" height={220}>
+                <AreaChart
+                  data={forecast.series}
+                  margin={{ top: 16, right: 8, left: 0, bottom: 4 }}
+                >
+                  <defs>
+                    <linearGradient
+                      id="cashflowForecastFill"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor="var(--token-chart-1)"
+                        stopOpacity={0.45}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="var(--token-chart-1)"
+                        stopOpacity={0}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="var(--token-border)"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="dateKey"
+                    tick={{
+                      fontSize: 9,
+                      fill: "var(--token-foreground-muted)",
+                    }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={40}
+                    tickMargin={4}
+                    tickFormatter={(value: string) => {
+                      const parsed = parseISO(String(value ?? ""));
+                      return Number.isNaN(parsed.getTime())
+                        ? String(value ?? "")
+                        : format(parsed, "d MMM", { locale: dateLocale });
+                    }}
+                  />
+                  <YAxis
+                    tick={{
+                      fontSize: 9,
+                      fill: "var(--token-foreground-muted)",
+                    }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={88}
+                    tickMargin={4}
+                    tickFormatter={(value: number) =>
+                      formatMoney(Number(value), effectiveCurrency)
+                    }
+                  />
+                  <Tooltip
+                    wrapperStyle={{ zIndex: 60, pointerEvents: "none" }}
+                    content={({ active, payload, label }) => {
+                      if (!active || !payload?.length) return null;
+                      const point = payload[0]?.payload as
+                        | { balance?: number }
+                        | undefined;
+                      const balance = Number(point?.balance ?? 0);
+                      return (
+                        <div
+                          style={{ fontSize: 11, borderRadius: 12 }}
+                          className="glass px-2.5 py-2"
+                        >
+                          <div className="mb-1 font-bold text-foreground">
+                            {formatDateKey(String(label ?? ""))}
+                          </div>
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-foreground-secondary">
+                              {t.utilities.cashflowForecastChartBalance}
+                            </span>
+                            <span
+                              className={`font-mono font-bold tnum ${
+                                balance < 0
+                                  ? "text-destructive"
+                                  : "text-foreground"
+                              }`}
+                            >
+                              {formatMoney(balance, effectiveCurrency)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <ReferenceLine
+                    y={0}
+                    stroke="var(--token-destructive)"
+                    strokeDasharray="4 4"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="balance"
+                    name={t.utilities.cashflowForecastChartBalance}
+                    stroke="var(--token-chart-1)"
+                    strokeWidth={2}
+                    fill="url(#cashflowForecastFill)"
+                    dot={false}
+                    activeDot={{ r: 3 }}
+                  />
+                  <ReferenceDot
+                    x={forecast.lowestDateKey}
+                    y={forecast.lowest}
+                    r={4}
+                    fill={
+                      forecast.lowest < 0
+                        ? "var(--token-destructive)"
+                        : "var(--token-chart-1)"
+                    }
+                    stroke="var(--token-surface)"
+                    strokeWidth={1.5}
+                  />
+                </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+            {timelineGroups.length > 0 ? (
+              <div className="border-t border-border pt-4 flex flex-col gap-4 min-w-0">
+                <h3 className="text-sm font-bold text-foreground">
+                  {t.utilities.cashflowForecastTimelineTitle}
+                </h3>
+                {timelineGroups.map((group) => {
+                  const groupLabel =
+                    group.id === "week"
+                      ? t.utilities.cashflowForecastThisWeek
+                      : group.id === "month"
+                        ? t.utilities.cashflowForecastThisMonth
+                        : t.utilities.cashflowForecastRestOfHorizon;
+                  const collapsed = group.id === "rest" && !showAllEvents;
+                  return (
+                    <div
+                      key={group.id}
+                      className="flex flex-col gap-2 min-w-0"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 min-w-0">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary min-w-0 break-words">
+                          {groupLabel}
+                        </span>
+                        <span
+                          className={`min-w-0 max-w-full font-mono text-[11px] font-bold tnum text-right break-words [overflow-wrap:anywhere] ${
+                            group.subtotal < 0
+                              ? "text-destructive"
+                              : group.subtotal > 0
+                                ? "text-success"
+                                : "text-foreground-secondary"
+                          }`}
+                        >
+                          {formatSignedMoney(group.subtotal)}
+                        </span>
+                      </div>
+                      {!collapsed ? (
+                        <div className="flex flex-col divide-y divide-border">
+                          {group.events.map((event, index) => {
+                            const running = balanceByDate.get(event.dateKey);
+                            return (
+                              <div
+                                key={`${event.dateKey}-${event.label}-${index}`}
+                                className="flex flex-col gap-1 py-2 min-w-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
+                              >
+                                <div className="flex flex-col gap-0.5 min-w-0">
+                                  <span className="text-xs font-semibold text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
+                                    {event.label}
+                                  </span>
+                                  <span className="text-[11px] text-foreground-secondary break-words">
+                                    {formatDateKey(event.dateKey)}
+                                  </span>
+                                </div>
+                                <div className="flex flex-col items-start gap-0.5 min-w-0 sm:items-end">
+                                  <span
+                                    className={`min-w-0 max-w-full font-mono text-xs font-bold tnum text-left sm:text-right break-words [overflow-wrap:anywhere] ${
+                                      event.amount < 0
+                                        ? "text-destructive"
+                                        : event.amount > 0
+                                          ? "text-success"
+                                          : "text-foreground"
+                                    }`}
+                                  >
+                                    {formatSignedMoney(event.amount)}
+                                  </span>
+                                  {running !== undefined ? (
+                                    <span className="min-w-0 max-w-full font-mono text-[11px] text-foreground-secondary tnum text-left sm:text-right break-words [overflow-wrap:anywhere]">
+                                      {formatMoney(running, effectiveCurrency)}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                      {collapsed ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="self-start"
+                          onClick={() => setShowAllEvents(true)}
+                        >
+                          {t.utilities.showMore}
+                        </Button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+            <p className="text-[11px] text-foreground-secondary">
+              {t.utilities.cashflowForecastAssumptions}
+            </p>
+            </div>
           </div>
-          <p className="text-[11px] text-foreground-secondary">
-            {t.utilities.cashflowForecastAssumptions}
-          </p>
-        </ToolSection>
-      ) : null}
+        ) : (
+          <div className="border-t border-border pt-4">
+            <p className="text-xs text-foreground-secondary">
+              {t.utilities.cashflowForecastNoLiquidAccounts}
+            </p>
+          </div>
+        )}
+      </ToolSection>
     </ToolShell>
   );
 }
