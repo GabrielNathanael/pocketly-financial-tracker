@@ -187,6 +187,15 @@ export default function SettingsLoading() {
               </div>
             </div>
 
+            {/* Birth date row: label + description on the left, date control right */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 border-t border-border/60 pt-3">
+              <div className="min-w-0 flex flex-col gap-1.5">
+                <Skeleton className="h-3.5 w-24 rounded-md" />
+                <Skeleton className="h-2.5 w-56 max-w-full rounded-md" />
+              </div>
+              <Skeleton className="h-9 w-full sm:w-44 rounded-lg glass-strong border border-border shrink-0" />
+            </div>
+
             <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3">
                 <Skeleton className="h-3.5 w-24 rounded-md" />

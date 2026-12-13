@@ -14,6 +14,7 @@ import { getUserSettings } from "@/actions/user-settings";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { PockyCompanionGate } from "@/components/layout/pocky-companion";
 import { DemoNoticeBanner } from "@/components/dashboard/demo-notice-banner";
+import { UnsavedChangesProvider } from "@/lib/context/unsaved-changes-context";
 
 export const dynamic = "force-dynamic";
 
@@ -84,17 +85,19 @@ export default async function MainLayout({
   const userSettings = await getUserSettings();
 
   return (
-    <div className="min-h-dvh text-foreground flex flex-col pb-20 md:pb-10">
-      <DemoNoticeBanner userEmail={user.email} />
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 md:px-8 pt-5 md:pt-7 pb-6 md:pl-72">
-        {children}
-      </main>
+    <UnsavedChangesProvider>
+      <div className="min-h-dvh text-foreground flex flex-col pb-20 md:pb-10">
+        <DemoNoticeBanner userEmail={user.email} />
+        <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 md:px-8 pt-5 md:pt-7 pb-6 md:pl-72">
+          {children}
+        </main>
 
-      <Suspense fallback={null}>
-        <BottomNavLoader />
-      </Suspense>
+        <Suspense fallback={null}>
+          <BottomNavLoader />
+        </Suspense>
 
-      <PockyCompanionGate birthDate={userSettings.birthDate} />
-    </div>
+        <PockyCompanionGate birthDate={userSettings.birthDate} />
+      </div>
+    </UnsavedChangesProvider>
   );
 }

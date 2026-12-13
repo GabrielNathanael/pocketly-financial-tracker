@@ -1,9 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { ArrowLeft, Info } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { GuardedLink } from "@/components/ui/guarded-link";
 import { KNOWN_CURRENCY_CODES } from "@/lib/constants/currencies";
 import { formatCurrency } from "@/lib/utils/currency";
 import { maskCurrency, usePrivacyMode } from "@/lib/storage/privacy-mode";
@@ -46,7 +46,7 @@ export function ToolShell({
   return (
     <div className="w-full max-w-5xl mx-auto flex flex-col gap-5">
       <div className="rounded-2xl bg-surface border border-border flex items-center gap-3 px-4 py-4 min-w-0">
-        <Link
+        <GuardedLink
           href="/utilities"
           prefetch={false}
           aria-label={t.utilities.backToUtilities}
@@ -54,7 +54,7 @@ export function ToolShell({
           className="w-9 h-9 rounded-full bg-surface-subtle text-foreground-secondary hover:text-foreground cursor-pointer shrink-0 inline-flex items-center justify-center"
         >
           <ArrowLeft className="w-4 h-4" />
-        </Link>
+        </GuardedLink>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <h1

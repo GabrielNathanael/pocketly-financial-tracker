@@ -313,3 +313,33 @@ export async function updateBirthDate(
   const result = await updateUserSettings({ birthDate });
   return { success: result.success, error: result.error };
 }
+
+/**
+ * Persists the UI language for server-side features (push notification
+ * copy). Called best-effort from the language switcher; local UI never waits
+ * for it. Falls back to English on the server when no row/column exists.
+ */
+export async function updateUserLanguage(
+  language: "id" | "en",
+): Promise<{ success: boolean; error?: string }> {
+  if (language !== "id" && language !== "en") {
+    return { success: false, error: "Bahasa tidak valid." };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: "Unauthorized" };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase as any)
+    .from("user_settings")
+    .upsert(
+      { user_id: user.id, language, updated_at: new Date().toISOString() },
+      { onConflict: "user_id" },
+    );
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}

@@ -16,6 +16,8 @@ interface ModalProps {
   wrapperClassName?: string
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl'
   mobileSheet?: boolean
+  /** Dialog surface: strong glass (default) or the card glass surface. */
+  surface?: 'strong' | 'card'
 }
 
 export function Modal({
@@ -28,6 +30,7 @@ export function Modal({
   wrapperClassName,
   maxWidth = 'md',
   mobileSheet = false,
+  surface = 'strong',
 }: ModalProps) {
   const [isMounted, setIsMounted] = React.useState(isOpen)
   const [isClosing, setIsClosing] = React.useState(false)
@@ -134,7 +137,8 @@ export function Modal({
       {/* Modal Box */}
       <div
         className={cn(
-          'relative w-full glass-strong rounded-xl z-10 overflow-hidden flex flex-col max-h-[90vh]',
+          'relative w-full rounded-xl z-10 overflow-hidden flex flex-col max-h-[90vh]',
+          surface === 'card' ? 'glass-card' : 'glass-strong',
           mobileSheet
             ? isClosing
               ? 'mobile-sheet-panel-exit'

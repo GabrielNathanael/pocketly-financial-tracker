@@ -17,6 +17,12 @@ interface BottomSheetProps {
   bodyClassName?: string;
   renderHeader?: (closeSheet: () => void) => React.ReactNode;
   dragFromBodyAtTop?: boolean;
+  /**
+   * Called before the sheet starts its closing animation (X, backdrop, swipe).
+   * Return false to keep the sheet open (e.g. while an unsaved-changes dialog
+   * is shown). Return true to let it close normally.
+   */
+  onRequestClose?: () => boolean;
 }
 
 export function BottomSheet({
@@ -29,6 +35,7 @@ export function BottomSheet({
   bodyClassName,
   renderHeader,
   dragFromBodyAtTop = false,
+  onRequestClose,
 }: BottomSheetProps) {
   const { t } = useLanguage();
   const [dragOffset, setDragOffset] = useState<number>(0);
@@ -47,14 +54,16 @@ export function BottomSheet({
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockedByMeRef = useRef(false);
 
-  const closeSheet = useCallback(() => {
-    if (isClosing) return;
+  const closeSheet = useCallback((): boolean => {
+    if (isClosing) return false;
+    if (onRequestClose && !onRequestClose()) return false;
     setIsClosing(true);
     closeTimerRef.current = setTimeout(() => {
       closeTimerRef.current = null;
       onClose();
     }, 200);
-  }, [isClosing, onClose]);
+    return true;
+  }, [isClosing, onClose, onRequestClose]);
 
   useEffect(() => {
     if (isOpen) {
@@ -150,7 +159,8 @@ export function BottomSheet({
 
     // If dragged down > 80px or swiped down quickly (velocity > 0.5)
     if (deltaY > 80 || (velocity > 0.5 && deltaY > 30)) {
-      closeSheet();
+      // A blocked close (unsaved-changes guard) must snap the sheet back.
+      if (!closeSheet()) setDragOffset(0);
     } else {
       setDragOffset(0);
     }

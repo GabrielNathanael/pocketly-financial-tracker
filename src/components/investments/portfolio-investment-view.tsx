@@ -11,6 +11,11 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { deepEqual } from "@/lib/utils/deep-equal";
+import {
+  useUnsavedChanges,
+  useUnsavedChangesContext,
+} from "@/lib/context/unsaved-changes-context";
 
 import {
   ArrowDownRight,
@@ -350,11 +355,56 @@ export function PortfolioInvestmentView({
   const [date, setDate] = useState(() => getTodayDateStringInTimeZone(timeZone));
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
+  const { isBlockedNow, requestNavigation } = useUnsavedChangesContext();
   const [deleteTarget, setDeleteTarget] = useState<Activity | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRefreshingPrices, setIsRefreshingPrices] = useState(false);
   const [showCashBreakdown, setShowCashBreakdown] = useState(false);
-  // Percentage slider state for crypto trading
+
+  // --- Unsaved-changes guard for the trade sheet --------------------------
+  // The baseline is captured one tick after the sheet opens so auto-filled
+  // defaults (asset/price/date) are not mistaken for user edits.
+  const tradeSnapshot = useMemo(
+    () => ({
+      assetKind,
+      accountId,
+      selectedId,
+      ticker,
+      symbol,
+      lots,
+      quantity,
+      amount,
+      requestedAmount,
+      price,
+      fee,
+      date,
+      notes,
+    }),
+    [
+      assetKind,
+      accountId,
+      selectedId,
+      ticker,
+      symbol,
+      lots,
+      quantity,
+      amount,
+      requestedAmount,
+      price,
+      fee,
+      date,
+      notes,
+    ],
+  );
+  // Baseline: one-shot snapshot of the render where the sheet (re)opened.
+  // useMemo with [modal] only intentionally ignores tradeSnapshot changes
+  // afterwards, so later keystrokes count as dirty.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const tradeBaseline = useMemo(() => (modal !== null ? tradeSnapshot : null), [modal]);
+  const isTradeDirty =
+    modal !== null &&
+    tradeBaseline !== null &&
+    !deepEqual(tradeSnapshot, tradeBaseline);  // Percentage slider state for crypto trading
   const [cryptoPercent, setCryptoPercent] = useState<number>(0);
 
   // Filter states for Buku Transaksi (Activity Tab)
@@ -1033,12 +1083,9 @@ export function PortfolioInvestmentView({
     setModal("sell");
   };
 
-  const submitTransaction = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (modal !== "edit" && !isReviewingTrade) {
-      setIsReviewingTrade(true);
-      return;
-    }
+  const saveTrade = async (options?: {
+    keepOpen?: boolean;
+  }): Promise<boolean> => {
     setBusy(true);
     try {
       let result: { error?: string } = {};
@@ -1184,7 +1231,7 @@ export function PortfolioInvestmentView({
       }
       if (result.error) {
         toast.error(result.error);
-        return;
+        return false;
       }
       const assetLabel = assetKind === "etf" ? i18n.etf.title : assetKind === "crypto" ? i18n.cryptoAsset : i18n.stock;
       toast.success(
@@ -1206,13 +1253,27 @@ export function PortfolioInvestmentView({
                 ? `${assetLabel} sale recorded!`
                 : `Transaksi jual ${assetLabel.toLowerCase()} berhasil dicatat!`,
       );
-      closeModal();
+      // When the unsaved-changes dialog drives the save, it closes the
+      // sheet itself after its own exit animation (keepOpen).
+      if (!options?.keepOpen) closeModal();
       router.refresh();
       void loadTradesIfNeeded(true);
+      return true;
     } finally {
       setBusy(false);
     }
   };
+
+  const submitTransaction = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (modal !== "edit" && !isReviewingTrade) {
+      setIsReviewingTrade(true);
+      return;
+    }
+    await saveTrade();
+  };
+
+  useUnsavedChanges({ dirty: isTradeDirty, onSave: () => saveTrade({ keepOpen: true }) });
 
   const handleDelete = (trade: Activity) => {
     setDeleteTarget(trade);
@@ -2678,6 +2739,11 @@ export function PortfolioInvestmentView({
       <BottomSheet
         isOpen={modal !== null}
         onClose={closeModal}
+        onRequestClose={() => {
+          if (!isBlockedNow()) return true;
+          requestNavigation(closeModal);
+          return false;
+        }}
         className="max-w-md"
         title={
           isReviewingTrade && modal !== "edit"

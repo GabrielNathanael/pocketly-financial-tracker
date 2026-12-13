@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState } from 'react'
 import { Language, translations } from '@/lib/i18n/translations'
+import { updateUserLanguage } from '@/actions/user-settings'
 
 interface LanguageContextType {
   language: Language
@@ -82,6 +83,9 @@ export function LanguageProvider({
   const setLanguage = (lang: Language) => {
     setOverride(lang)
     persistLanguage(lang)
+    // Best-effort: keep the server-side language in sync for server-rendered
+    // features (push notification copy). Never block the local UI on it.
+    void updateUserLanguage(lang).catch(() => {})
   }
 
   const t = translations[language]

@@ -134,7 +134,7 @@ export function formatCurrencyCompactAxis(
 export function formatCurrency(
   amount: number | null | undefined,
   currency: CurrencyCode | string = DEFAULT_CURRENCY,
-  options?: { showSign?: boolean; compact?: boolean; decimals?: number }
+  options?: { showSign?: boolean; compact?: boolean; decimals?: number; hideSymbol?: boolean }
 ): string {
   const value = toFiniteNumber(amount)
   const isNegative = value < 0
@@ -157,7 +157,11 @@ export function formatCurrency(
 
   let formatted = ''
 
-  if (invalidInputCode) {
+  if (options?.hideSymbol) {
+    // Plain grouped number, no symbol/code: for contexts where the currency
+    // is already shown next to the amount (e.g. Quick Add's amount card).
+    formatted = formatCompactNumber(absValue, decimals, invalidInputCode ? undefined : config.locale)
+  } else if (invalidInputCode) {
     // Never silently format an invalid/missing currency code as IDR.
     formatted = formatUnknownCurrency(absValue, displayCode, decimals, undefined)
   } else if (options?.compact) {

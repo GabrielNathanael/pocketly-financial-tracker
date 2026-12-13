@@ -36,10 +36,23 @@ export function QuickAddPinnedTemplates({
   rates,
   onApplyTemplate,
 }: QuickAddPinnedTemplatesProps) {
+  // Always render the wrapper and collapse it with the grid-rows trick so the
+  // row grows/shrinks smoothly instead of popping in: templates arrive async
+  // from the DB, and the row also hides while the numpad is open. The row owns
+  // its bottom spacing (pb-4) because the sheet groups it with the type
+  // switcher in a gapless column - a collapsed row must leave no gap behind.
+  const isVisible = templates.length > 0 && !isNumpadOpen;
   return (
-    <>
-      {templates.length > 0 && !isNumpadOpen && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 no-scrollbar scroll-smooth">
+    <div
+      className={cn(
+        "grid transition-[grid-template-rows,opacity] duration-200 ease-out",
+        isVisible ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+      )}
+      inert={!isVisible}
+      aria-hidden={!isVisible}
+    >
+      <div className="min-h-0 overflow-hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-4 pt-0.5 no-scrollbar scroll-smooth">
           <Star className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
           {templates.map((tpl) => (
             <button
@@ -60,8 +73,8 @@ export function QuickAddPinnedTemplates({
             </button>
           ))}
         </div>
-      )}
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -330,7 +343,7 @@ export function QuickAddAmountCard({
                   : "text-foreground-secondary",
               )}
             >
-              <MoneyValue amount={numericAmount} currency={currentCurrency} className="text-inherit" />
+              <MoneyValue amount={numericAmount} currency={currentCurrency} className="text-inherit" hideSymbol />
             </span>
           </div>
         </div>

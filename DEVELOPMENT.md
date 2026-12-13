@@ -81,7 +81,7 @@ cp .env.example .env.local
 ### 3. Apply database migrations
 
 Run the SQL files in `supabase/migrations/` **in numeric order** against your
-Supabase/Postgres database. Current range: **`001` through `059`**.
+Supabase/Postgres database. Current range: **`001` through `062`**.
 
 | Range | Highlights |
 | --- | --- |
@@ -98,6 +98,8 @@ Supabase/Postgres database. Current range: **`001` through `059`**.
 | `056` | Split payment: `transaction_splits` legs per transaction (balances/recompute/account mutations now leg-driven; legacy rows backfilled with one leg each) |
 | `057`–`058` | Audit legs snapshot on parent audit rows (+ managed-row guard inside the split update RPC), leg-aware `get_most_used_categories_by_account` |
 | `059` | Web Push subscriptions (`push_subscriptions`) for the Due Center notification digest |
+| `061` | Per-user UI language (`user_settings.language`) so server-side push copy follows the app language |
+| `062` | Weekly income/expense push report dedupe (`push_subscriptions.last_weekly_report_on`) |
 
 ### 4. Run the app
 
@@ -136,6 +138,13 @@ sends one notification per user when a recurring bill, unpaid debt
 installment, or in-progress savings goal is due. It is triggered by
 `.github/workflows/cron-notifications.yml` (daily, plus manual dispatch) so it
 doesn't consume the Hobby plan's Vercel cron slots.
+
+The same endpoint with `?mode=weekly` sends a weekly income/expense recap per
+currency (no cross-currency conversion), triggered by
+`.github/workflows/cron-weekly-report.yml` (Mondays, plus manual dispatch).
+Both modes dedupe per user and local day (`last_notified_on` /
+`last_weekly_report_on`). Copy follows `user_settings.language` and falls back
+to English.
 
 1. Generate keys: `npx web-push generate-vapid-keys`
 2. Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (and optionally

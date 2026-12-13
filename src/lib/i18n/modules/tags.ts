@@ -124,6 +124,11 @@ export const tags = {
     bulkAddPreview: "{count} transaksi akan mendapat tag: {tags}.",
     bulkRemovePreview: "{count} transaksi akan kehilangan tag: {tags}.",
     bulkNoCompatible: "Tidak ada transaksi dengan tipe yang cocok untuk kategori ini.",
+    bulkSkipHint: "Transaksi yang dikelola modul lain dilewati otomatis.",
+    bulkSkipped: "{count} transaksi dilewati.",
+    bulkSkippedManagedDesc: "{count} dikelola modul lain (Goals, Debts, Recurring, dll.).",
+    bulkSkippedTypeDesc: "{count} tipe transaksinya tidak cocok dengan kategori.",
+    bulkSkippedBalanceDesc: "{count} tidak aman dihapus (saldo akun bisa minus).",
   },
   en: {
     title: "Tags",
@@ -250,5 +255,10 @@ export const tags = {
     bulkAddPreview: "{count} transactions will get tags: {tags}.",
     bulkRemovePreview: "{count} transactions will lose tags: {tags}.",
     bulkNoCompatible: "No transactions match this category's type.",
+    bulkSkipHint: "Transactions managed by another module are skipped automatically.",
+    bulkSkipped: "{count} transactions skipped.",
+    bulkSkippedManagedDesc: "{count} are managed by another module (Goals, Debts, Recurring, etc.).",
+    bulkSkippedTypeDesc: "{count} don't match the category's transaction type.",
+    bulkSkippedBalanceDesc: "{count} are unsafe to delete (account balance would go negative).",
   },
 };

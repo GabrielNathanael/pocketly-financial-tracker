@@ -17,6 +17,7 @@ import {
 import {
   computeTransactionCharges,
   formatChargesBracket,
+  getExpectedItemsTotal,
   type TransactionChargeKind,
   type TransactionChargeRow,
 } from "@/lib/utils/transaction-charges";
@@ -42,6 +43,11 @@ import {
   clearFormDraft,
   hasFormDraft,
 } from "@/lib/storage/form-draft";
+import { deepEqual } from "@/lib/utils/deep-equal";
+import {
+  useUnsavedChanges,
+  useUnsavedChangesContext,
+} from "@/lib/context/unsaved-changes-context";
 
 import {
   QuickAddAmountCard,
@@ -152,6 +158,7 @@ export function QuickAddSheet({
   initialRatesAsOf,
 }: QuickAddSheetProps) {
   const { t } = useLanguage();
+  const { isBlockedNow, requestNavigation } = useUnsavedChangesContext();
   // Bulk state diangkat ke sini supaya header sheet bisa menampilkan chip
   // antrean dan judul sesuai tampilan aktif (form / daftar / edit draf).
   const [bulkMode, setBulkMode] = useDraftState<boolean>(
@@ -186,6 +193,11 @@ export function QuickAddSheet({
     <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
+      onRequestClose={() => {
+        if (!isBlockedNow()) return true;
+        requestNavigation(onClose);
+        return false;
+      }}
       className="!glass-strong"
       renderHeader={(closeSheet) => (
         <div className="flex items-center gap-2 px-5 py-3 border-b border-border">
@@ -309,6 +321,7 @@ function QuickAddSheetContent({
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
+  const { requestNavigation } = useUnsavedChangesContext();
   const todayStr = useTodayDateStringInTimeZone();
   const isPrivate = usePrivacyMode();
   const [rates, setRates] = useState<ForexRatesMap | null>(initialRates ?? null);
@@ -504,6 +517,61 @@ function QuickAddSheetContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // --- Unsaved-changes guard ----------------------------------------------
+  // Compare real content only. Account/category/type/date are excluded because
+  // the form auto-fills them on open (not a user edit), while amount,
+  // description, items, charges, memo, tags and the bulk queue are the data
+  // that would actually be lost when the sheet closes.
+  const contentSnapshot = React.useMemo(
+    () => ({
+      amountStr: parseFloat(amountStr) > 0 ? amountStr : "0",
+      description: description.trim(),
+      items,
+      charges,
+      freeTextMemo,
+      tags,
+      tagInput: tagInput.trim(),
+      isPinned,
+      paymentLegs:
+        paymentLegs.length > 1
+          ? paymentLegs.map((leg) => ({
+              accountId: leg.accountId,
+              amountStr: leg.amountStr,
+            }))
+          : [],
+      bulkDraftsCount: bulkDrafts.length,
+    }),
+    [
+      amountStr,
+      description,
+      items,
+      charges,
+      freeTextMemo,
+      tags,
+      tagInput,
+      isPinned,
+      paymentLegs,
+      bulkDrafts.length,
+    ],
+  );
+
+  const isDirty = React.useMemo(
+    () =>
+      !deepEqual(contentSnapshot, {
+        amountStr: "0",
+        description: "",
+        items: [],
+        charges: [],
+        freeTextMemo: "",
+        tags: [],
+        tagInput: "",
+        isPinned: false,
+        paymentLegs: [],
+        bulkDraftsCount: 0,
+      }),
+    [contentSnapshot],
+  );
+
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pinnedTemplates = usePinnedTemplates();
@@ -567,7 +635,7 @@ function QuickAddSheetContent({
     cameraError,
     setCameraError,
     scanPreviewUrl,
-    cropSourceFile,
+    cropSource,
     highlightScan,
     fileInputRef,
     clearScanPreview,
@@ -831,7 +899,12 @@ function QuickAddSheetContent({
   // pecahan, dan perbandingan guard/tombol tidak boleh gagal hanya
   // karena selisih sub-unit dari pembulatan POS.
   const expectedTotal = roundToCurrency(
-    hasSharedItems ? myPortionTotal : itemsTotal + chargesCalc.net,
+    getExpectedItemsTotal(
+      itemsTotal,
+      myPortionTotal,
+      hasSharedItems,
+      chargesCalc.net,
+    ),
   );
   const remainingAmount = numericAmount - expectedTotal;
   const isItemsExceeding =
@@ -1225,7 +1298,7 @@ function QuickAddSheetContent({
       handleBackFromEdit();
       return;
     }
-    onClose();
+    requestNavigation(onClose);
   };
 
   const showDraftMarkReason = (item: BulkDraftItem, field: TextParseField) => {
@@ -1457,20 +1530,22 @@ function QuickAddSheetContent({
   };
 
   // Save Transaction
-  const handleSave = async () => {
+  const handleSave = async (options?: {
+    keepOpen?: boolean;
+  }): Promise<boolean> => {
     if (numericAmount <= 0) {
       setError(t.quickAdd.nominal + " > 0");
-      return;
+      return false;
     }
 
     if (!selectedAccountId) {
       setError(t.quickAdd.selectAccount);
-      return;
+      return false;
     }
 
     if (!selectedCategoryId) {
       setError(t.quickAdd.selectCategory);
-      return;
+      return false;
     }
 
     if (
@@ -1482,14 +1557,14 @@ function QuickAddSheetContent({
       setError(
         `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(expectedTotal - numericAmount, currentCurrency), isPrivate)}`,
       );
-      return;
+      return false;
     }
 
     if (paymentValidationError) {
       const message = splitValidationMessage(paymentValidationError);
       setError(message);
       toast.error(message);
-      return;
+      return false;
     }
 
     // Mode antrean bulk / edit draf: snapshot form ke antrean dulu.
@@ -1525,7 +1600,7 @@ function QuickAddSheetContent({
         resetEntryFields();
         toast.success(t.quickAdd.bulkDraftAdded);
       }
-      return;
+      return true;
     }
 
     // Strict Non-Negative Balance Guard for Expense (per payment leg)
@@ -1565,7 +1640,7 @@ function QuickAddSheetContent({
         toast.error(t.transactions.insufficientBalance, {
           description: err,
         });
-        return;
+        return false;
       }
     }
 
@@ -1680,6 +1755,7 @@ function QuickAddSheetContent({
         toast.error(t.transactions.createFailed, {
           description: res.error,
         });
+        return false;
       } else {
         // The entry is saved — discard the in-progress draft (including the
         // sheet's open flag) before closing.
@@ -1706,16 +1782,25 @@ function QuickAddSheetContent({
 
         onSuccess?.();
         router.refresh();
-        onClose();
+        // When the unsaved-changes dialog drives the save, it closes the
+        // sheet itself after its own exit animation (keepOpen).
+        if (!options?.keepOpen) onClose();
+        return true;
       }
     } catch (err) {
       const msg = (err as Error).message;
       setError(msg);
       toast.error(t.transactions.createFailed, { description: msg });
+      return false;
     } finally {
       setIsLoading(false);
     }
   };
+
+  useUnsavedChanges({
+    dirty: isDirty,
+    onSave: () => handleSave({ keepOpen: true }),
+  });
 
   return (
     <div className="flex flex-col gap-3 pb-2">
@@ -1737,20 +1822,27 @@ function QuickAddSheetContent({
       `}</style>
       {bulkView !== "list" && (
       <>
-      {/* Pinned Templates Shortcuts (hidden while numpad is open to free up vertical space) */}
-      <QuickAddPinnedTemplates
-        templates={pinnedTemplates}
-        isNumpadOpen={isNumpadOpen}
-        rates={rates}
-        onApplyTemplate={handleApplyTemplate}
-      />
+      {/*
+        Pinned shortcuts and the type switcher share one gapless column: the
+        pinned row collapses to zero height (animated) and carries its own
+        bottom spacing, so a hidden row leaves no flex gap behind.
+      */}
+      <div className="flex flex-col">
+        {/* Pinned Templates Shortcuts (hidden while numpad is open to free up vertical space) */}
+        <QuickAddPinnedTemplates
+          templates={pinnedTemplates}
+          isNumpadOpen={isNumpadOpen}
+          rates={rates}
+          onApplyTemplate={handleApplyTemplate}
+        />
 
-      {/* 1. Header: Segmented Type Switcher (compacts while numpad is open) */}
-      <QuickAddTypeSwitcher
-        type={type}
-        isNumpadOpen={isNumpadOpen}
-        onTypeChange={handleTypeChange}
-      />
+        {/* 1. Header: Segmented Type Switcher (compacts while numpad is open) */}
+        <QuickAddTypeSwitcher
+          type={type}
+          isNumpadOpen={isNumpadOpen}
+          onTypeChange={handleTypeChange}
+        />
+      </div>
 
       {/* 2. Interactive Amount Card (Click to Open Numpad) */}
       <QuickAddAmountCard
@@ -2060,7 +2152,7 @@ function QuickAddSheetContent({
           setScanPhase("preview");
           setScanErrorMsg("");
         }}
-        cropSourceFile={cropSourceFile}
+        cropSource={cropSource}
         onCropPhoto={openScanCrop}
         onCropCancel={cancelScanCrop}
         onCropConfirm={applyScanCrop}

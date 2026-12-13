@@ -20,6 +20,7 @@ import {
 } from "@/lib/pocky/presence";
 import { cn } from "@/lib/utils/cn";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+import { DatePicker } from "@/components/ui/date-picker";
 
 function subscribeLevel(onChange: () => void) {
   window.addEventListener("pocky:level-change", onChange);
@@ -235,14 +236,14 @@ export function PockyPresenceCard({
                 : "Pocky will wish you a happy birthday."}
             </p>
           </div>
-          <input
-            type="date"
+          <DatePicker
             value={birthDate}
-            max={new Date().toISOString().slice(0, 10)}
+            onChange={(value) => void handleBirthDateChange(value)}
             disabled={birthdaySaving}
-            onChange={(e) => void handleBirthDateChange(e.target.value)}
-            aria-label={isId ? "Tanggal lahir" : "Birth date"}
-            className="w-full shrink-0 rounded-lg border border-border bg-surface-subtle px-3 py-2 text-xs font-bold text-foreground disabled:opacity-60 sm:w-auto"
+            clearable
+            showQuickActions={false}
+            placeholder={isId ? "Pilih tanggal" : "Pick a date"}
+            className="w-full shrink-0 sm:w-44"
           />
         </div>
         {birthdayStatus && (

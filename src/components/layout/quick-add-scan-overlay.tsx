@@ -3,7 +3,10 @@
 import { createPortal } from "react-dom";
 import { Crop, ScanLine } from "lucide-react";
 import { ReceiptScanOverlay } from "@/components/ui/receipt-scan-overlay";
-import { ReceiptCropSheet } from "@/components/ui/receipt-crop-sheet";
+import {
+  ReceiptCropSheet,
+  type CropBox,
+} from "@/components/ui/receipt-crop-sheet";
 import { CameraLiveView } from "@/components/ui/camera-live-view";
 import { useLanguage } from "@/lib/i18n/language-context";
 
@@ -29,10 +32,14 @@ interface QuickAddScanPortalProps {
   onRetakePhoto: () => void;
   onConfirmScan: () => void;
   onRetryScan: () => void;
-  cropSourceFile: File | null;
+  cropSource: {
+    file: File;
+    url: string;
+    box: CropBox | null;
+  } | null;
   onCropPhoto: () => void;
   onCropCancel: () => void;
-  onCropConfirm: (file: File) => void;
+  onCropConfirm: (file: File, box: CropBox) => void;
 }
 
 export function QuickAddScanPortal({
@@ -50,7 +57,7 @@ export function QuickAddScanPortal({
   onRetakePhoto,
   onConfirmScan,
   onRetryScan,
-  cropSourceFile,
+  cropSource,
   onCropPhoto,
   onCropCancel,
   onCropConfirm,
@@ -96,7 +103,7 @@ export function QuickAddScanPortal({
           >
             <Crop className="w-5 h-5" />
           </button>
-          <div className="absolute inset-x-0 bottom-0 z-90 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-camera-scrim/85 via-camera-scrim/50 to-transparent">
+          <div className="fixed inset-x-0 bottom-0 z-[90] px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))] bg-linear-to-t from-camera-scrim/85 via-camera-scrim/50 to-transparent">
             <p className="text-sm font-semibold text-camera-ink text-center">
               {t.quickAdd.scanPreviewTitle}
             </p>
@@ -151,10 +158,11 @@ export function QuickAddScanPortal({
       )}
 
       {/* Optional crop step on top of the preview (client-side only) */}
-      {cropSourceFile && scanPreviewUrl && (
+      {cropSource && (
         <ReceiptCropSheet
-          file={cropSourceFile}
-          imageUrl={scanPreviewUrl}
+          file={cropSource.file}
+          imageUrl={cropSource.url}
+          initialBox={cropSource.box}
           onCancel={onCropCancel}
           onConfirm={onCropConfirm}
         />

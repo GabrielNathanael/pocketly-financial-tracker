@@ -9,6 +9,7 @@ import { scanReceiptGemini } from "@/lib/ocr/receipt-gemini-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
 import type { Account, TransactionType } from "@/types/database";
 import type { TransactionChargeRow } from "@/lib/utils/transaction-charges";
+import type { CropBox } from "@/components/ui/receipt-crop-sheet";
 import type { ItemRow } from "./quick-add-items-breakdown";
 import type { QuickAddScanPhase } from "./quick-add-scan-overlay";
 
@@ -60,15 +61,32 @@ export function useQuickAddScan({
   const [isScanFullOpen, setIsScanFullOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
-  // File currently open in the optional crop editor (null = crop closed).
-  const [cropSourceFile, setCropSourceFile] = useState<File | null>(null);
+  // Optional crop editor. It always opens on the ORIGINAL photo (never on
+  // an earlier crop) and restores the last selection, so the user can keep
+  // adjusting until they press "use this photo", like a gallery cropper.
+  const [cropSource, setCropSource] = useState<{
+    file: File;
+    url: string;
+    box: CropBox | null;
+  } | null>(null);
   const [highlightScan, setHighlightScan] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scanPreviewUrlRef = useRef<string | null>(null);
   const lastScanFileRef = useRef<File | null>(null);
+  const originalScanFileRef = useRef<File | null>(null);
+  const lastCropBoxRef = useRef<CropBox | null>(null);
+  const cropSourceUrlRef = useRef<string | null>(null);
   const scanHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+
+  const closeScanCrop = useCallback(() => {
+    if (cropSourceUrlRef.current) {
+      URL.revokeObjectURL(cropSourceUrlRef.current);
+      cropSourceUrlRef.current = null;
+    }
+    setCropSource(null);
+  }, []);
 
   const clearScanPreview = useCallback(() => {
     if (scanHideTimerRef.current) {
@@ -82,8 +100,10 @@ export function useQuickAddScan({
     setScanPreviewUrl(null);
     setScanPhase(null);
     setScanErrorMsg("");
-    setCropSourceFile(null);
-  }, []);
+    originalScanFileRef.current = null;
+    lastCropBoxRef.current = null;
+    closeScanCrop();
+  }, [closeScanCrop]);
 
   useEffect(() => {
     return () => {
@@ -91,15 +111,14 @@ export function useQuickAddScan({
       if (scanPreviewUrlRef.current) {
         URL.revokeObjectURL(scanPreviewUrlRef.current);
       }
+      if (cropSourceUrlRef.current) {
+        URL.revokeObjectURL(cropSourceUrlRef.current);
+      }
     };
   }, []);
 
-  // Receipt OCR File Handler
-  // Step 1: keep the photo & show a preview first, so the user can retake
-  // before we spend a scan request.
-  const prepareScanPreview = (file: File) => {
-    if (!file) return;
-
+  // Show `file` in the preview and make it the photo that will be scanned.
+  const showScanPreview = (file: File) => {
     lastScanFileRef.current = file;
     if (scanHideTimerRef.current) {
       clearTimeout(scanHideTimerRef.current);
@@ -117,17 +136,35 @@ export function useQuickAddScan({
     setScanPhase("preview");
   };
 
-  // Optional crop step between preview and scan: the cropped file simply
-  // replaces the pending photo, so the scan path below stays unchanged.
-  const openScanCrop = () => {
-    if (lastScanFileRef.current) setCropSourceFile(lastScanFileRef.current);
+  // Receipt OCR File Handler
+  // Step 1: keep the photo & show a preview first, so the user can retake
+  // before we spend a scan request. A new photo also resets the crop.
+  const prepareScanPreview = (file: File) => {
+    if (!file) return;
+    originalScanFileRef.current = file;
+    lastCropBoxRef.current = null;
+    showScanPreview(file);
   };
 
-  const cancelScanCrop = () => setCropSourceFile(null);
+  // Optional crop step between preview and scan: cropping is applied to the
+  // original photo each time, so re-cropping never compounds quality loss.
+  const openScanCrop = () => {
+    const original = originalScanFileRef.current;
+    if (!original) return;
+    if (cropSourceUrlRef.current) {
+      URL.revokeObjectURL(cropSourceUrlRef.current);
+    }
+    const url = URL.createObjectURL(original);
+    cropSourceUrlRef.current = url;
+    setCropSource({ file: original, url, box: lastCropBoxRef.current });
+  };
 
-  const applyScanCrop = (cropped: File) => {
-    setCropSourceFile(null);
-    prepareScanPreview(cropped);
+  const cancelScanCrop = closeScanCrop;
+
+  const applyScanCrop = (cropped: File, box: CropBox) => {
+    lastCropBoxRef.current = box;
+    closeScanCrop();
+    showScanPreview(cropped);
   };
 
   // Step 2: scan the confirmed photo.
@@ -262,7 +299,7 @@ export function useQuickAddScan({
     cameraError,
     setCameraError,
     scanPreviewUrl,
-    cropSourceFile,
+    cropSource,
     highlightScan,
     fileInputRef,
     clearScanPreview,

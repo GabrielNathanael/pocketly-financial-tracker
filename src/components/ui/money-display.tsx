@@ -21,6 +21,8 @@ interface MoneyValueProps {
   compact?: boolean;
   /** When true, show sign + for positive. */
   showSign?: boolean;
+  /** Hide the currency symbol/code (e.g. when it is displayed next to the amount). */
+  hideSymbol?: boolean;
   /** Full value for tooltip/title when displayed text may be truncated. Pass null to suppress. */
   title?: string | null;
   /** Truncate long formatted values with ellipsis. */
@@ -43,6 +45,7 @@ export function MoneyValue({
   className,
   compact,
   showSign,
+  hideSymbol,
   title,
   truncate,
   maxWidth,
@@ -55,7 +58,7 @@ export function MoneyValue({
   const code = normalizeCurrencyCode(currency);
   const n = Number(amount) || 0;
   const sign = showSign && n > 0 ? "+" : "";
-  const formatted = formatCurrency(n, code, { compact });
+  const formatted = formatCurrency(n, code, { compact, hideSymbol });
   const masked = maskCurrency(formatted, isPrivate);
   const maxWidthStyle: CSSProperties | undefined =
     truncate && maxWidth !== undefined

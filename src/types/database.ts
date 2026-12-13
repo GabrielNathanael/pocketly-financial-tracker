@@ -1382,6 +1382,7 @@ export interface Database {
           auth: string;
           user_agent: string | null;
           last_notified_on: string | null;
+          last_weekly_report_on: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -1393,6 +1394,7 @@ export interface Database {
           auth: string;
           user_agent?: string | null;
           last_notified_on?: string | null;
+          last_weekly_report_on?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1404,6 +1406,7 @@ export interface Database {
           auth?: string;
           user_agent?: string | null;
           last_notified_on?: string | null;
+          last_weekly_report_on?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1483,6 +1486,7 @@ export interface Database {
           timezone_detected: string | null;
           preferred_display_currency: IsoCurrencyCode;
           birth_date: string | null;
+          language: string;
           created_at: string;
           updated_at: string;
         };
@@ -1493,6 +1497,7 @@ export interface Database {
           timezone_detected?: string | null;
           preferred_display_currency?: IsoCurrencyCode;
           birth_date?: string | null;
+          language?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -1503,6 +1508,7 @@ export interface Database {
           timezone_detected?: string | null;
           preferred_display_currency?: IsoCurrencyCode;
           birth_date?: string | null;
+          language?: string;
           created_at?: string;
           updated_at?: string;
         };

@@ -163,6 +163,16 @@
   -webkit-backdrop-filter: blur(var(--token-glass-blur));
 }
 
+/* Card glass that looks the same on any backdrop: the glass fill composited
+   over its own base (so the scrim behind a modal doesn't darken it) plus the
+   sheen. Matches the split-bill per-item discount card surface. */
+@utility glass-card {
+  background-color: var(--token-glass-card-base);
+  background-image: linear-gradient(var(--token-glass-fill), var(--token-glass-fill)), var(--token-glass-sheen);
+  border: 1px solid var(--token-glass-stroke);
+  box-shadow: var(--token-glass-shadow);
+}
+
 @utility iridescent-text {
   background-image: var(--token-glass-iridescence);
   -webkit-background-clip: text;
@@ -206,6 +216,10 @@
     --token-glass-iridescence: linear-gradient(135deg, rgba(199, 180, 240, 0.24) 0%, rgba(242, 187, 216, 0.20) 50%, rgba(169, 210, 244, 0.24) 100%);
     --token-glass-shadow: 0 8px 32px rgba(46, 36, 64, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.62);
     --token-glass-blur: 18px;
+    /* Base under glass-card: reproduces the fill of a glass card stacked on a
+       sheet (the split-bill per-item discount card) so the bulk action modal
+       reads the same instead of picking up the dark scrim behind it. */
+    --token-glass-card-base: #F7F6F6;
 
     /* Celestial data-viz palette */
     --token-chart-1: #C7B4F0;
@@ -376,6 +390,7 @@
     --token-glass-iridescence: linear-gradient(135deg, rgba(176, 160, 208, 0.22) 0%, rgba(208, 178, 198, 0.20) 50%, rgba(164, 186, 208, 0.22) 100%);
     --token-glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
     --token-glass-blur: 18px;
+    --token-glass-card-base: #2F2444;
 
     --token-chart-1: #CBB4F5;
     --token-chart-2: #F5C4DE;

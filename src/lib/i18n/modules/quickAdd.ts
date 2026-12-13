@@ -106,6 +106,8 @@ export const quickAdd = {
     cropTitle: "Potong area struk",
     cropApply: "Pakai hasil potongan",
     cropFailed: "Gagal memproses foto potongan",
+    cropHint:
+      "Geser kotak untuk memilih area, tarik sudutnya untuk mengubah ukuran. Tekan ✓ untuk memakai potongan.",
     textParseBtn: "Tulis kalimat transaksi",
     textParsePlaceholder:
       "mis. Beli kopi 35rb di Starbucks pakai BCA tadi",
@@ -277,6 +279,8 @@ export const quickAdd = {
     cropTitle: "Crop receipt area",
     cropApply: "Use cropped photo",
     cropFailed: "Failed to process the cropped photo",
+    cropHint:
+      "Drag the box to select the area, pull a corner to resize. Tap ✓ to use the crop.",
     textParseBtn: "Describe transaction in words",
     textParsePlaceholder:
       "e.g. Bought coffee for $5 at Starbucks today",

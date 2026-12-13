@@ -63,6 +63,11 @@ import {
 } from "@/components/split-bill/split-bill-scan-sheet";
 import { SplitBillResultView } from "@/components/split-bill/split-bill-result-view";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { GuardedLink } from "@/components/ui/guarded-link";
+import {
+  useUnsavedChanges,
+  useUnsavedChangesContext,
+} from "@/lib/context/unsaved-changes-context";
 import { randomAvatarFor, type AvatarRef } from "@/lib/utils/avatar";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -118,7 +123,10 @@ import {
 } from "@/actions/split-bills";
 import { scanSplitBillReceipt } from "@/lib/ocr/split-bill-scan-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
-import { ReceiptCropSheet } from "@/components/ui/receipt-crop-sheet";
+import {
+  ReceiptCropSheet,
+  type CropBox,
+} from "@/components/ui/receipt-crop-sheet";
 import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 
 export function SplitBillDetailClient({
@@ -276,6 +284,7 @@ export function SplitBillDetailClient({
   const [saveStatus, setSaveStatus] = useState<
     "idle" | "dirty" | "saving" | "saved"
   >("idle");
+  const { suppressNextPopState } = useUnsavedChangesContext();
   const lastSavedSigRef = useRef<string | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autosaveRunningRef = useRef(false);
@@ -288,7 +297,14 @@ export function SplitBillDetailClient({
   const [scanImages, setScanImages] = useState<ScanImageEntry[]>([]);
   const [scanSelectedId, setScanSelectedId] = useState<string | null>(null);
   // Entry currently open in the optional crop editor (null = closed).
-  const [croppingEntryId, setCroppingEntryId] = useState<string | null>(null);
+  // It always points at the entry's ORIGINAL photo + last crop box.
+  const [cropSource, setCropSource] = useState<{
+    entryId: string;
+    file: File;
+    url: string;
+    box: CropBox | null;
+  } | null>(null);
+  const cropSourceUrlRef = useRef<string | null>(null);
   const [scanProgress, setScanProgress] = useState(0);
   const [scanStatusText, setScanStatusText] = useState("");
   const scanImagesRef = useRef<ScanImageEntry[]>([]);
@@ -394,7 +410,11 @@ export function SplitBillDetailClient({
     scanImagesRef.current = [];
     setScanImages([]);
     setScanSelectedId(null);
-    setCroppingEntryId(null);
+    if (cropSourceUrlRef.current) {
+      URL.revokeObjectURL(cropSourceUrlRef.current);
+      cropSourceUrlRef.current = null;
+    }
+    setCropSource(null);
     setScanSheetOpen(false);
     setIsScanning(false);
     setScanProgress(0);
@@ -457,6 +477,9 @@ export function SplitBillDetailClient({
       scanImagesRef.current.forEach((img) =>
         URL.revokeObjectURL(img.previewUrl),
       );
+      if (cropSourceUrlRef.current) {
+        URL.revokeObjectURL(cropSourceUrlRef.current);
+      }
     };
   }, []);
 
@@ -500,6 +523,9 @@ export function SplitBillDetailClient({
     if (!inEdit) {
       if (pushedEditHistoryRef.current) {
         pushedEditHistoryRef.current = false;
+        // The next popstate is this programmatic back(), not a user back:
+        // do not let the unsaved-changes guard treat it as leaving.
+        suppressNextPopState();
         window.history.back();
       }
       return;
@@ -516,7 +542,7 @@ export function SplitBillDetailClient({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [editingDetails, step]);
+  }, [editingDetails, step, suppressNextPopState]);
 
   const calcParticipants = useMemo(
     () =>
@@ -1199,6 +1225,8 @@ export function SplitBillDetailClient({
     const toAdd = candidates.map((file) => ({
       id: uid("scan"),
       file,
+      originalFile: file,
+      cropBox: null,
       previewUrl: URL.createObjectURL(file),
       status: "ready" as const,
     }));
@@ -1222,29 +1250,54 @@ export function SplitBillDetailClient({
     if (id) setScanSelectedId(id);
   };
 
-  // Optional per-photo crop: the cropped file replaces the entry's file,
-  // so both the AI scan input and the photo stored after a successful
-  // scan are the cropped version. Previous scan result is dropped so a
-  // re-scan uses the new file.
+  // Optional per-photo crop: non-destructive like a gallery editor. The
+  // cropper always opens the ORIGINAL photo with the last box restored;
+  // only the applied result replaces the entry's file (so the AI scan and
+  // the stored photo use the crop, but re-cropping never stacks). The
+  // previous scan result is dropped so a re-scan uses the new file.
   const openScanCrop = () => {
-    if (scanSelectedId && !isScanning) setCroppingEntryId(scanSelectedId);
+    if (!scanSelectedId || isScanning) return;
+    const entry = scanImagesRef.current.find((e) => e.id === scanSelectedId);
+    if (!entry) return;
+    if (cropSourceUrlRef.current) {
+      URL.revokeObjectURL(cropSourceUrlRef.current);
+    }
+    const original = entry.originalFile ?? entry.file;
+    const url = URL.createObjectURL(original);
+    cropSourceUrlRef.current = url;
+    setCropSource({
+      entryId: entry.id,
+      file: original,
+      url,
+      box: entry.cropBox ?? null,
+    });
   };
 
-  const applyCroppedScanImage = (cropped: File) => {
-    const entryId = croppingEntryId;
-    setCroppingEntryId(null);
-    if (!entryId) return;
-    const entry = scanImagesRef.current.find((e) => e.id === entryId);
+  const closeScanCrop = () => {
+    if (cropSourceUrlRef.current) {
+      URL.revokeObjectURL(cropSourceUrlRef.current);
+      cropSourceUrlRef.current = null;
+    }
+    setCropSource(null);
+  };
+
+  const applyCroppedScanImage = (cropped: File, box: CropBox) => {
+    const source = cropSource;
+    closeScanCrop();
+    if (!source) return;
+    const entry = scanImagesRef.current.find((e) => e.id === source.entryId);
     if (!entry) return;
     URL.revokeObjectURL(entry.previewUrl);
     const previewUrl = URL.createObjectURL(cropped);
     setScanImages((prev) =>
       prev.map((e) =>
-        e.id === entryId
+        e.id === source.entryId
           ? {
               ...e,
               file: cropped,
               previewUrl,
+              originalFile: e.originalFile ?? source.file,
+              cropBox: box,
               status: "ready" as const,
               result: undefined,
               error: undefined,
@@ -1270,6 +1323,7 @@ export function SplitBillDetailClient({
   };
 
   const removeScanImageEntry = (id: string) => {
+    if (cropSource?.entryId === id) closeScanCrop();
     setScanImages((prev) => {
       const target = prev.find((x) => x.id === id);
       if (target) URL.revokeObjectURL(target.previewUrl);
@@ -1854,6 +1908,26 @@ export function SplitBillDetailClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSig, isScanning, entryMode]);
 
+  // --- Unsaved-changes guard ----------------------------------------------
+  // Autosave covers the bill, so "dirty" is exactly the window where the
+  // in-memory state differs from the last saved signature (or a save is in
+  // flight/failed). While the item-edit sentinel is active, browser back exits
+  // edit mode first (handled above), so the guard steps aside.
+  const hasPendingBillChanges =
+    saveStatus === "dirty" || saveStatus === "saving";
+
+  useUnsavedChanges({
+    dirty: hasPendingBillChanges && !(step === 1 && editingDetails),
+    onSave: async () =>
+      (await handleSave("draft", { silent: true })) !== null,
+    onDiscard: () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+    },
+  });
+
   // Patungan baru: buat dulu bill-nya (kosong) sebelum user mengisi data.
   // Kalau tidak, autosave harus mengubah URL -> Next.js remount -> user kehilangan
   // fokus input & posisi langkah.
@@ -2282,8 +2356,6 @@ export function SplitBillDetailClient({
   };
 
   const renderScanSheet = () => {
-    const croppingEntry =
-      scanImages.find((e) => e.id === croppingEntryId) ?? null;
     return (
       <>
         <SplitBillScanSheet
@@ -2312,12 +2384,13 @@ export function SplitBillDetailClient({
           cropPhotoLabel={t.quickAdd.cropPhoto}
         />
         {/* Optional per-photo crop step (client-side only) */}
-        {croppingEntry && (
+        {cropSource && (
           <ReceiptCropSheet
-            key={croppingEntryId ?? undefined}
-            file={croppingEntry.file}
-            imageUrl={croppingEntry.previewUrl}
-            onCancel={() => setCroppingEntryId(null)}
+            key={cropSource.entryId}
+            file={cropSource.file}
+            imageUrl={cropSource.url}
+            initialBox={cropSource.box}
+            onCancel={closeScanCrop}
             onConfirm={applyCroppedScanImage}
           />
         )}
@@ -2621,12 +2694,12 @@ export function SplitBillDetailClient({
                   <ArrowLeft className="w-4 h-4" />
                 </button>
               ) : (
-                <Link
+                <GuardedLink
                   href="/split-bill"
                   className="w-10 h-10 rounded-full flex items-center justify-center hover:text-primary shrink-0 transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                </Link>
+                </GuardedLink>
               )}
               {billId && (
                 <button

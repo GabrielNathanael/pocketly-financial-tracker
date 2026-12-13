@@ -25,10 +25,12 @@ import { savePinnedTemplate } from "@/lib/storage/pinned-templates";
 import {
   parseChargesFromDescription,
   computeTransactionCharges,
+  getExpectedItemsTotal,
 } from "@/lib/utils/transaction-charges";
 import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
 import { getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { clearFormDraft } from "@/lib/storage/form-draft";
+import { useUnsavedChangesContext } from "@/lib/context/unsaved-changes-context";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { useUndo } from "@/lib/context/undo-context";
@@ -99,6 +101,7 @@ export function TransactionDetailView({
   const [isEditing, setIsEditing] = useState(initialEditing && !isManagedTx);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
+  const { requestNavigation } = useUnsavedChangesContext();
 
   useEffect(() => {
     if (initialEditing) {
@@ -148,12 +151,16 @@ export function TransactionDetailView({
     0,
   );
   const detailChargesCalc = computeTransactionCharges(itemsTotalSum, chargesList);
-  // Charges ikut membentuk total yang diharapkan: untuk transaksi OCR
-  // charges adalah total struk penuh, sedangkan transaksi dari catat
-  // porsi Split Bill menyimpan porsi charges saya sebagai nominal fixed —
-  // keduanya pulih ke amount yang sama.
-  const detailExpectedTotal =
-    (detailHasSharedItems ? myPortionSum : itemsTotalSum) + detailChargesCalc.net;
+  // Total yang diharapkan mengikuti aturan yang sama dengan form saat
+  // menyimpan: charges hanya ikut bila item tidak dibagi. Untuk item
+  // patungan, nominal transaksi adalah porsi saya sehingga charges penuh
+  // (mis. diskon struk) tidak boleh dikurangkan lagi dari porsi itu.
+  const detailExpectedTotal = getExpectedItemsTotal(
+    itemsTotalSum,
+    myPortionSum,
+    detailHasSharedItems,
+    detailChargesCalc.net,
+  );
   const detailMinorFactor = 10 ** getCurrencyMinorUnit(transaction.currency);
   const outsideItemsDiff =
     Math.round(((Number(transaction.amount) || 0) - detailExpectedTotal) * detailMinorFactor) /
@@ -169,11 +176,13 @@ export function TransactionDetailView({
   const wasUpdated = Number.isFinite(createdAt) && Number.isFinite(updatedAt) && updatedAt - createdAt > 60_000;
 
   const handleBack = () => {
-    if (window.history.length > 1) {
-      router.back();
-    } else {
-      router.push("/transactions");
-    }
+    requestNavigation(() => {
+      if (window.history.length > 1) {
+        router.back();
+      } else {
+        router.push("/transactions");
+      }
+    });
   };
 
   const handlePin = async () => {
@@ -233,8 +242,10 @@ export function TransactionDetailView({
           <button
             type="button"
             onClick={() => {
-              clearFormDraft(`transaction-edit:${transaction.id}`);
-              setIsEditing(false);
+              requestNavigation(() => {
+                clearFormDraft(`transaction-edit:${transaction.id}`);
+                setIsEditing(false);
+              });
             }}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground-secondary hover:text-foreground cursor-pointer"
           >

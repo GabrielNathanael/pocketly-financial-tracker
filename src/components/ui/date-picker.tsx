@@ -12,6 +12,8 @@ import {
   isSameDay,
   addMonths,
   subMonths,
+  addYears,
+  subYears,
 } from 'date-fns'
 import { id as idLocale, enUS as enLocale } from 'date-fns/locale'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -25,6 +27,8 @@ interface DatePickerProps {
   placeholder?: string
   clearable?: boolean
   disabled?: boolean
+  /** Today/Yesterday shortcuts. Default true; hide for birth dates etc. */
+  showQuickActions?: boolean
 }
 
 export function DatePicker({
@@ -34,11 +38,14 @@ export function DatePicker({
   placeholder,
   clearable = true,
   disabled = false,
+  showQuickActions = true,
 }: DatePickerProps) {
   const { language, t } = useLanguage()
   const todayStr = useTodayDateStringInTimeZone()
   const locale = language === 'en' ? enLocale : idLocale
   const [open, setOpen] = React.useState(false)
+  // Day grid, or the month grid used to jump decades (birth dates etc.).
+  const [view, setView] = React.useState<'days' | 'months'>('days')
 
   const defaultPlaceholder = placeholder || t.common.selectDatePlaceholder
 
@@ -86,7 +93,13 @@ export function DatePicker({
   }
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+    <PopoverPrimitive.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) setView('days')
+      }}
+    >
       <PopoverPrimitive.Trigger asChild>
         <button
           type="button"
@@ -126,6 +139,7 @@ export function DatePicker({
           className="glass-strong z-50 w-64 p-3 rounded-xl text-foreground animate-in fade-in-0 zoom-in-95"
         >
           {/* Quick Buttons */}
+          {showQuickActions && (
           <div className="grid grid-cols-2 gap-1.5 mb-2.5 pb-2 border-b border-border">
             <button
               type="button"
@@ -142,69 +156,132 @@ export function DatePicker({
               {t.common.yesterday}
             </button>
           </div>
+          )}
 
-          {/* Month Header Navigation */}
-          <div className="flex items-center justify-between mb-2">
-            <button
-              type="button"
-              onClick={() => setNavMonth(subMonths(currentMonth, 1))}
-              className="p-1 rounded-md hover:glass-soft text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-
-            <span className="text-xs font-bold font-mono">
-              {format(currentMonth, 'MMMM yyyy', { locale })}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setNavMonth(addMonths(currentMonth, 1))}
-              className="p-1 rounded-md hover:glass-soft text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Day of Week Headers */}
-          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-foreground-secondary mb-1">
-            {(language === 'en'
-              ? ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
-              : ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
-            ).map((day) => (
-              <span key={day}>{day}</span>
-            ))}
-          </div>
-
-          {/* Calendar Days Grid */}
-          <div className="grid grid-cols-7 gap-1">
-            {Array.from({ length: startDayOfWeek }).map((_, idx) => (
-              <div key={`empty-${idx}`} />
-            ))}
-
-            {daysInMonth.map((day) => {
-              const isSelected = value && isSameDay(day, selectedDate)
-              const isToday = format(day, 'yyyy-MM-dd') === todayStr
-
-              return (
+          {view === 'days' ? (
+            <>
+              {/* Month Header Navigation */}
+              <div className="flex items-center justify-between mb-2">
                 <button
-                  key={day.toISOString()}
                   type="button"
-                  onClick={() => handleSelect(day)}
-                  className={cn(
-                    'h-7 w-7 rounded-md text-xs font-mono flex items-center justify-center transition-colors cursor-pointer',
-                    isSelected
-                      ? 'gloss-strong font-bold shadow-2xs'
-                      : isToday
-                      ? 'border border-border-strong font-bold text-foreground'
-                      : 'hover:glass-soft text-foreground'
-                  )}
+                  onClick={() => setNavMonth(subMonths(currentMonth, 1))}
+                  className="p-1 rounded-md hover:glass-soft text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
                 >
-                  {format(day, 'd')}
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-              )
-            })}
-          </div>
+
+                <button
+                  type="button"
+                  onClick={() => setView('months')}
+                  className="px-2 py-0.5 rounded-md text-xs font-bold font-mono hover:glass-soft transition-colors cursor-pointer"
+                >
+                  {format(currentMonth, 'MMMM yyyy', { locale })}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setNavMonth(addMonths(currentMonth, 1))}
+                  className="p-1 rounded-md hover:glass-soft text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Day of Week Headers */}
+              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-foreground-secondary mb-1">
+                {(language === 'en'
+                  ? ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
+                  : ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
+                ).map((day) => (
+                  <span key={day}>{day}</span>
+                ))}
+              </div>
+
+              {/* Calendar Days Grid */}
+              <div className="grid grid-cols-7 gap-1">
+                {Array.from({ length: startDayOfWeek }).map((_, idx) => (
+                  <div key={`empty-${idx}`} />
+                ))}
+
+                {daysInMonth.map((day) => {
+                  const isSelected = value && isSameDay(day, selectedDate)
+                  const isToday = format(day, 'yyyy-MM-dd') === todayStr
+
+                  return (
+                    <button
+                      key={day.toISOString()}
+                      type="button"
+                      onClick={() => handleSelect(day)}
+                      className={cn(
+                        'h-7 w-7 rounded-md text-xs font-mono flex items-center justify-center transition-colors cursor-pointer',
+                        isSelected
+                          ? 'gloss-strong font-bold shadow-2xs'
+                          : isToday
+                          ? 'border border-border-strong font-bold text-foreground'
+                          : 'hover:glass-soft text-foreground'
+                      )}
+                    >
+                      {format(day, 'd')}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Year navigation + month grid (jump decades quickly) */}
+              <div className="flex items-center justify-between mb-2">
+                <button
+                  type="button"
+                  onClick={() => setNavMonth(subYears(currentMonth, 1))}
+                  className="p-1 rounded-md hover:glass-soft text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setView('days')}
+                  className="px-2 py-0.5 rounded-md text-xs font-bold font-mono hover:glass-soft transition-colors cursor-pointer"
+                >
+                  {format(currentMonth, 'yyyy')}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setNavMonth(addYears(currentMonth, 1))}
+                  className="p-1 rounded-md hover:glass-soft text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1">
+                {Array.from({ length: 12 }, (_, index) => {
+                  const month = new Date(currentMonth.getFullYear(), index, 1)
+                  const active = currentMonth.getMonth() === index
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      onClick={() => {
+                        setNavMonth(month)
+                        setView('days')
+                      }}
+                      className={cn(
+                        'h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer',
+                        active
+                          ? 'gloss-strong font-bold'
+                          : 'hover:glass-soft text-foreground'
+                      )}
+                    >
+                      {format(month, 'MMM', { locale })}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>

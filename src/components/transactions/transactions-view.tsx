@@ -7,7 +7,7 @@ import { TransactionsHeader } from './transactions-header'
 import { TransactionFilters } from './transaction-filters'
 import { TransactionList } from './transaction-list'
 import { TransactionSkeletonList } from './transaction-skeleton'
-import { Hash, Trash2, FolderInput, Tag, Calculator, Filter } from 'lucide-react'
+import { Hash, Trash2, FolderInput, Tag, Calculator, Filter, X, Plus, Minus, AlertTriangle } from 'lucide-react'
 import { type ForexRatesMap } from '@/lib/utils/currency'
 import { MoneyValue } from '@/components/ui/money-display'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -180,10 +180,23 @@ export function TransactionsView({
     setIsApplying(true)
 
     // Semua hasil filter bisa lebih dari 200 — jalankan per potongan.
+    // Baris yang dilewati action (dikelola modul lain / saldo tidak aman)
+    // tidak menghentikan potongan berikutnya; ringkasannya ditampilkan di toast.
     let error: string | undefined
+    let skipped = 0
+    let skippedManaged = 0
+    let skippedType = 0
+    let skippedBalance = 0
     for (let i = 0; i < selectedIds.length; i += 200) {
       const chunk = selectedIds.slice(i, i + 200)
-      let result: { error?: string; updated?: number }
+      let result: {
+        error?: string
+        updated?: number
+        skipped?: number
+        skippedManaged?: number
+        skippedType?: number
+        skippedBalance?: number
+      }
       if (pendingAction === 'tags') {
         result =
           bulkTagMode === 'add'
@@ -198,12 +211,28 @@ export function TransactionsView({
         error = result.error
         break
       }
+      skipped += result.skipped ?? 0
+      skippedManaged += result.skippedManaged ?? 0
+      skippedType += result.skippedType ?? 0
+      skippedBalance += result.skippedBalance ?? 0
     }
 
     setIsApplying(false)
     if (error) {
       toast.error(error)
       return
+    }
+    if (skipped > 0) {
+      const reasons: string[] = []
+      if (skippedManaged > 0)
+        reasons.push(t.tags.bulkSkippedManagedDesc.replace('{count}', String(skippedManaged)))
+      if (skippedType > 0)
+        reasons.push(t.tags.bulkSkippedTypeDesc.replace('{count}', String(skippedType)))
+      if (skippedBalance > 0)
+        reasons.push(t.tags.bulkSkippedBalanceDesc.replace('{count}', String(skippedBalance)))
+      toast.warning(t.tags.bulkSkipped.replace('{count}', String(skipped)), {
+        description: reasons.length > 0 ? reasons.join(' ') : undefined,
+      })
     }
     setPendingAction(null)
     setSelectedIds([])
@@ -499,35 +528,81 @@ export function TransactionsView({
       <Modal
         isOpen={pendingAction !== null}
         onClose={() => setPendingAction(null)}
-        title={
-          pendingAction === 'delete'
-            ? t.tags.bulkDelete
-            : pendingAction === 'category'
-              ? t.tags.bulkCategory
-              : t.tags.bulkTagAction
-        }
         maxWidth="md"
+        surface="card"
+        mobileSheet
       >
-        <div className="flex flex-col gap-4 p-5">
+        <div className="flex flex-col gap-4">
+          {/* Hero: ikon aksi, judul, jumlah terpilih, tombol tutup */}
+          <div className="flex items-start gap-3">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                pendingAction === 'delete'
+                  ? 'border-destructive/25 bg-destructive-muted text-destructive'
+                  : 'border-primary/20 glass-soft text-primary'
+              }`}
+            >
+              {pendingAction === 'delete' ? (
+                <Trash2 className="h-5 w-5" />
+              ) : pendingAction === 'category' ? (
+                <FolderInput className="h-5 w-5" />
+              ) : (
+                <Tag className="h-5 w-5" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-extrabold leading-tight text-foreground">
+                {pendingAction === 'delete'
+                  ? t.tags.bulkDelete
+                  : pendingAction === 'category'
+                    ? t.tags.bulkCategory
+                    : t.tags.bulkTagAction}
+              </h3>
+              <p className="mt-0.5 text-[11px] text-foreground-secondary">
+                {t.tags.bulkSelected.replace('{count}', String(selectedIds.length))}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPendingAction(null)}
+              aria-label={t.tags.manageCancel}
+              className="shrink-0 rounded-lg p-1.5 text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
           {pendingAction === 'tags' && (
             <>
-              <div className="glass-soft flex gap-1 rounded-lg p-0.5">
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/60 glass-soft p-1">
                 <button
                   type="button"
+                  aria-pressed={bulkTagMode === 'add'}
                   onClick={() => setBulkTagMode('add')}
-                  className={`flex-1 rounded-md px-2 py-1.5 text-xs font-bold ${bulkTagMode === 'add' ? 'glass text-foreground' : 'text-foreground-secondary'}`}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-colors ${
+                    bulkTagMode === 'add'
+                      ? 'gloss-strong shadow-xs'
+                      : 'text-foreground-secondary hover:text-foreground'
+                  }`}
                 >
+                  <Plus className="h-3.5 w-3.5" />
                   {t.tags.bulkAddToSelected}
                 </button>
                 <button
                   type="button"
+                  aria-pressed={bulkTagMode === 'remove'}
                   onClick={() => setBulkTagMode('remove')}
-                  className={`flex-1 rounded-md px-2 py-1.5 text-xs font-bold ${bulkTagMode === 'remove' ? 'glass text-foreground' : 'text-foreground-secondary'}`}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-colors ${
+                    bulkTagMode === 'remove'
+                      ? 'gloss-strong shadow-xs'
+                      : 'text-foreground-secondary hover:text-foreground'
+                  }`}
                 >
+                  <Minus className="h-3.5 w-3.5" />
                   {t.tags.bulkRemoveFromSelected}
                 </button>
               </div>
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1.5">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
                   {t.tags.bulkTagsToApply}
                 </span>
@@ -542,81 +617,90 @@ export function TransactionsView({
                   {t.tags.bulkTagHint}
                 </span>
               </div>
-              <p className="text-sm text-foreground-secondary">
+              <div className="rounded-xl border border-border/60 glass-soft px-3 py-2.5 text-xs text-foreground-secondary">
                 {(bulkTagMode === 'add' ? t.tags.bulkAddPreview : t.tags.bulkRemovePreview)
                   .replace('{count}', String(selectedIds.length))
                   .replace('{tags}', bulkTags.length > 0 ? bulkTags.map((tag) => `#${tag}`).join(', ') : '—')}
-              </p>
+              </div>
             </>
           )}
 
           {pendingAction === 'category' && (
             <>
-              <SearchableSelect
-                value={bulkCategoryId || 'all'}
-                onValueChange={(value) => setBulkCategoryId(value === 'all' ? '' : value)}
-                options={[
-                  { value: 'all', label: '—' },
-                  ...categories.map((category) => ({
-                    value: category.id,
-                    label: `${category.name} · ${category.type === 'expense' ? t.transactions.expenseCategoryFilter : t.transactions.incomeCategoryFilter}`,
-                  })),
-                ]}
-                placeholder={t.tags.bulkSelectCategory}
-                searchPlaceholder={t.transactions.searchCategoryPlaceholder}
-                emptyText={t.transactions.noCategoryFound}
-              />
-              <p className="text-sm text-foreground-secondary">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  {t.tags.bulkCategory}
+                </span>
+                <SearchableSelect
+                  value={bulkCategoryId || 'all'}
+                  onValueChange={(value) => setBulkCategoryId(value === 'all' ? '' : value)}
+                  options={[
+                    { value: 'all', label: '—' },
+                    ...categories.map((category) => ({
+                      value: category.id,
+                      label: `${category.name} · ${category.type === 'expense' ? t.transactions.expenseCategoryFilter : t.transactions.incomeCategoryFilter}`,
+                    })),
+                  ]}
+                  placeholder={t.tags.bulkSelectCategory}
+                  searchPlaceholder={t.transactions.searchCategoryPlaceholder}
+                  emptyText={t.transactions.noCategoryFound}
+                />
+              </div>
+              <div className="rounded-xl border border-border/60 glass-soft px-3 py-2.5 text-xs text-foreground-secondary">
                 {t.tags.bulkCategoryPreview.replace('{count}', String(compatibleCount))}
-              </p>
+              </div>
+              <p className="text-[11px] text-foreground-secondary">{t.tags.bulkSkipHint}</p>
             </>
           )}
 
           {pendingAction === 'delete' && (
             <>
-              <p className="text-sm text-foreground-secondary">
-                {t.tags.bulkDeletePreview.replace('{count}', String(selectedIds.length))}
-              </p>
-              <div className="glass-soft rounded-lg p-3 text-xs flex flex-col gap-1">
-                {currencyEntries.slice(0, 2).map(([currency, totals]) => (
-                  <p key={currency} className="font-bold text-foreground">
-                    {currency}: <MoneyValue amount={totals.income - totals.expense} currency={currency} />
+              <div className="flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive-muted px-3 py-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-destructive">
+                    {t.tags.bulkDeletePreview.replace('{count}', String(selectedIds.length))}
                   </p>
-                ))}
-                {currencyEntries.length > 2 && (
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <button type="button" className="self-start inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary hover:text-foreground glass-soft border border-border/60">
-                        +{currencyEntries.length - 2}
-                      </button>
-                    </PopoverTrigger>
-                    <PopoverContent align="start" className="w-auto min-w-[180px] max-w-[min(320px,calc(100vw-2rem))] p-2">
-                      <div className="flex flex-col gap-1">
-                        {currencyEntries.map(([currency, totals]) => (
-                          <div key={currency} className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 text-xs">
-                            <span className="font-semibold text-foreground-secondary">{currency}</span>
-                            <MoneyValue
-                              amount={totals.income - totals.expense}
-                              currency={currency}
-                              className="font-bold text-foreground whitespace-nowrap"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-                )}
+                  <p className="mt-1 text-[11px] text-foreground-secondary">{t.tags.bulkSkipHint}</p>
+                </div>
               </div>
+              {currencyEntries.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                    {t.tags.bulkTotal}
+                  </span>
+                  <div className="max-h-44 overflow-y-auto overscroll-contain rounded-xl border border-border/60 glass-soft">
+                    {currencyEntries.map(([currency, totals]) => (
+                      <div
+                        key={currency}
+                        className="flex items-center justify-between gap-3 border-b border-border/40 px-3 py-2 text-xs last:border-b-0"
+                      >
+                        <span className="font-semibold text-foreground-secondary">{currency}</span>
+                        <MoneyValue
+                          amount={totals.income - totals.expense}
+                          currency={currency}
+                          showSign
+                          className="font-bold text-foreground"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           )}
 
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setPendingAction(null)}>
+          <div className="mt-1 flex gap-2">
+            <Button
+              variant="ghost"
+              className="flex-1 sm:flex-none"
+              onClick={() => setPendingAction(null)}
+            >
               {t.tags.manageCancel}
             </Button>
             <Button
-              size="sm"
               variant={pendingAction === 'delete' ? 'danger' : 'primary'}
+              className="flex-1"
               isLoading={isApplying}
               disabled={
                 isApplying ||

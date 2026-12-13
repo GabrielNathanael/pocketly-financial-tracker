@@ -2,12 +2,15 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, X } from "lucide-react";
+import { Check, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cropImageToFile } from "@/lib/ocr/crop-image";
 
-type Box = { x: number; y: number; w: number; h: number };
+/** Normalized crop box (0..1 of the photo), shared with callers so a
+ *  re-opened cropper can restore the previous selection. */
+export type CropBox = { x: number; y: number; w: number; h: number };
+type Box = CropBox;
 type Corner = "nw" | "ne" | "sw" | "se";
 type DragState = {
   mode: Corner | "move";
@@ -17,9 +20,23 @@ type DragState = {
 } | null;
 
 const MIN_PX = 56;
+const FULL_BOX: Box = { x: 0, y: 0, w: 1, h: 1 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** Keep a restored box inside the photo and never degenerate. */
+function normalizeBox(box?: CropBox | null): Box {
+  if (!box) return FULL_BOX;
+  const w = clamp(box.w, 0.01, 1);
+  const h = clamp(box.h, 0.01, 1);
+  return {
+    x: clamp(box.x, 0, 1 - w),
+    y: clamp(box.y, 0, 1 - h),
+    w,
+    h,
+  };
 }
 
 /**
@@ -29,12 +46,15 @@ function clamp(value: number, min: number, max: number): number {
  * result is a new JPEG File produced on a canvas — nothing is uploaded
  * here; callers swap it in for the original photo file.
  *
- * Callers mount this only while a photo is open for cropping, so every
- * open starts with the box covering the whole photo.
+ * Callers mount this only while a photo is open for cropping. The first
+ * open starts with the box covering the whole photo; re-opening the same
+ * photo passes the previous selection back through `initialBox`, so the
+ * user can keep adjusting instead of starting over (like a gallery).
  */
 export function ReceiptCropSheet({
   file,
   imageUrl,
+  initialBox,
   onCancel,
   onConfirm,
 }: {
@@ -47,8 +67,10 @@ export function ReceiptCropSheet({
    * the URL and leave the sheet stuck on a broken image forever.
    */
   imageUrl: string;
+  /** Previous crop selection to restore (gallery-style re-crop). */
+  initialBox?: CropBox | null;
   onCancel: () => void;
-  onConfirm: (file: File) => void | Promise<void>;
+  onConfirm: (file: File, box: CropBox) => void | Promise<void>;
 }) {
   const { t } = useLanguage();
   const [containerSize, setContainerSize] = useState<{
@@ -59,7 +81,7 @@ export function ReceiptCropSheet({
     w: number;
     h: number;
   } | null>(null);
-  const [box, setBox] = useState<Box>({ x: 0, y: 0, w: 1, h: 1 });
+  const [box, setBox] = useState<Box>(() => normalizeBox(initialBox));
   const [applying, setApplying] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -184,7 +206,7 @@ export function ReceiptCropSheet({
         width: box.w * naturalSize.w,
         height: box.h * naturalSize.h,
       });
-      await onConfirm(cropped);
+      await onConfirm(cropped, box);
     } catch {
       toast.error(t.quickAdd.cropFailed);
     } finally {
@@ -201,21 +223,34 @@ export function ReceiptCropSheet({
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex flex-col bg-camera-scrim select-none">
-      {/* Header */}
-      <div className="relative shrink-0 flex items-center justify-between gap-2 px-3 py-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      {/* Header: close / title / confirm, like a photo editor */}
+      <div className="relative shrink-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button
           type="button"
           onClick={onCancel}
           disabled={applying}
           aria-label={t.common.cancel}
-          className="w-10 h-10 rounded-full border border-camera-ink/20 flex items-center justify-center text-camera-ink hover:bg-camera-ink/10 transition-colors disabled:opacity-40"
+          className="justify-self-start w-10 h-10 rounded-full flex items-center justify-center text-camera-ink hover:bg-camera-ink/10 transition-colors disabled:opacity-40"
         >
           <X className="w-5 h-5" />
         </button>
-        <p className="text-sm font-bold text-camera-ink">
+        <p className="text-sm font-semibold text-camera-ink">
           {t.quickAdd.cropTitle}
         </p>
-        <div className="w-10" />
+        <button
+          type="button"
+          onClick={() => void handleConfirm()}
+          disabled={applying || !naturalSize}
+          aria-label={t.quickAdd.cropApply}
+          title={t.quickAdd.cropApply}
+          className="justify-self-end w-10 h-10 rounded-full bg-camera-ink text-camera-void flex items-center justify-center active:scale-95 transition-transform disabled:opacity-40"
+        >
+          {applying ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : (
+            <Check className="w-5 h-5 stroke-3" />
+          )}
+        </button>
       </div>
 
       {/* Photo + draggable/resizable crop box */}
@@ -289,9 +324,9 @@ export function ReceiptCropSheet({
               }}
             />
 
-            {/* Crop box: drag inside to move, drag a corner dot to resize */}
+            {/* Crop frame: thin border + thirds grid, with bracketed corners */}
             <div
-              className="absolute border-2 border-white cursor-grab active:cursor-grabbing touch-none"
+              className="absolute cursor-grab active:cursor-grabbing touch-none"
               style={{
                 left: boxPx.left,
                 top: boxPx.top,
@@ -303,18 +338,23 @@ export function ReceiptCropSheet({
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
             >
-              <div className="absolute inset-y-0 left-1/3 w-px bg-white/35 pointer-events-none" />
-              <div className="absolute inset-y-0 left-2/3 w-px bg-white/35 pointer-events-none" />
-              <div className="absolute inset-x-0 top-1/3 h-px bg-white/35 pointer-events-none" />
-              <div className="absolute inset-x-0 top-2/3 h-px bg-white/35 pointer-events-none" />
+              <div className="absolute inset-0 border border-white/80 pointer-events-none" />
+              <div className="absolute inset-y-0 left-1/3 w-px bg-white/25 pointer-events-none" />
+              <div className="absolute inset-y-0 left-2/3 w-px bg-white/25 pointer-events-none" />
+              <div className="absolute inset-x-0 top-1/3 h-px bg-white/25 pointer-events-none" />
+              <div className="absolute inset-x-0 top-2/3 h-px bg-white/25 pointer-events-none" />
+              {/* Corner brackets (visual) */}
+              <span className="absolute -top-px -left-px w-5 h-5 border-t-[3px] border-l-[3px] border-white pointer-events-none" />
+              <span className="absolute -top-px -right-px w-5 h-5 border-t-[3px] border-r-[3px] border-white pointer-events-none" />
+              <span className="absolute -bottom-px -left-px w-5 h-5 border-b-[3px] border-l-[3px] border-white pointer-events-none" />
+              <span className="absolute -bottom-px -right-px w-5 h-5 border-b-[3px] border-r-[3px] border-white pointer-events-none" />
+              {/* Large invisible touch targets for resizing */}
               {corners.map((corner) => (
                 <div
                   key={corner.id}
                   data-crop-handle={corner.id}
-                  className={`absolute w-11 h-11 flex items-center justify-center ${corner.className}`}
-                >
-                  <span className="block w-3.5 h-3.5 rounded-full bg-white shadow ring-1 ring-black/30 pointer-events-none" />
-                </div>
+                  className={`absolute w-11 h-11 ${corner.className}`}
+                />
               ))}
             </div>
           </>
@@ -334,25 +374,11 @@ export function ReceiptCropSheet({
         )}
       </div>
 
-      {/* Actions */}
-      <div className="shrink-0 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-camera-ink/10 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={applying}
-          className="h-12 flex-1 rounded-xl border border-camera-ink/20 bg-camera-ink/10 text-camera-ink text-xs font-semibold active:scale-[0.98] transition-transform disabled:opacity-40"
-        >
-          {t.common.cancel}
-        </button>
-        <button
-          type="button"
-          onClick={() => void handleConfirm()}
-          disabled={applying || !naturalSize}
-          className="h-12 flex-[2] rounded-xl bg-camera-ink text-camera-void text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-40"
-        >
-          {applying && <Loader2 className="w-4 h-4 animate-spin" />}
-          {t.quickAdd.cropApply}
-        </button>
+      {/* Footer hint (photo-editor style, actions live in the header) */}
+      <div className="shrink-0 px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-center">
+        <p className="text-[11px] font-medium text-camera-ink/60">
+          {t.quickAdd.cropHint}
+        </p>
       </div>
     </div>,
     document.body,

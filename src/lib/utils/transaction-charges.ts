@@ -33,6 +33,22 @@ export function computeTransactionCharges(
   return computeChargeAmounts(itemsNetSubtotal, charges);
 }
 
+/**
+ * Total yang diharapkan dari sebuah rincian item. Charges hanya ikut
+ * dihitung bila item tidak dibagi: kalau ada item patungan, nominal
+ * transaksi adalah porsi pengguna dan charges tidak dialokasikan ke porsi
+ * itu. Form (save guard) dan detail memakai aturan yang sama supaya
+ * selisih "di luar rincian item" tidak muncul palsu.
+ */
+export function getExpectedItemsTotal(
+  itemsTotal: number,
+  myPortionTotal: number,
+  hasSharedItems: boolean,
+  chargesNet: number,
+): number {
+  return hasSharedItems ? myPortionTotal : itemsTotal + chargesNet;
+}
+
 const PERCENT_SUFFIX_RE = /\s+(\d+(?:[.,]\d+)?)%\s*$/;
 
 function inferKind(label: string): { kind: TransactionChargeKind; name: string } {

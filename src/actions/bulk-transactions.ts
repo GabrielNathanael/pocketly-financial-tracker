@@ -3,10 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { formatCurrency } from "@/lib/utils/currency";
 import { transactionSchema } from "@/lib/validations/transaction";
 import { createTransaction } from "./transactions";
-import { getServerLanguage } from "@/lib/i18n/server-language";
 
 const MAX_BULK_IDS = 200;
 /** Batas item per sekali simpan massal dari antrean bulk add. */
@@ -39,6 +37,7 @@ interface SelectedTransaction {
   type: string;
   amount: number;
   account_id: string;
+  transaction_date?: string | null;
   description?: string | null;
   recurring_id?: string | null;
   transfer_id?: string | null;
@@ -147,12 +146,13 @@ export async function bulkUpdateCategory(ids: string[], categoryId: string) {
   // it here would desync the owning record (and reports matching).
   const debtLinkedIds = await fetchDebtLinkedTxIds(supabase, user.id, ids);
   const splitBillLinkedIds = await fetchSplitBillLinkedTxIds(supabase, user.id, ids);
+  const managedIds = new Set(
+    data
+      .filter((tx) => isManagedTx(tx, debtLinkedIds, splitBillLinkedIds))
+      .map((tx) => tx.id),
+  );
   const compatibleIds = data
-    .filter(
-      (tx) =>
-        tx.type === category.type &&
-        !isManagedTx(tx, debtLinkedIds, splitBillLinkedIds),
-    )
+    .filter((tx) => tx.type === category.type && !managedIds.has(tx.id))
     .map((tx) => tx.id);
 
   if (compatibleIds.length === 0) {
@@ -160,6 +160,8 @@ export async function bulkUpdateCategory(ids: string[], categoryId: string) {
       success: true,
       updated: 0,
       skipped: data.length,
+      skippedManaged: managedIds.size,
+      skippedType: data.length - managedIds.size,
     };
   }
 
@@ -177,12 +179,20 @@ export async function bulkUpdateCategory(ids: string[], categoryId: string) {
   const updated = compatibleIds.length;
 
   revalidateLedgerViews();
-  return { success: true, updated, skipped: data.length - updated };
+  return {
+    success: true,
+    updated,
+    skipped: data.length - updated,
+    skippedManaged: managedIds.size,
+    skippedType: data.length - managedIds.size - updated,
+  };
 }
 
 /**
  * Hapus banyak transaksi sekaligus dengan guard saldo non-negatif yang sama
  * seperti deleteTransaction (rule DB trigger sudah menyesuaikan saldo).
+ * Baris yang dikelola modul lain atau tidak aman dihapus dilewati; sisanya
+ * tetap diproses dan jumlah yang dilewati dilaporkan ke pemanggil.
  */
 export async function bulkDeleteTransactions(ids: string[]) {
   if (!ids.length || ids.length > MAX_BULK_IDS) {
@@ -198,7 +208,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
   let { data, error } = await supabase
     .from("transactions")
     .select(
-      "id, type, amount, account_id, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance), payments:transaction_splits(account_id, amount, currency)",
+      "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance), payments:transaction_splits(account_id, amount, currency)",
     )
     .eq("user_id", user.id)
     .in("id", ids);
@@ -208,7 +218,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
     const retry = await supabase
       .from("transactions")
       .select(
-        "id, type, amount, account_id, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance)",
+        "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance)",
       )
       .eq("user_id", user.id)
       .in("id", ids);
@@ -218,45 +228,47 @@ export async function bulkDeleteTransactions(ids: string[]) {
 
   if (error || !data) return { error: error?.message ?? "Gagal membaca transaksi." };
 
-  const rows = data as unknown as SelectedTransaction[];
+  // Urutan deterministik supaya baris mana yang dilewati (saat simulasi saldo)
+  // selalu sama untuk pilihan yang sama.
+  const rows = (data as unknown as SelectedTransaction[]).sort(
+    (a, b) =>
+      (a.transaction_date ?? "").localeCompare(b.transaction_date ?? "") ||
+      a.id.localeCompare(b.id),
+  );
 
   // Module-managed rows (Goals/Debts/Recurring) must be removed via their
-  // owning module; bulk-deleting here would leave phantom balances behind.
+  // owning module; skip them instead of blocking the whole bulk action.
   const debtLinkedIds = await fetchDebtLinkedTxIds(supabase, user.id, ids);
   const splitBillLinkedIds = await fetchSplitBillLinkedTxIds(supabase, user.id, ids);
-  if (rows.some((tx) => isManagedTx(tx, debtLinkedIds, splitBillLinkedIds))) {
-    const lang = await getServerLanguage();
-    return {
-      error:
-        lang === "en"
-          ? "Some transactions are managed by Goals, Debts, Recurring, Investments, Transfers, or Split Bill and can't be bulk-deleted here. Remove them from their module pages."
-          : "Sebagian transaksi dikelola oleh Goals, Debts, Recurring, Investment, Transfers, atau Split Bill dan tidak dapat dihapus massal dari sini. Hapus melalui halaman modulnya.",
-    };
-  }
+  const managedIds = new Set(
+    rows
+      .filter((tx) => isManagedTx(tx, debtLinkedIds, splitBillLinkedIds))
+      .map((tx) => tx.id),
+  );
+  const deletableRows = rows.filter((tx) => !managedIds.has(tx.id));
 
   // Simulasikan penghapusan per akun. expense dihapus => saldo naik,
-  // income dihapus => saldo turun. Tolak kalau ada yang jadi minus.
-  // Split-payment transactions are simulated per leg (each leg's account
-  // receives the reversal for its own amount).
+  // income dihapus => saldo turun. Baris yang membuat saldo minus dilewati
+  // (bukan memblokir semuanya) supaya sisanya tetap terhapus. Split-payment
+  // transactions are simulated per leg (each leg's account receives the
+  // reversal for its own amount).
   const balances = new Map<string, number>();
-  const accountInfo = new Map<string, SelectedTransaction["account"]>();
   const seedAccount = (account: SelectedTransaction["account"]) => {
     if (!account || balances.has(account.id)) return;
     balances.set(account.id, Number(account.current_balance) || 0);
-    accountInfo.set(account.id, account);
   };
-  for (const tx of rows) seedAccount(tx.account);
+  for (const tx of deletableRows) seedAccount(tx.account);
 
-  const legsByTx = rows.map((tx) =>
+  const legsOf = (tx: SelectedTransaction) =>
     tx.payments && tx.payments.length > 0
       ? tx.payments.map((leg) => ({
           accountId: leg.account_id,
           amount: Number(leg.amount) || 0,
         }))
-      : [{ accountId: tx.account_id, amount: Number(tx.amount) || 0 }],
-  );
+      : [{ accountId: tx.account_id, amount: Number(tx.amount) || 0 }];
+
   const missingAccountIds = [
-    ...new Set(legsByTx.flatMap((legs) => legs.map((leg) => leg.accountId))),
+    ...new Set(deletableRows.flatMap((tx) => legsOf(tx).map((leg) => leg.accountId))),
   ].filter((accountId) => !balances.has(accountId));
   if (missingAccountIds.length > 0) {
     const { data: extraAccounts } = await supabase
@@ -269,39 +281,50 @@ export async function bulkDeleteTransactions(ids: string[]) {
     }
   }
 
-  for (let index = 0; index < rows.length; index++) {
-    const tx = rows[index];
-    for (const leg of legsByTx[index]) {
-      if (!balances.has(leg.accountId)) {
-        return {
-          error:
-            "Penghapusan gagal: akun pembayaran salah satu transaksi tidak ditemukan. Muat ulang halaman lalu coba lagi.",
-        };
-      }
+  const accepted: SelectedTransaction[] = [];
+  let skippedBalance = 0;
+  for (const tx of deletableRows) {
+    const legs = legsOf(tx);
+    if (legs.some((leg) => !balances.has(leg.accountId))) {
+      skippedBalance += 1;
+      continue;
+    }
+    const deltas = new Map<string, number>();
+    for (const leg of legs) {
       const delta = tx.type === "expense" ? leg.amount : -leg.amount;
-      balances.set(leg.accountId, (balances.get(leg.accountId) ?? 0) + delta);
+      deltas.set(leg.accountId, (deltas.get(leg.accountId) ?? 0) + delta);
     }
+    const wouldGoNegative = [...deltas.entries()].some(
+      ([accountId, delta]) => (balances.get(accountId) ?? 0) + delta < 0,
+    );
+    if (wouldGoNegative) {
+      skippedBalance += 1;
+      continue;
+    }
+    for (const [accountId, delta] of deltas.entries()) {
+      balances.set(accountId, (balances.get(accountId) ?? 0) + delta);
+    }
+    accepted.push(tx);
   }
 
-  for (const [accountId, balance] of balances.entries()) {
-    if (balance < 0) {
-      const account = accountInfo.get(accountId);
-      return {
-        error: `Penghapusan gagal: saldo ${account?.name ?? "akun"} akan menjadi minus (${formatCurrency(balance, account?.currency ?? "IDR")}).`,
-      };
-    }
+  if (accepted.length > 0) {
+    const { error: deleteError } = await supabase
+      .from("transactions")
+      .delete()
+      .eq("user_id", user.id)
+      .in("id", accepted.map((tx) => tx.id));
+
+    if (deleteError) return { error: deleteError.message };
+    revalidateLedgerViews();
   }
 
-  const { error: deleteError } = await supabase
-    .from("transactions")
-    .delete()
-    .eq("user_id", user.id)
-    .in("id", rows.map((tx) => tx.id));
-
-  if (deleteError) return { error: deleteError.message };
-
-  revalidateLedgerViews();
-  return { success: true, updated: rows.length };
+  return {
+    success: true,
+    updated: accepted.length,
+    skipped: rows.length - accepted.length,
+    skippedManaged: managedIds.size,
+    skippedBalance,
+  };
 }
 
 /**

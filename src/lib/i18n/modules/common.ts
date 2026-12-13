@@ -58,6 +58,10 @@ export const common = {
       converted: "Dikonversi",
       native: "Asli",
       perCurrency: "Per mata uang",
+      unsavedChangesTitle: "Perubahan belum disimpan",
+      unsavedChangesMessage: "Kamu punya perubahan yang belum disimpan. Simpan dulu atau buang perubahannya?",
+      discard: "Buang",
+      keepEditing: "Tetap di Sini",
   },
   en: {
       appName: "Pocketly",
@@ -117,5 +121,9 @@ export const common = {
       converted: "Converted",
       native: "Native",
       perCurrency: "Per currency",
+      unsavedChangesTitle: "Unsaved changes",
+      unsavedChangesMessage: "You have unsaved changes. Save them first or discard them?",
+      discard: "Discard",
+      keepEditing: "Keep Editing",
   },
 };

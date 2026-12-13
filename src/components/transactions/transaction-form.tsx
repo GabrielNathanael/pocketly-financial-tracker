@@ -47,6 +47,7 @@ import {
 import {
   computeTransactionCharges,
   formatChargesBracket,
+  getExpectedItemsTotal,
   type TransactionChargeKind,
   type TransactionChargeRow,
 } from "@/lib/utils/transaction-charges";
@@ -83,12 +84,17 @@ import { savePinnedTemplate } from "@/lib/storage/pinned-templates";
 import { CameraLiveView } from "@/components/ui/camera-live-view";
 import { scanReceiptGemini } from "@/lib/ocr/receipt-gemini-client";
 import { friendlyScanError } from "@/lib/ocr/scan-error";
-import { ReceiptCropSheet } from "@/components/ui/receipt-crop-sheet";
+import {
+  ReceiptCropSheet,
+  type CropBox,
+} from "@/components/ui/receipt-crop-sheet";
 import { ReceiptScanOverlay } from "@/components/ui/receipt-scan-overlay";
 import {
   useDraftState,
   clearFormDraft,
 } from "@/lib/storage/form-draft";
+import { deepEqual } from "@/lib/utils/deep-equal";
+import { useUnsavedChanges } from "@/lib/context/unsaved-changes-context";
 
 import { instantToDateStringInTimeZone } from "@/lib/utils/date";
 import {
@@ -340,6 +346,43 @@ export function TransactionForm({
   // Transient tag input — not part of the persisted draft.
   const [tagInput, setTagInput] = useState<string>("");
   const [tagSuggestions, setTagSuggestions] = useState<string[]>(initialTagSuggestions ?? []);
+
+  // --- Unsaved-changes guard ----------------------------------------------
+  // Baseline is captured on the first render, i.e. from the saved
+  // transaction values (draft restore happens later in an effect), so a
+  // restored or edited draft is dirty while a reverted edit is not.
+  const draftSnapshot = React.useMemo(
+    () => ({
+      type,
+      amount: Number(amountStr) || 0,
+      selectedAccountId,
+      paymentLegs: paymentLegs.length > 1 ? paymentLegs : [],
+      selectedCategoryId,
+      description: description.trim(),
+      txDate,
+      isPinned,
+      items,
+      charges,
+      freeTextMemo,
+      tags,
+    }),
+    [
+      type,
+      amountStr,
+      selectedAccountId,
+      paymentLegs,
+      selectedCategoryId,
+      description,
+      txDate,
+      isPinned,
+      items,
+      charges,
+      freeTextMemo,
+      tags,
+    ],
+  );
+  const draftBaseline = React.useState(draftSnapshot)[0]
+  const isDirty = !deepEqual(draftSnapshot, draftBaseline)
   // Fallback only when the parent did not provide suggestions (undefined).
   React.useEffect(() => {
     if (initialTagSuggestions !== undefined) return;
@@ -373,15 +416,35 @@ export function TransactionForm({
     "preview" | "scanning" | "error" | null
   >(null);
   const [scanErrorMsg, setScanErrorMsg] = useState("");
-  const [cropSourceFile, setCropSourceFile] = useState<File | null>(null);
+  // Optional crop editor: always opens on the original photo and restores
+  // the previous selection, so re-cropping stays adjustable until confirm.
+  const [cropSource, setCropSource] = useState<{
+    file: File;
+    url: string;
+    box: CropBox | null;
+  } | null>(null);
+  const cropSourceUrlRef = React.useRef<string | null>(null);
+  const originalScanFileRef = React.useRef<File | null>(null);
+  const lastCropBoxRef = React.useRef<CropBox | null>(null);
 
   React.useEffect(() => {
     return () => {
       if (scanPreviewUrlRef.current) {
         URL.revokeObjectURL(scanPreviewUrlRef.current);
       }
+      if (cropSourceUrlRef.current) {
+        URL.revokeObjectURL(cropSourceUrlRef.current);
+      }
     };
   }, []);
+
+  const closeScanCrop = () => {
+    if (cropSourceUrlRef.current) {
+      URL.revokeObjectURL(cropSourceUrlRef.current);
+      cropSourceUrlRef.current = null;
+    }
+    setCropSource(null);
+  };
 
   const clearScanPreview = () => {
     if (scanPreviewUrlRef.current) {
@@ -392,8 +455,10 @@ export function TransactionForm({
     setScanPreviewUrl(null);
     setScanPhase(null);
     setScanErrorMsg("");
-    setCropSourceFile(null);
     setOcrProgress(0);
+    originalScanFileRef.current = null;
+    lastCropBoxRef.current = null;
+    closeScanCrop();
   };
 
   const closeScan = () => {
@@ -407,8 +472,8 @@ export function TransactionForm({
     setIsScanFullOpen(true);
   };
 
-  const prepareScanPreview = (file: File) => {
-    if (!file) return;
+  // Show `file` in the preview and make it the photo that will be scanned.
+  const showScanPreview = (file: File) => {
     if (scanPreviewUrlRef.current) {
       URL.revokeObjectURL(scanPreviewUrlRef.current);
     }
@@ -421,15 +486,30 @@ export function TransactionForm({
     setScanPhase("preview");
   };
 
-  // Optional crop step between preview and scan: the cropped file simply
-  // replaces the pending photo, so the scan path below stays unchanged.
-  const openScanCrop = () => {
-    if (scanPreviewFile) setCropSourceFile(scanPreviewFile);
+  const prepareScanPreview = (file: File) => {
+    if (!file) return;
+    originalScanFileRef.current = file;
+    lastCropBoxRef.current = null;
+    showScanPreview(file);
   };
 
-  const applyScanCrop = (cropped: File) => {
-    setCropSourceFile(null);
-    prepareScanPreview(cropped);
+  // Optional crop step between preview and scan: each crop is applied to
+  // the original photo, never to a previous crop result.
+  const openScanCrop = () => {
+    const original = originalScanFileRef.current;
+    if (!original) return;
+    if (cropSourceUrlRef.current) {
+      URL.revokeObjectURL(cropSourceUrlRef.current);
+    }
+    const url = URL.createObjectURL(original);
+    cropSourceUrlRef.current = url;
+    setCropSource({ file: original, url, box: lastCropBoxRef.current });
+  };
+
+  const applyScanCrop = (cropped: File, box: CropBox) => {
+    lastCropBoxRef.current = box;
+    closeScanCrop();
+    showScanPreview(cropped);
   };
 
   const [isLoading, setIsLoading] = useState(false);
@@ -718,7 +798,12 @@ export function TransactionForm({
   // pecahan, dan perbandingan guard/tombol tidak boleh gagal hanya
   // karena selisih sub-unit dari pembulatan POS.
   const expectedTotal = roundToCurrency(
-    hasSharedItems ? myPortionTotal : itemsTotal + chargesCalc.net,
+    getExpectedItemsTotal(
+      itemsTotal,
+      myPortionTotal,
+      hasSharedItems,
+      chargesCalc.net,
+    ),
   );
   const remainingAmount = numericAmount - expectedTotal;
   const isItemsExceeding =
@@ -758,9 +843,12 @@ export function TransactionForm({
   });
   const previewChargesCalc = computeTransactionCharges(previewItemsTotal, charges);
   const previewExpectedTotal = roundToCurrency(
-    previewHasSharedItems
-      ? previewMyPortionTotal
-      : previewItemsTotal + previewChargesCalc.net,
+    getExpectedItemsTotal(
+      previewItemsTotal,
+      previewMyPortionTotal,
+      previewHasSharedItems,
+      previewChargesCalc.net,
+    ),
   );
   const previewRemainingAmount = numericAmount - previewExpectedTotal;
 
@@ -967,22 +1055,22 @@ export function TransactionForm({
           : name.trim() || t.quickAdd.chargeOther;
 
   // Save / Update Transaction
-  const handleSave = async (e?: React.FormEvent) => {
+  const handleSave = async (e?: React.FormEvent): Promise<boolean> => {
     if (e) e.preventDefault();
 
     if (numericAmount <= 0) {
       setError(t.quickAdd.nominal + " > 0");
-      return;
+      return false;
     }
 
     if (!selectedAccountId || !activeAccount) {
       setError(t.quickAdd.selectAccount);
-      return;
+      return false;
     }
 
     if (!selectedCategoryId) {
       setError(t.quickAdd.selectCategory);
-      return;
+      return false;
     }
 
     if (
@@ -994,14 +1082,14 @@ export function TransactionForm({
       setError(
         `${t.quickAdd.itemsExceedWarning} ${maskCurrency(formatCurrency(expectedTotal - numericAmount, currentCurrency), isPrivate)}`,
       );
-      return;
+      return false;
     }
 
     if (paymentValidationError) {
       const message = splitValidationMessage(paymentValidationError);
       setError(message);
       toast.error(message);
-      return;
+      return false;
     }
 
     // Client-side Strict Non-Negative Balance Guard. Create checks each
@@ -1054,7 +1142,7 @@ export function TransactionForm({
             description: err,
           });
         }
-        return;
+        return false;
       }
     }
 
@@ -1149,7 +1237,7 @@ export function TransactionForm({
           toast.error(t.transactions.updateFailed, {
             description: res.error,
           });
-          return;
+          return false;
         }
         toast.success(t.transactions.updateSuccess);
         window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "happy" } }));
@@ -1160,7 +1248,7 @@ export function TransactionForm({
           toast.error(t.transactions.createFailed, {
             description: res.error,
           });
-          return;
+          return false;
         }
         toast.success(t.transactions.createSuccess);
         window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
@@ -1208,12 +1296,16 @@ export function TransactionForm({
       } else {
         router.push("/transactions");
       }
+      return true;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to save transaction");
+      return false;
     } finally {
       setIsLoading(false);
     }
   };
+
+  useUnsavedChanges({ dirty: isDirty, onSave: handleSave });
 
   return (
     <form onSubmit={handleSave} className="flex flex-col gap-4">
@@ -2214,11 +2306,12 @@ export function TransactionForm({
             )}
 
             {/* Optional crop step on top of the preview (client-side only) */}
-            {cropSourceFile && scanPreviewUrl && (
+            {cropSource && (
               <ReceiptCropSheet
-                file={cropSourceFile}
-                imageUrl={scanPreviewUrl}
-                onCancel={() => setCropSourceFile(null)}
+                file={cropSource.file}
+                imageUrl={cropSource.url}
+                initialBox={cropSource.box}
+                onCancel={closeScanCrop}
                 onConfirm={applyScanCrop}
               />
             )}

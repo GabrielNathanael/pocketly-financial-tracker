@@ -5,6 +5,7 @@ import { Camera, Crop, ImagePlus, ScanLine, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { CameraLiveView } from "@/components/ui/camera-live-view";
 import { ReceiptScanOverlay } from "@/components/ui/receipt-scan-overlay";
+import type { CropBox } from "@/components/ui/receipt-crop-sheet";
 import type { scanSplitBillReceipt } from "@/lib/ocr/split-bill-scan-client";
 
 /** Satu foto dalam sesi scan (state tetap di SplitBillDetailClient). */
@@ -15,6 +16,10 @@ export type SplitBillScanImageEntry = {
   status: "ready" | "scanning" | "done" | "error";
   result?: Awaited<ReturnType<typeof scanSplitBillReceipt>>;
   error?: string;
+  /** Foto asli sebelum dipotong; crop ulang selalu mulai dari sini. */
+  originalFile?: File;
+  /** Area potong terakhir, dipulihkan saat cropper dibuka lagi. */
+  cropBox?: CropBox | null;
 };
 
 export function SplitBillScanSheet({

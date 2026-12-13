@@ -30,6 +30,7 @@ import { formatCurrency } from "@/lib/utils/currency";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { useUnsavedChanges } from "@/lib/context/unsaved-changes-context";
 import { getCleanDescription } from "@/lib/utils/description";
 import {
   getItemMyTotal,
@@ -411,28 +412,36 @@ export function NeedAnalysisView({
     return saved;
   };
 
-  const handleSave = async (thenAnalyze: boolean) => {
-    if (isSaving) return;
+  const handleSave = async (thenAnalyze: boolean): Promise<boolean> => {
+    if (isSaving) return false;
     if (!nameValid) {
       toast.error(t.utilities.nameRequired);
-      return;
+      return false;
     }
     setIsSaving(true);
     try {
       const saved = await persistDraft(draft);
       if (!saved) {
         toast.error(t.utilities.saveFailed);
-        return;
+        return false;
       }
       toast.success(t.utilities.groupSavedToast);
       setFormOpen(false);
       if (thenAnalyze) {
         void analyzeWith(defFromNeed(saved), range);
       }
+      return true;
     } finally {
       setIsSaving(false);
     }
   };
+
+  // --- Unsaved-changes guard ----------------------------------------------
+  useUnsavedChanges({
+    dirty: isDirty,
+    onSave: () => handleSave(false),
+    onDiscard: () => setDraft(cloneDef(savedDraft)),
+  });
 
   const applyPeriod = (key: PeriodKey) => {
     setPeriodKey(key);

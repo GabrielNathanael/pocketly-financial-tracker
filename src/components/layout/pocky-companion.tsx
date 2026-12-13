@@ -602,20 +602,29 @@ export function PockyCompanion({
     // around the expected dates.
     let holiday: { id: string; en: string } | null = null;
     if (md === "1/1") {
-      holiday = { id: "Selamat Tahun Baru!", en: "Happy New Year!" };
+      holiday = {
+        id: "Selamat Tahun Baru! Semoga tahun ini penuh hal baik dan momen hangat buat kamu.",
+        en: "Happy New Year! Here's to a year of good things and warm moments.",
+      };
     } else if (md === "12/24" || md === "12/25" || md === "12/26") {
-      holiday = { id: "Selamat Natal!", en: "Merry Christmas!" };
+      holiday = {
+        id: "Selamat Natal! Semoga harimu hangat, tenang, dan penuh orang tersayang.",
+        en: "Merry Christmas! Wishing you a warm, cozy day with the people you love.",
+      };
     } else if (
       ["2026-03-19", "2026-03-20", "2026-03-21", "2026-03-22", "2027-03-09", "2027-03-10", "2027-03-11", "2027-03-12"].includes(ymd)
     ) {
       holiday = {
-        id: "Selamat Idulfitri! Mohon maaf lahir dan batin.",
+        id: "Selamat Idulfitri! Mohon maaf lahir dan batin. Semoga hari ini hangat buat kamu dan keluarga.",
         en: "Happy Eid! Warmest wishes to you and your family.",
       };
     } else if (
       ["2026-05-25", "2026-05-26", "2026-05-27", "2026-05-28", "2027-05-15", "2027-05-16", "2027-05-17", "2027-05-18"].includes(ymd)
     ) {
-      holiday = { id: "Selamat Idul Adha!", en: "Happy Eid al-Adha!" };
+      holiday = {
+        id: "Selamat Idul Adha! Semoga berkah dan hangat buat kamu dan keluarga.",
+        en: "Happy Eid al-Adha! Warm wishes to you and your family.",
+      };
     }
     // Birthday outranks the regular/holiday greeting: it is personal and
     // only comes once a year. Its own per-day key keeps it once per day.
@@ -624,11 +633,11 @@ export function PockyCompanion({
     if (isBirthday) {
       pending = {
         tip: {
-          id: "Selamat ulang tahun! Semoga harimu menyenangkan.",
-          en: "Happy birthday! Hope your day is a good one.",
+          id: "Selamat ulang tahun! Makasih ya udah nemenin aku sampai hari ini. Semoga harimu hangat dan menyenangkan.",
+          en: "Happy birthday! Thanks for having me around all this time. Hope your day is warm and lovely.",
         },
         key: `birthday:${ymd}`,
-        mood: "dance",
+        mood: "celebrate",
       };
     } else if (holiday && days < 2) {
       // First contact on a holiday: greeting first, then the intro —
@@ -639,6 +648,7 @@ export function PockyCompanion({
           en: `${holiday.en} Hi, I'm Pocky. I live in your pocket.`,
         },
         key: "first-contact",
+        mood: "celebrate",
       };
     } else if (days >= 2) {
       const hour = pockyHour(tz);
@@ -687,6 +697,7 @@ export function PockyCompanion({
         key: holiday
           ? `return-visit:holiday:${ymd}`
           : `return-visit:${bucket}:${ymd}`,
+        mood: holiday ? "celebrate" : undefined,
       };
     } else {
       pending = {
@@ -764,7 +775,7 @@ export function PockyCompanion({
         greetingResolvedRef.current = true;
         greetingDeliveredRef.current = true;
         displayBubble(greeting);
-        // A birthday greeting dances; signal moods keep the face.
+        // Birthday/holiday greetings celebrate; signal moods keep the face.
         if (greeting.mood && !PROTECTED_BASE_MOODS.has(baseMoodRef.current)) {
           setTransientOverride(greeting.mood, 3200, "wave");
         }
