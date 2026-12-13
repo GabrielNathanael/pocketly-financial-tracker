@@ -22,6 +22,9 @@ import { useUndo } from "@/lib/context/undo-context";
 
 interface TransactionListProps {
   transactions: EnrichedTransaction[];
+  /** Active account filter (migration 056 split payment): when set, day-net
+   * headers credit only that account's leg of each split transaction. */
+  accountId?: string;
   onAddClick?: () => void;
   /** @deprecated Historical aggregates show per-currency native totals; kept for backward compat. */
   exchangeRates?: ForexRatesMap;
@@ -76,6 +79,7 @@ function formatLedgerHeaderInTimeZone(
 
 export function TransactionList({
   transactions,
+  accountId,
   onAddClick,
   exchangeRates: _exchangeRates,
   ratesAsOf: _ratesAsOf,
@@ -141,6 +145,28 @@ export function TransactionList({
       {sortedDates.map((dateKey) => {
         const dayTxs = groups.get(dateKey) || [];
         const dayNetsByCurrency = dayTxs.reduce<Record<string, number>>((acc, tx) => {
+          if (accountId) {
+            // Account-filtered view: a split transaction contributes only
+            // that account's leg (signed by type, in the leg's currency),
+            // not the parent logical total.
+            const legs = tx.payments ?? [];
+            let currency: string;
+            let amount: number;
+            if (legs.length === 0) {
+              // Pre-migration read: the parent row is the only leg.
+              if (tx.account_id !== accountId) return acc;
+              currency = tx.currency;
+              amount = Number(tx.amount) || 0;
+            } else {
+              const leg = legs.find((l) => l.account_id === accountId);
+              if (!leg) return acc;
+              currency = leg.currency || tx.currency;
+              amount = Number(leg.amount) || 0;
+            }
+            const signed = tx.type === "income" ? amount : -amount;
+            acc[currency] = (acc[currency] ?? 0) + signed;
+            return acc;
+          }
           const currency = tx.currency;
           const amount = Number(tx.amount) || 0;
           const signed = tx.type === "income" ? amount : -amount;

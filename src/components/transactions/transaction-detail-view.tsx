@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Account, Category, EnrichedTransaction } from "@/types/database";
 import { TransactionForm } from "@/components/transactions/transaction-form";
+import { ReadOnlyPaymentSplits } from "@/components/transactions/payment-splits-summary";
 import { deleteTransaction } from "@/actions/transactions";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,8 @@ import {
   Scale,
   Repeat,
   TrendingUp,
+  Layers,
+  Receipt,
 } from "lucide-react";
 import { formatInstantInTimeZone } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
@@ -59,6 +62,8 @@ interface TransactionDetailViewProps {
   initialEditing?: boolean;
   /** Owning debt when this row is a debt payment (resolved server-side). */
   debtId?: string | null;
+  /** Owning split bill when this row is a recorded portion (resolved server-side). */
+  splitBillId?: string | null;
 }
 
 export function TransactionDetailView({
@@ -68,6 +73,7 @@ export function TransactionDetailView({
   availableTags,
   initialEditing = false,
   debtId: debtIdProp = null,
+  splitBillId: splitBillIdProp = null,
 }: TransactionDetailViewProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
@@ -86,7 +92,10 @@ export function TransactionDetailView({
     transaction.etf_trade_id
   );
   const isGoalTx = !!goalId;
-  const isManagedTx = isGoalTx || !!debtId || !!recurringId || isInvestmentTx;
+  const isTransferTx = !!transaction.transfer_id;
+  const splitBillId = splitBillIdProp ?? null;
+  const isManagedTx =
+    isGoalTx || !!debtId || !!recurringId || isInvestmentTx || isTransferTx || !!splitBillId;
   const [isEditing, setIsEditing] = useState(initialEditing && !isManagedTx);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
@@ -105,6 +114,7 @@ export function TransactionDetailView({
   const category =
     categories.find((c) => c.id === transaction.category_id) ||
     transaction.category;
+  const isSplitPayment = (transaction.payments?.length ?? 0) > 1;
 
   // Parse items and memo from description
   const rawDesc = transaction.description || "";
@@ -294,7 +304,20 @@ export function TransactionDetailView({
               href: `/investments`,
               cta: t.transactions.investmentManagedCta,
             }
-          : null;
+          : splitBillId
+            ? {
+                icon: <Receipt className="w-4 h-4" />,
+                iconSmall: <Receipt className="w-3.5 h-3.5" />,
+                title:
+                  language === "en" ? "Split Bill Transaction" : "Transaksi Split Bill",
+                desc:
+                  language === "en"
+                    ? "This transaction was recorded from Split Bill and can't be changed here. Manage the portion from the split bill page."
+                    : "Transaksi ini dicatat dari Split Bill dan tidak bisa diubah dari sini. Kelola porsinya dari halaman split bill.",
+                href: `/split-bill/${splitBillId}`,
+                cta: language === "en" ? "Open Split Bill" : "Buka Split Bill",
+              }
+            : null;
 
   const isExpense = transaction.type === "expense";
 
@@ -410,23 +433,46 @@ export function TransactionDetailView({
 
         {/* Info Items Stack (Account, Category, Date) */}
         <div className="flex flex-col gap-2.5 pt-2 border-t border-border">
-          {/* Account */}
-          <div className="p-3 rounded-lg glass-soft flex items-center gap-3">
-            <div className="w-8 h-8 rounded glass-soft text-foreground flex items-center justify-center shrink-0">
-              <DynamicIcon
-                name={account?.icon || "Wallet"}
-                className="w-4 h-4"
+          {/* Account / split payments */}
+          {isSplitPayment ? (
+            <div className="p-3 rounded-lg glass-soft flex flex-col">
+              <div className="flex items-center gap-2 pb-1">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded glass-soft text-foreground">
+                  <Layers className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs font-bold text-foreground">
+                  {t.quickAdd.splitPaymentLabel}
+                </span>
+                <span className="gloss-strong rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none">
+                  {transaction.payments?.length ?? 0}
+                </span>
+              </div>
+              <ReadOnlyPaymentSplits
+                payments={transaction.payments}
+                accounts={accounts}
+                totalAmount={Number(transaction.amount)}
+                currency={transaction.currency}
+                type={transaction.type}
               />
             </div>
-            <div className="flex flex-col min-w-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                {t.common.account}
-              </span>
-              <span className="text-xs font-bold text-foreground truncate">
-                {account?.name || t.common.account} ({transaction.currency})
-              </span>
+          ) : (
+            <div className="p-3 rounded-lg glass-soft flex items-center gap-3">
+              <div className="w-8 h-8 rounded glass-soft text-foreground flex items-center justify-center shrink-0">
+                <DynamicIcon
+                  name={account?.icon || "Wallet"}
+                  className="w-4 h-4"
+                />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  {t.common.account}
+                </span>
+                <span className="text-xs font-bold text-foreground truncate">
+                  {account?.name || t.common.account} ({transaction.currency})
+                </span>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Category */}
           <div className="p-3 rounded-lg glass-soft flex items-center gap-3">
@@ -675,6 +721,10 @@ export function TransactionDetailView({
             variant="outline"
             size="sm"
             onClick={handlePin}
+            disabled={isSplitPayment}
+            title={
+              isSplitPayment ? t.quickAdd.splitPaymentUnsupportedPin : undefined
+            }
             className="gap-1.5 flex-1"
           >
             {isPinned ? (

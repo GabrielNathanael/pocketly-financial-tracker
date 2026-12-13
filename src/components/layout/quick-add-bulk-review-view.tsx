@@ -117,6 +117,7 @@ function initialDeckIndex(
 interface DraftCardProps {
   item: BulkDraftItem;
   account?: Account;
+  accounts?: Account[];
   category?: Category;
   language: Lang;
   qa: Qa;
@@ -137,6 +138,7 @@ interface DraftCardProps {
 function DraftCard({
   item,
   account,
+  accounts,
   category,
   language,
   qa,
@@ -298,18 +300,48 @@ function DraftCard({
       )}
 
       <div className="flex flex-col gap-1.5">
-        {metaRow(
-          qa.account,
-          account ? (
-            <span className="inline-flex items-center gap-1">
-              {account.name}
-              {marks.account?.kind === "guess" && (
-                <CircleAlert className="w-3 h-3 shrink-0 text-info" />
+        {item.data.payments && item.data.payments.length > 1 ? (
+          <>
+            {item.data.payments.map((leg, legIndex) => {
+              const legAccount =
+                accounts?.find((a) => a.id === leg.accountId) ??
+                (legIndex === 0 ? account : undefined);
+              return metaRow(
+                legIndex === 0 ? qa.splitPaymentLabel : "",
+                <span className="inline-flex items-center gap-1">
+                  <span className="truncate">
+                    {legAccount?.name ?? qa.account}
+                  </span>
+                  <span className="shrink-0 font-mono tabular-nums">
+                    {money(leg.amount, legAccount?.currency ?? currency)}
+                  </span>
+                  {legIndex === 0 && marks.account?.kind === "guess" && (
+                    <CircleAlert className="w-3 h-3 shrink-0 text-info" />
+                  )}
+                </span>,
+              );
+            })}
+            <span className="sr-only">
+              {qa.splitPaymentAccountsCount.replace(
+                "{n}",
+                String(item.data.payments.length),
               )}
             </span>
-          ) : (
-            `${qa.account}?`
-          ),
+          </>
+        ) : (
+          metaRow(
+            qa.account,
+            account ? (
+              <span className="inline-flex items-center gap-1">
+                {account.name}
+                {marks.account?.kind === "guess" && (
+                  <CircleAlert className="w-3 h-3 shrink-0 text-info" />
+                )}
+              </span>
+            ) : (
+              `${qa.account}?`
+            ),
+          )
         )}
         {metaRow(qa.bulkDateLabel, formatDraftDate(item.data.date, language))}
         {metaRow(
@@ -695,15 +727,21 @@ export function QuickAddBulkReviewView({
     { name: string; currency: string; income: number; expense: number }
   >();
   for (const d of readyDrafts) {
-    const account = accounts.find((a) => a.id === d.data.accountId);
-    const currency = account?.currency ?? "IDR";
-    const key = `${d.data.accountId}|${currency}`;
-    const entry =
-      summaries.get(key) ??
-      { name: account?.name ?? "—", currency, income: 0, expense: 0 };
-    if (d.data.type === "income") entry.income += d.data.amount || 0;
-    else entry.expense += d.data.amount || 0;
-    summaries.set(key, entry);
+    const legs =
+      d.data.payments && d.data.payments.length > 1
+        ? d.data.payments
+        : [{ accountId: d.data.accountId, amount: d.data.amount || 0 }];
+    for (const leg of legs) {
+      const account = accounts.find((a) => a.id === leg.accountId);
+      const currency = account?.currency ?? "IDR";
+      const key = `${leg.accountId}|${currency}`;
+      const entry =
+        summaries.get(key) ??
+        { name: account?.name ?? "—", currency, income: 0, expense: 0 };
+      if (d.data.type === "income") entry.income += leg.amount || 0;
+      else entry.expense += leg.amount || 0;
+      summaries.set(key, entry);
+    }
   }
   const summaryRows = [...summaries.values()];
   const distinctCurrencies = new Set(summaryRows.map((s) => s.currency));
@@ -756,6 +794,7 @@ export function QuickAddBulkReviewView({
     <DraftCard
       item={d}
       account={accounts.find((a) => a.id === d.data.accountId)}
+      accounts={accounts}
       category={categories.find((c) => c.id === d.data.categoryId)}
       language={language}
       qa={qa}

@@ -700,16 +700,60 @@ export async function updateEtfTrade(input: {
 
   let feeError: string | null = null;
   if (linkedFee && fee > EPS) {
-    const { error } = await supabase
-      .from("transactions")
-      .update({
-        amount: fee,
-        currency: account.currency || "IDR",
-        transaction_date: tradeDate,
-      })
-      .eq("id", linkedFee.id)
+    // Split-payment defense-in-depth (migration 056): a direct parent
+    // update on a multi-leg fee row desyncs legs from the parent total.
+    // Collapse to a single leg via the atomic RPC instead; other parent
+    // fields are preserved from the fetched row.
+    const { data: feeLegs } = await supabase
+      .from("transaction_splits")
+      .select("id")
+      .eq("transaction_id", linkedFee.id)
       .eq("user_id", user.id);
-    feeError = error?.message || null;
+    if (Array.isArray(feeLegs) && feeLegs.length > 1) {
+      const { data: feeTxRow, error: feeTxErr } = await supabase
+        .from("transactions")
+        .select(
+          "account_id, category_id, type, currency, description, tags, items, transaction_date",
+        )
+        .eq("id", linkedFee.id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (feeTxErr || !feeTxRow) {
+        feeError = feeTxErr?.message || "Transaksi biaya ETF tidak ditemukan";
+      } else {
+        const { error: rpcError } = await supabase.rpc(
+          "update_transaction_with_splits",
+          {
+            p_transaction_id: linkedFee.id,
+            p_user_id: user.id,
+            p_account_id: feeTxRow.account_id ?? account.id,
+            p_category_id: feeTxRow.category_id,
+            p_type: feeTxRow.type,
+            p_amount: fee,
+            p_currency: account.currency || "IDR",
+            p_description: feeTxRow.description ?? null,
+            p_tags: feeTxRow.tags ?? [],
+            p_items: feeTxRow.items ?? null,
+            p_transaction_date: tradeDate,
+            p_payments: [
+              { accountId: feeTxRow.account_id ?? account.id, amount: fee },
+            ],
+          },
+        );
+        feeError = rpcError?.message || null;
+      }
+    } else {
+      const { error } = await supabase
+        .from("transactions")
+        .update({
+          amount: fee,
+          currency: account.currency || "IDR",
+          transaction_date: tradeDate,
+        })
+        .eq("id", linkedFee.id)
+        .eq("user_id", user.id);
+      feeError = error?.message || null;
+    }
   } else if (linkedFee) {
     const { error } = await supabase
       .from("transactions")

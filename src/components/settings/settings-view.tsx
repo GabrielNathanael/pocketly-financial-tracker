@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ExportDataCard } from "@/components/settings/export-data-card";
+import { ImportDataCard } from "@/components/settings/import-data-card";
 import { AppLockCard } from "@/components/settings/app-lock-card";
 import { PockyPresenceCard } from "@/components/settings/pocky-presence-card";
 import { logout } from "@/actions/auth";
@@ -627,7 +628,13 @@ export function SettingsView({
             </Link>
           </div>
 
-          <ExportDataCard />
+          <div className="flex flex-col gap-3 pt-1">
+            <p className="px-1 text-[10px] font-bold uppercase tracking-[0.18em] text-foreground-secondary">
+              {t.settings.sectionBackupRestore}
+            </p>
+            <ExportDataCard />
+            <ImportDataCard />
+          </div>
         </div>
       </section>
 

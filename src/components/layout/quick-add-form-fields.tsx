@@ -19,6 +19,8 @@ import { formatCategoryName } from "@/lib/utils/category-i18n";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import type { TextParseFieldMark } from "@/lib/text-transaction/types";
+import type { PaymentSplitDraft } from "@/lib/payments/transaction-splits";
+import { PaymentSplitsEditor } from "@/components/transactions/payment-splits-editor";
 
 /** Icon penanda field parse-to-draft: diketuk untuk penjelasan satu baris. */
 function FieldMarkIcon({
@@ -64,6 +66,12 @@ interface QuickAddAccountCategoryFieldsProps {
   categoryMark?: TextParseFieldMark | null;
   onAccountMarkPress?: () => void;
   onCategoryMarkPress?: () => void;
+  /** Split-payment editor state; when present it replaces the account select. */
+  paymentLegs?: PaymentSplitDraft[];
+  onPaymentLegsChange?: (legs: PaymentSplitDraft[]) => void;
+  paymentTotalAmount?: number;
+  paymentCurrency?: string;
+  onPrimaryAccountChange?: (accountId: string) => void;
 }
 
 export function QuickAddAccountCategoryFields({
@@ -80,6 +88,11 @@ export function QuickAddAccountCategoryFields({
   categoryMark,
   onAccountMarkPress,
   onCategoryMarkPress,
+  paymentLegs,
+  onPaymentLegsChange,
+  paymentTotalAmount,
+  paymentCurrency,
+  onPrimaryAccountChange,
 }: QuickAddAccountCategoryFieldsProps) {
   const { language, t } = useLanguage();
 
@@ -88,41 +101,55 @@ export function QuickAddAccountCategoryFields({
       {/* 3. Date Picker (Placed above Account & Category) */}
       <DatePicker value={txDate} onChange={onTxDateChange} />
 
-      {/* 4. Account Selector */}
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-            {t.quickAdd.account}
-          </label>
-          {accountMark && (
-            <FieldMarkIcon
-              mark={accountMark}
-              label={t.quickAdd.textParseAttention}
-              onPress={onAccountMarkPress}
-            />
-          )}
-        </div>
-        <SearchableSelect
-          value={selectedAccountId}
-          onValueChange={onAccountChange}
-          options={accounts.map((a) => ({
-            value: a.id,
-            label: a.name,
-            icon: a.icon || "Wallet",
-            badge: `(${a.currency})`,
-          }))}
-          placeholder={t.quickAdd.selectAccount}
-          searchPlaceholder={t.quickAdd.searchAccount}
-          emptyText={t.quickAdd.noAccountFound}
-          triggerClassName={cn(
-            "py-2.5 rounded-xl",
-            accountMark?.kind === "warning" &&
-              "!border-warning/60 ring-2 ring-warning/25",
-            accountMark?.kind === "guess" &&
-              "!border-info/40 ring-2 ring-info/20",
-          )}
+      {/* 4. Account Selector / split-payment editor */}
+      {paymentLegs && onPaymentLegsChange ? (
+        <PaymentSplitsEditor
+          accounts={accounts}
+          legs={paymentLegs}
+          onLegsChange={onPaymentLegsChange}
+          totalAmount={paymentTotalAmount ?? 0}
+          currency={paymentCurrency ?? accounts[0]?.currency ?? "IDR"}
+          type={type}
+          onPrimaryAccountChange={onPrimaryAccountChange}
+          accountMark={accountMark}
+          onAccountMarkPress={onAccountMarkPress}
         />
-      </div>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.quickAdd.account}
+            </label>
+            {accountMark && (
+              <FieldMarkIcon
+                mark={accountMark}
+                label={t.quickAdd.textParseAttention}
+                onPress={onAccountMarkPress}
+              />
+            )}
+          </div>
+          <SearchableSelect
+            value={selectedAccountId}
+            onValueChange={onAccountChange}
+            options={accounts.map((a) => ({
+              value: a.id,
+              label: a.name,
+              icon: a.icon || "Wallet",
+              badge: `(${a.currency})`,
+            }))}
+            placeholder={t.quickAdd.selectAccount}
+            searchPlaceholder={t.quickAdd.searchAccount}
+            emptyText={t.quickAdd.noAccountFound}
+            triggerClassName={cn(
+              "py-2.5 rounded-xl",
+              accountMark?.kind === "warning" &&
+                "!border-warning/60 ring-2 ring-warning/25",
+              accountMark?.kind === "guess" &&
+                "!border-info/40 ring-2 ring-info/20",
+            )}
+          />
+        </div>
+      )}
 
       {/* 5. Category Selector */}
       <div className="flex flex-col gap-1">

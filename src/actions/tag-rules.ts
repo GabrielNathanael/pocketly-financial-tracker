@@ -193,6 +193,33 @@ function applyTagRuleFilter(query: any, input: TagRuleInput): any {
   }
 }
 
+/**
+ * Transaction ids that pay (any leg) from `accountId` via
+ * transaction_splits (migration 056). Returns null when the splits
+ * table/query is unavailable (pre-migration) so callers fall back to
+ * matching the primary account only.
+ */
+async function fetchSplitTxIdsForAccount(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  userId: string,
+  accountId: string,
+): Promise<string[] | null> {
+  const { data, error } = await supabase
+    .from("transaction_splits")
+    .select("transaction_id")
+    .eq("user_id", userId)
+    .eq("account_id", accountId);
+  if (error || !data) return null;
+  return [
+    ...new Set(
+      (data as Array<{ transaction_id: string }>).map(
+        (row) => row.transaction_id,
+      ),
+    ),
+  ];
+}
+
 /** Preview: berapa transaksi lama yang akan terkena aturan ini. */
 export async function previewTagRuleMatches(input: TagRuleInput) {
   const validationError = validate(input);
@@ -200,6 +227,22 @@ export async function previewTagRuleMatches(input: TagRuleInput) {
 
   const { supabase, user } = await getCachedAuthClient();
   if (!user) return { error: "Unauthorized" };
+
+  // Account rules match any payment leg (primary account_id OR a
+  // transaction_splits leg for that account), so preview the union.
+  if (input.field === "account") {
+    const value = input.value.trim();
+    const { data, error } = await supabase
+      .from("transactions")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("account_id", value);
+    if (error || !data) return { count: 0 };
+    const primaryIds = data.map((row) => row.id);
+    const splitIds = await fetchSplitTxIdsForAccount(supabase, user.id, value);
+    if (!splitIds) return { count: primaryIds.length };
+    return { count: new Set([...primaryIds, ...splitIds]).size };
+  }
 
   let query = supabase
     .from("transactions")
@@ -219,6 +262,21 @@ export async function getTagRuleMatchingTransactionIds(input: TagRuleInput) {
 
   const { supabase, user } = await getCachedAuthClient();
   if (!user) return { error: "Unauthorized" };
+
+  // Account rules match any payment leg: union the primary-account ids
+  // with the transaction_splits ids for that account.
+  if (input.field === "account") {
+    const value = input.value.trim();
+    const { data, error } = await supabase
+      .from("transactions")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("account_id", value);
+    if (error || !data) return { ids: [] as string[] };
+    const splitIds = await fetchSplitTxIdsForAccount(supabase, user.id, value);
+    if (!splitIds) return { ids: data.map((row) => row.id) };
+    return { ids: [...new Set([...data.map((row) => row.id), ...splitIds])] };
+  }
 
   let query = supabase
     .from("transactions")

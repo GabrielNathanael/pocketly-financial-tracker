@@ -22,7 +22,6 @@ export interface TextMergeCandidate {
   amount: number;
   currency: string;
   categoryName: string | null;
-  accountName: string | null;
   hits: TextMergeHit[];
 }
 
@@ -46,7 +45,6 @@ interface MergeRow {
   description: string | null;
   items: unknown;
   category: { name: string } | Array<{ name: string }> | null;
-  account: { name: string } | Array<{ name: string }> | null;
 }
 
 const PREVIEW_PAGE_SIZE = 1000;
@@ -54,7 +52,7 @@ const PREVIEW_MAX_SCAN = 20000;
 const PREVIEW_MAX_CANDIDATES = 500;
 const APPLY_MAX_IDS = 1000;
 const MERGE_SELECT =
-  "id, type, transaction_date, amount, currency, description, items, category:categories(name), account:accounts(name)";
+  "id, type, transaction_date, amount, currency, description, items, category:categories(name)";
 
 function parseMergeOptions(optsRaw: unknown): {
   mode: "exact" | "fuzzy";
@@ -179,7 +177,6 @@ export async function previewTextMerge(
         amount: Number(row.amount) || 0,
         currency: row.currency || "IDR",
         categoryName: relationName(row.category),
-        accountName: relationName(row.account),
         hits,
       });
       if (candidates.length >= PREVIEW_MAX_CANDIDATES) {

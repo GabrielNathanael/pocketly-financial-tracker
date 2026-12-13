@@ -1,7 +1,8 @@
 import { convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { getLatestForexRates } from "@/actions/exchange-rate";
 import { getCleanDescription } from "@/lib/utils/description";
-import { normalizeStoredItems, formatItemsSummary } from "@/lib/utils/transaction-items";
+import { findBracketTag } from "@/lib/utils/bracket-tags";
+import { normalizeStoredItems } from "@/lib/utils/transaction-items";
 import { formatCategoryName } from "@/lib/utils/category-i18n";
 import {
   getLocalDateRangeBoundsUTC,
@@ -14,6 +15,15 @@ import type { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { AiExportOptions } from "./ai-export";
 
 type ServerSupabaseClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+
+/** One split-payment leg of a transaction (transaction_splits row). */
+export interface TxPaymentSplit {
+  account_id: string;
+  account_name: string;
+  amount: number;
+  currency: string;
+  sort_order: number;
+}
 
 export interface TxRow {
   id: string;
@@ -31,9 +41,12 @@ export interface TxRow {
   category_name_display: string;
   description_raw: string;
   description_clean: string;
+  /** Isi tag [Memo: ...] bila ada. */
+  memo: string;
+  /** Isi tag [Charges: ...] bila ada (pajak/service/diskono/dll). */
+  charges: string;
   tags: string[];
   items_json: string;
-  items_summary: string;
   transfer_id_ref: string | null;
   /** Actual trade id when linked (related_trade_ref = <trade_id>) for reconciliation with trades.csv. */
   related_trade_ref: string | null;
@@ -41,9 +54,12 @@ export interface TxRow {
   crypto_trade_id: string | null;
   etf_trade_id: string | null;
   created_at: string;
+  /** Primary-leg account id (transactions.account_id); see payment_splits for all legs. */
   account_id: string;
   category_id: string | null;
   rate_missing?: boolean;
+  /** Split-payment legs sorted by sort_order; empty/single-leg for normal rows. */
+  payment_splits: TxPaymentSplit[];
 }
 
 export interface TransferRow {
@@ -72,6 +88,21 @@ export interface TransferRow {
   description: string;
   amount_rate_missing?: boolean;
   fee_rate_missing?: boolean;
+}
+
+export interface RecurringSnapshotRow {
+  id: string;
+  name: string;
+  type: string;
+  amount: number;
+  currency: string;
+  frequency: string;
+  interval_count: number;
+  next_due_date: string | null;
+  end_date: string | null;
+  auto_process: boolean;
+  account_name: string;
+  category_name: string;
 }
 
 export interface TradeRow {
@@ -428,9 +459,27 @@ export function mapTxRows(
     const amountConv = convertToBaseWithMissing(amountOriginal, currencyOriginal, baseCurrency, rates);
     const amount_normalized = amountConv.value;
     const categoryName = t.category?.name || "";
-    const items = normalizeStoredItems(t.items) || [];
+    // AI receives clean items only: per-item sharing metadata (shareCount /
+    // mySubtotal from the form's patungan controls) is stripped. The row
+    // amount already reflects the user's own portion, and share annotations
+    // only invite double-counting full line prices.
+    const items = (normalizeStoredItems(t.items) || []).map((item) => ({
+      name: item.name,
+      quantity: item.quantity ?? "1",
+      price: item.price ?? "",
+      ...(item.subtotal != null ? { subtotal: item.subtotal } : {}),
+    }));
     // Reconciliation: related_trade_ref references the actual <trade_id> for trade-linked mirror rows
     const tradeId = t.stock_trade_id || t.crypto_trade_id || t.etf_trade_id || null;
+    const paymentSplits: TxPaymentSplit[] = (Array.isArray(t.payments) ? [...t.payments] : [])
+      .sort((a, b) => (Number(a?.sort_order) || 0) - (Number(b?.sort_order) || 0))
+      .map((leg) => ({
+        account_id: leg?.account_id || "",
+        account_name: leg?.account?.name || "",
+        amount: Number(leg?.amount) || 0,
+        currency: String(leg?.currency || currencyOriginal).toUpperCase(),
+        sort_order: Number(leg?.sort_order) || 0,
+      }));
     return {
       id: t.id,
       date: t.transaction_date,
@@ -447,9 +496,16 @@ export function mapTxRows(
       category_name_display: categoryName ? formatCategoryName(categoryName, lang) : uncatLabel,
       description_raw: t.description || "",
       description_clean: getCleanDescription(t.description) || "",
+      memo: (() => {
+        const tag = findBracketTag(t.description || "", "Memo");
+        return tag ? tag.inner.trim() : "";
+      })(),
+      charges: (() => {
+        const tag = findBracketTag(t.description || "", "Charges");
+        return tag ? tag.inner.trim() : "";
+      })(),
       tags: Array.isArray(t.tags) ? t.tags : [],
       items_json: items.length ? JSON.stringify(items) : "",
-      items_summary: items.length ? formatItemsSummary(items, currencyOriginal) : "",
       transfer_id_ref: t.transfer_id || null,
       related_trade_ref: tradeId,
       stock_trade_id: t.stock_trade_id || null,
@@ -459,6 +515,7 @@ export function mapTxRows(
       account_id: t.account_id || "",
       category_id: t.category_id || null,
       rate_missing: amountConv.rateMissing || undefined,
+      payment_splits: paymentSplits,
     };
   });
 }
@@ -1041,6 +1098,10 @@ export function buildBreakdowns(
   let byCategory: any[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let byOriginalCurrency: any[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let byAccount: any[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let byTag: any[] = [];
   {
     const totalsOrig = new Map<string, { currency_original: string; income_original: number; expense_original: number; income_normalized: number; expense_normalized: number; tx_count: number; rate_missing_count: number }>();
     for (const r of txRows) {
@@ -1058,6 +1119,64 @@ export function buildBreakdowns(
       net_normalized: round2(o.income_normalized - o.expense_normalized),
       rate_missing_count: o.rate_missing_count || undefined,
     })).sort((a, b) => Math.abs((b.net_normalized ?? 0) as number) - Math.abs((a.net_normalized ?? 0) as number));
+
+    // Per akun berbasis legs: transaksi split dibagi ke akun tiap leg
+    // memakai rasio konversi baris induknya, bukan seluruh nominal ke akun utama.
+    const accMap = new Map<string, { account_name: string; income_normalized: number; expense_normalized: number; tx_count: number; rate_missing_count: number }>();
+    const pushAccount = (name: string, type: "income" | "expense", amount: number | null) => {
+      const key = name || "(unknown)";
+      if (!accMap.has(key)) accMap.set(key, { account_name: key, income_normalized: 0, expense_normalized: 0, tx_count: 0, rate_missing_count: 0 });
+      const a = accMap.get(key)!;
+      a.tx_count += 1;
+      if (amount == null) a.rate_missing_count += 1;
+      else if (type === "income") a.income_normalized += amount;
+      else a.expense_normalized += amount;
+    };
+    for (const r of txRows) {
+      const legs = r.payment_splits.length > 1 ? r.payment_splits : null;
+      if (!legs) {
+        pushAccount(r.account_name, r.type, r.amount_normalized);
+        continue;
+      }
+      const factor =
+        r.amount_original > 0 && r.amount_normalized != null
+          ? r.amount_normalized / r.amount_original
+          : null;
+      for (const leg of legs) {
+        pushAccount(leg.account_name, r.type, factor != null ? leg.amount * factor : null);
+      }
+    }
+    byAccount = Array.from(accMap.values())
+      .map((a) => ({
+        ...a,
+        income_normalized: round2(a.income_normalized),
+        expense_normalized: round2(a.expense_normalized),
+        net_normalized: round2(a.income_normalized - a.expense_normalized),
+        rate_missing_count: a.rate_missing_count || undefined,
+      }))
+      .sort((a, b) => Math.abs(b.net_normalized) - Math.abs(a.net_normalized));
+
+    // Per tag: tag adalah dimensi lintas kategori.
+    const tagMap = new Map<string, { tag: string; income_normalized: number; expense_normalized: number; tx_count: number; rate_missing_count: number }>();
+    for (const r of txRows) {
+      for (const tag of r.tags) {
+        if (!tagMap.has(tag)) tagMap.set(tag, { tag, income_normalized: 0, expense_normalized: 0, tx_count: 0, rate_missing_count: 0 });
+        const t = tagMap.get(tag)!;
+        t.tx_count += 1;
+        if (r.amount_normalized == null) t.rate_missing_count += 1;
+        else if (r.type === "income") t.income_normalized += r.amount_normalized;
+        else t.expense_normalized += r.amount_normalized;
+      }
+    }
+    byTag = Array.from(tagMap.values())
+      .map((t) => ({
+        ...t,
+        income_normalized: round2(t.income_normalized),
+        expense_normalized: round2(t.expense_normalized),
+        net_normalized: round2(t.income_normalized - t.expense_normalized),
+        rate_missing_count: t.rate_missing_count || undefined,
+      }))
+      .sort((a, b) => Math.abs(b.net_normalized) - Math.abs(a.net_normalized));
 
     if (args.breakdownsEnabled) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1084,7 +1203,7 @@ export function buildBreakdowns(
       byCategory = [...catRows].sort((a, b) => b.amount_normalized - a.amount_normalized);
     }
   }
-  return { byCategory, byOriginalCurrency };
+  return { byCategory, byOriginalCurrency, byAccount, byTag };
 }
 
 export function computeNoSpendAndVolatility(
@@ -1128,7 +1247,7 @@ export function computeNoSpendAndVolatility(
           reason: null,
           basis: "count_of_local_calendar_days_in_bounded_period_with_no_expense_transactions",
           ...(unknown > 0 ? { rate_missing_day_count: unknown, note: "days with only rate-missing expenses are not counted as no-spend" } : {}),
-        } as any;
+        };
       } else {
         noSpend = { value: null, available: false, reason: args.preset === "all" ? "unbounded_period_all_no_fixed_calendar_range" : "no_bounded_period", basis: "local_calendar_days_with_zero_expense_transactions" };
       }
@@ -1461,43 +1580,49 @@ export function buildTopTransactionsAndHighlights(
   return { topExpenseTx, topIncomeTx, highlights };
 }
 
+/** Multi-leg split format mirroring export.ts: "<account> <amount> <currency>" joined with "; ". */
+export function formatPaymentSplits(row: Pick<TxRow, "payment_splits">): string {
+  const legs = Array.isArray(row.payment_splits) ? [...row.payment_splits] : [];
+  legs.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  if (legs.length <= 1) return "";
+  return legs.map((leg) => `${leg.account_name} ${String(leg.amount || 0)} ${leg.currency}`).join("; ");
+}
+
 export function buildCsvExports(
   txRows: TxRow[],
   trRows: TransferRow[],
   tradeRows: TradeRow[],
-  baseCurrency: string,
-  rates: ForexRatesMap,
-  fxAsOf: string | null,
-  fxSource: string,
 ) {
-  // CSV builders
-  const txCsvHeader = "date_iso,type,amount_original,currency_original,amount_normalized,base_currency,exchange_rate_to_base,rate_as_of,rate_source,date_local,account_name,account_currency,category_key,category_name_display,description_raw,description_clean,tags,items_json,transaction_id,account_id,category_id,transfer_id_ref,related_trade_ref,created_at,rate_missing\n";
+  // CSV builders. Kolom sengaja ramping: hanya field yang tidak konstan
+  // global dan tidak bisa diturunkan. base_currency/rate_as_of/rate_source
+  // ada di manifest & KPI, bukan diulang di setiap baris.
+  const txCsvHeader = "date_local,type,amount_original,currency_original,amount_normalized,account_name,account_currency,category_key,category_name_display,description_clean,memo,charges,tags,items_json,transfer_id_ref,related_trade_ref,rate_missing,payment_splits\n";
   let txCsv = txCsvHeader;
   for (const r of txRows) {
-    const rateToBaseConv = convertToBaseWithMissing(1, r.currency_original, baseCurrency, rates);
     txCsv += [
-      r.date, r.type, r.amount_original, r.currency_original, r.amount_normalized, r.base_currency, rateToBaseConv.value, fxAsOf ?? "", csvCell(fxSource), r.date_local,
+      r.date_local, r.type, r.amount_original, r.currency_original, r.amount_normalized,
       csvCell(r.account_name), csvCell(r.account_currency), csvCell(r.category_key), csvCell(r.category_name_display),
-      csvCell(r.description_raw), csvCell(r.description_clean), csvCell(r.tags.join(";")), csvCell(r.items_json),
-      r.id, r.account_id, r.category_id || "", r.transfer_id_ref || "", r.related_trade_ref || "", r.created_at, r.rate_missing ? "true" : "",
+      csvCell(r.description_clean), csvCell(r.memo), csvCell(r.charges), csvCell(r.tags.join(";")), csvCell(r.items_json),
+      r.transfer_id_ref || "", r.related_trade_ref || "", r.rate_missing ? "true" : "",
+      csvCell(formatPaymentSplits(r)),
     ].join(",") + "\n";
   }
-  const trCsvHeader = "date_iso,date_local,from_account,to_account,amount_original,from_currency,to_currency,amount_normalized_from,base_currency,exchange_rate_stored,exchange_rate_as_of,rate_source,fee_amount_original,fee_currency_basis,fee_mode,net_amount_stored,fee_normalized_base,description,transfer_id,amount_rate_missing,fee_rate_missing\n";
+  const trCsvHeader = "date_local,from_account,to_account,amount_original,from_currency,to_currency,amount_normalized_from,exchange_rate_stored,exchange_rate_as_of,fee_amount_original,fee_currency_basis,fee_mode,net_amount_stored,fee_normalized_base,description,transfer_id,amount_rate_missing,fee_rate_missing\n";
   let trCsv = trCsvHeader;
   for (const t of trRows) {
     trCsv += [
-      t.date, t.date_local, csvCell(t.from_account), csvCell(t.to_account), t.amount_original, t.from_currency, t.to_currency,
-      t.amount_normalized_from, t.base_currency, t.exchange_rate ?? "", t.exchange_rate_as_of ?? "", csvCell(t.rate_source), t.fee_amount ?? "", t.fee_currency, t.fee_mode ?? "", t.net_amount ?? "", t.fee_normalized_base ?? "",
+      t.date_local, csvCell(t.from_account), csvCell(t.to_account), t.amount_original, t.from_currency, t.to_currency,
+      t.amount_normalized_from, t.exchange_rate ?? "", t.exchange_rate_as_of ?? "", t.fee_amount ?? "", t.fee_currency, t.fee_mode ?? "", t.net_amount ?? "", t.fee_normalized_base ?? "",
       csvCell(t.description), t.id, t.amount_rate_missing ? "true" : "", t.fee_rate_missing ? "true" : "",
     ].join(",") + "\n";
   }
-  const tradesCsvHeader = "trade_id,date_iso,date_local,asset_class,symbol,type,account_name,quantity,lots,price_per_unit,settlement_currency,gross_amount,fee_amount,stamp_duty,net_amount_original,net_amount_normalized,base_currency,exchange_rate_to_base,rate_as_of,rate_source,cost_basis_sold,realized_pnl_normalized,notes,net_amount_rate_missing,realized_pnl_rate_missing\n";
+  const tradesCsvHeader = "trade_id,date_local,asset_class,symbol,type,account_name,quantity,lots,price_per_unit,settlement_currency,gross_amount,fee_amount,stamp_duty,net_amount_original,net_amount_normalized,cost_basis_sold,realized_pnl_normalized,notes,net_amount_rate_missing,realized_pnl_rate_missing\n";
   let tradesCsv = tradesCsvHeader;
   for (const t of tradeRows) {
     tradesCsv += [
-      t.trade_id, t.date_iso, t.date_local, t.asset_class, csvCell(t.symbol), t.type, csvCell(t.account_name),
+      t.trade_id, t.date_local, t.asset_class, csvCell(t.symbol), t.type, csvCell(t.account_name),
       t.quantity, t.lots ?? "", t.price_per_unit, t.settlement_currency, t.gross_amount, t.fee_amount, t.stamp_duty,
-      t.net_amount_original, t.net_amount_normalized, t.base_currency, t.exchange_rate_to_base, t.rate_as_of ?? "", csvCell(t.rate_source), t.cost_basis_sold ?? "", t.realized_pnl_normalized ?? "", csvCell(t.notes),
+      t.net_amount_original, t.net_amount_normalized, t.cost_basis_sold ?? "", t.realized_pnl_normalized ?? "", csvCell(t.notes),
       t.net_amount_rate_missing ? "true" : "", t.realized_pnl_rate_missing ? "true" : "",
     ].join(",") + "\n";
   }
@@ -1593,6 +1718,9 @@ export function buildAiExportDefinitions(args: {
   hasMissingRates: boolean;
   baseCurrency: string;
   cashflowAdjustedBasis: string;
+  includeTransactionsCsv: boolean;
+  includeTransfersCsv: boolean;
+  includeTradesCsv: boolean;
 }) {
   return {
     schema_version: "pocketly-wealth-1",
@@ -1623,41 +1751,43 @@ export function buildAiExportDefinitions(args: {
       holdings_snapshot: "original fields in settlement_currency, normalized fields in base_currency",
       budget_snapshot: "native budget currency per row; representative approximation",
     },
+    sign_convention: {
+      amounts: "Semua nominal uang tidak bertanda (unsigned); arah ditentukan oleh kolom type (income/expense, buy/sell) atau konteks baris.",
+      realized_pnl: "realized_pnl_normalized bisa negatif (rugi) atau positif (laba).",
+      net_cashflow: "net_cashflow_normalized = income - expense; bisa negatif saat defisit.",
+      balance_snapshot: "current_balance / remaining_amount / limit adalah nilai absolut, bukan delta.",
+    },
     csv_schemas: {
+      ...(args.includeTransactionsCsv ? {
       "transactions.csv": {
-        description: "Ledger transactions (income/expense) in period. Read with summary/definitions for semantics.",
+        description: "Ledger transactions (income/expense) in period, one row per transaction.",
         columns: {
-          date_iso: "Timestamp/string as stored (transaction_date).",
           date_local: "Local calendar date (YYYY-MM-DD) in export timezone.",
           type: "income|expense (ledger).",
           amount_original: "Original amount in currency_original.",
           currency_original: "Original/native currency code.",
           amount_normalized: `Amount converted to base_currency (${args.baseCurrency}) using latest available USD-base FX rates at export time (not historical per-transaction rates); export-normalization field, not historical native truth; rounded 2dp. Null when FX rate is missing (excluded from converted aggregates).`,
-          base_currency: "Normalization target currency.",
-          exchange_rate_to_base: "Rate used to convert 1 currency_original to base_currency (USD-base map). Null when FX rate is missing.",
-          rate_as_of: "FX rate as-of timestamp when available.",
-          rate_source: "FX rate source/provider when available.",
-          account_name: "Account name.",
-          account_currency: "Account native currency.",
+          account_name: "Account name of the PRIMARY payment leg. For split payments, all legs are in payment_splits.",
+          account_currency: "Primary-leg account native currency.",
           category_key: "Canonical category key (__uncategorized__ when category_id null).",
           category_name_display: "Display/localized category name.",
-          description_raw: "Original description text.",
-          description_clean: "Cleaned description.",
+          description_clean: "Human-readable description with system metadata brackets removed.",
+          memo: "Content of the [Memo: ...] tag when present (else empty).",
+          charges: "Content of the [Charges: ...] tag when present (tax/service/other charges as stored).",
           tags: "Semicolon-separated tags.",
-          items_json: "JSON array of normalized items.",
-          transaction_id: "Transaction id.",
-          account_id: "Account id.",
-          category_id: "Category id or empty.",
+          items_json:
+            "JSON array of normalized items (name, quantity, price, subtotal only; per-item sharing metadata such as share counts and own-portion overrides is omitted — amount_original already reflects the user's own portion).",
           transfer_id_ref: "Linked transfer id if any.",
           related_trade_ref: "Linked trade id (<trade_id>) if any; join key to trades.csv.",
-          created_at: "Record creation timestamp.",
           rate_missing: "true when FX rate was missing for normalization; amount_normalized is null and excluded from converted aggregates.",
+          payment_splits: "Split-payment legs (multi-leg transactions only), formatted as '<account name> <amount> <currency>' per leg joined with '; ', sorted by leg order. Empty for single-leg transactions. account_name describes the primary leg only.",
         },
       },
+      } : {}),
+      ...(args.includeTransfersCsv ? {
       "transfers.csv": {
         description: "Inter-account transfers (separate flow, excluded from ledger net_cashflow).",
         columns: {
-          date_iso: "Timestamp/string as stored (transfer_date).",
           date_local: "Local calendar date (YYYY-MM-DD) in export timezone.",
           from_account: "Source account name.",
           to_account: "Destination account name.",
@@ -1665,10 +1795,8 @@ export function buildAiExportDefinitions(args: {
           from_currency: "Source currency.",
           to_currency: "Destination currency.",
           amount_normalized_from: `amount_original converted to base_currency (${args.baseCurrency}) using latest available FX rates at export time (not historical per-transaction rates); export-normalization field, not historical native truth. Null when FX rate is missing (excluded from converted aggregates).`,
-          base_currency: "Normalization target currency.",
-          exchange_rate_stored: "Stored transfer exchange rate (pair-specific).",
-          exchange_rate_as_of: "Timestamp when exchange rate was effective/known (ISO) or null.",
-          rate_source: "Exchange-rate source/provider or null.",
+          exchange_rate_stored: "Stored transfer exchange rate (pair-specific) or empty.",
+          exchange_rate_as_of: "Stored as-of timestamp of the transfer's own recorded rate, or empty. NOT the as-of of amount_normalized_from, which uses the latest available rate at export time.",
           fee_amount_original: "Fee amount in from_currency basis or empty.",
           fee_currency_basis: "Currency basis for fee normalization (from_currency).",
           fee_mode: "Recorded fee mode.",
@@ -1680,11 +1808,12 @@ export function buildAiExportDefinitions(args: {
           fee_rate_missing: "true when FX rate was missing for fee normalization; fee_normalized_base excluded from converted aggregates.",
         },
       },
+      } : {}),
+      ...(args.includeTradesCsv ? {
       "trades.csv": {
         description: "Investment trades from real Pocketly tables (stock_trades, etf_trades, crypto_trades) for the period. Asset classes: stock/etf/crypto; types: buy/sell only.",
         columns: {
           trade_id: "Trade id (matches transactions.related_trade_ref / stock_trade_id / crypto_trade_id / etf_trade_id when linked).",
-          date_iso: "Trade timestamp as stored (trade_date).",
           date_local: "Local calendar date (YYYY-MM-DD) in export timezone.",
           asset_class: "stock | etf | crypto.",
           symbol: "Ticker/symbol from the actual trade record.",
@@ -1699,17 +1828,14 @@ export function buildAiExportDefinitions(args: {
           stamp_duty: "Stamp duty in settlement currency (stock trades; 0 otherwise).",
           net_amount_original: "Best-effort cash effect in settlement currency derived from real trade fields (see assumptions).",
           net_amount_normalized: "net_amount_original converted to base_currency using latest available FX rates at export time (not historical per-transaction rates); export-normalization field, not historical native truth. Null when FX rate is missing (excluded from converted aggregates).",
-          base_currency: "Normalization target currency.",
-          exchange_rate_to_base: "Rate used to convert 1 settlement_currency to base_currency (USD-base map). Null when FX rate is missing.",
-          rate_as_of: "FX rate as-of timestamp when available.",
-          rate_source: "FX rate source/provider when available.",
           cost_basis_sold: "Cost basis for sell trades when available (null for buys).",
-          realized_pnl_normalized: "Realized P&L for sell trades normalized to base_currency using latest available FX rates at export time (not historical per-transaction rates) when available; export-normalization field, not historical native truth (null for buys or when FX rate is missing).",
+          realized_pnl_normalized: "Realized P&L for sell trades normalized to base_currency using latest available FX rates at export time (not historical per-transaction rates) when available; export-normalization field, not historical native truth (null for buys or when FX rate is missing). Can be negative for losses.",
           notes: "Trade notes.",
           net_amount_rate_missing: "true when FX rate was missing for net amount normalization; net_amount_normalized excluded from converted aggregates.",
           realized_pnl_rate_missing: "true when FX rate was missing for realized P&L normalization; realized_pnl_normalized excluded from converted aggregates.",
         },
       },
+      } : {}),
     },
     assumptions: {
       trade_cash_effect: "net_amount_original is a best-effort cash-effect approximation derived from real trade fields: stock buy ≈ net_amount+stamp_duty, stock sell ≈ net_amount-stamp_duty; crypto/etf buy ≈ gross_amount+fee_amount, sell ≈ gross_amount-fee_amount. Gross/fee/stamp_duty/realized fields reflect actual stored/derived trade data where available.",
@@ -1865,6 +1991,7 @@ export function buildAiExportSummaryMarkdown(args: {
   byCategory: ReturnType<typeof buildBreakdowns>["byCategory"];
   topTransactionsEnabled: boolean;
   topExpenseTx: TxRow[];
+  topIncomeTx: TxRow[];
   highlights: string[];
   ledger: ReturnType<typeof computeLedgerMetrics>;
   operatingIncome: ReturnType<typeof computeCashflowAdjusted>["operatingIncome"];
@@ -1903,12 +2030,15 @@ export function buildAiExportSummaryMarkdown(args: {
   transferAmountRateMissingCount: number;
   transferFeeRateMissingCount: number;
   hasMissingNetWorthRate: boolean;
+  byAccount: ReturnType<typeof buildBreakdowns>["byAccount"];
+  byTag: ReturnType<typeof buildBreakdowns>["byTag"];
+  recurringSnap: RecurringSnapshotRow[];
 }) {
   const {
     manifest, definitions, kpi, generatedAt, timeZone, preset, periodStartDateLocal, periodEndDateLocal,
     rangeStart, rangeEnd, periodResolution, actualDataRange, baseCurrency, lang, compact, fxSource,
     fxAsOf, fxFetchedAt, fxRatesStructured, rates, trendEnabled, trendGranularity, trend,
-    breakdownsEnabled, byCategory, topTransactionsEnabled, topExpenseTx, highlights, ledger,
+    breakdownsEnabled, byCategory, topTransactionsEnabled, topExpenseTx, topIncomeTx, highlights, ledger,
     operatingIncome, operatingExpense, operatingNet, operatingSavingsRate, netWorthNormalized,
     totalAssetsNormalized, totalLiabilitiesNormalized, totalReceivablesNormalized, totalLiquidCashNormalized,
     totalInvestedMarket, totalUnrealized, cashAndBankNormalized, uninvestedBrokerageCashNormalized,
@@ -1916,6 +2046,7 @@ export function buildAiExportSummaryMarkdown(args: {
     trRows, tradeRows, transferAmountNormalizedTotal, transferFeeNormalizedTotal, holdingsSnap,
     accountsSnapRaw, debtsSnap, budgetsSnap, budgetCaveat, linkedToTransferCount, linkedToTradeCount,
     rateMissingTxCount, transferAmountRateMissingCount, transferFeeRateMissingCount, hasMissingNetWorthRate,
+    byAccount, byTag, recurringSnap,
   } = args;
   // ---- Build summary markdown (aligned to real Pocketly data) ----
   const lines: string[] = [];
@@ -1939,6 +2070,7 @@ export function buildAiExportSummaryMarkdown(args: {
   lines.push(`- ledger net_cashflow_normalized = Σ income_normalized − Σ expense_normalized in ${baseCurrency} (ledger only).`);
   lines.push(`- cashflow_adjusted is a best-effort operating view (not guaranteed): excludes trade-linked mirror tx rows (related_trade_ref=<trade_id>), canonical 'Loan & Debt' principal movements, and canonical 'Discrepancy' adjustments from ledger totals; investment capital movements are heuristically reported from transfers to/from investment accounts.`);
   lines.push(`- amount_normalized: (amount_original / rate[from]) * rate[base], rounded 2dp. Uses latest available FX rates at export time (not historical per-transaction rates). Export-normalization fields, not historical native truth. FX source=${fxSource}${fxAsOf ? `, as_of=${fxAsOf}` : ""}${fxFetchedAt ? `, fetched_at=${fxFetchedAt}` : ""}. Missing FX rates are flagged per row and excluded from converted aggregates.`);
+  lines.push(`- sign convention: semua nominal uang tidak bertanda (unsigned); arah dari kolom type (income/expense, buy/sell). Hanya realized P&L yang bisa negatif (rugi), dan net cashflow saat defisit. Saldo/limit/remaining adalah nilai absolut, bukan delta.`);
   lines.push(`- reconciliation (best-effort): transfers are separate from ledger; trade executions/fees/tax come from real trade records; linked mirror tx rows can be identified by related_trade_ref/trade FKs and are excluded from the adjusted operating view to reduce double-counting.`);
   lines.push(``);
 
@@ -1961,15 +2093,25 @@ export function buildAiExportSummaryMarkdown(args: {
 
   lines.push(`## KPI (self-describing, machine-readable)`);
   lines.push("```json");
-  lines.push(JSON.stringify(kpi, null, 2));
+  // Compact: buang peta kurs lengkap (sudah ada fx.rates_usd_base di context
+  // JSON); sisanya tetap utuh supaya angka utama tidak kehilangan konteks.
+  const kpiForOutput = compact
+    ? { ...kpi, fx: { ...kpi.fx, rates_usd_base: undefined } }
+    : kpi;
+  lines.push(JSON.stringify(kpiForOutput, null, 2));
   lines.push("```");
   lines.push(``);
 
-  lines.push(`## Definitions (machine-readable, includes glossary/units/csv_schemas/assumptions)`);
-  lines.push("```json");
-  lines.push(JSON.stringify(definitions, null, 2));
-  lines.push("```");
-  lines.push(``);
+  if (compact) {
+    lines.push(`_(definitions lengkap tidak dicetak di mode ringkas; aktifkan context.json atau matikan compact untuk melihatnya)_`);
+    lines.push(``);
+  } else {
+    lines.push(`## Definitions (machine-readable, includes glossary/units/csv_schemas/assumptions)`);
+    lines.push("```json");
+    lines.push(JSON.stringify(definitions, null, 2));
+    lines.push("```");
+    lines.push(``);
+  }
 
   if (trendEnabled && trend.length) {
     lines.push(`## Trend (${trendGranularity}, local buckets, sparse/observed)`);
@@ -1979,34 +2121,60 @@ export function buildAiExportSummaryMarkdown(args: {
     lines.push(``);
   }
 
-  if (breakdownsEnabled && !compact) {
+  if (breakdownsEnabled) {
+    const catLimit = compact ? 5 : 20;
     lines.push(`## Breakdown (ledger, normalized to ${baseCurrency})`);
     lines.push(``);
-    lines.push(`### Categories (top ${Math.min(byCategory.length, 20)} of ${byCategory.length})`);
+    lines.push(`### Categories (top ${Math.min(byCategory.length, catLimit)} of ${byCategory.length})`);
     lines.push(`| Category (display) | Category key | Type | Amount (Normalized) | Share % of type | Tx Count |`);
     lines.push(`|---|---|---|---:|---:|---:|`);
-    for (const c of byCategory.slice(0, 20)) lines.push(`| ${c.category} | ${c.category_key} | ${c.type} | ${fmtNum(c.amount_normalized,lang)} | ${fmtMaybeNum(c.share_pct_of_type,lang)} | ${c.tx_count} |`);
+    for (const c of byCategory.slice(0, catLimit)) lines.push(`| ${c.category} | ${c.category_key} | ${c.type} | ${fmtNum(c.amount_normalized,lang)} | ${fmtMaybeNum(c.share_pct_of_type,lang)} | ${c.tx_count} |`);
     lines.push(``);
+    if (!compact) {
+      lines.push(`### Accounts (from split legs, normalized)`);
+      lines.push(`| Account | Income (Normalized) | Expense (Normalized) | Net (Normalized) | Tx Count |`);
+      lines.push(`|---|---:|---:|---:|---:|`);
+      for (const a of byAccount.slice(0, 10)) lines.push(`| ${a.account_name} | ${fmtNum(a.income_normalized,lang)} | ${fmtNum(a.expense_normalized,lang)} | ${fmtNum(a.net_normalized,lang)} | ${a.tx_count} |`);
+      lines.push(``);
+      if (byTag.length) {
+        lines.push(`### Tags (top ${Math.min(byTag.length, 10)} of ${byTag.length})`);
+        lines.push(`| Tag | Income (Normalized) | Expense (Normalized) | Net (Normalized) | Tx Count |`);
+        lines.push(`|---|---:|---:|---:|---:|`);
+        for (const t of byTag.slice(0, 10)) lines.push(`| ${t.tag} | ${fmtNum(t.income_normalized,lang)} | ${fmtNum(t.expense_normalized,lang)} | ${fmtNum(t.net_normalized,lang)} | ${t.tx_count} |`);
+        lines.push(``);
+      }
+    }
   }
 
-  if (topTransactionsEnabled) {
+  if (topTransactionsEnabled && !compact) {
+    const legText = (r: TxRow) =>
+      r.payment_splits.length > 1
+        ? r.payment_splits.map((l) => `${l.account_name} ${l.amount} ${l.currency}`).join("; ")
+        : "";
     lines.push(`## Top Transactions (ledger, evidence)`);
     lines.push(`### Top Expenses`);
-    lines.push(`| Date (local) | Amount (Original) | Cur | Amount (Normalized) | Category | Account | Description | related_trade_ref |`);
-    lines.push(`|---|---:|---|---:|---|---|---|---|`);
-    for (const r of topExpenseTx) lines.push(`| ${r.date_local} | ${fmtNum(r.amount_original,lang)} | ${r.currency_original} | ${fmtNum(r.amount_normalized,lang)} | ${r.category_name_display} | ${r.account_name} | ${(r.description_clean||r.description_raw).replace(/\|/g,"/").slice(0,80)} | ${r.related_trade_ref || ""} |`);
+    lines.push(`| Date (local) | Amount (Original) | Cur | Amount (Normalized) | Category | Account | Description | related_trade_ref | payment_legs |`);
+    lines.push(`|---|---:|---|---:|---|---|---|---|---|`);
+    for (const r of topExpenseTx) lines.push(`| ${r.date_local} | ${fmtNum(r.amount_original,lang)} | ${r.currency_original} | ${fmtNum(r.amount_normalized,lang)} | ${r.category_name_display} | ${r.account_name} | ${(r.description_clean||r.description_raw).replace(/\|/g,"/").slice(0,80)} | ${r.related_trade_ref || ""} | ${legText(r)} |`);
     lines.push(``);
+    if (topIncomeTx.length) {
+      lines.push(`### Top Income`);
+      lines.push(`| Date (local) | Amount (Original) | Cur | Amount (Normalized) | Category | Account | Description | related_trade_ref | payment_legs |`);
+      lines.push(`|---|---:|---|---:|---|---|---|---|---|`);
+      for (const r of topIncomeTx) lines.push(`| ${r.date_local} | ${fmtNum(r.amount_original,lang)} | ${r.currency_original} | ${fmtNum(r.amount_normalized,lang)} | ${r.category_name_display} | ${r.account_name} | ${(r.description_clean||r.description_raw).replace(/\|/g,"/").slice(0,80)} | ${r.related_trade_ref || ""} | ${legText(r)} |`);
+      lines.push(``);
+    }
   }
 
   lines.push(`## Transfers — Inter-account Flow (SEPARATE, not in ledger net_cashflow)`);
   lines.push(`- count=${trRows.length}, sent normalized ${fmtMoney(transferAmountNormalizedTotal, baseCurrency, lang)}, fees normalized ${fmtMoney(transferFeeNormalizedTotal, baseCurrency, lang)}.`);
-  if (trRows.length) {
+  if (trRows.length && !compact) {
     lines.push(``);
     lines.push(`| Date (local) | From | To | Amount (Original) | From Cur | To Cur | Amount (Normalized, ${baseCurrency}) | Fee Norm | Description |`);
     lines.push(`|---|---|---|---:|---|---|---:|---:|---|`);
     for (const t of trRows.slice(0, 50)) lines.push(`| ${t.date_local} | ${t.from_account} | ${t.to_account} | ${fmtNum(t.amount_original,lang)} | ${t.from_currency} | ${t.to_currency} | ${fmtNum(t.amount_normalized_from,lang)} | ${t.fee_normalized_base ?? ""} | ${(t.description||"").replace(/\|/g,"/").slice(0,60)} |`);
     if (trRows.length > 50) lines.push(`\n_(showing 50 of ${trRows.length} transfers in summary; see transfers.csv for full list)_`);
-  } else {
+  } else if (!trRows.length) {
     lines.push(`- (no transfers in period)`);
   }
   lines.push(``);
@@ -2034,13 +2202,15 @@ export function buildAiExportSummaryMarkdown(args: {
   lines.push(``);
 
   lines.push(`## Active Holdings Snapshot`);
-  if (holdingsSnap.length) {
+  if (holdingsSnap.length && !compact) {
     lines.push(``);
-    lines.push(`| Asset Class | Symbol | Account | Quantity | Avg Buy (${baseCurrency} orig/settlement) | Market Price (orig) | Market Value (${baseCurrency}) | Unrealized P&L (${baseCurrency}) | Unrealized (%) |`);
-    lines.push(`|---|---|---|---:|---:|---:|---:|---:|---:|`);
+    lines.push(`| Asset Class | Symbol | Account | Quantity | Avg Buy (orig/settlement) | Market Price (orig) | Market Value (${baseCurrency}) | Unrealized P&L (${baseCurrency}) | Unrealized (%) | Valuation Source |`);
+    lines.push(`|---|---|---|---:|---:|---:|---:|---:|---:|---|`);
     for (const h of holdingsSnap) {
-      lines.push(`| ${h.asset_class} | ${h.symbol} | ${h.account_name} | ${h.quantity} | ${fmtNum(Number(h.average_buy_price_original)||0, lang)} ${h.settlement_currency} | ${h.market_price_original == null ? "n/a" : fmtNum(Number(h.market_price_original), lang)} ${h.settlement_currency} | ${h.market_value_normalized == null ? "n/a" : fmtNum(Number(h.market_value_normalized), lang)} | ${h.unrealized_pnl_normalized == null ? "n/a" : fmtNum(Number(h.unrealized_pnl_normalized), lang)} | ${h.unrealized_pnl_pct == null ? "n/a" : fmtNum(Number(h.unrealized_pnl_pct), lang)+"%"} |`);
+      lines.push(`| ${h.asset_class} | ${h.symbol} | ${h.account_name} | ${h.quantity} | ${fmtNum(Number(h.average_buy_price_original)||0, lang)} ${h.settlement_currency} | ${h.market_price_original == null ? "n/a" : fmtNum(Number(h.market_price_original), lang)} ${h.settlement_currency} | ${h.market_value_normalized == null ? "n/a" : fmtNum(Number(h.market_value_normalized), lang)} | ${h.unrealized_pnl_normalized == null ? "n/a" : fmtNum(Number(h.unrealized_pnl_normalized), lang)} | ${h.unrealized_pnl_pct == null ? "n/a" : fmtNum(Number(h.unrealized_pnl_pct), lang)+"%"} | ${h.valuation_source} |`);
     }
+  } else if (holdingsSnap.length) {
+    lines.push(`- ${holdingsSnap.length} holdings, total market value ${fmtMoney(totalInvestedMarket, baseCurrency, lang)} (tabel detail dilewati di mode ringkas).`);
   } else {
     lines.push(`- (no holdings)`);
   }
@@ -2074,28 +2244,47 @@ export function buildAiExportSummaryMarkdown(args: {
   };
   lines.push(`## Investment Realized P&L Summary (Period)`);
   lines.push(``);
-  lines.push(`| Asset Class | Buy Volume (${baseCurrency}) | Sell Volume (${baseCurrency}) | Fees & Stamp Duty (${baseCurrency}) | Realized P&L (${baseCurrency}) | Trade Count |`);
-  lines.push(`|---|---:|---:|---:|---:|---:|`);
-  lines.push(`| stock | ${fmtNum(sAgg.buyVol, lang)} | ${fmtNum(sAgg.sellVol, lang)} | ${fmtNum(sAgg.feesTax, lang)} | ${fmtNum(sAgg.realized, lang)} | ${sAgg.count} |`);
-  lines.push(`| etf | ${fmtNum(eAgg.buyVol, lang)} | ${fmtNum(eAgg.sellVol, lang)} | ${fmtNum(eAgg.feesTax, lang)} | ${fmtNum(eAgg.realized, lang)} | ${eAgg.count} |`);
-  lines.push(`| crypto | ${fmtNum(cAgg.buyVol, lang)} | ${fmtNum(cAgg.sellVol, lang)} | ${fmtNum(cAgg.feesTax, lang)} | ${fmtNum(cAgg.realized, lang)} | ${cAgg.count} |`);
-  lines.push(`| **Total** | **${fmtNum(tAgg.buyVol, lang)}** | **${fmtNum(tAgg.sellVol, lang)}** | **${fmtNum(tAgg.feesTax, lang)}** | **${fmtNum(tAgg.realized, lang)}** | **${tAgg.count}** |`);
+  if (compact) {
+    lines.push(`- trades=${tAgg.count}, buy=${fmtMoney(tAgg.buyVol, baseCurrency, lang)}, sell=${fmtMoney(tAgg.sellVol, baseCurrency, lang)}, fees+tax=${fmtMoney(tAgg.feesTax, baseCurrency, lang)}, realized P&L=${fmtMoney(tAgg.realized, baseCurrency, lang)} (tabel per kelas aset dilewati di mode ringkas).`);
+  } else {
+    lines.push(`| Asset Class | Buy Volume (${baseCurrency}) | Sell Volume (${baseCurrency}) | Fees & Stamp Duty (${baseCurrency}) | Realized P&L (${baseCurrency}) | Trade Count |`);
+    lines.push(`|---|---:|---:|---:|---:|---:|`);
+    lines.push(`| stock | ${fmtNum(sAgg.buyVol, lang)} | ${fmtNum(sAgg.sellVol, lang)} | ${fmtNum(sAgg.feesTax, lang)} | ${fmtNum(sAgg.realized, lang)} | ${sAgg.count} |`);
+    lines.push(`| etf | ${fmtNum(eAgg.buyVol, lang)} | ${fmtNum(eAgg.sellVol, lang)} | ${fmtNum(eAgg.feesTax, lang)} | ${fmtNum(eAgg.realized, lang)} | ${eAgg.count} |`);
+    lines.push(`| crypto | ${fmtNum(cAgg.buyVol, lang)} | ${fmtNum(cAgg.sellVol, lang)} | ${fmtNum(cAgg.feesTax, lang)} | ${fmtNum(cAgg.realized, lang)} | ${cAgg.count} |`);
+    lines.push(`| **Total** | **${fmtNum(tAgg.buyVol, lang)}** | **${fmtNum(tAgg.sellVol, lang)}** | **${fmtNum(tAgg.feesTax, lang)}** | **${fmtNum(tAgg.realized, lang)}** | **${tAgg.count}** |`);
+  }
   lines.push(``);
+
+  lines.push(`## Recurring Commitments (active)`);
+  if (recurringSnap.length) {
+    if (compact) {
+      lines.push(`- ${recurringSnap.length} recurring aktif; berikutnya: ${recurringSnap.slice(0, 5).map((r) => `${r.name} (${r.next_due_date || "n/a"})`).join(", ")}${recurringSnap.length > 5 ? ", ..." : ""}`);
+    } else {
+      lines.push(`| Name | Type | Amount | Currency | Frequency | Next Due | End | Auto | Account | Category |`);
+      lines.push(`|---|---|---:|---|---|---|---|---|---|---|`);
+      for (const r of recurringSnap) lines.push(`| ${r.name.replace(/\|/g,"/")} | ${r.type} | ${fmtNum(r.amount, lang)} | ${r.currency} | ${r.frequency}${r.interval_count > 1 ? ` x${r.interval_count}` : ""} | ${r.next_due_date || ""} | ${r.end_date || ""} | ${r.auto_process ? "yes" : "no"} | ${r.account_name} | ${r.category_name} |`);
+    }
+    lines.push(``);
+  } else {
+    lines.push(`- (no active recurring commitments)`);
+    lines.push(``);
+  }
 
   if (!compact) {
     lines.push(`## Context Snapshots (non-ledger, caveated)`);
     lines.push(`### Accounts snapshot`);
     if (accountsSnapRaw.length) {
-      lines.push(`| Account | Type | Currency | Current Balance | Active |`);
-      lines.push(`|---|---|---|---:|---|`);
-      for (const a of accountsSnapRaw) lines.push(`| ${a.name || ""} | ${a.type || ""} | ${a.currency || ""} | ${fmtNum(Number(a.current_balance)||0, lang)} | ${a.is_active ? "yes" : "no"} |`);
+      lines.push(`| Account | Type | Currency | Current Balance | Current Balance (${baseCurrency}) | Active |`);
+      lines.push(`|---|---|---|---:|---:|---|`);
+      for (const a of accountsSnapRaw) lines.push(`| ${a.name || ""} | ${a.type || ""} | ${a.currency || ""} | ${fmtNum(Number(a.current_balance)||0, lang)} | ${fmtNum(convertAmountSafe(Number(a.current_balance)||0, a.currency || "IDR", baseCurrency, rates), lang)} | ${a.is_active ? "yes" : "no"} |`);
     } else lines.push(`- (no accounts)`);
     lines.push(``);
     lines.push(`### Debts snapshot (active)`);
     if (debtsSnap.length) {
-      lines.push(`| Counterparty | Type | Remaining (orig) | Currency | Remaining (${baseCurrency}) | Status | Due |`);
-      lines.push(`|---|---|---:|---|---:|---|---|`);
-      for (const d of debtsSnap) lines.push(`| ${d.counterparty || ""} | ${d.type} | ${fmtNum(Number(d.remaining_amount_original)||0, lang)} | ${d.currency} | ${fmtNum(Number(d.remaining_normalized)||0, lang)} | ${d.status} | ${d.due_date || ""} |`);
+      lines.push(`| Counterparty | Type | Remaining (orig) | Currency | Remaining (${baseCurrency}) | Status | Due | Next Installment | Next Amount |`);
+      lines.push(`|---|---|---:|---|---:|---|---|---|---:|`);
+      for (const d of debtsSnap) lines.push(`| ${d.counterparty || ""} | ${d.type} | ${fmtNum(Number(d.remaining_amount_original)||0, lang)} | ${d.currency} | ${fmtNum(Number(d.remaining_normalized)||0, lang)} | ${d.status} | ${d.due_date || ""} | ${d.next_due_date || ""} | ${d.next_due_amount_original == null ? "" : `${fmtNum(Number(d.next_due_amount_original), lang)} ${d.next_due_currency || ""}`} |`);
     } else lines.push(`- (none)`);
     lines.push(``);
     lines.push(`### Budget snapshot (representative, non-period-aligned approximation)`);
@@ -2116,11 +2305,6 @@ export function buildAiExportSummaryMarkdown(args: {
   }
   lines.push(`- Cashflow adjusted is best-effort: trade-mirrored txs excluded; loan principal identified by category 'Loan & Debt'; discrepancy by category 'Discrepancy'; investment capital deployments derived from transfers to/from investment accounts.`);
   lines.push(``);
-
-  lines.push(`## Machine-readable block (manifest + kpi + definitions)`);
-  lines.push("```json");
-  lines.push(JSON.stringify({ manifest, kpi, definitions }, null, 2));
-  lines.push("```");
 
   return lines.join("\n");
 }
@@ -2150,6 +2334,7 @@ export function buildAiExportContextAndFiles(args: {
   budgetsSnap: Awaited<ReturnType<typeof fetchBudgetSnapshot>>["budgetsSnap"];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   goalsSnap: any[];
+  recurringSnap: RecurringSnapshotRow[];
   budgetCaveat: Awaited<ReturnType<typeof fetchBudgetSnapshot>>["budgetCaveat"];
 }) {
   const { manifest, kpi, definitions } = args;
@@ -2166,6 +2351,7 @@ export function buildAiExportContextAndFiles(args: {
       debts: args.debtsSnap,
       budgets: args.budgetsSnap,
       goals: args.goalsSnap,
+      recurring: args.recurringSnap,
       budget_caveat: args.budgetCaveat,
     },
     fx: kpi.fx,

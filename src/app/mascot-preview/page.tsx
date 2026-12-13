@@ -21,6 +21,7 @@ const MOODS: MascotMood[] = [
   "alarm",
   "peek",
   "love",
+  "dance",
 ];
 
 export default function MascotPreviewPage() {
@@ -33,7 +34,7 @@ export default function MascotPreviewPage() {
           Preview Pocky (sementara)
         </h1>
         <p className="text-sm text-foreground-secondary mt-1">
-          Animasi dari EffectCraft (Lottie). Sentuh Pocky buat poke, usap pelan-pelan bolak-balik buat mengelus, atau pilih mood langsung di bawah.
+          Animasi dari EffectCraft (Lottie). Sentuh Pocky buat poke, tekan dan tahan buat mengelus/melt, atau pilih mood langsung di bawah.
         </p>
       </div>
 

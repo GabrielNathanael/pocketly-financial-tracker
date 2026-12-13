@@ -20,8 +20,20 @@ const transactionItemSchema = z.object({
   mySubtotal: z.string().max(40).optional(),
 })
 
+/** One payment leg of a split payment (migration 056, table transaction_splits). */
+export const paymentSplitSchema = z.object({
+  accountId: z.string().uuid('Please select a valid account'),
+  amount: z.number().positive('Amount must be greater than 0'),
+})
+
 export const transactionSchema = z.object({
   accountId: z.string().uuid('Please select a valid account'),
+  /** Split-payment legs. Absent = single leg from accountId+amount (legacy). */
+  payments: z
+    .array(paymentSplitSchema)
+    .min(1, 'At least one payment account is required')
+    .max(20, 'Maksimal 20 akun pembayaran per transaksi')
+    .optional(),
   categoryId: z.string().uuid('Please select a valid category'),
   type: z.enum(['income', 'expense']),
   amount: z.number().positive('Amount must be greater than 0'),
@@ -38,6 +50,11 @@ export const transactionSchema = z.object({
     .default([]),
   items: z.array(transactionItemSchema).max(200).optional(),
   transactionDate: z.string().min(1, 'Transaction date is required'),
-})
+}).refine(
+  (data) =>
+    !data.payments ||
+    new Set(data.payments.map((p) => p.accountId)).size === data.payments.length,
+  { message: 'Satu akun hanya boleh muncul sekali dalam pembayaran', path: ['payments'] },
+)
 
 export type TransactionInput = z.infer<typeof transactionSchema>

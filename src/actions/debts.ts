@@ -1450,16 +1450,52 @@ export async function updateDebtPayment(input: {
     }
 
     if (linkedTxId) {
+      // Split-payment defense-in-depth (migration 056): a direct parent
+      // update on a multi-leg row desyncs legs from the parent total (the
+      // parent sync trigger only maintains single-leg rows). Collapse to a
+      // single leg via the atomic RPC instead; other parent fields are
+      // preserved from the fetched row.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error: txUpdErr } = await (supabase.from('transactions') as any)
-        .update({
-          account_id: input.accountId,
-          amount: newAmount,
-          transaction_date: normalizedPayment.txDateIso,
-        })
-        .eq('id', linkedTxId)
+      const { data: legs } = await (supabase.from('transaction_splits') as any)
+        .select('id')
+        .eq('transaction_id', linkedTxId)
         .eq('user_id', user.id)
-      if (txUpdErr) return { error: friendlyDbError(txUpdErr, txUpdErr.message) }
+      if (Array.isArray(legs) && legs.length > 1) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data: txRow } = await (supabase.from('transactions') as any)
+          .select('account_id, category_id, type, currency, description, tags, items, transaction_date')
+          .eq('id', linkedTxId)
+          .eq('user_id', user.id)
+          .maybeSingle()
+        if (!txRow) return { error: 'Transaksi terkait tidak ditemukan' }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error: rpcErr } = await (supabase as any).rpc('update_transaction_with_splits', {
+          p_transaction_id: linkedTxId,
+          p_user_id: user.id,
+          p_account_id: input.accountId,
+          p_category_id: txRow.category_id,
+          p_type: txRow.type,
+          p_amount: newAmount,
+          p_currency: txRow.currency ?? debtCurrency,
+          p_description: txRow.description ?? null,
+          p_tags: txRow.tags ?? [],
+          p_items: txRow.items ?? null,
+          p_transaction_date: normalizedPayment.txDateIso,
+          p_payments: [{ accountId: input.accountId, amount: newAmount }],
+        })
+        if (rpcErr) return { error: friendlyDbError(rpcErr, rpcErr.message) }
+      } else {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error: txUpdErr } = await (supabase.from('transactions') as any)
+          .update({
+            account_id: input.accountId,
+            amount: newAmount,
+            transaction_date: normalizedPayment.txDateIso,
+          })
+          .eq('id', linkedTxId)
+          .eq('user_id', user.id)
+        if (txUpdErr) return { error: friendlyDbError(txUpdErr, txUpdErr.message) }
+      }
     } else {
       const txType = debt?.type === 'debt' ? 'expense' : 'income'
       const categoryId = await findLoanCategoryId(supabase, user.id, txType)

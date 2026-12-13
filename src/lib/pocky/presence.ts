@@ -184,9 +184,9 @@ export function getPeekVisibleWidth(mascotWidth: number): number {
 
 /**
  * Increments the cumulative pet-episode count and returns the new count.
- * One classified stroke episode counts once — taps (pokes) do not — so
- * the count measures deliberate petting sessions, not raw taps. Values
- * written by the older tap-based counting stay as-is (historical total).
+ * One hold-pet episode counts once — taps (pokes) do not — so the count
+ * measures deliberate petting, not raw taps. Values written by older
+ * counting schemes stay as-is (historical total).
  */
 export function recordPet(): number {
   const next = incrementCount(PETS_KEY);
@@ -194,7 +194,7 @@ export function recordPet(): number {
   return next;
 }
 
-/** Cumulative classified pet episodes (the legacy `pocky:pets` total). */
+/** Cumulative hold-pet episodes (the legacy `pocky:pets` total). */
 export function getPetCount(): number {
   return readCount(PETS_KEY);
 }

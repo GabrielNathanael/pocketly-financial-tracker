@@ -190,6 +190,48 @@ export interface Database {
           updated_at?: string;
         };
       };
+      transaction_splits: {
+        Relationships: [];
+        Row: {
+          id: string;
+          transaction_id: string;
+          user_id: string;
+          account_id: string;
+          amount: number;
+          currency: CurrencyCode;
+          exchange_rate_used: number;
+          transaction_type: TransactionType;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          transaction_id: string;
+          user_id: string;
+          account_id: string;
+          amount: number;
+          currency: CurrencyCode;
+          exchange_rate_used?: number;
+          transaction_type: TransactionType;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          transaction_id?: string;
+          user_id?: string;
+          account_id?: string;
+          amount?: number;
+          currency?: CurrencyCode;
+          exchange_rate_used?: number;
+          transaction_type?: TransactionType;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
       transfers: {
         Relationships: [];
         Row: {
@@ -1530,6 +1572,43 @@ export interface Database {
         Args: { uid: string };
         Returns: string;
       };
+      validate_transaction_split_payments: {
+        Args: { p_user_id: string; p_amount: number; p_currency: string; p_payments: Json };
+        Returns: Array<{ out_account_id: string; out_amount: number; out_sort_order: number }>;
+      };
+      create_transaction_with_splits: {
+        Args: {
+          p_user_id: string;
+          p_account_id: string;
+          p_category_id: string;
+          p_type: string;
+          p_amount: number;
+          p_currency: string;
+          p_description: string | null;
+          p_tags: string[];
+          p_items: Json | null;
+          p_transaction_date: string;
+          p_payments: Json;
+        };
+        Returns: string;
+      };
+      update_transaction_with_splits: {
+        Args: {
+          p_transaction_id: string;
+          p_user_id: string;
+          p_account_id: string;
+          p_category_id: string;
+          p_type: string;
+          p_amount: number;
+          p_currency: string;
+          p_description: string | null;
+          p_tags: string[];
+          p_items: Json | null;
+          p_transaction_date: string;
+          p_payments: Json;
+        };
+        Returns: string;
+      };
     };
   };
 }
@@ -1541,6 +1620,7 @@ export type Enums<T extends keyof Database["public"]> = T extends T ? never : ne
 export type Account = Tables<"accounts">;
 export type Category = Tables<"categories">;
 export type Transaction = Tables<"transactions">;
+export type TransactionSplit = Tables<"transaction_splits">;
 export type Transfer = Tables<"transfers">;
 export type Budget = Tables<"budgets">;
 export type Debt = Tables<"debts">;
@@ -1596,9 +1676,15 @@ export type Currency = Tables<"currencies">;
 export type AccountBalanceEvent = Tables<"account_balance_events">;
 
 // Joined / enriched view types
+export interface EnrichedTransactionSplit extends TransactionSplit {
+  account?: Account;
+}
+
 export interface EnrichedTransaction extends Transaction {
   account?: Account;
   category?: Category;
+  /** Payment legs (migration 056). Synthesized as one leg pre-migration. */
+  payments?: EnrichedTransactionSplit[];
 }
 
 export interface EnrichedTransfer extends Transfer {

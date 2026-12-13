@@ -884,19 +884,46 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
         !isSavingsTransfer(tx) &&
         !isExcludedTx(tx)
       ) {
-        const accId = tx.account_id || "unknown";
-        const existing = map.get(accId) || {
-          account: tx.account || null,
-          total: 0,
-          count: 0,
-          totalByCurrency: {},
-        };
-        const txCur = tx.currency || tx.account?.currency || "IDR";
-        const amt = Number(tx.amount) || 0;
-        existing.totalByCurrency[txCur] = (existing.totalByCurrency[txCur] || 0) + amt;
-        existing.total += amt;
-        existing.count += 1;
-        map.set(accId, existing);
+        // Per-leg attribution (migration 056): credit each payment leg to its
+        // own account/currency bucket. Falls back to one synthesized leg from
+        // the parent when `payments` is missing/empty (pre-migration reads).
+        const legs: Array<{
+          account_id: string;
+          amount: number;
+          currency?: string | null;
+          account?: Account | null;
+        }> =
+          tx.payments && tx.payments.length > 0
+            ? tx.payments
+            : [
+                {
+                  account_id: tx.account_id || "unknown",
+                  amount: Number(tx.amount) || 0,
+                  currency: tx.currency || tx.account?.currency || "IDR",
+                  account: tx.account ?? null,
+                },
+              ];
+        legs.forEach((leg) => {
+          const accId = leg.account_id || "unknown";
+          const legAccount =
+            leg.account ??
+            (leg.account_id === tx.account_id ? tx.account ?? null : null);
+          const existing = map.get(accId) || {
+            account: legAccount,
+            total: 0,
+            count: 0,
+            totalByCurrency: {},
+          };
+          if (!existing.account && legAccount) existing.account = legAccount;
+          const legCur =
+            leg.currency || tx.currency || tx.account?.currency || "IDR";
+          const amt = Number(leg.amount) || 0;
+          existing.totalByCurrency[legCur] =
+            (existing.totalByCurrency[legCur] || 0) + amt;
+          existing.total += amt;
+          existing.count += 1;
+          map.set(accId, existing);
+        });
       }
     });
 

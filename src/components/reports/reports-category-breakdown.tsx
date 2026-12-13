@@ -635,6 +635,8 @@ export function ReportsCategoryBreakdown({
             <div className="divide-y divide-border">
               {displayedCategoryTransactions.map((tx) => {
                 const cleanDesc = getCleanDescription(tx.description);
+                const legs =
+                  tx.payments && tx.payments.length > 1 ? tx.payments : null;
                 return (
                   <Link
                     key={tx.id}
@@ -646,13 +648,46 @@ export function ReportsCategoryBreakdown({
                         <span className="font-bold text-foreground truncate">
                           {cleanDesc || tx.category?.name || t.common.custom}
                         </span>
-                        <span className="text-[10px] font-mono text-foreground-secondary">
-                          {format(
-                            parseISO(tx.transaction_date),
-                            "dd MMM yyyy",
-                            { locale: dateFnsLocale },
-                          )}{" "}
-                          • {tx.account?.name}
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-mono text-foreground-secondary">
+                          <span>
+                            {format(
+                              parseISO(tx.transaction_date),
+                              "dd MMM yyyy",
+                              { locale: dateFnsLocale },
+                            )}
+                          </span>
+                          {legs ? (
+                            <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-sans">
+                              {legs.slice(0, 3).map((leg) => {
+                                const legAcc =
+                                  leg.account ??
+                                  (leg.account_id === tx.account_id
+                                    ? tx.account
+                                    : undefined);
+                                return (
+                                  <span
+                                    key={leg.id || leg.account_id}
+                                    className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
+                                  >
+                                    <DynamicIcon
+                                      name={legAcc?.icon || "Wallet"}
+                                      className="h-3 w-3 shrink-0"
+                                    />
+                                    <span className="truncate">
+                                      {legAcc?.name || t.common.account}
+                                    </span>
+                                  </span>
+                                );
+                              })}
+                              {legs.length > 3 && (
+                                <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                                  +{legs.length - 3}
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="truncate">{tx.account?.name}</span>
+                          )}
                         </span>
                       </div>
                     </div>

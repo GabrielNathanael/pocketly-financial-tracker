@@ -97,8 +97,8 @@ export function PockyPresenceCard() {
   // Closeness titles by level (past level 5 the number keeps climbing
   // on 365-day cycles while the title stays at the final term).
   const closenessTitles = isId
-    ? ["Tetangga Baru", "Kawan Jalan", "Sahabat Saku", "Karib Kental", "Kawan Seumur"]
-    : ["New Neighbor", "Travel Buddy", "Pocket Pal", "Tight Friend", "Lifelong Friend"];
+    ? ["Tetangga Baru", "Kawan Jalan", "Sahabat Saku", "Sahabat Karib", "Kawan Seumur Hidup"]
+    : ["New Neighbor", "Travel Buddy", "Pocket Pal", "Close Friend", "Lifelong Friend"];
   const closenessTitle =
     closenessTitles[Math.min(closenessLevel, 5) - 1];
   const prevPetDayMilestone =
@@ -220,11 +220,11 @@ export function PockyPresenceCard() {
         <p className="text-xs leading-relaxed text-foreground-secondary">
           {petDays > 0
             ? isId
-              ? `Sudah bersama ${daysTogether} hari. Pocky sudah ditemani ${petDays} hari. ${nextPetDayMilestone - petDays} hari lagi menuju level berikutnya.`
+              ? `Sudah bersama ${daysTogether} hari. Pocky sudah dielus ${petDays} hari. ${nextPetDayMilestone - petDays} hari lagi menuju level berikutnya.`
               : `Together for ${daysTogether} days. Pocky has been petted for ${petDays} days. ${nextPetDayMilestone - petDays} more days to the next level.`
             : isId
-              ? "Belum ada hari yang diisi elusan. Usap Pocky pelan-pelan ya."
-              : "No petted days yet. Stroke Pocky gently."}
+              ? "Belum ada hari elusan. Tekan dan tahan Pocky ya."
+              : "No petting days yet. Press and hold Pocky."}
         </p>
 
         {petDays > 0 && (
@@ -237,8 +237,8 @@ export function PockyPresenceCard() {
               aria-valuemax={100}
               aria-label={
                 isId
-                  ? `Menuju ${nextPetDayMilestone} hari dielus`
-                  : `Towards ${nextPetDayMilestone} petted days`
+                  ? `Menuju ${nextPetDayMilestone} hari elusan`
+                  : `Towards ${nextPetDayMilestone} petting days`
               }
             >
               <div

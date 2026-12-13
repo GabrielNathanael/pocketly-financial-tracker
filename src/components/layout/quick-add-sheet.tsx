@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { SwitchToggle } from "@/components/ui/switch-toggle";
 import { Account, Category, TransactionType } from "@/types/database";
 import { formatCurrency, getCurrencyMinorUnit, type ForexRatesMap } from "@/lib/utils/currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
@@ -22,6 +23,13 @@ import {
 import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
 import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import { createTransaction, getAllUserTags } from "@/actions/transactions";
+import {
+  findSplitBalanceViolation,
+  getPaymentSplitValidationError,
+  summarizePaymentSplits,
+  type PaymentSplitDraft,
+  type PaymentSplitValidationError,
+} from "@/lib/payments/transaction-splits";
 import { bulkCreateTransactions } from "@/actions/bulk-transactions";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
@@ -81,7 +89,7 @@ import type {
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
 import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
-import { ArrowLeft, Layers, ListPlus, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Layers, Plus, Trash2, X } from "lucide-react";
 type BulkView = "form" | "list";
 
 interface BulkHeaderApi {
@@ -224,27 +232,18 @@ export function QuickAddSheet({
               </span>
             </button>
           ) : (
-            <button
-              type="button"
-              aria-pressed={bulkMode}
+            <SwitchToggle
+              checked={bulkMode}
+              onToggle={() => setBulkMode((v) => !v)}
+              label={t.quickAdd.bulkChipMany}
               title={t.quickAdd.bulkModeTip}
-              aria-label={
+              ariaLabel={
                 bulkMode
                   ? `${t.quickAdd.bulkChipMany} (${t.quickAdd.bulkExitMode})`
                   : t.quickAdd.bulkChipMany
               }
-              onClick={() => setBulkMode((v) => !v)}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer",
-                bulkMode
-                  ? "gloss-strong border border-primary/20 shadow-2xs hover:brightness-105"
-                  : "border-border text-foreground-secondary hover:border-primary/40 hover:bg-primary/10 hover:text-primary",
-              )}
-            >
-              <ListPlus className="w-3.5 h-3.5" />
-              {t.quickAdd.bulkChipMany}
-              {bulkMode && <X className="w-3 h-3" aria-hidden="true" />}
-            </button>
+              className="-mr-1 shrink-0"
+            />
           )}
 
           {bulkView === "form" && !editingDraftId && (
@@ -327,6 +326,13 @@ function QuickAddSheetContent({
   const [isAmountShaking, setIsAmountShaking] = useState(false);
   const [selectedAccountId, setSelectedAccountId, accountRestored] =
     useDraftState<string>("quick-add", "selectedAccountId", "");
+  // Split-payment legs (migration 056). More than one leg means split mode;
+  // the first leg mirrors selectedAccountId (primary account).
+  const [paymentLegs, setPaymentLegs] = useDraftState<PaymentSplitDraft[]>(
+    "quick-add",
+    "paymentLegs",
+    [{ accountId: "", amountStr: "" }],
+  );
   const [selectedCategoryId, setSelectedCategoryId, categoryRestored] =
     useDraftState<string>("quick-add", "selectedCategoryId", "");
   const [description, setDescription] = useDraftState<string>(
@@ -642,8 +648,19 @@ function QuickAddSheetContent({
   });
 
   // Scan sukses menimpa field form — tanda parse lama tidak lagi relevan.
+  // Scan always lands as a single-account entry (split can be enabled after).
   React.useEffect(() => {
-    if (highlightScan) clearAllTextParseMarks();
+    if (highlightScan) {
+      clearAllTextParseMarks();
+      setPaymentLegs([
+        {
+          accountId: selectedAccountId,
+          amountStr: amountStr && amountStr !== "0" ? amountStr : "",
+        },
+      ]);
+    }
+    // Reset only on the scan-success transition, not on later account edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [highlightScan, clearAllTextParseMarks]);
 
   // Antrean kosong tidak punya tampilan sendiri: deck hanya masuk akal
@@ -688,6 +705,120 @@ function QuickAddSheetContent({
 
   // Numeric amount is strictly driven by the main amountStr input/keypad
   const numericAmount = parseFloat(amountStr) || 0;
+
+  // External account changes (scan, text parse, template, defaults) move the
+  // primary leg with them; leg amounts are preserved for the user to adjust.
+  React.useEffect(() => {
+    if (!selectedAccountId) return;
+    setPaymentLegs((prev) => {
+      const first = prev[0] ?? { accountId: "", amountStr: "" };
+      if (first.accountId === selectedAccountId) return prev;
+      // Primary switched to a different currency while split is on (mirror
+      // payment-splits-editor): legs are denominated in the old currency,
+      // so filter secondaries to the new primary's currency and collapse
+      // to just the primary at the total if any secondary was dropped.
+      if (prev.length > 1) {
+        const newPrimaryAccount = accounts.find(
+          (a) => a.id === selectedAccountId,
+        );
+        if (newPrimaryAccount) {
+          const newCurrency = newPrimaryAccount.currency.toUpperCase();
+          const keptSecondaries = prev.slice(1).filter((leg) => {
+            const legAccount = leg.accountId
+              ? accounts.find((a) => a.id === leg.accountId)
+              : undefined;
+            return (
+              !legAccount ||
+              legAccount.currency.toUpperCase() === newCurrency
+            );
+          });
+          if (keptSecondaries.length !== prev.length - 1) {
+            return [
+              {
+                accountId: selectedAccountId,
+                amountStr:
+                  numericAmount > 0
+                    ? String(numericAmount)
+                    : first.amountStr || "",
+              },
+            ];
+          }
+        }
+      }
+      const withoutDuplicate = prev.filter(
+        (leg, i) => i === 0 || leg.accountId !== selectedAccountId,
+      );
+      return withoutDuplicate.map((leg, i) =>
+        i === 0
+          ? {
+              accountId: selectedAccountId,
+              amountStr:
+                leg.amountStr ||
+                (numericAmount > 0 ? String(numericAmount) : ""),
+            }
+          : leg,
+      );
+    });
+    // numericAmount is only an initial-fill snapshot for the primary leg.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAccountId]);
+
+  const isSplitPayment = paymentLegs.length > 1;
+  const paymentSummary = summarizePaymentSplits(
+    paymentLegs,
+    numericAmount,
+    currentCurrency,
+  );
+  const paymentValidationError: PaymentSplitValidationError = isSplitPayment
+    ? getPaymentSplitValidationError(paymentLegs, numericAmount, currentCurrency)
+    : null;
+  const splitValidationMessage = (code: PaymentSplitValidationError): string => {
+    switch (code) {
+      case "needsAccount":
+        return t.quickAdd.splitPaymentNeedsAccount;
+      case "duplicateAccount":
+        return t.quickAdd.splitPaymentDuplicateAccount;
+      case "invalidAmount":
+        return t.quickAdd.splitPaymentInvalidAmount;
+      case "sumMismatch":
+        return paymentSummary.remaining > 0
+          ? t.quickAdd.splitPaymentShort.replace(
+              "{amount}",
+              maskCurrency(
+                formatCurrency(paymentSummary.remaining, currentCurrency),
+                isPrivate,
+              ),
+            )
+          : t.quickAdd.splitPaymentOver.replace(
+              "{amount}",
+              maskCurrency(
+                formatCurrency(-paymentSummary.remaining, currentCurrency),
+                isPrivate,
+              ),
+            );
+      default:
+        return "";
+    }
+  };
+
+  const handlePaymentLegsChange = (next: PaymentSplitDraft[]) => {
+    setPaymentLegs(next);
+    setError(null);
+    clearTextParseMark("account");
+    if (next.length > 1) setIsPinned(false);
+    const primaryId = next[0]?.accountId;
+    if (primaryId && primaryId !== selectedAccountId) {
+      setSelectedAccountId(primaryId);
+    }
+  };
+
+  const handlePrimaryAccountChange = (accountId: string) => {
+    clearTextParseMark("account");
+    clearTextParseMark("category");
+    setSelectedAccountId(accountId);
+    const defaultCategoryId = resolveDefaultCategory(accountId, type);
+    if (defaultCategoryId) setSelectedCategoryId(defaultCategoryId);
+  };
   // Charges dihitung dari total item penuh (net setelah diskon per item).
   // Bila ada item dibagi, amount adalah porsi saya — charges tidak
   // dialokasikan ke porsi, jadi kecocokan tetap lawan porsi saya.
@@ -978,6 +1109,7 @@ function QuickAddSheetContent({
   const handleApplyTemplate = (tpl: PinnedTemplate) => {
     clearAllTextParseMarks();
     setType(tpl.type);
+    setPaymentLegs([{ accountId: tpl.accountId, amountStr: String(tpl.amount) }]);
     setSelectedAccountId(tpl.accountId);
     setSelectedCategoryId(tpl.categoryId);
     setAmountStr(String(tpl.amount));
@@ -997,6 +1129,7 @@ function QuickAddSheetContent({
       type,
       amount: numericAmount,
       accountId: selectedAccountId,
+      payments: isSplitPayment ? paymentSummary.payments : undefined,
       categoryId: selectedCategoryId,
       description,
       date: txDate,
@@ -1009,6 +1142,7 @@ function QuickAddSheetContent({
 
   const resetEntryFields = () => {
     setAmountStr("0");
+    setPaymentLegs([{ accountId: selectedAccountId, amountStr: "" }]);
     setDescription("");
     setItems([]);
     setCharges([]);
@@ -1029,6 +1163,19 @@ function QuickAddSheetContent({
     setBulkView("form");
     setType(item.data.type);
     setAmountStr(String(item.data.amount || 0));
+    setPaymentLegs(
+      item.data.payments && item.data.payments.length > 1
+        ? item.data.payments.map((leg) => ({
+            accountId: leg.accountId,
+            amountStr: String(leg.amount),
+          }))
+        : [
+            {
+              accountId: item.data.accountId,
+              amountStr: String(item.data.amount || 0),
+            },
+          ],
+    );
     setSelectedAccountId(item.data.accountId);
     setSelectedCategoryId(item.data.categoryId);
     setDescription(item.data.description);
@@ -1050,6 +1197,10 @@ function QuickAddSheetContent({
   // (tanpa dialog buang), lalu tampilkan daftar dengan kartu itu tersorot.
   const handleBackFromEdit = () => {
     if (!editingDraftId) return;
+    if (paymentValidationError) {
+      toast.error(splitValidationMessage(paymentValidationError));
+      return;
+    }
     const targetId = editingDraftId;
     const data = snapshotCurrentForm();
     const currentMarks = textParseMarks;
@@ -1099,11 +1250,25 @@ function QuickAddSheetContent({
     else toast.info(message);
   };
 
-  const isReadyBulkDraft = (d: BulkDraftItem) =>
-    !d.blocked &&
-    d.data.amount > 0 &&
-    !!d.data.accountId &&
-    !!d.data.categoryId;
+  const isReadyBulkDraft = (d: BulkDraftItem) => {
+    if (d.blocked || !(d.data.amount > 0) || !d.data.accountId || !d.data.categoryId) {
+      return false;
+    }
+    if (d.data.payments && d.data.payments.length > 1) {
+      const account = accounts.find((a) => a.id === d.data.accountId);
+      return (
+        getPaymentSplitValidationError(
+          d.data.payments.map((leg) => ({
+            accountId: leg.accountId,
+            amountStr: String(leg.amount),
+          })),
+          d.data.amount,
+          account?.currency ?? "IDR",
+        ) === null
+      );
+    }
+    return true;
+  };
 
   const chargeLabelFor = (kind: TransactionChargeKind, name: string) =>
     kind === "tax"
@@ -1147,6 +1312,10 @@ function QuickAddSheetContent({
     }`.slice(0, 2000);
     return {
       accountId: item.data.accountId,
+      payments:
+        item.data.payments && item.data.payments.length > 1
+          ? item.data.payments
+          : undefined,
       categoryId: item.data.categoryId,
       type: item.data.type,
       amount: item.data.amount,
@@ -1316,6 +1485,13 @@ function QuickAddSheetContent({
       return;
     }
 
+    if (paymentValidationError) {
+      const message = splitValidationMessage(paymentValidationError);
+      setError(message);
+      toast.error(message);
+      return;
+    }
+
     // Mode antrean bulk / edit draf: snapshot form ke antrean dulu.
     // Belum menyentuh database — penyimpanan massal terjadi dari sheet
     // tinjauan, dengan guard saldo divalidasi server per item saat itu.
@@ -1352,19 +1528,38 @@ function QuickAddSheetContent({
       return;
     }
 
-    // Strict Non-Negative Balance Guard for Expense
-    if (type === "expense" && activeAccount) {
-      const currentBal = Number(activeAccount.current_balance) || 0;
-      if (currentBal - numericAmount < 0) {
+    // Strict Non-Negative Balance Guard for Expense (per payment leg)
+    if (type === "expense") {
+      const legsToCheck = isSplitPayment
+        ? paymentSummary.payments
+        : [{ accountId: selectedAccountId, amount: numericAmount }];
+      const violation = findSplitBalanceViolation({
+        type,
+        legs: legsToCheck,
+        accounts,
+      });
+      if (violation) {
+        const needed =
+          legsToCheck.find((leg) => leg.accountId === violation.account.id)
+            ?.amount ?? numericAmount;
         const err = t.transactions.insufficientBalanceDesc
-          .replace("{account}", activeAccount.name)
+          .replace("{account}", violation.account.name)
           .replace(
             "{available}",
-            maskCurrency(formatCurrency(currentBal, activeAccount.currency), isPrivate),
+            maskCurrency(
+              formatCurrency(
+                Number(violation.account.current_balance) || 0,
+                violation.account.currency,
+              ),
+              isPrivate,
+            ),
           )
           .replace(
             "{needed}",
-            maskCurrency(formatCurrency(numericAmount, activeAccount.currency), isPrivate),
+            maskCurrency(
+              formatCurrency(needed, violation.account.currency),
+              isPrivate,
+            ),
           );
         setError(err);
         toast.error(t.transactions.insufficientBalance, {
@@ -1458,6 +1653,7 @@ function QuickAddSheetContent({
 
       const res = await createTransaction({
         accountId: selectedAccountId,
+        payments: isSplitPayment ? paymentSummary.payments : undefined,
         categoryId: selectedCategoryId,
         type,
         amount: numericAmount,
@@ -1490,8 +1686,8 @@ function QuickAddSheetContent({
         clearFormDraft("quick-add");
         toast.success(t.quickAdd.recordSuccess);
         window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
-        // Save as pinned template if toggle is active
-        if (isPinned) {
+        // Save as pinned template if toggle is active (single-account only)
+        if (isPinned && !isSplitPayment) {
           const name =
             description.trim() || activeCategory?.name || "Quick Template";
           await savePinnedTemplate({
@@ -1567,7 +1763,9 @@ function QuickAddSheetContent({
         isPinned={isPinned}
         isScanning={isScanning}
         onToggleNumpad={() => setIsNumpadOpen(!isNumpadOpen)}
-        onTogglePinned={() => setIsPinned(!isPinned)}
+        onTogglePinned={() => {
+          if (!isSplitPayment) setIsPinned(!isPinned);
+        }}
         onOpenScan={() => {
           setCameraError(null);
           clearScanPreview();
@@ -1659,6 +1857,11 @@ function QuickAddSheetContent({
             categoryMark={textParseMarks.category ?? null}
             onAccountMarkPress={() => handleTextMarkPress("account")}
             onCategoryMarkPress={() => handleTextMarkPress("category")}
+            paymentLegs={paymentLegs}
+            onPaymentLegsChange={handlePaymentLegsChange}
+            paymentTotalAmount={numericAmount}
+            paymentCurrency={currentCurrency}
+            onPrimaryAccountChange={handlePrimaryAccountChange}
           />
 
           <QuickAddDescriptionToolbar
@@ -1799,6 +2002,7 @@ function QuickAddSheetContent({
             saveDisabled={
               numericAmount <= 0 ||
               isLoading ||
+              !!paymentValidationError ||
               (showItemsBreakdown &&
                 items.length > 0 &&
                 expectedTotal > numericAmount &&

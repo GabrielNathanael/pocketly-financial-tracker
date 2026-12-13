@@ -105,6 +105,8 @@ export interface BulkDraftData {
   type: "expense" | "income";
   amount: number;
   accountId: string;
+  /** Split-payment legs; absent = single leg from accountId. */
+  payments?: Array<{ accountId: string; amount: number }>;
   categoryId: string;
   description: string;
   /** yyyy-mm-dd lokal, sesuai state tanggal form. */

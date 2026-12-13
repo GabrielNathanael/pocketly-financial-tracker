@@ -38,6 +38,7 @@ async function TransactionDetailContent({
   // ledger rows carry no Ref tag) — resolve the owning debt for the
   // managed-transaction banner/link in the detail view.
   let debtId: string | null = null
+  let splitBillId: string | null = null
   try {
     const supabase = await createServerSupabaseClient()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,8 +47,18 @@ async function TransactionDetailContent({
       .eq('linked_transaction_id', transaction.id)
       .maybeSingle()
     debtId = (debtPayment as { debt_id?: string } | null)?.debt_id ?? null
+    // Recorded split-bill portions link back via
+    // split_bills.my_recorded_transaction_id — resolve the owning bill
+    // for the managed-transaction banner/link in the detail view.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: splitBill } = await (supabase.from('split_bills') as any)
+      .select('id')
+      .eq('my_recorded_transaction_id', transaction.id)
+      .maybeSingle()
+    splitBillId = (splitBill as { id?: string } | null)?.id ?? null
   } catch {
     debtId = null
+    splitBillId = null
   }
 
   return (
@@ -58,6 +69,7 @@ async function TransactionDetailContent({
       availableTags={availableTags}
       initialEditing={initialEditing}
       debtId={debtId}
+      splitBillId={splitBillId}
     />
   )
 }

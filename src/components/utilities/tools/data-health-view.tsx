@@ -76,6 +76,7 @@ export function DataHealthView() {
         types: ["expense", "income"],
         limit: ROW_LIMIT,
         includeItems: true,
+        includePayments: true,
       });
       setRows(fetched);
       setAnalyzed(true);
@@ -189,6 +190,25 @@ export function DataHealthView() {
                       {tx.category?.name ?? "-"}
                     </span>
                   </div>
+                  {tx.payments && tx.payments.length > 1 ? (
+                    <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+                      {tx.payments.slice(0, 3).map((leg, i) => (
+                        <span
+                          key={`${leg.account_id ?? "leg"}-${i}`}
+                          className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
+                        >
+                          <span className="truncate">
+                            {leg.account?.name ?? ""}
+                          </span>
+                        </span>
+                      ))}
+                      {tx.payments.length > 3 && (
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                          +{tx.payments.length - 3}
+                        </span>
+                      )}
+                    </span>
+                  ) : null}
                 </div>
                 <span className="text-right text-sm font-extrabold font-mono tnum text-foreground break-words min-w-0 sm:shrink-0">
                   {formatMoney(

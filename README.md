@@ -54,6 +54,9 @@ Gemini-backed receipt OCR, split-bill calculations, and a full audit trail.
   accounts, with multi-currency support (IDR/USD/SGD and beyond).
 - **Transaction ledger** — income/expense tracking with categories, tags,
   itemized breakdowns, filters, detail views, and per-transaction audit history.
+  An expense or income can be split across multiple accounts (**split payment**, migration
+  056): it still counts as a single transaction, while each account's history
+  and balance reflect only its own leg.
 - **Smart tags** — cross-category grouping with per-tag analytics (per-currency
   totals, category/trend breakdowns), automatic tag rules
   (merchant/category/account/type) applied on create, multi-tag AND/OR filters,
@@ -169,6 +172,7 @@ profiles/preferences autosave on-device; ledger analyses stay ephemeral.
 | **Validation** | Zod 4 |
 | **OCR / AI** | Gemini Vision scan flows (`src/lib/ocr/*`, scan actions); no Tesseract fallback — failures show a retry-later message |
 | **Exports** | jsPDF, jspdf-autotable, html2canvas, JSZip, CSV export |
+| **Backup import** | JSON backups from Settings restore into an empty account (id remapping, split legs, balance reconciliation) |
 | **Utilities** | date-fns, DiceBear avatars, Vercel Analytics |
 
 ## Project Structure
@@ -189,7 +193,7 @@ pocketly/
 │  ├─ types/                      # DB and domain types
 │  └─ proxy.ts                    # Request proxy -> session/auth middleware helper
 ├─ supabase/
-│  ├─ migrations/                 # Ordered SQL migrations (001..055)
+│  ├─ migrations/                 # Ordered SQL migrations (001..056)
 │  └─ functions/                  # Edge Functions (e.g. fetch-exchange-rate)
 ├─ tests/                         # Node-based unit tests (description tags, audit diff)
 ├─ architecture.md                # Architecture overview
@@ -234,7 +238,7 @@ cp .env.example .env.local
 ### 3. Apply database migrations
 
 Run the SQL files in `supabase/migrations/` **in numeric order** against your
-Supabase/Postgres database. Current range: **`001` through `055`**.
+Supabase/Postgres database. Current range: **`001` through `056`**.
 
 | Range | Highlights |
 | --- | --- |
@@ -248,6 +252,8 @@ Supabase/Postgres database. Current range: **`001` through `055`**.
 | `044`–`047` | Savings-challenge config/preset, goal pause, recurring linkage on transactions |
 | `048`–`051` | Debt promise-date removal, recurring anchor day, timezone manual/detected, stock holding uniqueness |
 | `052`–`055` | Split-bill audit triggers, wishlist items, utilities storage (scenarios/electricity/buckets), category bucket exclusion |
+| `056` | Split payment: `transaction_splits` legs per transaction (balances/recompute/account mutations now leg-driven; legacy rows backfilled with one leg each) |
+| `057`–`058` | Audit legs snapshot on parent audit rows (+ managed-row guard inside the split update RPC), leg-aware `get_most_used_categories_by_account` |
 
 ### 4. Run the app
 

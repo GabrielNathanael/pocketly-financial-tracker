@@ -142,11 +142,34 @@ export function RecurringHistoryView({
                           </span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-foreground-secondary">
-                        <span className="whitespace-nowrap shrink-0">
-                          {formatDate(instantToDateStringInTimeZone(tx.transaction_date, timeZone), 'd MMM yyyy', language)}
-                        </span>
-                        {tx.account && <span className="truncate">• {tx.account.name}</span>}
+                      <div className="flex flex-col gap-1 text-[10px] text-foreground-secondary">
+                        <div className="flex items-center gap-2">
+                          <span className="whitespace-nowrap shrink-0">
+                            {formatDate(instantToDateStringInTimeZone(tx.transaction_date, timeZone), 'd MMM yyyy', language)}
+                          </span>
+                          {(!tx.payments || tx.payments.length <= 1) && tx.account && (
+                            <span className="truncate">{tx.account.name}</span>
+                          )}
+                        </div>
+                        {tx.payments && tx.payments.length > 1 ? (
+                          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            {tx.payments.slice(0, 3).map((leg) => (
+                              <span
+                                key={leg.account_id}
+                                className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
+                              >
+                                <span className="truncate">
+                                  {leg.account?.name || tx.account?.name || ''}
+                                </span>
+                              </span>
+                            ))}
+                            {tx.payments.length > 3 && (
+                              <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                                +{tx.payments.length - 3}
+                              </span>
+                            )}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </Link>

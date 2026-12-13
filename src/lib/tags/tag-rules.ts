@@ -9,6 +9,8 @@ export interface TagRuleMatchInput {
   description?: string | null;
   categoryId?: string | null;
   accountId?: string | null;
+  /** All payment-leg account ids (split payment); an account rule matches any. */
+  accountIds?: string[] | null;
   type?: "income" | "expense";
 }
 
@@ -38,7 +40,10 @@ export function tagRuleMatches(
     case "category":
       return input.categoryId === rule.value;
     case "account":
-      return input.accountId === rule.value;
+      return (
+        input.accountId === rule.value ||
+        (input.accountIds?.includes(rule.value) ?? false)
+      );
     case "type":
       return input.type === rule.value;
     default:

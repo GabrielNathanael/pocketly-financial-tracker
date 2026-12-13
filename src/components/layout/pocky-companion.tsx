@@ -134,6 +134,14 @@ const SIZE_CLASSES: Record<PockySize, string> = {
   besar: "w-20 md:w-24",
 };
 
+/**
+ * Signal moods that own the expression. A reaction (react/wave/landing/
+ * idle-sleepy) may still play inside Mascot as a layered segment, but the
+ * companion never swaps these out from under it. Only an explicit drag
+ * (`carried`) may replace them; the signal bubble still speaks its text.
+ */
+const PROTECTED_BASE_MOODS: ReadonlySet<MascotMood> = new Set(["alarm", "worried"]);
+
 /** Desktop sidebar width (bottom-nav aside w-64, visible at md+). */
 const SIDEBAR_WIDTH = 256;
 
@@ -262,7 +270,8 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
  * Quiet by default: docked small at the screen edge, expression
  * follows the route (night hours → sleepy). Speech is rare and
  * budgeted (presence lib cooldowns + first-contact only); a tap pokes
- * (squish) and a classified stroke pets (opens with `love`). Hidden entirely when an inline
+ * (squish) and a 900ms hold pets (opens with `love`, never mood-blocked).
+ * Hidden entirely when an inline
  * EmptyState mascot is on screen (one Pocky per viewport), while
  * typing, while the keyboard is open, and on sensitive settings routes.
  * Free-dragged anywhere (persisted, double-click
@@ -286,6 +295,8 @@ export function PockyCompanion() {
     mood: MascotMood;
     pathname: string;
     source?: PockyOverrideSource;
+    /** Direct-manipulation feedback (peek restore) may win over a signal mood. */
+    force?: boolean;
   } | null>(null);
   const [signals, setSignals] = useState<PockySignals | null>(null);
   const [bubble, setBubble] = useState<BubbleState>(null);
@@ -319,6 +330,10 @@ export function PockyCompanion() {
   const [mirrorRestore, setMirrorRestore] = useState(false);
 
   const moodTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Monotonic token for transient mood overrides: a stale timer must never
+  // clear a newer override (a wave timer firing mid-drag used to wipe
+  // `carried`). Every override write goes through setTransientOverride.
+  const overrideSeqRef = useRef(0);
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastScrollYRef = useRef(0);
   const lastScrollAtRef = useRef(0);
@@ -338,11 +353,12 @@ export function PockyCompanion() {
   // Pet-reason sequence (Cara 1): full reason -> short confirmation ->
   // playful reminder -> playful rotations. Resets when the underlying
   // cause changes or after a pause between pets. One step per deliberate
-  // interaction (3s gate): rapid taps/strokes must not burn the whole
+  // interaction (3s gate): rapid taps/holds must not burn the whole
   // sequence — Mascot falls back to its playful tips while gated.
   const petReasonSeqRef = useRef<{ step: number; at: number; key: string } | null>(null);
   // Latest gesture intent classified by Mascot (capture phase, so it is
   // already set when this wrapper's move handler runs for the event).
+  // Only `drag` is classified now; tap/hold stay undecided.
   const gestureIntentRef = useRef<PockyGestureIntent>("undecided");
   const handleGestureIntent = useCallback((intent: PockyGestureIntent) => {
     gestureIntentRef.current = intent;
@@ -353,6 +369,9 @@ export function PockyCompanion() {
   const suppressedRef = useRef(false);
   const hasInlineRef = useRef(false);
   const pathnameRef = useRef(pathname);
+  // Latest base mood for timer/listener callbacks that must not
+  // re-subscribe (and lose their interval) every time a mood changes.
+  const baseMoodRef = useRef<MascotMood>("idle");
   const lastPathChangeRef = useRef(0);
 
   const isSensitiveRoute =
@@ -366,32 +385,46 @@ export function PockyCompanion() {
   }).mood as MascotMood;
   const activeOverride =
     moodOverride && moodOverride.pathname === pathname ? moodOverride : null;
+  // A signal mood is the main mood: interaction reactions must not replace
+  // it. They still play inside Mascot as one-shot layered segments (the melt
+  // is never blocked) and the base expression returns right after. An
+  // explicit drag (`carried`) is the only override that may win here.
+  const isProtectedBase = PROTECTED_BASE_MOODS.has(baseMood);
+  const effectiveOverride =
+    activeOverride &&
+    (!isProtectedBase ||
+      activeOverride.mood === "carried" ||
+      activeOverride.force === true)
+      ? activeOverride
+      : null;
   // Peek wins over every signal/manual mood (the peek pose replaces the
   // expression while mostly off-screen) — except an in-progress drag-out,
   // which shows `carried` until release.
   const freePosForPeek = pos !== null;
   const activePeekSide: PockyPeekSide | null =
     peekSide && (freePosForPeek || peekSide === "right") ? peekSide : null;
-  const isCarrying = activeOverride?.mood === "carried";
+  const isCarrying = effectiveOverride?.mood === "carried";
   const mood: MascotMood =
     activePeekSide && !isCarrying
       ? "peek"
-      : activeOverride
-        ? activeOverride.mood
+      : effectiveOverride
+        ? effectiveOverride.mood
         : baseMood;
 
   // Cara 1 pet lines for the floating companion: the explanation behind
   // the currently shown mood, walked through full -> short -> playful.
-  // Milestone/burst pets never reach this (handled inside Mascot first).
-  // `false` = animation-only poke: idle-clear has no spoken lines, and
-  // Mascot must not fall back to its playful rotation for it. `null` =
-  // in-gate (Mascot falls back to playful tips).
+  // Milestone hold-pets never reach this (handled inside Mascot first).
+  // `false` = animation-only poke (defensive guard if a tier ever has no
+  // lines; idle-clear now carries playful rotations instead of silence).
+  // `null` = in-gate (Mascot falls back to playful tips).
   const getPetReasonTip = useCallback((): { id: string; en: string } | null | false => {
     const explanation = buildPockyExplanation({
       signals,
       pathname,
       isNight,
-      override: activeOverride,
+      // The shown mood, not the suppressed override: during alarm a poke
+      // must explain the alarm, never a reaction that never displayed.
+      override: effectiveOverride,
     });
     if (explanation.lines.length === 0) return false;
     const now = Date.now();
@@ -407,10 +440,17 @@ export function PockyCompanion() {
         : prev.step + 1;
     petReasonSeqRef.current = { step, at: now, key: explanation.key };
     const lines = explanation.lines;
+    // Idle-clear lines are playful-only, so wrap them instead of clamping
+    // to the last one forever; reason tiers keep full -> short -> playful
+    // and then stay on the final playful line.
     const line =
-      step < lines.length ? lines[step] : lines[lines.length - 1];
+      explanation.tier === "idle-clear"
+        ? lines[step % lines.length]
+        : step < lines.length
+          ? lines[step]
+          : lines[lines.length - 1];
     return line ?? null;
-  }, [signals, pathname, isNight, activeOverride]);
+  }, [signals, pathname, isNight, effectiveOverride]);
 
   // Display an auto bubble now: stamps its per-key cooldown at the moment
   // it actually becomes visible, and auto-clears after 7s.
@@ -432,6 +472,52 @@ export function PockyCompanion() {
     if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
   }, []);
 
+  // Single writer for transient mood overrides. `ms === null` keeps the
+  // override until something clears it (idle-sleepy, carried). The sequence
+  // token makes stale timers no-ops instead of letting them clear a newer
+  // override.
+  const setTransientOverride = useCallback(
+    (
+      nextMood: MascotMood,
+      ms: number | null,
+      source?: PockyOverrideSource,
+      opts?: { onExpire?: () => void; force?: boolean }
+    ) => {
+      const seq = ++overrideSeqRef.current;
+      setMoodOverride({
+        mood: nextMood,
+        pathname: pathnameRef.current,
+        source,
+        force: opts?.force,
+      });
+      if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+      moodTimerRef.current =
+        ms === null
+          ? null
+          : setTimeout(() => {
+              if (overrideSeqRef.current !== seq) return;
+              setMoodOverride(null);
+              opts?.onExpire?.();
+            }, ms);
+    },
+    []
+  );
+
+  const clearTransientOverride = useCallback(() => {
+    overrideSeqRef.current += 1;
+    if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+    moodTimerRef.current = null;
+    setMoodOverride(null);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+      if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
+    },
+    []
+  );
+
   useEffect(() => {
     suppressedRef.current = suppressed;
   }, [suppressed]);
@@ -449,6 +535,10 @@ export function PockyCompanion() {
     lastPathChangeRef.current = Date.now();
   }, [pathname]);
 
+  useEffect(() => {
+    baseMoodRef.current = baseMood;
+  }, [baseMood]);
+
   // entrance slide-in
   useEffect(() => {
     lastInteractRef.current = Date.now();
@@ -465,17 +555,17 @@ export function PockyCompanion() {
       if (peekRef.current) return;
       const now = Date.now();
       const idleMs = now - lastInteractRef.current;
+      // Alarm/worried own the expression: no sleepy takeover, no wave.
+      if (PROTECTED_BASE_MOODS.has(baseMoodRef.current)) return;
       if (idleMs > 75000) {
-        if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-        setMoodOverride({ mood: "sleepy", pathname, source: "idle-sleepy" });
+        setTransientOverride("sleepy", null, "idle-sleepy");
         return;
       }
       if (idleMs > 24000 && now - lastWaveRef.current > 24000) {
         lastWaveRef.current = now;
         setHop(true);
-        setMoodOverride({ mood: "happy", pathname, source: "wave" });
-        if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-        moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
+        // Dance is parked: only /mascot-preview keeps it for R&D.
+        setTransientOverride("happy", 3000, "wave");
         // Gesture only: pending greeting/signal bubbles are delivered by
         // the deferral tick below at safe moments (idle included) — the
         // wave itself never invents filler speech.
@@ -484,7 +574,7 @@ export function PockyCompanion() {
     return () => {
       clearInterval(activity);
     };
-  }, [pathname]);
+  }, [setTransientOverride]);
 
   // Greeting candidate, computed once at mount and parked as pending.
   // The deferral tick delivers it at the first safe moment; if its
@@ -528,6 +618,14 @@ export function PockyCompanion() {
       };
     } else if (days >= 2) {
       const hour = pockyHour(tz);
+      const bucket =
+        hour >= 5 && hour < 11
+          ? "pagi"
+          : hour >= 11 && hour < 15
+            ? "siang"
+            : hour >= 15 && hour < 19
+              ? "sore"
+              : "malam";
       const greetId =
         holiday?.id ??
         (hour >= 5 && hour < 11
@@ -558,7 +656,13 @@ export function PockyCompanion() {
             ? `${greetEn} We've been together ${days} days.`
             : greetEn,
         },
-        key: "return-visit",
+        // Per-bucket-per-day key: the old shared "return-visit" key meant a
+        // morning greeting blocked the night one for the whole level
+        // cooldown (3 days on santai). Now each time bucket greets once
+        // per day; repeat opens in the same bucket/day stay silent.
+        key: holiday
+          ? `return-visit:holiday:${ymd}`
+          : `return-visit:${bucket}:${ymd}`,
       };
     } else {
       pending = {
@@ -664,20 +768,16 @@ export function PockyCompanion() {
       signalDeliveredRef.current = true;
       displayBubble(candidate);
       if (candidate.mood) {
-        setMoodOverride({
-          mood: candidate.mood,
-          pathname: pathnameRef.current,
-          source: "signal",
-        });
-        if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-        moodTimerRef.current = setTimeout(() => setMoodOverride(null), 3000);
+        // The bubble text always shows; the mood itself is suppressed by
+        // the base-mood guard while a signal mood owns the face.
+        setTransientOverride(candidate.mood, 3000, "signal");
       }
     };
     const interval = setInterval(() => {
       void tick();
     }, 1000);
     return () => clearInterval(interval);
-  }, [displayBubble, refreshSignals]);
+  }, [displayBubble, refreshSignals, setTransientOverride]);
 
   // suppress signals: inline mascot present / typing focus / keyboard open
   useEffect(() => {
@@ -768,9 +868,11 @@ export function PockyCompanion() {
         void refreshSignals("react");
         return;
       }
-      setMoodOverride({ mood: m, pathname, source: "react" });
-      if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-      moodTimerRef.current = setTimeout(() => setMoodOverride(null), 2600);
+      // A protected signal mood keeps the expression; the reaction still
+      // gets its Mascot-side pet segment and the snapshot is refreshed.
+      if (!PROTECTED_BASE_MOODS.has(baseMoodRef.current)) {
+        setTransientOverride(m, 2600, "react");
+      }
       // A completed action is a breakpoint: it can release a pending
       // signal right after the greeting, and the snapshot is re-evaluated
       // (throttled) so resolved conditions never speak or show stale.
@@ -779,7 +881,7 @@ export function PockyCompanion() {
     };
     window.addEventListener("pocky:react", onReact);
     return () => window.removeEventListener("pocky:react", onReact);
-  }, [pathname, refreshSignals]);
+  }, [refreshSignals, setTransientOverride]);
 
   if (!mounted || suppressed || hasInline) return null;
 
@@ -817,12 +919,12 @@ export function PockyCompanion() {
     // flash. With the defer, happy+mirror commit together next frame.
     queueMicrotask(() => setPeekSide(null));
     setHop(true);
-    setMoodOverride({ mood: "happy", pathname, source: "react" });
-    if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-    moodTimerRef.current = setTimeout(() => {
-      setMoodOverride(null);
-      setMirrorRestore(false);
-    }, 1800);
+    // Restoring from peek is direct manipulation: the welcome hop wins even
+    // over a signal mood (the alarm returns right after).
+    setTransientOverride("happy", 1800, "react", {
+      onExpire: () => setMirrorRestore(false),
+      force: true,
+    });
     try {
       navigator.vibrate?.(8);
     } catch {
@@ -878,7 +980,7 @@ export function PockyCompanion() {
       onPointerDown={(e) => {
         lastInteractRef.current = Date.now();
         lastWaveRef.current = Date.now();
-        setMoodOverride(null);
+        clearTransientOverride();
         gestureIntentRef.current = "undecided";
         const rect = e.currentTarget.getBoundingClientRect();
         dragRef.current = {
@@ -903,10 +1005,6 @@ export function PockyCompanion() {
       onPointerMove={(e) => {
         const drag = dragRef.current;
         if (!drag || drag.pointerId !== e.pointerId) return;
-        // Classified pet stroke in progress: the press belongs to
-        // Pocky, not to dragging. (Peeking has no pet: its slice drags
-        // out immediately, as before.)
-        if (!drag.wasPeeked && gestureIntentRef.current === "pet") return;
         const dx = e.clientX - drag.startX;
         const dy = e.clientY - drag.startY;
         const shouldDrag = drag.wasPeeked
@@ -923,7 +1021,7 @@ export function PockyCompanion() {
             drag.wasPeeked = false;
             setPeekSide(null);
           }
-          setMoodOverride({ mood: "carried", pathname });
+          setTransientOverride("carried", null);
           try {
             navigator.vibrate?.(10);
           } catch {
@@ -941,7 +1039,7 @@ export function PockyCompanion() {
         if (!drag || drag.pointerId !== e.pointerId) return;
         if (!drag.moved) {
           // Tap on the peeking slice = come back out (slides via the
-          // outer transition-transform), not a pet.
+          // outer transition-transform), not a poke.
           if (drag.wasPeeked) restorePeek();
           return;
         }
@@ -970,8 +1068,7 @@ export function PockyCompanion() {
           if (enterPeekSide) {
             clearBubble();
             setMirrorRestore(false);
-            setMoodOverride(null);
-            if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
+            clearTransientOverride();
             try {
               navigator.vibrate?.([8, 24, 8]);
             } catch {
@@ -981,9 +1078,7 @@ export function PockyCompanion() {
           } else {
             // Landing squish: being put down squishes once (pet segment
             // as a one-shot reaction), then back to the route mood.
-            setMoodOverride({ mood: "pet", pathname });
-            if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
-            moodTimerRef.current = setTimeout(() => setMoodOverride(null), 1400);
+            setTransientOverride("pet", 1400);
             try {
               navigator.vibrate?.([8, 24, 8]);
             } catch {
@@ -1009,7 +1104,7 @@ export function PockyCompanion() {
       }}
       onPointerCancel={() => {
         if (dragRef.current?.moved) {
-          setMoodOverride(null);
+          clearTransientOverride();
         }
         gestureIntentRef.current = "undecided";
         dragRef.current = null;

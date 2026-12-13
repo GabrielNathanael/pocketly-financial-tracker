@@ -53,7 +53,7 @@ interface PaydayOccurrence {
 }
 
 interface PaydaySeries {
-  /** Stable group key (currency|account|description) for candidate selection. */
+  /** Stable group key (currency|description) for candidate selection. */
   key: string;
   currency: string;
   label: string;
@@ -124,8 +124,11 @@ function dateKeyOf(date: Date): string {
 
 /**
  * All qualifying payday series per currency, best first. Income is
- * grouped by cleaned description (+ category fallback) and account;
- * same-day credits merge into one occurrence. A series needs >= 3
+ * grouped by cleaned description (+ category fallback) only;
+ * same-day credits merge into one occurrence. Split income is grouped
+ * together too: `account_id` is only the primary leg, so grouping by
+ * account would fragment one payday split across several accounts into
+ * separate series. A series needs >= 3
  * monthly occurrences whose median gap is 25–35 days and whose amounts
  * are mostly within ±25% of the median amount. Detection math is
  * unchanged — every qualifying group is retained (sorted by the
@@ -151,7 +154,9 @@ function detectCandidatesByCurrency(
     const cleaned = getCleanDescription(tx.description).trim();
     const descKey =
       normalizeText(cleaned) || normalizeText(tx.category?.name ?? "");
-    const key = `${currency}|${tx.account_id ?? ""}|${descKey}`;
+    // No account_id in the key: split-income rows credit several accounts
+    // under one parent transaction whose account_id is only the primary leg.
+    const key = `${currency}|${descKey}`;
     let group = groups.get(key);
     if (!group) {
       group = { currency, names: [], byDay: new Map() };

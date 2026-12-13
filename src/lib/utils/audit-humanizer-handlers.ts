@@ -9,7 +9,12 @@ import {
   getCleanTransferDescription,
 } from "@/lib/utils/description";
 import { findBracketTag, stripSystemTags } from "@/lib/utils/bracket-tags";
-import { diffStringList, diffTransactionItems } from "@/lib/utils/audit-diff";
+import {
+  diffStringList,
+  diffTransactionItems,
+  diffTransactionSplits,
+  type TransactionSplitSnapshot,
+} from "@/lib/utils/audit-diff";
 import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import {
   formatItemsSummary,
@@ -125,6 +130,61 @@ export const getTxItems = (v: Record<string, any>): TransactionItem[] => {
 };
 export const sameItems = (a: TransactionItem[], b: TransactionItem[]) =>
   JSON.stringify(a) === JSON.stringify(b);
+
+interface TxSplitLeg {
+  accountId: string;
+  accountName?: string;
+  amount: number;
+  currency?: string;
+}
+
+/**
+ * Legs from an audit snapshot: the embedded `splits` array when present
+ * and non-empty, otherwise a single leg synthesized from the parent
+ * fields (legacy rows / direct inserts whose audit fired before the
+ * default-split trigger created the leg).
+ */
+function getTxSplits(v: Record<string, unknown>): TxSplitLeg[] {
+  const raw = v.splits;
+  if (Array.isArray(raw) && raw.length > 0) {
+    const legs: TxSplitLeg[] = [];
+    for (const entry of raw as TransactionSplitSnapshot[]) {
+      const accountId = entry?.accountId ?? entry?.account_id ?? "";
+      if (!accountId || typeof entry !== "object") continue;
+      legs.push({
+        accountId: String(accountId),
+        accountName:
+          entry.accountName ?? entry.account_name ?? undefined,
+        amount: asNum(entry.amount),
+        currency: entry.currency,
+      });
+    }
+    if (legs.length > 0) return legs;
+  }
+  const accountId = asStr(v.account_id);
+  if (!accountId) return [];
+  return [
+    {
+      accountId,
+      accountName: asStr(v.account_name) || undefined,
+      amount: asNum(v.amount),
+      currency: asStr(v.currency) || undefined,
+    },
+  ];
+}
+
+function splitLegLabel(leg: TxSplitLeg): string {
+  return leg.accountName ?? String(leg.accountId).slice(0, 8);
+}
+
+function formatTxSplits(legs: TxSplitLeg[]): string {
+  return legs
+    .map(
+      (leg) =>
+        `${splitLegLabel(leg)}: ${formatAuditMoney(leg.amount, leg.currency)}`,
+    )
+    .join(", ");
+}
 
 // ==========================================
 // 0. STOCK TRADES & STOCK HOLDINGS
@@ -3187,6 +3247,7 @@ export function handleGenericTransactions(
     const txDateFormatted = newVal.transaction_date
       ? formatInstantDate(ctx, newVal.transaction_date)
       : "";
+    const newSplits = getTxSplits(newVal);
 
     return {
       moduleName: isId ? "Transaksi" : "Transactions",
@@ -3209,6 +3270,14 @@ export function handleGenericTransactions(
                 to: formatItemsSummary(txItems, txCurrency ?? "???"),
                 items: txItems,
                 currency: txCurrency,
+              },
+            ]
+          : []),
+        ...(newSplits.length > 1
+          ? [
+              {
+                field: isId ? "Pembayaran (Split)" : "Split Payment",
+                to: formatTxSplits(newSplits),
               },
             ]
           : []),
@@ -3238,6 +3307,7 @@ export function handleGenericTransactions(
         ? (oldVal.tags.filter((x): x is string => typeof x === "string") as string[])
         : [],
     );
+    const oldSplits = getTxSplits(oldVal);
 
     return {
       moduleName: isId ? "Transaksi" : "Transactions",
@@ -3269,6 +3339,14 @@ export function handleGenericTransactions(
                 from: formatItemsSummary(txItems, currency ?? "???"),
                 items: txItems,
                 currency,
+              },
+            ]
+          : []),
+        ...(oldSplits.length > 1
+          ? [
+              {
+                field: isId ? "Pembayaran (Split)" : "Split Payment",
+                from: formatTxSplits(oldSplits),
               },
             ]
           : []),
@@ -3427,17 +3505,67 @@ export function handleGenericTransactions(
     });
   }
 
+  // Split-payment legs: diff per account. Legacy snapshots carry no
+  // `splits` key, so both sides synthesize one leg from the parent and
+  // this renders exactly as the old primary-account line below.
+  const oldSplits = getTxSplits(oldVal);
+  const newSplits = getTxSplits(newVal);
+  const splitsDiff = diffTransactionSplits(
+    oldSplits.map((s) => ({
+      accountId: s.accountId,
+      amount: s.amount,
+      currency: s.currency,
+    })),
+    newSplits.map((s) => ({
+      accountId: s.accountId,
+      amount: s.amount,
+      currency: s.currency,
+    })),
+  );
+  const hasSplitsKey = Array.isArray(oldVal.splits) || Array.isArray(newVal.splits);
+  if (splitsDiff.length > 0) {
+    const legById = (legs: TxSplitLeg[]) =>
+      new Map(legs.map((l) => [l.accountId, l]));
+    const oldLegById = legById(oldSplits);
+    const newLegById = legById(newSplits);
+    const fromParts: string[] = [];
+    const toParts: string[] = [];
+    for (const entry of splitsDiff) {
+      if (entry.kind === "removed" || entry.kind === "changed") {
+        const leg = oldLegById.get(entry.accountId);
+        fromParts.push(
+          `${leg ? splitLegLabel(leg) : String(entry.accountId).slice(0, 8)}: ${formatAuditMoney(entry.fromAmount, entry.currency ?? leg?.currency)}`,
+        );
+      }
+      if (entry.kind === "added" || entry.kind === "changed") {
+        const leg = newLegById.get(entry.accountId);
+        toParts.push(
+          `${leg ? splitLegLabel(leg) : String(entry.accountId).slice(0, 8)}: ${formatAuditMoney(entry.toAmount, entry.currency ?? leg?.currency)}`,
+        );
+      }
+    }
+    changes.push({
+      field: isId ? "Pembayaran (Split)" : "Split Payment",
+      from: fromParts.length > 0 ? fromParts.join(", ") : undefined,
+      to: toParts.length > 0 ? toParts.join(", ") : undefined,
+    });
+  }
+
+  // The generic primary-account line is redundant once legs are diffed
+  // (or either snapshot carries legs at all).
   if (
     oldVal.account_id !== newVal.account_id &&
-    (oldVal.account_id || newVal.account_id)
+    (oldVal.account_id || newVal.account_id) &&
+    splitsDiff.length === 0 &&
+    !hasSplitsKey
   ) {
     changes.push({
       field: isId ? "Akun" : "Account",
       from: oldVal.account_id
-        ? String(oldVal.account_id).slice(0, 8)
+        ? (asStr(oldVal.account_name) || String(oldVal.account_id).slice(0, 8))
         : (isId ? "(Kosong)" : "(Empty)"),
       to: newVal.account_id
-        ? String(newVal.account_id).slice(0, 8)
+        ? (asStr(newVal.account_name) || String(newVal.account_id).slice(0, 8))
         : (isId ? "(Kosong)" : "(Empty)"),
     });
   }
@@ -3449,10 +3577,10 @@ export function handleGenericTransactions(
     changes.push({
       field: isId ? "Kategori" : "Category",
       from: oldVal.category_id
-        ? String(oldVal.category_id).slice(0, 8)
+        ? (asStr(oldVal.category_name) || String(oldVal.category_id).slice(0, 8))
         : (isId ? "(Kosong)" : "(Empty)"),
       to: newVal.category_id
-        ? String(newVal.category_id).slice(0, 8)
+        ? (asStr(newVal.category_name) || String(newVal.category_id).slice(0, 8))
         : (isId ? "(Kosong)" : "(Empty)"),
     });
   }

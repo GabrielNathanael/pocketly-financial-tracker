@@ -27,7 +27,114 @@ export async function getTransactionAuditLogs(
     return [];
   }
 
-  return (data as unknown as AuditLog[]) || [];
+  return attachTransactionNames(
+    supabase,
+    (data as unknown as AuditLog[]) || [],
+    user.id,
+  );
+}
+
+/**
+ * Transaction audit rows only snapshot account/category IDs (plus, since
+ * migration 057, embedded split legs with account IDs). Resolve display
+ * names and inject `account_name` / `category_name` /
+ * `splits[].account_name` into snapshot COPIES — fetched rows are not
+ * mutated beyond replacing their snapshot objects with enriched copies.
+ */
+async function attachTransactionNames(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  logs: AuditLog[],
+  userId: string,
+): Promise<AuditLog[]> {
+  const txLogs = logs.filter((log) => log.table_name === "transactions");
+  if (txLogs.length === 0) return logs;
+
+  const accountIds = new Set<string>();
+  const categoryIds = new Set<string>();
+  const collectFrom = (snapshot: unknown) => {
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+      return;
+    }
+    const row = snapshot as Record<string, unknown>;
+    if (typeof row.account_id === "string") accountIds.add(row.account_id);
+    if (typeof row.category_id === "string") categoryIds.add(row.category_id);
+    if (Array.isArray(row.splits)) {
+      for (const leg of row.splits) {
+        if (leg && typeof leg === "object") {
+          const legRow = leg as Record<string, unknown>;
+          if (typeof legRow.account_id === "string") {
+            accountIds.add(legRow.account_id);
+          }
+        }
+      }
+    }
+  };
+  for (const log of txLogs) {
+    collectFrom(log.new_values);
+    collectFrom(log.old_values);
+  }
+  if (accountIds.size === 0 && categoryIds.size === 0) return logs;
+
+  const [accountsRes, categoriesRes] = await Promise.all([
+    accountIds.size > 0
+      ? supabase
+          .from("accounts")
+          .select("id, name")
+          .eq("user_id", userId)
+          .in("id", Array.from(accountIds))
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+    categoryIds.size > 0
+      ? supabase
+          .from("categories")
+          .select("id, name")
+          .eq("user_id", userId)
+          .in("id", Array.from(categoryIds))
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+  ]);
+
+  const accountNameById = new Map(
+    (accountsRes.data ?? []).map((a) => [a.id, a.name]),
+  );
+  const categoryNameById = new Map(
+    (categoriesRes.data ?? []).map((c) => [c.id, c.name]),
+  );
+  if (accountNameById.size === 0 && categoryNameById.size === 0) return logs;
+
+  const enrich = (snapshot: unknown): unknown => {
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+      return snapshot;
+    }
+    const row = { ...(snapshot as Record<string, unknown>) };
+    if (typeof row.account_id === "string") {
+      const name = accountNameById.get(row.account_id);
+      if (name && !row.account_name) row.account_name = name;
+    }
+    if (typeof row.category_id === "string") {
+      const name = categoryNameById.get(row.category_id);
+      if (name && !row.category_name) row.category_name = name;
+    }
+    if (Array.isArray(row.splits)) {
+      row.splits = row.splits.map((leg) => {
+        if (!leg || typeof leg !== "object") return leg;
+        const legRow = { ...(leg as Record<string, unknown>) };
+        if (typeof legRow.account_id === "string" && !legRow.account_name) {
+          const name = accountNameById.get(legRow.account_id);
+          if (name) legRow.account_name = name;
+        }
+        return legRow;
+      });
+    }
+    return row;
+  };
+
+  return logs.map((log) => {
+    if (log.table_name !== "transactions") return log;
+    return {
+      ...log,
+      old_values: enrich(log.old_values) as AuditLog["old_values"],
+      new_values: enrich(log.new_values) as AuditLog["new_values"],
+    };
+  });
 }
 
 export interface GlobalAuditLogsOptions {
@@ -271,8 +378,9 @@ export async function getGlobalAuditLogs(
     (data as unknown as AuditLog[]) || [],
     user.id,
   );
+  const withNeeds = await attachSpendingNeedNames(supabase, enriched, user.id);
   return {
-    logs: await attachSpendingNeedNames(supabase, enriched, user.id),
+    logs: await attachTransactionNames(supabase, withNeeds, user.id),
     total: count ?? 0,
   };
 }

@@ -32,6 +32,8 @@ import {
   mapTransferRows,
   mapTxRows,
   resolveExportPeriod,
+  round2,
+  type RecurringSnapshotRow,
 } from "./ai-export-helpers";
 
 export type AiExportPreset = "all" | "thisMonth" | "lastMonth" | "thisYear" | "custom";
@@ -98,7 +100,7 @@ export async function exportAiCashflowData(
   let txQuery = supabase
     .from("transactions")
     .select(
-      "id, transaction_date, type, amount, currency, description, tags, items, created_at, account_id, category_id, transfer_id, crypto_trade_id, stock_trade_id, etf_trade_id, account:accounts(name,currency,type), category:categories(name,type)",
+      "id, transaction_date, type, amount, currency, description, tags, items, created_at, account_id, category_id, transfer_id, crypto_trade_id, stock_trade_id, etf_trade_id, account:accounts(name,currency,type), category:categories(name,type), payments:transaction_splits(amount, currency, sort_order, account_id, account:accounts(name))",
     )
     .eq("user_id", user.id)
     .order("transaction_date", { ascending: true });
@@ -153,10 +155,19 @@ export async function exportAiCashflowData(
   const cryptoHoldingsQuery = supabase.from("crypto_holdings").select("id, symbol, name, account_id, quantity, cost_basis, average_buy_price, price_currency, manual_price, account:accounts(name,currency)").eq("user_id", user.id);
   const etfHoldingsQuery = supabase.from("etf_holdings").select("id, ticker, account_id, currency, quantity, total_cost, avg_buy_price, broker_name, account:accounts(name,currency)").eq("user_id", user.id);
 
-  const [txRes, trRes, accRes, stRes, ctRes, etRes, shRes, chRes, ehRes] = await Promise.all([
+  // 6) Recurring commitments (active): pertanyaan AI paling umum adalah
+  // "langganan apa saja / bulan depan harus bayar apa", jadi ikut selalu.
+  const recurringQuery = supabase
+    .from("recurring_transactions")
+    .select("id, name, type, amount, currency, frequency, interval_count, next_due_date, end_date, auto_process, is_active, account:accounts(name), category:categories(name)")
+    .eq("user_id", user.id)
+    .eq("is_active", true)
+    .order("next_due_date", { ascending: true });
+
+  const [txRes, trRes, accRes, stRes, ctRes, etRes, shRes, chRes, ehRes, rcRes] = await Promise.all([
     txQuery, trQuery, accountsQuery,
     stockTradesQuery, cryptoTradesQuery, etfTradesQuery,
-    stockHoldingsQuery, cryptoHoldingsQuery, etfHoldingsQuery,
+    stockHoldingsQuery, cryptoHoldingsQuery, etfHoldingsQuery, recurringQuery,
   ]);
   if (txRes.error) throw new Error(`Export failed: ${txRes.error.message}`);
   if (trRes.error) throw new Error(`Export failed: ${trRes.error.message}`);
@@ -164,6 +175,24 @@ export async function exportAiCashflowData(
   if (stRes.error) throw new Error(`Export failed: ${stRes.error.message}`);
   if (ctRes.error) throw new Error(`Export failed: ${ctRes.error.message}`);
   if (etRes.error) throw new Error(`Export failed: ${etRes.error.message}`);
+  // Recurring adalah pelengkap: kegagalan query (mis. tabel belum ada)
+  // tidak boleh menggagalkan seluruh export.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const recurringRows = rcRes.error ? [] : ((rcRes.data || []) as any[]);
+  const recurringSnap: RecurringSnapshotRow[] = recurringRows.map((r) => ({
+    id: r.id,
+    name: r.name || "",
+    type: r.type || "",
+    amount: Number(r.amount) || 0,
+    currency: r.currency || "IDR",
+    frequency: r.frequency || "",
+    interval_count: Number(r.interval_count) || 1,
+    next_due_date: r.next_due_date || null,
+    end_date: r.end_date || null,
+    auto_process: !!r.auto_process,
+    account_name: r.account?.name || "",
+    category_name: r.category?.name || "",
+  }));
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rawTx = (txRes.data || []) as any[];
@@ -218,7 +247,7 @@ export async function exportAiCashflowData(
     // Slim projections: mapDebtsAndGoalsSnapshot reads only debt row
     // fields and goal row fields — the enriched reads (every payment,
     // installment, allocation, and goal deposit) were pure overhead here.
-    const [dRes, gRes] = await Promise.all([
+    const [dRes, gRes, iRes] = await Promise.all([
       supabase
         .from("debts")
         .select("id, counterparty_name, type, initial_amount, remaining_amount, currency, status, due_date")
@@ -228,10 +257,36 @@ export async function exportAiCashflowData(
         .from("savings_goals")
         .select("id, name, status, target_amount, current_amount, currency, target_date")
         .eq("user_id", user.id),
+      // Cicilan berikutnya: jadwal utang tersimpan di debt_installments.
+      supabase
+        .from("debt_installments")
+        .select("debt_id, due_date, sequence, principal_amount, interest_amount, fee_amount, paid_principal_amount, paid_interest_amount, paid_fee_amount, written_off_principal_amount, written_off_interest_amount, written_off_fee_amount, currency")
+        .eq("user_id", user.id)
+        .order("due_date", { ascending: true }),
     ]);
     const mapped = mapDebtsAndGoalsSnapshot(dRes.data ?? [], gRes.data ?? [], baseCurrency, rates);
     debtsSnap = mapped.debtsSnap;
     goalsSnap = mapped.goalsSnap;
+    // Attach the earliest installment that still has an outstanding amount.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const nextByDebt = new Map<string, any>();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const row of (iRes.data ?? []) as any[]) {
+      if (nextByDebt.has(row.debt_id)) continue;
+      const outstanding =
+        (Number(row.principal_amount) || 0) - (Number(row.paid_principal_amount) || 0) - (Number(row.written_off_principal_amount) || 0) +
+        (Number(row.interest_amount) || 0) - (Number(row.paid_interest_amount) || 0) - (Number(row.written_off_interest_amount) || 0) +
+        (Number(row.fee_amount) || 0) - (Number(row.paid_fee_amount) || 0) - (Number(row.written_off_fee_amount) || 0);
+      if (outstanding > 0) {
+        nextByDebt.set(row.debt_id, {
+          next_due_date: row.due_date,
+          next_due_amount_original: round2(outstanding),
+          next_due_currency: row.currency,
+        });
+      }
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    debtsSnap = debtsSnap.map((d: any) => ({ ...d, ...(nextByDebt.get(d.id) || {}) }));
   } catch {
     debtsSnap = []; goalsSnap = [];
   }
@@ -275,7 +330,7 @@ export async function exportAiCashflowData(
     daysInPeriod,
   });
 
-  const { byCategory, byOriginalCurrency } = buildBreakdowns(txRows, {
+  const { byCategory, byOriginalCurrency, byAccount, byTag } = buildBreakdowns(txRows, {
     breakdownsEnabled: options.metrics.breakdowns,
     ledger,
   });
@@ -396,6 +451,9 @@ export async function exportAiCashflowData(
     hasMissingRates,
     baseCurrency,
     cashflowAdjustedBasis: cashflowAdjusted.basis,
+    includeTransactionsCsv: options.includeTransactionsCsv,
+    includeTransfersCsv: options.includeTransfersCsv,
+    includeTradesCsv,
   });
 
   const kpi = buildAiExportKpi({
@@ -467,6 +525,7 @@ export async function exportAiCashflowData(
     byCategory,
     topTransactionsEnabled: options.metrics.topTransactions,
     topExpenseTx,
+    topIncomeTx,
     highlights,
     ledger,
     operatingIncome,
@@ -503,6 +562,9 @@ export async function exportAiCashflowData(
     transferAmountRateMissingCount,
     transferFeeRateMissingCount,
     hasMissingNetWorthRate,
+    byAccount,
+    byTag,
+    recurringSnap,
   });
 
   // Don't build CSV strings the user did not ask for (files are filtered
@@ -511,10 +573,6 @@ export async function exportAiCashflowData(
     options.includeTransactionsCsv ? txRows : [],
     options.includeTransfersCsv ? trRows : [],
     includeTradesCsv ? tradeRows : [],
-    baseCurrency,
-    rates,
-    fxAsOf,
-    fxSource,
   );
 
   const { files } = buildAiExportContextAndFiles({
@@ -539,6 +597,7 @@ export async function exportAiCashflowData(
     debtsSnap,
     budgetsSnap,
     goalsSnap,
+    recurringSnap,
     budgetCaveat,
   });
 

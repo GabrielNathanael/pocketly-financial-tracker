@@ -758,11 +758,33 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
         if (myTotal > 0) {
           const { data: tx } = await sb
             .from("transactions")
-            .select("amount, description, account:accounts(current_balance)")
+            .select(
+              "amount, description, account_id, category_id, type, currency, tags, items, transaction_date, account:accounts(current_balance)",
+            )
             .eq("id", recordedTxId)
             .eq("user_id", user.id)
             .maybeSingle();
           if (tx) {
+            // Multi-leg recorded rows (split payment, migration 056) must
+            // not be direct-updated: the parent sync trigger only maintains
+            // single-leg rows, so a direct update would desync legs from
+            // the parent total. Collapse via the atomic RPC instead.
+            const { data: legs } = await sb
+              .from("transaction_splits")
+              .select("account_id, amount, sort_order")
+              .eq("transaction_id", recordedTxId)
+              .eq("user_id", user.id)
+              .order("sort_order", { ascending: true });
+            const isMultiLeg = Array.isArray(legs) && legs.length > 1;
+            const primaryLegAmount = isMultiLeg
+              ? Number(
+                  (legs as any[]).find(
+                    (leg: any) => leg.account_id === (tx as any).account_id,
+                  )?.amount ??
+                    (legs as any[])[0]?.amount ??
+                    Number(tx.amount || 0),
+                )
+              : Number(tx.amount || 0);
             const existingDesc = String(tx.description || "");
             // Jangan timpa memo/catatan yang sudah ada (mis. diskon atau hasil edit user).
             const memoTag = findBracketTag(existingDesc, "Memo");
@@ -770,21 +792,49 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
             const nextDesc = `${description}${preservedMemo}`.slice(0, 2000);
             const sameAmount = Number(tx.amount) === myTotal;
             const sameDesc = existingDesc === nextDesc;
-            if (!sameAmount || !sameDesc) {
-              const delta = myTotal - Number(tx.amount || 0);
+            if (!sameAmount || !sameDesc || isMultiLeg) {
+              const delta = myTotal - primaryLegAmount;
               const balance = Number((tx as any).account?.current_balance) || 0;
               const blocked = delta > 0 && balance - delta < 0;
               if (!blocked) {
-                await sb
-                  .from("transactions")
-                  .update({
-                    amount: myTotal,
-                    description: nextDesc,
-                    items: myItems.length > 0 ? myItems : null,
-                    updated_at: new Date().toISOString(),
-                  })
-                  .eq("id", recordedTxId)
-                  .eq("user_id", user.id);
+                if (isMultiLeg) {
+                  const { error: rpcError } = await sb.rpc(
+                    "update_transaction_with_splits",
+                    {
+                      p_transaction_id: recordedTxId,
+                      p_user_id: user.id,
+                      p_account_id: (tx as any).account_id,
+                      p_category_id: (tx as any).category_id,
+                      p_type: (tx as any).type,
+                      p_amount: myTotal,
+                      p_currency: (tx as any).currency,
+                      p_description: nextDesc,
+                      p_tags: (tx as any).tags ?? [],
+                      p_items: myItems.length > 0 ? myItems : null,
+                      p_transaction_date: (tx as any).transaction_date,
+                      p_payments: [
+                        { accountId: (tx as any).account_id, amount: myTotal },
+                      ],
+                    },
+                  );
+                  if (rpcError) {
+                    console.warn(
+                      "[split-bill] auto-sync dilewati: transaksi tercatat multi-leg dan RPC gagal",
+                      rpcError,
+                    );
+                  }
+                } else {
+                  await sb
+                    .from("transactions")
+                    .update({
+                      amount: myTotal,
+                      description: nextDesc,
+                      items: myItems.length > 0 ? myItems : null,
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq("id", recordedTxId)
+                    .eq("user_id", user.id);
+                }
               } else {
                 console.warn("[split-bill] auto-sync dilewati: saldo akun tidak cukup");
               }
@@ -1212,7 +1262,9 @@ export async function syncMyPortionTransaction(input: {
 
     const { data: tx } = await sb
       .from("transactions")
-      .select("amount, account:accounts(currency, current_balance)")
+      .select(
+        "amount, account_id, category_id, type, currency, tags, items, transaction_date, account:accounts(currency, current_balance)",
+      )
       .eq("id", bill.my_recorded_transaction_id)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -1238,28 +1290,85 @@ export async function syncMyPortionTransaction(input: {
       return { error: "Mata uang transaksi harus sama dengan mata uang akun." };
     }
 
+    // Multi-leg recorded rows (split payment, migration 056) must not be
+    // direct-updated: the parent sync trigger only maintains single-leg
+    // rows, so a direct update would desync legs from the parent total.
+    // Collapse via the atomic RPC instead, guarding the balance delta
+    // against the PRIMARY leg amount (other legs are refunded on collapse).
+    const { data: legs } = await sb
+      .from("transaction_splits")
+      .select("account_id, amount, sort_order")
+      .eq("transaction_id", bill.my_recorded_transaction_id)
+      .eq("user_id", user.id)
+      .order("sort_order", { ascending: true });
+    const isMultiLeg = Array.isArray(legs) && legs.length > 1;
+    const primaryLegAmount = isMultiLeg
+      ? Number(
+          (legs as any[]).find(
+            (leg: any) => leg.account_id === (tx as any).account_id,
+          )?.amount ??
+            (legs as any[])[0]?.amount ??
+            Number((tx as any).amount || 0),
+        )
+      : Number((tx as any).amount) || 0;
+
     // Guard account balance when the expense amount changes (mirrors transaction update guard).
-    const currentAmount = Number((tx as any).amount) || 0;
     const currentBalance = Number(tx.account?.current_balance) || 0;
-    const delta = amount - currentAmount; // positive => more expense
+    const delta = amount - primaryLegAmount; // positive => more expense
     if (delta > 0 && currentBalance - delta < 0) {
       return { error: `Saldo akun tidak mencukupi untuk memperbarui porsi (butuh ${delta}).` };
     }
 
     const description = (input.description || "Split Bill - porsi saya").slice(0, 2000);
-    const { error } = await sb
-      .from("transactions")
-      .update({
-        amount,
-        currency: nextCurrency,
-        description,
-        // Rincian item (JSONB) — null kalau nggak ada item.
-        items: input.items && input.items.length > 0 ? input.items : null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", bill.my_recorded_transaction_id)
-      .eq("user_id", user.id);
-    if (error) return { error: friendlySaveError(error, "Gagal memperbarui porsi tercatat. Coba lagi ya.") };
+    const nextItems =
+      input.items && input.items.length > 0 ? input.items : null;
+    if (isMultiLeg) {
+      const { error: rpcError } = await sb.rpc(
+        "update_transaction_with_splits",
+        {
+          p_transaction_id: bill.my_recorded_transaction_id,
+          p_user_id: user.id,
+          p_account_id: (tx as any).account_id,
+          p_category_id: (tx as any).category_id,
+          p_type: (tx as any).type,
+          p_amount: amount,
+          p_currency: nextCurrency,
+          p_description: description,
+          p_tags: (tx as any).tags ?? [],
+          p_items: nextItems,
+          p_transaction_date: (tx as any).transaction_date,
+          p_payments: [
+            { accountId: (tx as any).account_id, amount },
+          ],
+        },
+      );
+      if (rpcError) {
+        console.warn(
+          "[split-bill] sync porsi dilewati: transaksi tercatat multi-leg dan RPC gagal",
+          rpcError,
+        );
+        return {
+          error: friendlySaveError(
+            rpcError,
+            "Gagal memperbarui porsi tercatat. Coba lagi ya.",
+          ),
+        };
+      }
+    } else {
+      const { error } = await sb
+        .from("transactions")
+        .update({
+          amount,
+          currency: nextCurrency,
+          description,
+          // Rincian item (JSONB) — null kalau nggak ada item.
+          items: nextItems,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", bill.my_recorded_transaction_id)
+        .eq("user_id", user.id);
+      if (error) return { error: friendlySaveError(error, "Gagal memperbarui porsi tercatat. Coba lagi ya.") };
+    }
     revalidatePath("/transactions");
     revalidatePath(`/split-bill/${input.splitBillId}`);
     return {};

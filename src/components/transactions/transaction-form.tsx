@@ -15,6 +15,15 @@ import {
   updateTransaction,
 } from "@/actions/transactions";
 import { TagInput } from "@/components/tags/tag-input";
+import { PaymentSplitsEditor } from "@/components/transactions/payment-splits-editor";
+import {
+  findSplitBalanceViolation,
+  getPaymentSplitValidationError,
+  summarizePaymentSplits,
+  type PaymentSplitDraft,
+  type PaymentSplitInput,
+  type PaymentSplitValidationError,
+} from "@/lib/payments/transaction-splits";
 import { createTagRule } from "@/actions/tag-rules";
 import { DatePicker } from "@/components/ui/date-picker";
 import { NumberInput } from "@/components/ui/number-input";
@@ -170,6 +179,29 @@ export function TransactionForm({
     formKey,
     "accountId",
     initialAccountId,
+  );
+
+  // Split-payment legs (migration 056). Initial legs come from the edited
+  // transaction's stored payments (or its single primary account).
+  const initialPaymentLegs: PaymentSplitInput[] =
+    initialData?.payments && initialData.payments.length > 0
+      ? initialData.payments.map((leg) => ({
+          accountId: leg.account_id,
+          amount: Number(leg.amount),
+        }))
+      : [
+          {
+            accountId: initialAccountId,
+            amount: initialData?.amount ? Number(initialData.amount) : 0,
+          },
+        ];
+  const [paymentLegs, setPaymentLegs] = useDraftState<PaymentSplitDraft[]>(
+    formKey,
+    "paymentLegs",
+    initialPaymentLegs.map((leg) => ({
+      accountId: leg.accountId,
+      amountStr: leg.amount > 0 ? String(leg.amount) : "",
+    })),
   );
 
   const initialCategoryId = (() => {
@@ -426,6 +458,7 @@ export function TransactionForm({
     try {
       const parsed = await scanReceiptGemini(file, currentCurrency);
 
+      let scanAccountId = selectedAccountId;
       const detectedCurrency = normalizeCurrencyCodeStrict(parsed.currency);
       const normalizedCurrentCurrency =
         normalizeCurrencyCodeStrict(currentCurrency);
@@ -439,6 +472,7 @@ export function TransactionForm({
           );
           const targetAccount = defaultCompatible || compatibleAccounts[0];
           if (targetAccount && targetAccount.id !== selectedAccountId) {
+            scanAccountId = targetAccount.id;
             setSelectedAccountId(targetAccount.id);
             if (!isEditing && categoryRestored) {
               const matchingCats = categories.filter((c) => c.type === type);
@@ -465,6 +499,13 @@ export function TransactionForm({
 
       if (parsed.amount > 0) {
         setAmountStr(String(Number(parsed.amount)));
+        // Scan lands as a single-account entry; split can be enabled after.
+        setPaymentLegs([
+          {
+            accountId: scanAccountId,
+            amountStr: String(Number(parsed.amount)),
+          },
+        ]);
       }
       if (parsed.description) {
         setDescription(parsed.description);
@@ -575,6 +616,97 @@ export function TransactionForm({
 
   // Numeric amount is strictly driven by the main amountStr input/keypad
   const numericAmount = parseFloat(amountStr) || 0;
+
+  // External primary-account changes (e.g. scan currency switch) move the
+  // first leg with them, preserving typed leg amounts.
+  React.useEffect(() => {
+    if (!selectedAccountId) return;
+    setPaymentLegs((prev) => {
+      const first = prev[0] ?? { accountId: "", amountStr: "" };
+      if (first.accountId === selectedAccountId) return prev;
+      const withoutDuplicate = prev.filter(
+        (leg, i) => i === 0 || leg.accountId !== selectedAccountId,
+      );
+      return withoutDuplicate.map((leg, i) =>
+        i === 0
+          ? {
+              accountId: selectedAccountId,
+              amountStr:
+                leg.amountStr ||
+                (numericAmount > 0 ? String(numericAmount) : ""),
+            }
+          : leg,
+      );
+    });
+    // numericAmount is only an initial-fill snapshot for the primary leg.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAccountId]);
+
+  const isSplitPayment = paymentLegs.length > 1;
+  const paymentSummary = summarizePaymentSplits(
+    paymentLegs,
+    numericAmount,
+    currentCurrency,
+  );
+  const paymentValidationError: PaymentSplitValidationError = isSplitPayment
+    ? getPaymentSplitValidationError(paymentLegs, numericAmount, currentCurrency)
+    : null;
+  const splitValidationMessage = (code: PaymentSplitValidationError): string => {
+    switch (code) {
+      case "needsAccount":
+        return t.quickAdd.splitPaymentNeedsAccount;
+      case "duplicateAccount":
+        return t.quickAdd.splitPaymentDuplicateAccount;
+      case "invalidAmount":
+        return t.quickAdd.splitPaymentInvalidAmount;
+      case "sumMismatch":
+        return paymentSummary.remaining > 0
+          ? t.quickAdd.splitPaymentShort.replace(
+              "{amount}",
+              maskCurrency(
+                formatCurrency(paymentSummary.remaining, currentCurrency),
+                isPrivate,
+              ),
+            )
+          : t.quickAdd.splitPaymentOver.replace(
+              "{amount}",
+              maskCurrency(
+                formatCurrency(-paymentSummary.remaining, currentCurrency),
+                isPrivate,
+              ),
+            );
+      default:
+        return "";
+    }
+  };
+
+  const handlePaymentLegsChange = (next: PaymentSplitDraft[]) => {
+    setPaymentLegs(next);
+    setError(null);
+    if (next.length > 1) setIsPinned(false);
+    const primaryId = next[0]?.accountId;
+    if (primaryId && primaryId !== selectedAccountId) {
+      setSelectedAccountId(primaryId);
+    }
+  };
+
+  const handlePrimaryAccountChange = (accountId: string) => {
+    setSelectedAccountId(accountId);
+    // Edit mode: never auto-suggest category on account change. Wait for
+    // draft restoration before applying any dynamic default in create mode.
+    if (!isEditing && categoryRestored) {
+      const matchingCats = categories.filter((c) => c.type === type);
+      const suggestedId = mostUsedCategoryByAccount[`${accountId}_${type}`];
+      const suggestedStillValid =
+        suggestedId && matchingCats.some((c) => c.id === suggestedId);
+      const defaultCategoryId = suggestedStillValid
+        ? suggestedId
+        : matchingCats[0]?.id;
+      if (defaultCategoryId) {
+        setSelectedCategoryId(defaultCategoryId);
+      }
+    }
+  };
   // Charges dari total item penuh; bila item dibagi, amount adalah porsi
   // saya sehingga kecocokan tetap lawan porsi (charges tidak dialokasikan).
   const chargesCalc = computeTransactionCharges(itemsTotal, charges);
@@ -865,24 +997,63 @@ export function TransactionForm({
       return;
     }
 
-    // Client-side Strict Non-Negative Balance Guard for Expense
-    if (!isEditing && type === "expense" && activeAccount) {
-      const currentBal = Number(activeAccount.current_balance) || 0;
-      if (currentBal - numericAmount < 0) {
-        const err = t.transactions.insufficientBalanceDesc
-          .replace("{account}", activeAccount.name)
-          .replace(
-            "{available}",
-            maskCurrency(formatCurrency(currentBal, activeAccount.currency), isPrivate),
-          )
-          .replace(
-            "{needed}",
-            maskCurrency(formatCurrency(numericAmount, activeAccount.currency), isPrivate),
-          );
-        setError(err);
-        toast.error(t.transactions.insufficientBalance, {
-          description: err,
-        });
+    if (paymentValidationError) {
+      const message = splitValidationMessage(paymentValidationError);
+      setError(message);
+      toast.error(message);
+      return;
+    }
+
+    // Client-side Strict Non-Negative Balance Guard. Create checks each
+    // payment leg against its account; edit projects the balance after
+    // refunding the old legs and applying the new ones. The server
+    // re-checks authoritatively either way.
+    {
+      const legsToCheck = isSplitPayment
+        ? paymentSummary.payments
+        : [{ accountId: selectedAccountId, amount: numericAmount }];
+      const violation = findSplitBalanceViolation({
+        type,
+        legs: legsToCheck,
+        accounts,
+        oldLegs: isEditing ? initialPaymentLegs : undefined,
+        oldType: initialData?.type,
+      });
+      if (violation) {
+        if (isEditing) {
+          const err = `Perubahan gagal: Saldo ${violation.account.name} akan menjadi minus (${maskCurrency(formatCurrency(violation.projectedBalance, violation.account.currency), isPrivate)}).`;
+          setError(err);
+          toast.error(t.transactions.insufficientBalance, {
+            description: err,
+          });
+        } else {
+          const needed =
+            legsToCheck.find((leg) => leg.accountId === violation.account.id)
+              ?.amount ?? numericAmount;
+          const err = t.transactions.insufficientBalanceDesc
+            .replace("{account}", violation.account.name)
+            .replace(
+              "{available}",
+              maskCurrency(
+                formatCurrency(
+                  Number(violation.account.current_balance) || 0,
+                  violation.account.currency,
+                ),
+                isPrivate,
+              ),
+            )
+            .replace(
+              "{needed}",
+              maskCurrency(
+                formatCurrency(needed, violation.account.currency),
+                isPrivate,
+              ),
+            );
+          setError(err);
+          toast.error(t.transactions.insufficientBalance, {
+            description: err,
+          });
+        }
         return;
       }
     }
@@ -929,6 +1100,7 @@ export function TransactionForm({
 
       const payload = {
         accountId: selectedAccountId,
+        payments: isSplitPayment ? paymentSummary.payments : undefined,
         categoryId: selectedCategoryId,
         type,
         amount: numericAmount,
@@ -952,7 +1124,7 @@ export function TransactionForm({
         transactionDate: txDate,
       };
 
-      if (isPinned) {
+      if (isPinned && !isSplitPayment) {
         await savePinnedTemplate({
           name:
             description.trim() ||
@@ -1119,9 +1291,16 @@ export function TransactionForm({
         <button
           type="button"
           onClick={() => setIsPinned(!isPinned)}
-          title={isPinned ? t.common.pinActive : t.common.pinInactive}
+          disabled={isSplitPayment}
+          title={
+            isSplitPayment
+              ? t.quickAdd.splitPaymentUnsupportedPin
+              : isPinned
+                ? t.common.pinActive
+                : t.common.pinInactive
+          }
           className={cn(
-            "absolute right-2 top-2 z-10 rounded-lg p-1.5 transition-colors",
+            "absolute right-2 top-2 z-10 rounded-lg p-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
             isPinned
               ? "bg-primary/10 text-primary"
               : "text-foreground-secondary hover:text-foreground",
@@ -1153,48 +1332,16 @@ export function TransactionForm({
       {/* 3. Date Picker (Placed above Account & Category) */}
       <DatePicker value={txDate} onChange={setTxDate} />
 
-      {/* 4. Account Selector */}
-      <div className="flex flex-col gap-1">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {t.quickAdd.account}
-        </label>
-        <SearchableSelect
-          value={selectedAccountId}
-          onValueChange={(val) => {
-            setSelectedAccountId(val);
-
-            // Edit mode: never auto-suggest category on account change.
-            // Wait for draft restoration before applying any dynamic default.
-            if (!isEditing && categoryRestored) {
-              const matchingCats = categories.filter(
-                (c) => c.type === type,
-              );
-              const suggestedId =
-                mostUsedCategoryByAccount[`${val}_${type}`];
-              const suggestedStillValid =
-                suggestedId &&
-                matchingCats.some((c) => c.id === suggestedId);
-              const defaultCategoryId = suggestedStillValid
-                ? suggestedId
-                : matchingCats[0]?.id;
-
-              if (defaultCategoryId) {
-                setSelectedCategoryId(defaultCategoryId);
-              }
-            }
-          }}
-          options={accounts.map((acc) => ({
-            value: acc.id,
-            label: acc.name,
-            icon: acc.icon || "Wallet",
-            badge: `(${acc.currency})`,
-          }))}
-          placeholder={t.quickAdd.selectAccount}
-          searchPlaceholder={t.transactions.searchAccountPlaceholder}
-          emptyText={t.transactions.noAccountFound}
-          triggerClassName="py-2.5 rounded-xl"
-        />
-      </div>
+      {/* 4. Account Selector / split-payment editor */}
+      <PaymentSplitsEditor
+        accounts={accounts}
+        legs={paymentLegs}
+        onLegsChange={handlePaymentLegsChange}
+        totalAmount={numericAmount}
+        currency={currentCurrency}
+        type={type}
+        onPrimaryAccountChange={handlePrimaryAccountChange}
+      />
 
       {/* 5. Category Selector */}
       <div className="flex flex-col gap-1">
@@ -1956,6 +2103,7 @@ export function TransactionForm({
             numericAmount <= 0 ||
             !selectedAccountId ||
             !activeAccount ||
+            !!paymentValidationError ||
             !selectedCategoryId ||
             (showItemsBreakdown &&
               items.length > 0 &&

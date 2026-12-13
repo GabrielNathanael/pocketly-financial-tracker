@@ -637,6 +637,7 @@ export function TransactionsView({
       ) : (
         <TransactionList
           transactions={loadedTransactions}
+          accountId={searchParams.get('accountId') || undefined}
           totalCount={totalCount}
           hasMore={hasMore}
           isLoadingMore={isLoadingMore}

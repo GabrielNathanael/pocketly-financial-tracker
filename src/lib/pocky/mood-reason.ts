@@ -63,8 +63,9 @@ export interface PockyExplanation {
   key: string;
   /**
    * [full reason, short confirmation, playful reminder, ...playful rotations].
-   * Empty only for `idle-clear`: no signal or event worth reporting, so the
-   * poke reaction is animation-only (the companion maps this to silence).
+   * `idle-clear` has no status to report, so its lines are the playful
+   * rotations only — a poke/pet there still gets a rotating playful line
+   * instead of silence.
    */
   lines: PockyReasonLine[];
 }
@@ -196,7 +197,7 @@ function tierLines(
     case "wave":
       return lines(
         {
-          id: "Hehe, aku menyapa kamu yang sudah diam sebentar.",
+          id: "Hehe, kamu sudah diam sebentar, jadi aku sapa.",
           en: "Hehe, hi there — you've been quiet a bit.",
         },
         { id: "Masih menyapa nih...", en: "Still saying hi..." },
@@ -211,9 +212,10 @@ function tierLines(
     case "idle-clear":
     default:
       // Nothing to explain: no overdue bills, no budget pressure, no
-      // deadline. Idle stays quiet — a poke gets the squish animation
-      // only, not a spoken status report.
-      return [];
+      // deadline. No status report, but a poke/pet still gets a playful
+      // line (rotating) rather than silence — otherwise the only bubble
+      // heard in this state is the fixed double-tap "Boop.".
+      return [...PLAYFUL_ROTATIONS];
   }
 }
 
@@ -279,6 +281,14 @@ export function buildPockyExplanation(input: {
 
   if (ov.source === "manual") {
     return make(ov.mood as PockyExplainedMood, "manual", `manual:${ov.mood}`);
+  }
+  // Reactions and idle gestures never talk over a signal mood: while the
+  // underlying signals are alarm/worried, the spoken reason stays that.
+  if (
+    (derived.tier === "alarm" || derived.tier === "worried") &&
+    ov.source !== "signal"
+  ) {
+    return derived;
   }
   if (ov.source === "idle-sleepy") {
     return make("sleepy", "sleepy-idle", "sleepy-idle");

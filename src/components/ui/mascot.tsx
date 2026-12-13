@@ -33,9 +33,10 @@ export type MascotMood =
   | "carried"
   | "trophy"
   | "peek"
-  | "love";
+  | "love"
+  | "dance";
 
-/** Timeline order in the EffectCraft comp (30fps, 90 frames per mood, pet = 36, peek/love = 90). */
+/** Timeline order in the EffectCraft comp (30fps, 90 frames per mood, pet = 36, peek/love/dance = 90). */
 const SEGMENTS: Record<MascotMood, [number, number]> = {
   happy: [0, 90],
   idle: [90, 180],
@@ -52,19 +53,8 @@ const SEGMENTS: Record<MascotMood, [number, number]> = {
   trophy: [1026, 1116],
   peek: [1116, 1206],
   love: [1206, 1296],
+  dance: [1296, 1386],
 };
-
-/**
- * Moods where a melt/celebrate reaction would talk over the situation
- * (overdue bills, over-limit budgets, night-time sleepiness). Petting
- * during these moods still squishes and speaks the reason line, but the
- * love/celebrate segments stay in the pocket.
- */
-const SENSITIVE_MOODS: ReadonlySet<MascotMood> = new Set([
-  "alarm",
-  "worried",
-  "sleepy",
-]);
 
 type Tip = { id: string; en: string };
 
@@ -83,8 +73,25 @@ const MOOD_TIPS: Record<MascotMood, Tip> = {
   carried: { id: "Hei, pelan-pelan dong...", en: "Hey, easy there..." },
   trophy: { id: "Piala buat kamu! Kerja bagus!", en: "A trophy for you! Great work!" },
   peek: { id: "Ngintip dulu ya...", en: "Peeking for a bit..." },
-  love: { id: "Meleleh... Pocky suka banget.", en: "Melting... Pocky loves this." },
+  love: { id: "Hihi... aku meleleh.", en: "Hihi... I'm melting." },
+  dance: { id: "Asyik, joget dulu!", en: "Yay, dance break!" },
 };
+
+/**
+ * Signal moods that own the expression. A hold still melts once here
+ * (the melt is a layered reaction and is never blocked), but it is not
+ * looped or love-locked, so the signal mood returns right after.
+ */
+const SIGNAL_MOODS: ReadonlySet<MascotMood> = new Set(["alarm", "worried", "sleepy"]);
+
+/** Double-tap boop lines, rotated per boop (session-only). */
+const BOOP_TIPS: Tip[] = [
+  { id: "Boop.", en: "Boop." },
+  { id: "Boop boop!", en: "Boop boop!" },
+  { id: "Hehe... boop!", en: "Hehe... boop!" },
+  { id: "Boop! Lagi dong.", en: "Boop! Again please." },
+  { id: "Duh, boop lagi?", en: "Oh, boop again?" },
+];
 
 const PET_TIPS: Tip[] = [
   { id: "Hehe, geli!", en: "Hehe, that tickles!" },
@@ -92,36 +99,22 @@ const PET_TIPS: Tip[] = [
   { id: "Pocky suka dielus.", en: "Pocky loves pets." },
   { id: "Ehehe... cukup? Jangan, lanjut aja!", en: "Ehehe... enough? Nope, keep going!" },
   { id: "Sini-sini, terusin.", en: "Come here, keep going." },
-  { id: "Hihihi, merinding.", en: "Hehe, goosebumps." },
-  { id: "Pocky se-saku sama kamu.", en: "Pocky shares your pocket." },
+  { id: "Hihihi, merinding geli.", en: "Hehe, goosebumps." },
+  { id: "Pocky satu saku sama kamu.", en: "Pocky shares your pocket." },
   { id: "Pelan-pelan ya... bohong, lanjut!", en: "Gently now... just kidding, keep going!" },
 ];
 
-/** Stroke-direction tip pools: downward strokes read as headpats,
- * upward strokes as tickles (chosen per retrigger by dy sign). */
-const HEADPAT_TIPS: Tip[] = [
-  { id: "Hehe, kepala dielus.", en: "Hehe, headpat zone." },
-  { id: "Pelan-pelan ya.", en: "Easy there." },
-  { id: "Hmm... nyaman di kepala.", en: "Hmm... cozy head." },
-];
-const TICKLE_TIPS: Tip[] = [
-  { id: "Hihihi, geli!", en: "Hehe, tickles!" },
-  { id: "Ehehe... geli!", en: "Ehehe... ticklish!" },
-  { id: "Tangan nakal ya!", en: "Sneaky hands!" },
-];
-
 /** Pet-episode milestones get their own line instead of the rotation.
- * The count is petting episodes (classified strokes), not raw taps, so
- * the rungs keep widening instead of ending at a spammable 100. The
- * bubble lines never announce how many pets it took; the totals live
- * in Settings. */
+ * The count is hold-pet episodes, not raw taps, so the rungs keep
+ * widening instead of ending at a spammable 100. The bubble lines never
+ * announce how many pets it took; the totals live in Settings. */
 const PET_MILESTONES: Record<number, Tip> = {
-  10: { id: "Kita resmi sahabatan ya.", en: "We're officially buddies now." },
+  10: { id: "Kita resmi sahabat ya.", en: "We're officially buddies now." },
   25: { id: "Pocky meleleh nih...", en: "Pocky is melting..." },
-  50: { id: "Kamu favoritnya Pocky deh.", en: "You're Pocky's favorite." },
+  50: { id: "Kamu jadi favorit Pocky deh.", en: "You're Pocky's favorite." },
   100: { id: "Pocky nggak mau pergi dari sakumu.", en: "Pocky never wants to leave your pocket." },
   150: { id: "Pocky masih di sini saja. Belum bosan.", en: "Pocky is still right here. Not bored." },
-  250: { id: "Kamu rajin sekali mengelus ya.", en: "You really like petting Pocky." },
+  250: { id: "Kamu rajin sekali mengelus Pocky ya.", en: "You really like holding Pocky." },
   400: { id: "Saku Pocky sudah hangat nih.", en: "Pocky's pocket feels warm now." },
   700: { id: "Hihihi, Pocky sampai lupa waktu.", en: "Hehe, Pocky lost track of time." },
   1200: { id: "Eh, masih lanjut? Pocky temani saja.", en: "Still going? Pocky will keep you company." },
@@ -139,20 +132,20 @@ interface MascotProps {
   /**
    * Floating companion only: notified (capture-phase, before the
    * companion's own pointer handlers run) when the classified gesture
-   * intent changes, so the companion can lock its drag while Pocky is
-   * being petted instead of both sides guessing from raw pixels.
+   * intent changes to drag, so the companion can start dragging as soon
+   * as travel leaves the mascot instead of both sides guessing from raw
+   * pixels.
    */
   onGestureIntent?: (intent: PockyGestureIntent) => void;
   /**
-   * Floating companion only: supplies the spoken line for a poke or the
-   * first pet episode (why the current expression is showing) instead of
-   * the playful rotation. The companion gates how often the sequence
-   * advances; milestone and love interruptions still outrank it. Inline
+   * Floating companion only: supplies the spoken line for a poke (why
+   * the current expression is showing) instead of the playful rotation.
+   * The companion gates how often the sequence advances; milestone and
+   * hold-pet melt reactions handled inside Mascot outrank it. Inline
    * mascots omit this and keep the playful rotation.
    *
    * Return `false` for an animation-only poke (no bubble, no playful
-   * fallback — the companion uses this for idle-clear, where there is
-   * nothing to report). `null` keeps the playful-rotation fallback.
+   * fallback). `null` keeps the playful-rotation fallback.
    */
   petTipProvider?: () => Tip | null | false;
   className?: string;
@@ -160,13 +153,13 @@ interface MascotProps {
 
 /**
  * Pocky — Pocketly's ghost mascot, animated in EffectCraft and
- * exported as Lottie (/mascot/pocky-ghost.json, 15 segments).
+ * exported as Lottie (/mascot/pocky-ghost.json, 16 segments).
  * This component only plays the active mood's segment (looping
  * inside it). Pointer input is classified before it means anything:
- * a tap pokes (one-shot `pet` squish), a stroke back-and-forth pets
- * (the `love` melt on first classification), and travel away is left
- * to the companion's drag. Reduced-motion users get a static frame
- * instead of playback.
+ * a tap pokes (one-shot `pet` squish), holding still for 900ms pets
+ * (the `love` melt, never mood-blocked), and travel away is
+ * left to the companion's drag. Reduced-motion users get a static
+ * frame instead of playback.
  */
 export function Mascot({
   mood,
@@ -195,8 +188,8 @@ export function Mascot({
   const loveLockUntilRef = useRef(0);
   const milestoneLockUntilRef = useRef(0);
   const milestoneLockTipRef = useRef<Tip | null>(null);
-  /** Classified stroke episode in progress (pointer still down). */
-  const petEpisodeActiveRef = useRef(false);
+  /** Hold-pet episode in progress (pointer still down after the hold fired). */
+  const holdEpisodeActiveRef = useRef(false);
   const gestureRef = useRef<PockyGestureTracker | null>(null);
   const gesturePointerIdRef = useRef<number | null>(null);
   const gestureStartedAtRef = useRef(0);
@@ -204,12 +197,12 @@ export function Mascot({
   const holdFiredPointerIdRef = useRef<number | null>(null);
   /** Session-only poke rotation (pokes are not counted as pets). */
   const pokeCountRef = useRef(0);
+  /** Session-only boop rotation (double-tap). */
+  const boopCountRef = useRef(0);
   const petTipProviderRef = useRef(petTipProvider);
   const onGestureIntentRef = useRef(onGestureIntent);
   const triggerPokeRef = useRef<(() => void) | null>(null);
-  const triggerPetEpisodeRef = useRef<
-    ((tipKind?: "down" | "up") => void) | null
-  >(null);
+  const triggerHoldPetRef = useRef<(() => void) | null>(null);
   const tipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPetAtRef = useRef(0);
   const [pressed, setPressed] = useState(false);
@@ -236,7 +229,8 @@ export function Mascot({
   );
 
   const doBoop = () => {
-    setPetTip({ id: "Boop.", en: "Boop." });
+    setPetTip(BOOP_TIPS[boopCountRef.current % BOOP_TIPS.length]);
+    boopCountRef.current += 1;
     setBoop(true);
     if (boopTimerRef.current) clearTimeout(boopTimerRef.current);
     boopTimerRef.current = setTimeout(() => setBoop(false), 900);
@@ -251,6 +245,7 @@ export function Mascot({
   const cancelHold = useCallback(() => {
     holdingRef.current = false;
     downPointRef.current = null;
+    holdEpisodeActiveRef.current = false;
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     setHoldSquish(false);
   }, []);
@@ -261,18 +256,14 @@ export function Mascot({
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     holdTimerRef.current = setTimeout(() => {
       if (!holdingRef.current || dragCarriedRef.current) return;
-      // A classified pet episode already owns the reaction (love).
-      if (petEpisodeActiveRef.current) return;
+      // The press may have become a drag without a carried mood landing
+      // yet (travel past the threshold / outside the expanded bounds) —
+      // the tracker intent is the authoritative gate.
+      if (gestureRef.current?.intent === "drag") return;
       holdFiredPointerIdRef.current = gesturePointerIdRef.current;
       setHoldSquish(true);
-      // A provider-supplied reason line already spoke for this press;
-      // the cozy hold line would only talk over it.
-      if (!petTipProviderRef.current) setPetTip({ id: "Hmm... nyaman.", en: "Hmm... cozy." });
-      if (readyRef.current && animRef.current && !reducedMotionRef.current) {
-        petPlayingRef.current = true;
-        segmentRef.current = SEGMENTS.pet;
-        animRef.current.playSegments(SEGMENTS.pet, true);
-      }
+      // Holding still is the pet: fires the melt exactly once per press.
+      triggerHoldPetRef.current?.();
     }, 900);
   };
 
@@ -314,9 +305,17 @@ export function Mascot({
       if (dragCarriedRef.current) {
         playSegment(SEGMENTS.carried);
       } else if (petPlayingRef.current) {
-        // Still stroking: keep the reaction looping for the episode
-        // instead of cutting back to the mood segment mid-pet.
-        if (petEpisodeActiveRef.current) {
+        // Still holding: keep the reaction looping for the episode
+        // instead of cutting back to the mood segment mid-hold. On a
+        // signal mood the melt gets one cycle only (never a loop that
+        // owns the expression for the whole hold).
+        if (holdEpisodeActiveRef.current) {
+          if (SIGNAL_MOODS.has(moodRef.current)) {
+            petPlayingRef.current = false;
+            setPetTip(null);
+            playSegment(SEGMENTS[moodRef.current]);
+            return;
+          }
           if (segmentRef.current === SEGMENTS.love) {
             loveLockUntilRef.current = Date.now() + 3000;
           }
@@ -333,6 +332,14 @@ export function Mascot({
     };
     anim.addEventListener("complete", onComplete);
     anim.addEventListener("DOMLoaded", () => {
+      // Lottie clips the root group to the comp rect (1300x1400). The
+      // melt segment paints below that bottom edge (its hem/stroke sits
+      // flush at y=1400), so the clip slices it flat — extend the clip
+      // rect 10% past the bottom. Combined with overflow-visible on the
+      // svg, the overflowed melt paint shows below the mascot box
+      // instead of being cut.
+      const clipRect = hostRef.current?.querySelector("clipPath rect");
+      if (clipRect) clipRect.setAttribute("height", "1540");
       readyRef.current = true;
       playSegment(segmentRef.current);
     });
@@ -354,11 +361,11 @@ export function Mascot({
       lastPetAtRef.current = Date.now();
     }
     prevMoodRef.current = activeMood;
-    // Love/pet episode lock: a classified stroke must not be cut short
+    // Love/hold-pet lock: an in-progress hold must not be cut short
     // by a stray carried mood from the companion.
     if (
       activeMood === "carried" &&
-      (petEpisodeActiveRef.current || Date.now() < loveLockUntilRef.current)
+      (holdEpisodeActiveRef.current || Date.now() < loveLockUntilRef.current)
     ) {
       return;
     }
@@ -394,18 +401,15 @@ export function Mascot({
   // companion captures the pointer for dragging, so this component's
   // own move handlers may never run — and a capture-phase window
   // listener runs before the companion's synthetic handlers on the
-  // same event, which lets a classified pet lock the companion's drag
-  // before it starts. Release classifies the tap (poke) here for the
-  // same reason.
+  // same event, which lets a classified drag start the companion's
+  // drag before it starts. Release classifies the tap (poke) here for
+  // the same reason.
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
-      if (
-        holdingRef.current &&
-        downPointRef.current &&
-        Math.hypot(e.clientX - downPointRef.current.x, e.clientY - downPointRef.current.y) > 10
-      ) {
-        cancelHold();
-      }
+      // No drift-based hold cancellation: a held finger rolls well over
+      // any small px tolerance during 900ms, which silently ate almost
+      // every touch hold. The drag intent below is the only movement
+      // gate — the timer re-checks it before firing.
       if (!interactive || moodRef.current === "peek") return;
       if (
         gesturePointerIdRef.current === null ||
@@ -427,14 +431,13 @@ export function Mascot({
       const prevIntent = tracker.intent;
       const intent = updatePockyGesture(tracker, e.clientX, e.clientY, insideBounds);
       if (intent !== prevIntent) {
-        onGestureIntentRef.current?.(intent);
-        if (intent === "pet" && !petEpisodeActiveRef.current) {
-          petEpisodeActiveRef.current = true;
-          const dy = e.clientY - tracker.startY;
-          triggerPetEpisodeRef.current?.(
-            dy > 6 ? "down" : dy < -6 ? "up" : undefined,
-          );
+        if (intent === "drag") {
+          // Becoming a drag ends any pending/active hold immediately so
+          // the carried pose can take over this same press.
+          loveLockUntilRef.current = 0;
+          cancelHold();
         }
+        onGestureIntentRef.current?.(intent);
       }
     };
     const onUp = (e: PointerEvent) => {
@@ -454,13 +457,14 @@ export function Mascot({
       const isBoop = boopPointerIdRef.current === e.pointerId;
       const holdFired = holdFiredPointerIdRef.current === e.pointerId;
       const duration = Date.now() - gestureStartedAtRef.current;
-      petEpisodeActiveRef.current = false;
+      holdEpisodeActiveRef.current = false;
       gestureRef.current = null;
       gesturePointerIdRef.current = null;
       boopPointerIdRef.current = null;
       holdFiredPointerIdRef.current = null;
       onGestureIntentRef.current?.("undecided");
-      // A short press that was never classified as pet/drag is a poke.
+      // A short press that was never classified as drag is a poke.
+      // (A hold that fired already reacted; rubbing never counts here.)
       if (intent === "undecided" && !isBoop && !holdFired && duration < 900) {
         triggerPokeRef.current?.();
       }
@@ -502,7 +506,7 @@ export function Mascot({
   /**
    * Tap poke: one squish + the reason line for the current mood (the
    * companion gates how often that sequence advances). Pokes are never
-   * counted as pets — progress comes from classified stroke episodes.
+   * counted as pets — progress comes from hold-pet episodes.
    */
   const triggerPoke = () => {
     if (!interactive) return;
@@ -510,7 +514,7 @@ export function Mascot({
     // companion) — a peek tap must not also squish like a poke.
     if (moodRef.current === "peek") return;
     if (dragCarriedRef.current) return;
-    if (petEpisodeActiveRef.current) return;
+    if (holdEpisodeActiveRef.current) return;
     const now = Date.now();
     if (now < loveLockUntilRef.current) {
       lastPetAtRef.current = now;
@@ -549,15 +553,15 @@ export function Mascot({
   };
 
   /**
-   * First classified stroke of a pet episode: counts once (episode +
-   * petted day) and opens with `love` — unless the current mood is
-   * sensitive, where a squish plus the spoken reason wins instead.
+   * Hold-pet episode (the 900ms hold timer fired): counts once per hold
+   * press (episode + petted day) and melts with `love`. The melt is
+   * never mood-blocked — alarm/worried/sleepy holds melt too.
    */
-  const triggerPetEpisode = (tipKind?: "down" | "up") => {
+  const triggerHoldPet = () => {
     if (!interactive) return;
     if (moodRef.current === "peek") return;
     if (dragCarriedRef.current) return;
-    petEpisodeActiveRef.current = true;
+    holdEpisodeActiveRef.current = true;
     const now = Date.now();
     try {
       navigator.vibrate?.([15, 30, 15]);
@@ -568,51 +572,38 @@ export function Mascot({
     const count = recordPet();
     recordPetDay(getTodayDateStringInTimeZone(timeZone));
     const milestoneTip = PET_MILESTONES[count] ?? null;
-    const sensitive = SENSITIVE_MOODS.has(moodRef.current);
     const reduced = reducedMotionRef.current;
+    // The melt is never blocked, but on a signal mood it must not linger:
+    // no love-lock (which would also mute the next poke) and a short tip.
+    const sensitive = SIGNAL_MOODS.has(moodRef.current);
 
     // Milestone episode: celebrate segment + tip locked for 3s (a plain
-    // squish while the mood is sensitive or motion is reduced).
+    // squish only while motion is reduced).
     if (milestoneTip) {
-      milestoneLockUntilRef.current = now + 3000;
+      milestoneLockUntilRef.current = sensitive ? 0 : now + 3000;
       milestoneLockTipRef.current = milestoneTip;
-      loveLockUntilRef.current = now + 3000;
+      if (!sensitive) loveLockUntilRef.current = now + 3000;
       setPetTip(milestoneTip);
-      const muted = sensitive || reduced;
-      if (fireReactionSegment(muted ? "pet" : "celebrate", muted ? 918 : 495)) {
-        clearTipLater(milestoneTip, 3200);
+      if (fireReactionSegment(reduced ? "pet" : "celebrate", reduced ? 918 : 495)) {
+        clearTipLater(milestoneTip, sensitive ? 1600 : 3200);
       }
       return;
     }
 
-    if (!sensitive && !reduced) {
-      const tip = MOOD_TIPS.love;
-      loveLockUntilRef.current = now + 3000;
-      setPetTip(tip);
-      fireReactionSegment("love", 1251);
-      return;
-    }
-
-    // The provider's animation-only sentinel (`false`, idle-clear pokes)
-    // does not apply to pet episodes: a classified stroke still gets its
-    // directional reaction line here.
-    const rawProviderTip = petTipProviderRef.current?.() ?? null;
-    const providerTip = rawProviderTip === false ? null : rawProviderTip;
-    const directionalTip =
-      tipKind === "down"
-        ? HEADPAT_TIPS[(count - 1) % HEADPAT_TIPS.length]
-        : tipKind === "up"
-          ? TICKLE_TIPS[(count - 1) % TICKLE_TIPS.length]
-          : null;
-    const tip =
-      providerTip ?? directionalTip ?? PET_TIPS[(count - 1) % PET_TIPS.length];
+    // Melt is not mood-blocked: every hold-pet melts. Rotate the spoken
+    // line per episode (the love line every full PET_TIPS cycle) so
+    // repeated holds do not repeat one fixed line forever. Reduced
+    // motion parks on the static love frame instead of playing it.
+    const idx = (count - 1) % PET_TIPS.length;
+    const tip = idx === 0 ? MOOD_TIPS.love : PET_TIPS[idx];
+    if (!sensitive) loveLockUntilRef.current = now + 3000;
     setPetTip(tip);
-    if (fireReactionSegment("pet", 918)) clearTipLater(tip, 1600);
+    if (fireReactionSegment("love", 1251)) clearTipLater(tip, 1600);
   };
 
   useEffect(() => {
     triggerPokeRef.current = triggerPoke;
-    triggerPetEpisodeRef.current = triggerPetEpisode;
+    triggerHoldPetRef.current = triggerHoldPet;
   });
 
   return (
@@ -631,7 +622,7 @@ export function Mascot({
         gestureRef.current = createPockyGestureTracker(e.clientX, e.clientY, width);
         gesturePointerIdRef.current = e.pointerId;
         gestureStartedAtRef.current = Date.now();
-        petEpisodeActiveRef.current = false;
+        holdEpisodeActiveRef.current = false;
         boopPointerIdRef.current = null;
         holdFiredPointerIdRef.current = null;
         const nowTap = Date.now();
@@ -646,16 +637,18 @@ export function Mascot({
           doBoop();
         }
       }}
-      onPointerLeave={() => {
-        cancelHold();
-      }}
+      // No onPointerLeave hold-cancel: the floating companion captures
+      // the pointer on its outer element, which can synthesize a leave
+      // on this inner root and would silently kill the hold timer.
+      // Window pointerup/cancel plus the drag-intent gate in the timer
+      // are the authoritative end conditions instead.
       role={interactive ? "button" : undefined}
       tabIndex={interactive ? 0 : undefined}
       aria-label={
         interactive
           ? language === "id"
-            ? "Pocky si hantu saku — sentuh buat poke, usap buat mengelus"
-            : "Pocky the pocket ghost — tap to poke, stroke to pet"
+            ? "Pocky si hantu saku — sentuh buat poke, tekan dan tahan buat mengelus"
+            : "Pocky the pocket ghost — tap to poke, press and hold to pet"
           : undefined
       }
       onKeyDown={(e) => {
@@ -692,11 +685,13 @@ export function Mascot({
 
       {/* Gentle sway on a wrapper (not the host): the host's inline
           pressed-scale would be overridden by a CSS animation transform.
-          Interactive mascots only — static placements stay calm. */}
+          Interactive mascots only — static placements stay calm.
+          The svg is overflow-visible: the melt segment paints below the
+          canvas bottom and would otherwise be clipped flat. */}
       <div className={interactive ? "pocky-sway" : undefined}>
         <div
           ref={hostRef}
-          className="w-full transition-transform duration-150 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
+          className="w-full transition-transform duration-150 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full [&>svg]:overflow-visible"
           style={{
             aspectRatio: "1300 / 1400",
             // Slower in/out than the class duration-150 so the boop

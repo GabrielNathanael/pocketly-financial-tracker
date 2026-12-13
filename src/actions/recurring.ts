@@ -197,10 +197,18 @@ export interface RecurringHistoryTx {
   description: string | null
   transaction_date: string
   account: { name: string } | null
+  /** Split-payment legs; populated when the history select embeds them. */
+  payments?: {
+    account_id: string
+    amount: number
+    currency: string
+    sort_order: number
+    account: { name: string } | null
+  }[]
 }
 
 const RECURRING_HISTORY_SELECT =
-  'id, amount, currency, type, description, transaction_date, account:accounts(name)'
+  'id, amount, currency, type, description, transaction_date, account:accounts(name), payments:transaction_splits(account_id,amount,currency,sort_order,account:accounts(name))'
 
 /**
  * Apply the legacy history-matching semantics to a transactions query:

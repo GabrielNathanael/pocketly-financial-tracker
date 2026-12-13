@@ -82,3 +82,102 @@ export function diffTransactionItems(
     to: newItems.filter((_, idx) => !matchedNew.has(idx)),
   };
 }
+
+/** One leg of a split payment as stored in audit snapshots (snake_case) or passed by callers (camelCase). */
+export interface TransactionSplitSnapshot {
+  accountId?: string;
+  account_id?: string;
+  accountName?: string;
+  account_name?: string;
+  amount?: number | string;
+  currency?: string;
+}
+
+export interface TransactionSplitDiffEntry {
+  accountId: string;
+  kind: "added" | "removed" | "changed";
+  fromAmount?: number;
+  toAmount?: number;
+  currency?: string;
+}
+
+function splitAccountId(s: TransactionSplitSnapshot): string {
+  return s.accountId ?? s.account_id ?? "";
+}
+
+function splitAmount(s: TransactionSplitSnapshot): number {
+  if (typeof s.amount === "number" && Number.isFinite(s.amount)) return s.amount;
+  if (typeof s.amount === "string" && s.amount.trim() !== "") {
+    const n = Number(s.amount);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+/**
+ * Per-account diff of split-payment legs between two audit snapshots.
+ * Callers synthesize a single leg from parent fields for legacy snapshots
+ * without a `splits` key; this helper only compares what it is given.
+ * Order-insensitive: legs are matched by account id, and a leg is
+ * unchanged when both amount and currency match (numeric formatting,
+ * e.g. "1000" vs 1000, does not count as a change).
+ *
+ * Entry order: changed/removed in old-leg order, then added in new-leg
+ * order. Duplicate account ids (should not occur — legs are unique per
+ * account) keep the first occurrence.
+ */
+export function diffTransactionSplits(
+  oldSplits: TransactionSplitSnapshot[],
+  newSplits: TransactionSplitSnapshot[],
+): TransactionSplitDiffEntry[] {
+  const byId = (list: TransactionSplitSnapshot[]) => {
+    const map = new Map<string, TransactionSplitSnapshot>();
+    for (const s of list) {
+      const id = splitAccountId(s);
+      if (id && !map.has(id)) map.set(id, s);
+    }
+    return map;
+  };
+  const oldById = byId(oldSplits);
+  const newById = byId(newSplits);
+  const out: TransactionSplitDiffEntry[] = [];
+
+  for (const [accountId, oldLeg] of oldById) {
+    const oldAmount = splitAmount(oldLeg);
+    const newLeg = newById.get(accountId);
+    if (!newLeg) {
+      out.push({
+        accountId,
+        kind: "removed",
+        fromAmount: oldAmount,
+        currency: oldLeg.currency,
+      });
+      continue;
+    }
+    const newAmount = splitAmount(newLeg);
+    const currencyChanged =
+      (oldLeg.currency ?? "") !== (newLeg.currency ?? "");
+    if (oldAmount !== newAmount || currencyChanged) {
+      out.push({
+        accountId,
+        kind: "changed",
+        fromAmount: oldAmount,
+        toAmount: newAmount,
+        currency: newLeg.currency ?? oldLeg.currency,
+      });
+    }
+  }
+
+  for (const [accountId, newLeg] of newById) {
+    if (!oldById.has(accountId)) {
+      out.push({
+        accountId,
+        kind: "added",
+        toAmount: splitAmount(newLeg),
+        currency: newLeg.currency,
+      });
+    }
+  }
+
+  return out;
+}

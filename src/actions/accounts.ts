@@ -242,6 +242,21 @@ export async function deleteAccount(id: string) {
     };
   }
 
+  // Split-payment legs (migration 056): an account can appear in a
+  // transaction only as a secondary leg; deleting it would cascade-delete
+  // that leg and leave the parent total unmatched, so block here too.
+  const { count: splitCount } = await supabase
+    .from("transaction_splits")
+    .select("*", { count: "exact", head: true })
+    .eq("account_id", id)
+    .eq("user_id", user.id);
+
+  if (splitCount && splitCount > 0) {
+    return {
+      error: `Akun ini tidak dapat dihapus karena masih dipakai dalam ${splitCount} transaksi split payment. Hapus transaksi terkait terlebih dahulu.`,
+    };
+  }
+
   // A pinned template can reference this account even with zero
   // transactions; deleting would cascade-delete the pin silently (FK).
   const { count: pinCount } = await supabase
@@ -459,18 +474,70 @@ async function getAccountMutationsLegacy(
     if (options.end) endUtcExclusive = bounds.endUtcExclusive;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let txQuery: any = (supabase.from("transactions") as any)
-    .select(
-      "id, amount, currency, type, description, transaction_date, categories(name, icon)",
-      { count: "exact" },
-    )
-    .eq("account_id", accountId)
-    .eq("user_id", user.id)
-    .order("transaction_date", { ascending: false })
-    .limit(fetchLimit);
-  if (startUtc) txQuery = txQuery.gte("transaction_date", startUtc);
-  if (endUtcExclusive) txQuery = txQuery.lt("transaction_date", endUtcExclusive);
+  // Transaction legs first (migration 056): an account's mutation amount is
+  // its leg amount, including when it is only a secondary split leg. Falls
+  // back to the legacy primary-account query pre-migration.
+  type LegacyTxRow = {
+    id: string;
+    amount: number;
+    currency: string;
+    type: string;
+    description: string | null;
+    transaction_date: string;
+    categories: { name?: string; icon?: string } | null;
+  };
+  let txs: LegacyTxRow[] | null = null;
+  let txCount: number | null = null;
+  {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let splitQuery: any = supabase
+      .from("transaction_splits")
+      .select(
+        "amount, currency, transactions!inner(id, type, description, transaction_date, categories(name, icon))",
+        { count: "exact" },
+      )
+      .eq("account_id", accountId)
+      .eq("user_id", user.id)
+      .order("transaction_date", { foreignTable: "transactions", ascending: false })
+      .limit(fetchLimit);
+    if (startUtc) splitQuery = splitQuery.gte("transactions.transaction_date", startUtc);
+    if (endUtcExclusive)
+      splitQuery = splitQuery.lt("transactions.transaction_date", endUtcExclusive);
+    const splitResult = await splitQuery;
+    if (!splitResult.error && splitResult.data) {
+      txCount = splitResult.count;
+      txs = (splitResult.data as unknown as Array<{
+        amount: number;
+        currency: string;
+        transactions: Omit<LegacyTxRow, "amount" | "currency">;
+      }>).map((row) => ({
+        id: row.transactions.id,
+        amount: Number(row.amount),
+        currency: row.currency,
+        type: row.transactions.type,
+        description: row.transactions.description,
+        transaction_date: row.transactions.transaction_date,
+        categories: row.transactions.categories,
+      }));
+    }
+  }
+  if (!txs) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let txQuery: any = (supabase.from("transactions") as any)
+      .select(
+        "id, amount, currency, type, description, transaction_date, categories(name, icon)",
+        { count: "exact" },
+      )
+      .eq("account_id", accountId)
+      .eq("user_id", user.id)
+      .order("transaction_date", { ascending: false })
+      .limit(fetchLimit);
+    if (startUtc) txQuery = txQuery.gte("transaction_date", startUtc);
+    if (endUtcExclusive) txQuery = txQuery.lt("transaction_date", endUtcExclusive);
+    const legacyResult = await txQuery;
+    txs = (legacyResult.data ?? []) as LegacyTxRow[];
+    txCount = legacyResult.count;
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let outQuery: any = (supabase.from("transfers") as any)
@@ -499,10 +566,9 @@ async function getAccountMutationsLegacy(
   if (endUtcExclusive) inQuery = inQuery.lt("transfer_date", endUtcExclusive);
 
   const [
-    { data: txs, count: txCount },
     { data: transfersOut, count: outCount },
     { data: transfersIn, count: inCount },
-  ] = await Promise.all([txQuery, outQuery, inQuery]);
+  ] = await Promise.all([outQuery, inQuery]);
 
   const total = (txCount ?? 0) + (outCount ?? 0) + (inCount ?? 0);
 

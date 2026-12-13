@@ -12,6 +12,15 @@ import { resolveUserTimeZone } from "@/lib/utils/timezone-server";
  * columns those views read are selected, every query is user-scoped, and
  * the caller chooses the window + limit (hard-capped here at 5000 rows).
  */
+/** One split-payment leg (transaction_splits row) with its account name. */
+export interface UtilityAnalysisPaymentLeg {
+  account_id: string;
+  amount: number;
+  currency: string;
+  sort_order: number;
+  account: { name: string } | null;
+}
+
 export interface UtilityAnalysisTransaction {
   id: string;
   type: string;
@@ -24,6 +33,8 @@ export interface UtilityAnalysisTransaction {
   category_id: string | null;
   category: { name: string } | null;
   account_id: string | null;
+  /** Split-payment legs; only populated when `includePayments` is set. */
+  payments?: UtilityAnalysisPaymentLeg[];
 }
 
 export interface UtilityAnalysisParams {
@@ -38,6 +49,12 @@ export interface UtilityAnalysisParams {
    * returned in mixed currencies — callers must group by `currency`.
    */
   includeItems?: boolean;
+  /**
+   * Include split-payment legs (`payments`) with account names. Opt-in so
+   * the default projection stays byte-identical; only views that render
+   * per-leg account names (e.g. data-health) should set this.
+   */
+  includePayments?: boolean;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,6 +72,8 @@ const ANALYSIS_SELECT =
   "id, type, amount, currency, transaction_date, description, tags, category_id, account_id, category:categories(name)";
 const ANALYSIS_SELECT_WITH_ITEMS =
   "id, type, amount, currency, transaction_date, description, tags, items, category_id, account_id, category:categories(name)";
+const PAYMENTS_EMBED =
+  ", payments:transaction_splits(account_id,amount,currency,sort_order,account:accounts(name))";
 
 export async function getUtilityAnalysisTransactions(
   params: UtilityAnalysisParams = {},
@@ -83,9 +102,10 @@ export async function getUtilityAnalysisTransactions(
   const startDate = isValidDateString(params.startDate) ? params.startDate : undefined;
   const endDate = isValidDateString(params.endDate) ? params.endDate : undefined;
 
-  let query = supabase
-    .from("transactions")
-    .select(params.includeItems ? ANALYSIS_SELECT_WITH_ITEMS : ANALYSIS_SELECT)
+  const select =
+    (params.includeItems ? ANALYSIS_SELECT_WITH_ITEMS : ANALYSIS_SELECT) +
+    (params.includePayments ? PAYMENTS_EMBED : "");
+  let query = supabase.from("transactions").select(select)
     .eq("user_id", user.id)
     .in("type", types);
 

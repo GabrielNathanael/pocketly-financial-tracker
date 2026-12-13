@@ -288,7 +288,10 @@ export function ReportsSpendingHeatmap({
             </p>
           ) : (
             <div className="divide-y divide-border">
-              {selectedTxs.map((tx) => (
+              {selectedTxs.map((tx) => {
+                const legs =
+                  tx.payments && tx.payments.length > 1 ? tx.payments : null;
+                return (
                 <Link
                   key={tx.id}
                   href={`/transactions/${tx.id}`}
@@ -307,9 +310,42 @@ export function ReportsSpendingHeatmap({
                           tx.category?.name ||
                           t.common.custom}
                       </span>
-                      <span className="text-[10px] font-mono text-foreground-secondary truncate">
-                        {tx.category?.name || t.reports.uncategorized} •{" "}
-                        {tx.account?.name}
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-mono text-foreground-secondary">
+                        <span className="truncate">
+                          {tx.category?.name || t.reports.uncategorized}
+                        </span>
+                        {legs ? (
+                          <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-sans">
+                            {legs.slice(0, 3).map((leg) => {
+                              const legAcc =
+                                leg.account ??
+                                (leg.account_id === tx.account_id
+                                  ? tx.account
+                                  : undefined);
+                              return (
+                                <span
+                                  key={leg.id || leg.account_id}
+                                  className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
+                                >
+                                  <DynamicIcon
+                                    name={legAcc?.icon || "Wallet"}
+                                    className="h-3 w-3 shrink-0"
+                                  />
+                                  <span className="truncate">
+                                    {legAcc?.name || t.common.account}
+                                  </span>
+                                </span>
+                              );
+                            })}
+                            {legs.length > 3 && (
+                              <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                                +{legs.length - 3}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="truncate">{tx.account?.name}</span>
+                        )}
                       </span>
                     </span>
                   </span>
@@ -317,7 +353,8 @@ export function ReportsSpendingHeatmap({
                     -{fmtAmt(Number(tx.amount) || 0)}
                   </span>
                 </Link>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

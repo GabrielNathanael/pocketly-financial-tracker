@@ -216,13 +216,44 @@ export function TransactionCard({
             </span>
             <div className="mt-0.5 flex min-w-0 flex-col gap-0.5 text-[11px] text-foreground-secondary">
               {cleanDesc && <span className="truncate">{cleanDesc}</span>}
-              <span className="glass-soft flex max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
-                <DynamicIcon
-                  name={acc?.icon || "Wallet"}
-                  className="h-3 w-3 shrink-0"
-                />
-                <span className="truncate">{acc?.name || t.common.account}</span>
-              </span>
+              {transaction.payments && transaction.payments.length > 1 ? (
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {transaction.payments.slice(0, 3).map((leg) => {
+                    const legAcc =
+                      leg.account ??
+                      (leg.account_id === transaction.account_id
+                        ? acc
+                        : undefined);
+                    return (
+                      <span
+                        key={leg.id || leg.account_id}
+                        className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
+                      >
+                        <DynamicIcon
+                          name={legAcc?.icon || "Wallet"}
+                          className="h-3 w-3 shrink-0"
+                        />
+                        <span className="truncate">
+                          {legAcc?.name || t.common.account}
+                        </span>
+                      </span>
+                    );
+                  })}
+                  {transaction.payments.length > 3 && (
+                    <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                      +{transaction.payments.length - 3}
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <span className="glass-soft flex max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
+                  <DynamicIcon
+                    name={acc?.icon || "Wallet"}
+                    className="h-3 w-3 shrink-0"
+                  />
+                  <span className="truncate">{acc?.name || t.common.account}</span>
+                </span>
+              )}
             </div>
 
             {allTags.length > 0 && (

@@ -70,6 +70,42 @@ function lineKey(index: number, item: TransactionItem): string {
   return `${index}:${item.name}`;
 }
 
+type TxPaymentLegName = {
+  account_id?: string;
+  account?: { name: string } | null;
+};
+
+/**
+ * Split-payment leg account names, read defensively: `payments` is only
+ * present once getUtilityExpenseTransactions is wired with
+ * includePayments (cross-agent follow-up), so this must tolerate its
+ * absence on UtilityExpenseTransaction.
+ */
+function paymentLegsOf(tx: UtilityExpenseTransaction): TxPaymentLegName[] | null {
+  const legs = (tx as unknown as { payments?: TxPaymentLegName[] }).payments;
+  return legs && legs.length > 1 ? legs : null;
+}
+
+function PaymentLegPills({ legs }: { legs: TxPaymentLegName[] }) {
+  return (
+    <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+      {legs.slice(0, 3).map((leg, i) => (
+        <span
+          key={`${leg.account_id ?? "leg"}-${i}`}
+          className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
+        >
+          <span className="truncate">{leg.account?.name ?? ""}</span>
+        </span>
+      ))}
+      {legs.length > 3 && (
+        <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+          +{legs.length - 3}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function medianOf(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -277,6 +313,7 @@ export function PurchaseIntervalView({
               endDate: rangeToUse.end,
               sort: "date_asc",
               limit: 1000,
+              includePayments: true,
             }),
         getIntervalDismissals(kw),
       ]);
@@ -1008,6 +1045,10 @@ export function PurchaseIntervalView({
                           {a.qty != null ? <span className="break-words [overflow-wrap:anywhere]">x{formatQty(a.qty)}</span> : ""}
                           {tx.category?.name ? <span className="break-words [overflow-wrap:anywhere]">{tx.category.name}</span> : ""}
                         </div>
+                        {(() => {
+                          const legs = paymentLegsOf(tx);
+                          return legs ? <PaymentLegPills legs={legs} /> : null;
+                        })()}
                       </div>
                       <span className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
                         <span className="font-mono text-xs font-bold tnum text-foreground break-words [overflow-wrap:anywhere]">

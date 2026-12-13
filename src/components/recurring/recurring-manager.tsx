@@ -251,6 +251,12 @@ export function RecurringManager({
     const groups = new Map<string, Group>()
     transactions.forEach((tx) => {
       if (tx.type !== 'expense' && tx.type !== 'income') return
+      // Split payments have no single source account to template against;
+      // the suggestion feed may not include legs yet, so read defensively.
+      if (
+        (((tx as unknown as { payments?: unknown[] }).payments?.length ?? 0) > 1)
+      )
+        return
       if (isSavingsTransferTx(tx)) return
       const clean = getCleanDescription(tx.description) || tx.category?.name || ''
       const normalizedDesc = clean.trim().toLowerCase()

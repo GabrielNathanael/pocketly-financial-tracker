@@ -28,9 +28,19 @@ export function TransactionCardSkeleton() {
           <Skeleton className="h-4 w-28 max-w-full rounded-md sm:h-5 sm:w-36" />
           <div className="mt-0.5 flex flex-col gap-0.5">
             <Skeleton className="h-4 w-32 max-w-full rounded-md sm:w-44" />
-            <div className="glass-soft flex h-5 w-28 max-w-full items-center gap-1.5 rounded-full px-2 sm:w-36">
-              <Skeleton className="h-3 w-3 shrink-0 rounded-sm glass-strong" />
-              <Skeleton className="h-2.5 w-20 max-w-full rounded-full glass-strong sm:w-28" />
+            {/* Account pill(s): split-payment cards show one pill per account
+                (max 3, then +n) on this same line when they fit, so a second
+                pill placeholder keeps the loaded height stable on wider
+                screens without reserving a wrapped second line on mobile. */}
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <div className="glass-soft flex h-5 w-28 max-w-full shrink-0 items-center gap-1.5 rounded-full px-2 sm:w-36">
+                <Skeleton className="h-3 w-3 shrink-0 rounded-sm glass-strong" />
+                <Skeleton className="h-2.5 w-20 max-w-full rounded-full glass-strong sm:w-28" />
+              </div>
+              <div className="glass-soft hidden h-5 w-20 shrink-0 items-center gap-1.5 rounded-full px-2 min-[480px]:flex">
+                <Skeleton className="h-3 w-3 shrink-0 rounded-sm glass-strong" />
+                <Skeleton className="h-2.5 w-10 max-w-full rounded-full glass-strong" />
+              </div>
             </div>
           </div>
         </div>

@@ -5,9 +5,15 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   EnrichedTransaction,
+  EnrichedTransactionSplit,
   TransactionType,
   CurrencyCode,
 } from "@/types/database";
+import {
+  findSplitBalanceViolation,
+  paymentSplitsEqual,
+  type PaymentSplitInput,
+} from "@/lib/payments/transaction-splits";
 import { transactionSchema } from "@/lib/validations/transaction";
 import { formatCurrency, normalizeCurrencyCodeStrict, roundMoney } from "@/lib/utils/currency";
 import type { TransactionItem } from "@/lib/utils/transaction-items";
@@ -31,6 +37,210 @@ async function normalizeTransactionDateInput(value?: string | null): Promise<str
     return zonedDateToUtc(trimmed, await getUserTimeZone(), 12, 0, 0);
   }
   return trimmed;
+}
+
+type SplitAccountRow = {
+  id: string;
+  name: string;
+  currency: string;
+  current_balance: number | string;
+};
+
+/**
+ * Ensure every enriched transaction carries `payments`. Post-migration reads
+ * embed real legs; pre-migration (or a row without legs) falls back to a
+ * synthesized single leg from account_id/amount so callers can always use
+ * one code path.
+ */
+function withSynthesizedPayments<T extends EnrichedTransaction>(tx: T): T {
+  const raw = (tx as { payments?: EnrichedTransactionSplit[] }).payments;
+  if (Array.isArray(raw) && raw.length > 0) {
+    const payments = [...raw]
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      .map((leg) => ({
+        ...leg,
+        amount: Number(leg.amount),
+        account:
+          leg.account ??
+          (leg.account_id === tx.account_id ? tx.account : undefined),
+      }));
+    return { ...tx, payments };
+  }
+  const synthesized: EnrichedTransactionSplit = {
+    id: "",
+    transaction_id: tx.id,
+    user_id: tx.user_id,
+    account_id: tx.account_id,
+    amount: Number(tx.amount),
+    currency: tx.currency,
+    exchange_rate_used: 1,
+    transaction_type: tx.type,
+    sort_order: 0,
+    created_at: tx.created_at,
+    updated_at: tx.updated_at,
+    account: tx.account,
+  };
+  return { ...tx, payments: [synthesized] };
+}
+
+type SupabaseServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+
+async function fetchSplitAccounts(
+  supabase: SupabaseServerClient,
+  userId: string,
+  accountIds: string[],
+): Promise<Map<string, SplitAccountRow>> {
+  const uniqueIds = [...new Set(accountIds.filter(Boolean))];
+  const map = new Map<string, SplitAccountRow>();
+  if (uniqueIds.length === 0) return map;
+  const { data, error } = await supabase
+    .from("accounts")
+    .select("id, name, currency, current_balance")
+    .eq("user_id", userId)
+    .in("id", uniqueIds);
+  if (error || !data) return map;
+  for (const row of data as SplitAccountRow[]) map.set(row.id, row);
+  return map;
+}
+
+/**
+ * Existing legs of a transaction. Falls back to the synthesized single leg
+ * when the splits table/query is unavailable (pre-migration), which keeps
+ * legacy single-account updates working before migration 056 is applied.
+ */
+async function fetchExistingPayments(
+  supabase: SupabaseServerClient,
+  userId: string,
+  transactionId: string,
+  fallback: PaymentSplitInput,
+): Promise<PaymentSplitInput[]> {
+  const { data, error } = await supabase
+    .from("transaction_splits")
+    .select("account_id, amount, sort_order")
+    .eq("transaction_id", transactionId)
+    .eq("user_id", userId)
+    .order("sort_order", { ascending: true });
+  if (error || !data || data.length === 0) return [fallback];
+  return data.map((leg) => ({
+    accountId: leg.account_id,
+    amount: Number(leg.amount),
+  }));
+}
+
+type ResolvedPaymentLegs =
+  | { legs: PaymentSplitInput[]; accountsById: Map<string, SplitAccountRow> }
+  | { error: string };
+
+/**
+ * Validate + round the requested legs against the transaction total and
+ * currency (phase 1: every leg currency == transaction currency). When
+ * `payments` is absent the leg list is the legacy single account/amount.
+ */
+async function resolvePaymentLegs(params: {
+  supabase: SupabaseServerClient;
+  userId: string;
+  primaryAccount: SplitAccountRow;
+  txCurrency: string;
+  totalAmount: number;
+  payments?: PaymentSplitInput[];
+}): Promise<ResolvedPaymentLegs> {
+  const { supabase, userId, primaryAccount, txCurrency, totalAmount, payments } =
+    params;
+  const requested =
+    payments && payments.length > 0
+      ? payments
+      : [{ accountId: primaryAccount.id, amount: totalAmount }];
+
+  if (requested[0].accountId !== primaryAccount.id) {
+    return {
+      error: "Akun utama harus menjadi akun pembayaran pertama.",
+    };
+  }
+
+  const accountsById = await fetchSplitAccounts(
+    supabase,
+    userId,
+    requested.map((leg) => leg.accountId),
+  );
+  accountsById.set(primaryAccount.id, primaryAccount);
+
+  const legs: PaymentSplitInput[] = [];
+  let sum = 0;
+  for (const leg of requested) {
+    const acc = accountsById.get(leg.accountId);
+    if (!acc) {
+      return { error: "Akun pembayaran tidak ditemukan." };
+    }
+    const legCurrency = normalizeCurrencyCodeStrict(acc.currency);
+    if (!legCurrency) {
+      return {
+        error: `Akun ${acc.name} memiliki currency yang tidak valid/tidak didukung.`,
+      };
+    }
+    if (legCurrency !== txCurrency) {
+      return {
+        error: `Currency akun ${acc.name} harus sama dengan currency transaksi.`,
+      };
+    }
+    const legAmount = roundMoney(leg.amount, txCurrency);
+    if (!Number.isFinite(legAmount) || legAmount <= 0) {
+      return { error: "Nominal setiap pembayaran harus lebih dari 0." };
+    }
+    legs.push({ accountId: leg.accountId, amount: legAmount });
+    sum += legAmount;
+  }
+
+  if (roundMoney(sum, txCurrency) !== roundMoney(totalAmount, txCurrency)) {
+    return {
+      error: `Jumlah pembayaran (${formatCurrency(
+        roundMoney(sum, txCurrency),
+        txCurrency,
+      )}) harus sama dengan total transaksi (${formatCurrency(
+        totalAmount,
+        txCurrency,
+      )}).`,
+    };
+  }
+
+  return { legs, accountsById };
+}
+
+const SPLIT_MIGRATION_ERROR =
+  "Fitur split payment belum aktif: migrasi 056_transaction_splits belum diterapkan.";
+
+/** True when an RPC/embed failure means migration 056 is not applied yet. */
+function isSplitMigrationMissingError(error: unknown): boolean {
+  const err = error as { message?: string; code?: string; details?: string } | null;
+  const text = `${err?.code ?? ""} ${err?.message ?? ""} ${err?.details ?? ""}`;
+  return (
+    text.includes("create_transaction_with_splits") ||
+    text.includes("update_transaction_with_splits") ||
+    text.includes("transaction_splits") ||
+    text.includes("PGRST202") ||
+    text.includes("42883")
+  );
+}
+
+/** Map the RPCs' own (safe, authored) validation messages to friendly text. */
+function friendlySplitRpcError(error: unknown): string {
+  if (isSplitMigrationMissingError(error)) return SPLIT_MIGRATION_ERROR;
+  const message = (error as { message?: string } | null)?.message ?? "";
+  if (message.includes("must equal transaction amount")) {
+    return "Jumlah pembayaran harus sama dengan total transaksi.";
+  }
+  if (message.includes("Duplicate account")) {
+    return "Satu akun hanya boleh muncul sekali dalam pembayaran.";
+  }
+  if (message.includes("must match transaction currency")) {
+    return "Currency akun pembayaran harus sama dengan currency transaksi.";
+  }
+  if (message.includes("does not belong to user") || message.includes("not found")) {
+    return "Akun pembayaran tidak ditemukan.";
+  }
+  if (message.includes("First split leg")) {
+    return "Akun utama harus menjadi akun pembayaran pertama.";
+  }
+  return message || "Gagal menyimpan pembayaran split. Coba lagi.";
 }
 
 export interface TransactionFilterParams {
@@ -79,8 +289,10 @@ const getAuthClient = getCachedAuthClient;
  * passed in.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function applyTransactionFilters(query: any, params: TransactionFilterParams, timeZoneForFilter?: string): any {
-  if (params.accountId && params.accountId !== "all") {
+function applyTransactionFilters(query: any, params: TransactionFilterParams, timeZoneForFilter?: string, options?: { skipAccountFilter?: boolean }): any {
+  // With the splits inner-join the account filter is applied on the leg
+  // (transaction_splits.account_id) instead of the primary account.
+  if (!options?.skipAccountFilter && params.accountId && params.accountId !== "all") {
     query = query.eq("account_id", params.accountId);
   }
 
@@ -168,62 +380,84 @@ async function getTransactionsUncached(
 ): Promise<EnrichedTransaction[]> {
   const { supabase, user } = await getAuthClient();
   if (!user) return [];
-  let query = supabase.from("transactions").select(`
-      *,
-      account:accounts(*),
-      category:categories(*)
-    `).eq("user_id", user.id);
+  const timeZoneForFilter = await resolveTransactionFilterTimeZone(params);
+  // Filtering by a specific account must also match secondary payment legs,
+  // so the query inner-joins transaction_splits and filters on the leg.
+  const filterByLegAccount = !!params.accountId && params.accountId !== "all";
 
-  query = applyTransactionFilters(
-    query,
-    params,
-    await resolveTransactionFilterTimeZone(params),
-  );
+  const runQuery = async (withPayments: boolean, innerJoinSplits: boolean) => {
+    const paymentsEmbed = innerJoinSplits
+      ? "payments:transaction_splits!inner(*, account:accounts(*))"
+      : "payments:transaction_splits(*, account:accounts(*))";
+    let query = supabase
+      .from("transactions")
+      .select(
+        withPayments
+          ? `*, account:accounts(*), category:categories(*), ${paymentsEmbed}`
+          : `*, account:accounts(*), category:categories(*)`,
+      )
+      .eq("user_id", user.id);
 
-  switch (params.sort) {
-    case "date_asc":
-      // created_at breaks exact-timestamp ties (e.g. several recurring
-      // entries generated in the same cron run) in recording order.
-      query = query
-        .order("transaction_date", { ascending: true })
-        .order("created_at", { ascending: true });
-      break;
-    case "amount_desc":
-      query = query.order("amount", { ascending: false });
-      break;
-    case "amount_asc":
-      query = query.order("amount", { ascending: true });
-      break;
-    case "date_desc":
-    default:
-      query = query
-        .order("transaction_date", { ascending: false })
-        .order("created_at", { ascending: false });
-      break;
+    if (withPayments && innerJoinSplits) {
+      query = query.eq("transaction_splits.account_id", params.accountId as string);
+    }
+
+    query = applyTransactionFilters(query, params, timeZoneForFilter, {
+      skipAccountFilter: withPayments && innerJoinSplits,
+    });
+
+    switch (params.sort) {
+      case "date_asc":
+        // created_at breaks exact-timestamp ties (e.g. several recurring
+        // entries generated in the same cron run) in recording order.
+        query = query
+          .order("transaction_date", { ascending: true })
+          .order("created_at", { ascending: true });
+        break;
+      case "amount_desc":
+        query = query.order("amount", { ascending: false });
+        break;
+      case "amount_asc":
+        query = query.order("amount", { ascending: true });
+        break;
+      case "date_desc":
+      default:
+        query = query
+          .order("transaction_date", { ascending: false })
+          .order("created_at", { ascending: false });
+        break;
+    }
+
+    if (params.offset !== undefined) {
+      const offset = Math.max(0, Math.trunc(params.offset) || 0);
+      const pageLimit = params.limit
+        ? Math.min(Math.max(Math.trunc(params.limit), 1), 500)
+        : 50;
+      query = query.range(offset, offset + pageLimit - 1);
+    } else if (params.limit) {
+      query = query.limit(params.limit);
+    }
+
+    return query;
+  };
+
+  let result = await runQuery(true, filterByLegAccount);
+  if (result.error) {
+    // Pre-migration (056 not applied) the splits embed fails; retry the
+    // legacy query and synthesize single legs below.
+    result = await runQuery(false, false);
   }
 
-  if (params.offset !== undefined) {
-    const offset = Math.max(0, Math.trunc(params.offset) || 0);
-    const pageLimit = params.limit
-      ? Math.min(Math.max(Math.trunc(params.limit), 1), 500)
-      : 50;
-    query = query.range(offset, offset + pageLimit - 1);
-  } else if (params.limit) {
-    query = query.limit(params.limit);
-  }
-
-  const { data, error } = await query;
-
-  if (error) {
-    console.error("Error fetching transactions:", error);
+  if (result.error) {
+    console.error("Error fetching transactions:", result.error);
     return [];
   }
 
-  const rawTransactions = (data as unknown as EnrichedTransaction[]) || [];
+  const rawTransactions = (result.data as unknown as EnrichedTransaction[]) || [];
 
   // Keep transactions even when their debt or savings-goal card is deleted.
   // The cash ledger is independent history and must not be purged implicitly.
-  return rawTransactions;
+  return rawTransactions.map(withSynthesizedPayments);
 }
 
 // React cache(): memoized for ONE server request, keyed by a canonical
@@ -273,16 +507,34 @@ async function getTransactionsCountUncached(
 ): Promise<number> {
   const { supabase, user } = await getAuthClient();
   if (!user) return 0;
-  let query = supabase
-    .from("transactions")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", user.id);
-  query = applyTransactionFilters(
-    query,
-    params,
-    await resolveTransactionFilterTimeZone(params),
-  );
-  const { count, error } = await query;
+  const timeZoneForFilter = await resolveTransactionFilterTimeZone(params);
+  const filterByLegAccount = !!params.accountId && params.accountId !== "all";
+
+  const runCountQuery = (innerJoinSplits: boolean) => {
+    let query = supabase
+      .from("transactions")
+      .select(
+        innerJoinSplits
+          ? "id, transaction_splits!inner(account_id)"
+          : "id",
+        { count: "exact", head: true },
+      )
+      .eq("user_id", user.id);
+    if (innerJoinSplits) {
+      query = query.eq("transaction_splits.account_id", params.accountId as string);
+    }
+    query = applyTransactionFilters(query, params, timeZoneForFilter, {
+      skipAccountFilter: innerJoinSplits,
+    });
+    return query;
+  };
+
+  let result = await runCountQuery(filterByLegAccount);
+  if (result.error && filterByLegAccount) {
+    // Pre-migration fallback: count by primary account only (legacy).
+    result = await runCountQuery(false);
+  }
+  const { count, error } = result;
   if (error) {
     console.error("Error counting transactions:", error);
     return 0;
@@ -330,21 +582,35 @@ export async function getTransactionById(
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return null;
-  const { data, error } = await supabase
-    .from("transactions")
-    .select(
-      `
+  const selectWithPayments = `
+      *,
+      account:accounts(*),
+      category:categories(*),
+      payments:transaction_splits(*, account:accounts(*))
+    `;
+  const selectLegacy = `
       *,
       account:accounts(*),
       category:categories(*)
-    `,
-    )
+    `;
+  let result = await supabase
+    .from("transactions")
+    .select(selectWithPayments)
     .eq("id", id)
     .eq("user_id", user.id)
     .single();
+  if (result.error) {
+    // Pre-migration fallback (056 not applied yet).
+    result = await supabase
+      .from("transactions")
+      .select(selectLegacy)
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .single();
+  }
 
-  if (error) return null;
-  return data as unknown as EnrichedTransaction;
+  if (result.error || !result.data) return null;
+  return withSynthesizedPayments(result.data as unknown as EnrichedTransaction);
 }
 
 /** @deprecated Gunakan buildTransactionTags dari @/lib/tags/tag-utils. */
@@ -365,6 +631,8 @@ export async function createTransaction(input: {
   tags?: string[];
   /** Rincian item (disimpan di kolom JSONB `transactions.items`) */
   items?: TransactionItem[];
+  /** Split-payment legs (migration 056). Absent = single leg from accountId. */
+  payments?: PaymentSplitInput[];
   transactionDate: string;
 }) {
   const validation = transactionSchema.safeParse(input);
@@ -440,6 +708,16 @@ export async function createTransaction(input: {
   if (!Number.isFinite(amount) || amount <= 0) {
     return { error: "Amount must be greater than 0" };
   }
+  const resolvedLegs = await resolvePaymentLegs({
+    supabase,
+    userId: user.id,
+    primaryAccount: acc as SplitAccountRow,
+    txCurrency,
+    totalAmount: amount,
+    payments: input.payments,
+  });
+  if ("error" in resolvedLegs) return { error: resolvedLegs.error };
+  const legs = resolvedLegs.legs;
   // Aturan tag hanya dijalankan saat pembuatan. Saat edit, tag yang sudah
   // diubah/dihapus user tidak akan ditambahkan lagi oleh aturan.
   const computedTags = extractTags(input.description, input.tags);
@@ -450,42 +728,84 @@ export async function createTransaction(input: {
       description: input.description,
       categoryId: input.categoryId,
       accountId: input.accountId,
+      accountIds: legs.map((leg) => leg.accountId),
       type: input.type,
     },
     computedTags,
   );
 
-  // 2. Strict Non-Negative Balance Guard for Expense
+  // 2. Strict Non-Negative Balance Guard for Expense (per payment leg)
   if (input.type === "expense") {
-    const currentBal = roundMoney(Number(acc.current_balance) || 0, accountCurrency);
-    if (currentBal - amount < 0) {
-      return {
-        error: `Saldo ${acc.name} tidak mencukupi. (Tersedia: ${formatCurrency(currentBal, accountCurrency)}, Dibutuhkan: ${formatCurrency(amount, accountCurrency)})`,
-      };
+    for (const leg of legs) {
+      const legAcc = resolvedLegs.accountsById.get(leg.accountId);
+      if (!legAcc) continue;
+      const currentBal = roundMoney(Number(legAcc.current_balance) || 0, accountCurrency);
+      if (currentBal - leg.amount < 0) {
+        return {
+          error: `Saldo ${legAcc.name} tidak mencukupi. (Tersedia: ${formatCurrency(currentBal, accountCurrency)}, Dibutuhkan: ${formatCurrency(leg.amount, accountCurrency)})`,
+        };
+      }
     }
   }
 
-  // 3. Insert Transaction
-  const { data, error } = await supabase
-    .from("transactions")
-    .insert({
-      user_id: user.id,
-      account_id: input.accountId,
-      category_id: input.categoryId,
-      type: input.type,
-      amount,
-      currency: txCurrency,
-      description: input.description?.trim() || null,
-      tags: finalTags,
-      // Rincian item (JSONB) - null kalau nggak ada item.
-      items: (input.items && input.items.length > 0 ? input.items : null) as unknown as import("@/types/database").Json | null,
-      transaction_date: await normalizeTransactionDateInput(input.transactionDate),
-    })
-    .select(`*, category:categories(*), account:accounts(*)`)
-    .single();
+  const transactionDate = await normalizeTransactionDateInput(input.transactionDate);
+  const itemsJson = (
+    input.items && input.items.length > 0 ? input.items : null
+  ) as unknown as import("@/types/database").Json | null;
 
-  if (error) {
-    return { error: error.message };
+  // 3. Insert Transaction. Single-leg creates keep the legacy insert path
+  // (the default-split trigger creates the leg post-migration, and this path
+  // also works pre-migration); multi-leg creates go through the atomic RPC.
+  let data: EnrichedTransaction | null = null;
+  if (legs.length === 1) {
+    const { data: inserted, error } = await supabase
+      .from("transactions")
+      .insert({
+        user_id: user.id,
+        account_id: input.accountId,
+        category_id: input.categoryId,
+        type: input.type,
+        amount,
+        currency: txCurrency,
+        description: input.description?.trim() || null,
+        tags: finalTags,
+        items: itemsJson,
+        transaction_date: transactionDate,
+      })
+      .select(`*, category:categories(*), account:accounts(*)`)
+      .single();
+
+    if (error) {
+      return { error: error.message };
+    }
+    data = withSynthesizedPayments(
+      inserted as unknown as EnrichedTransaction,
+    );
+  } else {
+    const { data: txId, error: rpcError } = await supabase.rpc(
+      "create_transaction_with_splits",
+      {
+        p_user_id: user.id,
+        p_account_id: input.accountId,
+        p_category_id: input.categoryId,
+        p_type: input.type,
+        p_amount: amount,
+        p_currency: txCurrency,
+        p_description: input.description?.trim() || null,
+        p_tags: finalTags,
+        p_items: itemsJson,
+        p_transaction_date: transactionDate,
+        p_payments: legs as unknown as import("@/types/database").Json,
+      },
+    );
+
+    if (rpcError || !txId) {
+      return { error: friendlySplitRpcError(rpcError) };
+    }
+    data = await getTransactionById(txId);
+    if (!data) {
+      return { error: "Transaksi tersimpan tetapi gagal dimuat. Muat ulang halaman." };
+    }
   }
 
   revalidatePath("/transactions");
@@ -498,14 +818,21 @@ export async function createTransaction(input: {
   return { data };
 }
 
-type ManagedTxKind = "goal" | "debt" | "recurring" | "investment";
+type ManagedTxKind =
+  | "goal"
+  | "debt"
+  | "recurring"
+  | "investment"
+  | "transfer"
+  | "splitbill";
 
 /**
  * Ledger rows generated by Goals/Debts/Recurring are managed from their own
  * module: editing them here moves the account balance (DB trigger) without
  * updating the owning record. Detect them via description ref tags
- * ([Ref:goal-…] / [Ref:debt-…]), the recurring FK (migration 047), or the
- * debt_payments.linked_transaction_id back-reference.
+ * ([Ref:goal-…] / [Ref:debt-…]), the recurring FK (migration 047), the
+ * debt_payments.linked_transaction_id back-reference, a transfer_id, or a
+ * split_bills.my_recorded_transaction_id back-reference.
  */
 async function getManagedTxKind(
   supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
@@ -514,6 +841,7 @@ async function getManagedTxKind(
     id: string;
     description?: string | null;
     recurring_id?: string | null;
+    transfer_id?: string | null;
     stock_trade_id?: string | null;
     crypto_trade_id?: string | null;
     etf_trade_id?: string | null;
@@ -524,13 +852,21 @@ async function getManagedTxKind(
   if (desc.includes("[Ref:debt-")) return "debt";
   if (tx.recurring_id) return "recurring";
   if (tx.stock_trade_id || tx.crypto_trade_id || tx.etf_trade_id) return "investment";
+  if (tx.transfer_id) return "transfer";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data } = await (supabase.from("debt_payments") as any)
     .select("id")
     .eq("linked_transaction_id", tx.id)
     .eq("user_id", userId)
     .maybeSingle();
-  return data ? "debt" : null;
+  if (data) return "debt";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: splitBill } = await (supabase.from("split_bills") as any)
+    .select("id")
+    .eq("my_recorded_transaction_id", tx.id)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return splitBill ? "splitbill" : null;
 }
 
 function managedTxErrorMessage(
@@ -555,6 +891,16 @@ function managedTxErrorMessage(
       ? `This transaction is managed from Investments. ${verbEn} from the Investments page.`
       : `Transaksi ini dikelola dari modul Investment. ${verbId} melalui halaman Investment.`;
   }
+  if (kind === "transfer") {
+    return lang === "en"
+      ? `This transaction is part of a transfer. ${verbEn} from the Transfers page.`
+      : `Transaksi ini adalah bagian dari transfer. ${verbId} melalui halaman Transfers.`;
+  }
+  if (kind === "splitbill") {
+    return lang === "en"
+      ? `This transaction is recorded from Split Bill. ${verbEn} from the Split Bill page.`
+      : `Transaksi ini dicatat dari Split Bill. ${verbId} melalui halaman Split Bill.`;
+  }
   return lang === "en"
     ? `This transaction was generated by a recurring schedule. Manage it from the Recurring page.`
     : `Transaksi ini dihasilkan oleh jadwal berulang. Kelola melalui halaman Recurring.`;
@@ -572,6 +918,8 @@ export async function updateTransaction(
     tags?: string[];
     /** Rincian item (disimpan di kolom JSONB `transactions.items`) */
     items?: TransactionItem[];
+    /** Split-payment legs (migration 056). Absent = single leg from accountId. */
+    payments?: PaymentSplitInput[];
     transactionDate: string;
   },
 ) {
@@ -608,6 +956,10 @@ export async function updateTransaction(
     currency?: string;
     description?: string | null;
     recurring_id?: string | null;
+    transfer_id?: string | null;
+    stock_trade_id?: string | null;
+    crypto_trade_id?: string | null;
+    etf_trade_id?: string | null;
   };
 
   const managedKind = await getManagedTxKind(supabase, user.id, { id, ...oldTx });
@@ -662,82 +1014,108 @@ export async function updateTransaction(
 
   const computedTags = extractTags(input.description, input.tags);
 
-  // 3. Strict Non-Negative Balance Guard
-  let oldTxCurrency: string = targetCurrency;
-  if (oldTx.currency) {
-    const normalizedOldCurrency = normalizeCurrencyCodeStrict(oldTx.currency);
-    if (!normalizedOldCurrency) {
-      return { error: "Transaksi lama memiliki currency yang tidak valid/tidak didukung." };
-    }
-    oldTxCurrency = normalizedOldCurrency;
+  // 3. Resolve payment legs + Strict Non-Negative Balance Guard.
+  // The projected balance per account refunds the old legs before applying
+  // the new ones, which covers single-account edits, account moves, and
+  // split-payment edits with one rule.
+  const oldLegs = await fetchExistingPayments(supabase, user.id, id, {
+    accountId: oldTx.account_id,
+    amount: Number(oldTx.amount) || 0,
+  });
+  const resolvedLegs = await resolvePaymentLegs({
+    supabase,
+    userId: user.id,
+    primaryAccount: targetAcc as SplitAccountRow,
+    txCurrency,
+    totalAmount: amount,
+    payments: input.payments,
+  });
+  if ("error" in resolvedLegs) return { error: resolvedLegs.error };
+  const legs = resolvedLegs.legs;
+
+  const guardAccountsById = new Map(resolvedLegs.accountsById);
+  const missingGuardIds = [
+    ...new Set([
+      ...oldLegs.map((leg) => leg.accountId),
+      ...legs.map((leg) => leg.accountId),
+    ]),
+  ].filter((accountId) => !guardAccountsById.has(accountId));
+  if (missingGuardIds.length > 0) {
+    const fetched = await fetchSplitAccounts(supabase, user.id, missingGuardIds);
+    for (const [accountId, row] of fetched) guardAccountsById.set(accountId, row);
   }
-  const oldAmount = roundMoney(Number(oldTx.amount) || 0, oldTxCurrency);
-  const newAmount = amount;
 
-  if (oldTx.account_id === input.accountId) {
-    // Same Account: Compute net delta
-    const currentBal = Number(targetAcc.current_balance) || 0;
-    const oldEffect = oldTx.type === "expense" ? -oldAmount : oldAmount;
-    const newEffect = input.type === "expense" ? -newAmount : newAmount;
-    const delta = newEffect - oldEffect;
-    const projectedBal = currentBal + delta;
+  const violation = findSplitBalanceViolation({
+    type: input.type,
+    legs,
+    accounts: [...guardAccountsById.values()],
+    oldLegs,
+    oldType: oldTx.type,
+  });
+  if (violation) {
+    const violationCurrency =
+      normalizeCurrencyCodeStrict(violation.account.currency) ?? txCurrency;
+    return {
+      error: `Perubahan gagal: Saldo ${violation.account.name} akan menjadi minus (${formatCurrency(violation.projectedBalance, violationCurrency)}).`,
+    };
+  }
 
-    if (projectedBal < 0) {
-      return {
-        error: `Perubahan gagal: Saldo ${targetAcc.name} akan menjadi minus (${formatCurrency(projectedBal, targetCurrency)}).`,
-      };
+  const transactionDate = await normalizeTransactionDateInput(input.transactionDate);
+  const itemsJson = (
+    input.items && input.items.length > 0 ? input.items : null
+  ) as unknown as import("@/types/database").Json | null;
+
+  // Multi-leg edits (or edits of an existing multi-leg transaction) must
+  // replace the legs atomically; single-to-single edits keep the legacy
+  // update path, whose parent sync trigger maintains the sole leg.
+  const needsSplitRpc =
+    legs.length > 1 ||
+    oldLegs.length > 1 ||
+    !paymentSplitsEqual(legs, oldLegs, txCurrency);
+
+  if (needsSplitRpc && !(legs.length === 1 && oldLegs.length === 1)) {
+    const { error: rpcError } = await supabase.rpc(
+      "update_transaction_with_splits",
+      {
+        p_transaction_id: id,
+        p_user_id: user.id,
+        p_account_id: input.accountId,
+        p_category_id: input.categoryId,
+        p_type: input.type,
+        p_amount: amount,
+        p_currency: txCurrency,
+        p_description: input.description?.trim() || null,
+        p_tags: computedTags,
+        p_items: itemsJson,
+        p_transaction_date: transactionDate,
+        p_payments: legs as unknown as import("@/types/database").Json,
+      },
+    );
+    if (rpcError) {
+      return { error: friendlySplitRpcError(rpcError) };
     }
   } else {
-    // Different Account: Check old account and new account separately
-    // Old account loses oldEffect
-    const { data: oldAcc } = await supabase
-      .from("accounts")
-      .select("id, name, currency, current_balance")
-      .eq("id", oldTx.account_id)
-      .eq("user_id", user.id)
-      .single();
+    const { error } = await supabase
+      .from("transactions")
+      .update({
+        account_id: input.accountId,
+        category_id: input.categoryId,
+        type: input.type,
+        amount,
+        currency: txCurrency,
+        description: input.description?.trim() || null,
+        tags: computedTags,
+        // Rincian item (JSONB) - null kalau nggak ada item.
+        items: itemsJson,
+        transaction_date: transactionDate,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .eq("user_id", user.id);
 
-    if (oldAcc) {
-      const oldBal = Number(oldAcc.current_balance) || 0;
-      const revertOldEffect = oldTx.type === "income" ? -oldAmount : oldAmount;
-      if (oldBal + revertOldEffect < 0) {
-        return {
-          error: `Perubahan gagal: Saldo akun asal (${oldAcc.name}) akan menjadi minus jika transaksi dipindahkan.`,
-        };
-      }
+    if (error) {
+      return { error: error.message };
     }
-
-    // New account receives newEffect
-    if (input.type === "expense") {
-      const targetBal = Number(targetAcc.current_balance) || 0;
-      if (targetBal - newAmount < 0) {
-        return {
-          error: `Perubahan gagal: Saldo akun tujuan (${targetAcc.name}) tidak mencukupi untuk pengeluaran ${formatCurrency(newAmount, targetCurrency)}.`,
-        };
-      }
-    }
-  }
-
-  const { error } = await supabase
-    .from("transactions")
-    .update({
-      account_id: input.accountId,
-      category_id: input.categoryId,
-      type: input.type,
-      amount,
-      currency: txCurrency,
-      description: input.description?.trim() || null,
-      tags: computedTags,
-      // Rincian item (JSONB) - null kalau nggak ada item.
-      items: (input.items && input.items.length > 0 ? input.items : null) as unknown as import("@/types/database").Json | null,
-      transaction_date: await normalizeTransactionDateInput(input.transactionDate),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) {
-    return { error: error.message };
   }
 
   revalidatePath("/transactions");
@@ -770,11 +1148,17 @@ export async function deleteTransaction(id: string) {
     return { error: "Transaksi tidak ditemukan" };
   }
   const tx = txRaw as unknown as {
+    account_id: string;
     amount: number | string;
+    currency?: string;
     type: TransactionType;
     description?: string | null;
     recurring_id?: string | null;
-    account: { current_balance: number | string; name?: string; currency?: string } | null;
+    transfer_id?: string | null;
+    stock_trade_id?: string | null;
+    crypto_trade_id?: string | null;
+    etf_trade_id?: string | null;
+    account: { id?: string; current_balance: number | string; name?: string; currency?: string } | null;
   };
 
   const managedKind = await getManagedTxKind(supabase, user.id, { id, ...tx });
@@ -783,16 +1167,37 @@ export async function deleteTransaction(id: string) {
     return { error: managedTxErrorMessage(managedKind, lang, "delete") };
   }
 
-  // 2. Strict Guard: Deleting an Income transaction reduces account balance
-  if (tx.type === "income" && tx.account) {
-    const currentBal = Number(tx.account.current_balance) || 0;
-    const txAmount = Number(tx.amount) || 0;
-    const projectedBal = currentBal - txAmount;
-
-    if (projectedBal < 0) {
-      return {
-        error: `Gagal menghapus pemasukan: Saldo ${tx.account.name} saat ini (${formatCurrency(currentBal, tx.account.currency)}) tidak mencukupi untuk menarik kembali dana sebesar ${formatCurrency(txAmount, tx.account.currency)}.`,
-      };
+  // 2. Strict Guard: Deleting an Income transaction reduces each leg
+  // account's balance; reject when any leg account would go negative.
+  if (tx.type === "income") {
+    const legs = await fetchExistingPayments(supabase, user.id, id, {
+      accountId: tx.account_id,
+      amount: Number(tx.amount) || 0,
+    });
+    const accountsById = await fetchSplitAccounts(
+      supabase,
+      user.id,
+      legs.map((leg) => leg.accountId),
+    );
+    if (tx.account?.id) {
+      accountsById.set(tx.account.id, {
+        id: tx.account.id,
+        name: tx.account.name ?? "",
+        currency: tx.account.currency ?? tx.currency ?? "IDR",
+        current_balance: tx.account.current_balance,
+      });
+    }
+    for (const leg of legs) {
+      const legAcc = accountsById.get(leg.accountId);
+      if (!legAcc) continue;
+      const legCurrency =
+        normalizeCurrencyCodeStrict(legAcc.currency) ?? tx.currency ?? "IDR";
+      const currentBal = Number(legAcc.current_balance) || 0;
+      if (currentBal - leg.amount < 0) {
+        return {
+          error: `Gagal menghapus pemasukan: Saldo ${legAcc.name} saat ini (${formatCurrency(currentBal, legCurrency)}) tidak mencukupi untuk menarik kembali dana sebesar ${formatCurrency(leg.amount, legCurrency)}.`,
+        };
+      }
     }
   }
 
@@ -910,6 +1315,15 @@ export async function getRecentTransactionsForSearch(
   return (data ?? []) as unknown as SearchTransaction[];
 }
 
+/** Slim payment-leg projection used by the utility/suggestion feeds. */
+export interface TransactionPaymentLegSlim {
+  account_id: string;
+  amount: number;
+  currency: string;
+  sort_order: number;
+  account: { name: string } | null;
+}
+
 /** Slim transaction projection for recurring-detection suggestions. */
 export interface RecurringSuggestionTx {
   amount: number;
@@ -921,6 +1335,7 @@ export interface RecurringSuggestionTx {
   category_id: string | null;
   account: { currency: string } | null;
   category: { name: string } | null;
+  payments?: TransactionPaymentLegSlim[];
 }
 
 /**
@@ -937,14 +1352,30 @@ export async function getRecentTransactionsForSuggestions(
   if (!user) return [];
 
   const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 500) : 500;
-  const { data, error } = await supabase
+  const legsEmbed =
+    "payments:transaction_splits(account_id,amount,currency,sort_order,account:accounts(name))";
+  let result = await supabase
     .from("transactions")
     .select(
-      "amount, currency, type, description, transaction_date, account_id, category_id, account:accounts(currency), category:categories(name)",
+      `amount, currency, type, description, transaction_date, account_id, category_id, account:accounts(currency), category:categories(name), ${legsEmbed}`,
     )
     .eq("user_id", user.id)
     .order("transaction_date", { ascending: false })
     .limit(safeLimit);
+
+  if (result.error) {
+    // Pre-migration (056 not applied): retry without the legs embed.
+    const retry = await supabase
+      .from("transactions")
+      .select(
+        "amount, currency, type, description, transaction_date, account_id, category_id, account:accounts(currency), category:categories(name)",
+      )
+      .eq("user_id", user.id)
+      .order("transaction_date", { ascending: false })
+      .limit(safeLimit);
+    result = retry as typeof result;
+  }
+  const { data, error } = result;
 
   if (error) {
     console.error("Error fetching suggestion transactions:", error);
@@ -964,10 +1395,12 @@ export interface UtilityExpenseTransaction {
   description: string | null;
   items: unknown;
   category: { name: string } | null;
+  payments?: TransactionPaymentLegSlim[];
 }
 
 const UTILITY_TX_SELECT =
   "id, type, amount, currency, transaction_date, description, items, category:categories(name)";
+const UTILITY_TX_SELECT_WITH_PAYMENTS = `${UTILITY_TX_SELECT}, payments:transaction_splits(account_id,amount,currency,sort_order,account:accounts(name))`;
 
 const UTILITY_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -982,6 +1415,8 @@ export interface UtilityExpenseParams {
   endDate?: string;
   sort?: "date_desc" | "date_asc";
   limit?: number;
+  /** Embed payment legs (split-payment account names) for row displays. */
+  includePayments?: boolean;
 }
 
 /**
@@ -1065,10 +1500,11 @@ export async function getUtilityExpenseTransactions(
 
   // Fresh base query per execution. Deliberately synchronous (Supabase
   // builders are thenable — an async helper would execute the query).
-  const buildQuery = () => {
+  let usePayments = !!params.includePayments;
+  const buildQuery = (withPayments: boolean) => {
     let query = supabase
       .from("transactions")
-      .select(UTILITY_TX_SELECT)
+      .select(withPayments ? UTILITY_TX_SELECT_WITH_PAYMENTS : UTILITY_TX_SELECT)
       .eq("user_id", user.id)
       .eq("type", "expense");
     if (params.startDate && params.endDate) {
@@ -1096,11 +1532,16 @@ export async function getUtilityExpenseTransactions(
   };
 
   // Single criterion: exact legacy filter path. Multiple: one OR query.
-  const primaryQuery =
+  const buildPrimaryQuery = (withPayments: boolean) =>
     criteria.length === 1
-      ? criteria[0].apply(buildQuery())
-      : buildQuery().or(criteria.map((c) => c.orPart).join(","));
-  const primary = await runQuery(primaryQuery);
+      ? criteria[0].apply(buildQuery(withPayments))
+      : buildQuery(withPayments).or(criteria.map((c) => c.orPart).join(","));
+  let primary = await runQuery(buildPrimaryQuery(usePayments));
+  if (primary.error && usePayments) {
+    // Pre-migration (056 not applied): retry without the legs embed.
+    usePayments = false;
+    primary = await runQuery(buildPrimaryQuery(false));
+  }
   if (!primary.error) return primary.data;
 
   console.error("Error fetching utility expense transactions:", primary.error);
@@ -1112,7 +1553,9 @@ export async function getUtilityExpenseTransactions(
 
   // Fallback: the OR string was rejected (exotic keyword characters) —
   // run each criterion separately and dedupe, mirroring the old fan-out.
-  const groups = await Promise.all(criteria.map((c) => runQuery(c.apply(buildQuery()))));
+  const groups = await Promise.all(
+    criteria.map((c) => runQuery(c.apply(buildQuery(usePayments)))),
+  );
   const failedGroup = groups.find((g) => g.error);
   if (failedGroup) {
     console.error(

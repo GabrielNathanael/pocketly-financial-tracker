@@ -27,6 +27,7 @@ import {
 } from "date-fns";
 import { getLocalDateRangeBoundsUTC, getTodayDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
+import { toast } from "sonner";
 import JSZip from "jszip";
 
 type DatePreset = "all" | "thisMonth" | "lastMonth" | "thisYear" | "custom";
@@ -53,16 +54,18 @@ const SECTIONS_BY_FORMAT: Record<ExportFormat, ExportSection[]> = {
   json: [
     "transactions",
     "accounts",
-    "debts",
-    "budgets",
     "categories",
+    "budgets",
     "transfers",
-    "stockHoldings",
-    "stockTrades",
-    "cryptoHoldings",
-    "cryptoTrades",
-    "etfHoldings",
-    "etfTrades",
+    "debts",
+    "goals",
+    "recurring",
+    "investments",
+    "splitBills",
+    "planning",
+    "utilities",
+    "wishlist",
+    "history",
   ],
 };
 
@@ -156,6 +159,14 @@ export function ExportDataCard() {
     cryptoTrades: t.settings.exportSectionCryptoTrades,
     etfHoldings: t.settings.exportSectionEtfHoldings,
     etfTrades: t.settings.exportSectionEtfTrades,
+    goals: t.settings.exportSectionGoals,
+    recurring: t.settings.exportSectionRecurring,
+    investments: t.settings.exportSectionInvestments,
+    splitBills: t.settings.exportSectionSplitBills,
+    planning: t.settings.exportSectionPlanning,
+    utilities: t.settings.exportSectionUtilities,
+    wishlist: t.settings.exportSectionWishlist,
+    history: t.settings.exportSectionHistory,
   };
 
   const toggleSection = (fmt: ExportFormat, key: ExportSection) =>
@@ -187,10 +198,22 @@ export function ExportDataCard() {
         );
       } else {
         const files: { name: string; content: string }[] = [];
+        if (data.csvManifest !== null) {
+          files.push({
+            name: `pocketly-manifest-${timestamp}.csv`,
+            content: data.csvManifest,
+          });
+        }
         if (data.csvTransactions !== null) {
           files.push({
             name: `pocketly-transactions-${timestamp}.csv`,
             content: data.csvTransactions,
+          });
+        }
+        if (data.csvTransactionSplits !== null) {
+          files.push({
+            name: `pocketly-transaction-splits-${timestamp}.csv`,
+            content: data.csvTransactionSplits,
           });
         }
         if (data.csvAccounts !== null) {
@@ -240,8 +263,12 @@ export function ExportDataCard() {
       setDownloadSuccess(true);
       setOpenFormat(null);
       setTimeout(() => setDownloadSuccess(false), 3000);
+      if (data.warnings && data.warnings.length > 0) {
+        toast.warning(data.warnings.join(" "));
+      }
     } catch (error) {
       console.error("Export failed:", error);
+      toast.error(t.settings.exportFailed);
     } finally {
       setIsExporting(false);
     }
@@ -361,7 +388,10 @@ export function ExportDataCard() {
             ) : (
               <FileSpreadsheet className="w-3.5 h-3.5" />
             )}
-            <span>{t.settings.exportCSV}</span>
+            <span className="min-w-0 truncate">{t.settings.exportCSV}</span>
+            <span className="shrink-0 rounded bg-surface-subtle px-1 text-[10px] font-bold tabular-nums">
+              {selection.csv.length}
+            </span>
           </Button>
 
           <Button
@@ -377,20 +407,53 @@ export function ExportDataCard() {
             ) : (
               <FileCode className="w-3.5 h-3.5" />
             )}
-            <span>{t.settings.exportJSON}</span>
+            <span className="min-w-0 truncate">{t.settings.exportJSON}</span>
+            <span className="shrink-0 rounded bg-surface-subtle px-1 text-[10px] font-bold tabular-nums">
+              {selection.json.length}
+            </span>
           </Button>
         </div>
 
         {/* Panel pilihan data — hanya muncul setelah CSV/JSON diklik */}
         {openFormat && (
-          <div className="flex flex-col gap-3 p-3 rounded-lg glass">
-            <p className="text-xs font-bold text-foreground">
-              {openFormat === "csv"
-                ? t.settings.exportChooseCSV
-                : t.settings.exportChooseJSON}
-            </p>
+          <div className="flex min-w-0 flex-col gap-3 p-3 rounded-lg glass">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold text-foreground">
+                {openFormat === "csv"
+                  ? t.settings.exportChooseCSV
+                  : t.settings.exportChooseJSON}
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelection((prev) => ({
+                      ...prev,
+                      [openFormat]: allSelected(openFormat),
+                    }))
+                  }
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                >
+                  {t.settings.exportSelectAll}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelection((prev) => ({ ...prev, [openFormat]: [] }))
+                  }
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                >
+                  {t.settings.exportClearAll}
+                </button>
+              </div>
+            </div>
 
-            <div className="flex flex-col gap-1" role="group">
+            {/* Batasi tinggi daftar: tetap nyaman di layar kecil, halaman
+                tidak memanjang tanpa batas saat 14 bagian dipilih. */}
+            <div
+              className="flex max-h-64 flex-col gap-1 overflow-y-auto overflow-x-hidden overscroll-contain pr-1"
+              role="group"
+            >
               {SECTIONS_BY_FORMAT[openFormat].map((key) => {
                 const checked = openSelection.includes(key);
                 return (
@@ -400,10 +463,10 @@ export function ExportDataCard() {
                     role="checkbox"
                     aria-checked={checked}
                     onClick={() => toggleSection(openFormat, key)}
-                    className="flex items-center gap-2.5 px-2 py-1.5 -mx-2 rounded-md text-left text-xs text-foreground hover:glass-soft transition-colors cursor-pointer"
+                    className="flex min-w-0 items-start gap-2.5 px-2 py-1.5 rounded-md text-left text-xs text-foreground hover:glass-soft transition-colors cursor-pointer"
                   >
                     <span
-                      className={`w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors ${
+                      className={`mt-px w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors ${
                         checked
                           ? "gloss-strong"
                           : "border-border"
@@ -411,7 +474,7 @@ export function ExportDataCard() {
                     >
                       {checked && <Check className="w-3 h-3" />}
                     </span>
-                    {sectionLabels[key]}
+                    <span className="min-w-0 leading-snug">{sectionLabels[key]}</span>
                   </button>
                 );
               })}
@@ -427,12 +490,21 @@ export function ExportDataCard() {
               </p>
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setOpenFormat(null)}
+                disabled={isExporting}
+                className="justify-center sm:flex-none"
+              >
+                {t.settings.exportCancel}
+              </Button>
               <Button
                 size="sm"
                 onClick={() => runExport(openFormat)}
                 disabled={noSectionSelected || isExporting}
-                className="gap-1.5 flex-1 sm:flex-none justify-center"
+                className="gap-1.5 justify-center sm:flex-none"
               >
                 {isExporting ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -440,15 +512,6 @@ export function ExportDataCard() {
                   <Download className="w-3.5 h-3.5" />
                 )}
                 <span>{t.settings.exportConfirm}</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setOpenFormat(null)}
-                disabled={isExporting}
-                className="flex-1 sm:flex-none justify-center"
-              >
-                {t.settings.exportCancel}
               </Button>
             </div>
           </div>

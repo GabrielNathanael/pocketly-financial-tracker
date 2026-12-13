@@ -249,24 +249,41 @@ export default function SettingsLoading() {
             }
           />
 
-          <div className={`${CARD} flex flex-col gap-4`}>
-            <div className="flex items-center gap-2.5">
-              <Skeleton className="w-8 h-8 rounded-lg glass-strong border border-border shrink-0" />
-              <TextBars title="w-32" description="w-56" />
-            </div>
-            <div className="flex flex-col gap-3 pt-3.5 border-t border-border">
-              <Skeleton className="h-2.5 w-28 rounded-md" />
-              <div className="flex flex-wrap gap-1.5">
-                {["w-10", "w-16", "w-16", "w-16", "w-12"].map((w, i) => (
-                  <Skeleton
-                    key={i}
-                    className={`h-7 ${w} rounded-lg glass-strong border border-border`}
-                  />
-                ))}
+          {/* Backup & restore group, matching the live layout */}
+          <div className="flex flex-col gap-3 pt-1">
+            <SectionLabel width="w-28" />
+
+            {/* Export card */}
+            <div className={`${CARD} flex flex-col gap-4`}>
+              <div className="flex items-center gap-2.5">
+                <Skeleton className="w-8 h-8 rounded-lg glass-strong border border-border shrink-0" />
+                <TextBars title="w-32" description="w-56" />
               </div>
-              <div className="flex flex-wrap gap-2 pt-0.5">
-                <Skeleton className="h-8 w-28 rounded-lg glass-strong border border-border" />
-                <Skeleton className="h-8 w-24 rounded-lg glass-strong border border-border" />
+              <div className="flex flex-col gap-3 pt-3.5 border-t border-border">
+                <Skeleton className="h-2.5 w-28 rounded-md" />
+                <div className="flex flex-wrap gap-1.5">
+                  {["w-10", "w-16", "w-16", "w-16", "w-12"].map((w, i) => (
+                    <Skeleton
+                      key={i}
+                      className={`h-7 ${w} rounded-lg glass-strong border border-border`}
+                    />
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  <Skeleton className="h-8 w-32 rounded-lg glass-strong border border-border" />
+                  <Skeleton className="h-8 w-28 rounded-lg glass-strong border border-border" />
+                </div>
+              </div>
+            </div>
+
+            {/* Import card */}
+            <div className={`${CARD} flex flex-col gap-4`}>
+              <div className="flex items-center gap-2.5">
+                <Skeleton className="w-8 h-8 rounded-lg glass-strong border border-border shrink-0" />
+                <TextBars title="w-28" description="w-64" />
+              </div>
+              <div className="flex flex-col gap-3 pt-3.5 border-t border-border">
+                <Skeleton className="h-11 w-full rounded-xl glass-soft border border-dashed border-border" />
               </div>
             </div>
           </div>

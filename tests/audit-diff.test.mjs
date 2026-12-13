@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   diffStringList,
   diffTransactionItems,
+  diffTransactionSplits,
 } from "../src/lib/utils/audit-diff.ts";
 
 const item = (name, quantity = "1", price = "1000", extra = {}) => ({
@@ -93,4 +94,50 @@ test("diffStringList: only removed/added entries, duplicates per occurrence", ()
     added: [],
   });
   assert.deepEqual(diffStringList([], ["x"]), { removed: [], added: ["x"] });
+});
+
+const leg = (accountId, amount, currency = "IDR") => ({ accountId, amount, currency });
+const A = "aaaaaaaa-1111-1111-1111-111111111111";
+const B = "bbbbbbbb-2222-2222-2222-222222222222";
+const C = "cccccccc-3333-3333-3333-333333333333";
+
+test("diffTransactionSplits: added leg", () => {
+  assert.deepEqual(
+    diffTransactionSplits([leg(A, 100000)], [leg(A, 60000), leg(B, 40000)]),
+    [
+      { accountId: A, kind: "changed", fromAmount: 100000, toAmount: 60000, currency: "IDR" },
+      { accountId: B, kind: "added", toAmount: 40000, currency: "IDR" },
+    ],
+  );
+  assert.deepEqual(diffTransactionSplits([], [leg(B, 40000)]), [
+    { accountId: B, kind: "added", toAmount: 40000, currency: "IDR" },
+  ]);
+});
+
+test("diffTransactionSplits: removed leg", () => {
+  assert.deepEqual(
+    diffTransactionSplits([leg(A, 60000), leg(B, 40000)], [leg(A, 100000)]),
+    [
+      { accountId: A, kind: "changed", fromAmount: 60000, toAmount: 100000, currency: "IDR" },
+      { accountId: B, kind: "removed", fromAmount: 40000, currency: "IDR" },
+    ],
+  );
+});
+
+test("diffTransactionSplits: amount/currency change on same account", () => {
+  assert.deepEqual(
+    diffTransactionSplits([leg(A, "1000", "IDR")], [leg(A, 1500, "IDR")]),
+    [{ accountId: A, kind: "changed", fromAmount: 1000, toAmount: 1500, currency: "IDR" }],
+  );
+  assert.deepEqual(
+    diffTransactionSplits([leg(A, 1000, "IDR")], [leg(A, 1000, "USD")]),
+    [{ accountId: A, kind: "changed", fromAmount: 1000, toAmount: 1000, currency: "USD" }],
+  );
+});
+
+test("diffTransactionSplits: unchanged and order-insensitive", () => {
+  const oldSplits = [leg(A, 60000), leg(B, 40000), leg(C, 5000)];
+  const reordered = [leg(C, "5000"), leg(A, "60000.00"), leg(B, 40000)];
+  assert.deepEqual(diffTransactionSplits(oldSplits, reordered), []);
+  assert.deepEqual(diffTransactionSplits([], []), []);
 });
