@@ -10,6 +10,7 @@ import {
 } from "@/actions/transactions";
 import { getDebtsForSearch } from "@/actions/debts";
 import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
+import { getUserSettings } from "@/actions/user-settings";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { PockyCompanionGate } from "@/components/layout/pocky-companion";
 import { DemoNoticeBanner } from "@/components/dashboard/demo-notice-banner";
@@ -78,6 +79,9 @@ export default async function MainLayout({
   if (!user) {
     redirect("/login");
   }
+  // Pocky's birthday greeting needs the stored birth date; the action is
+  // React-cached per request, so pages that read settings reuse it.
+  const userSettings = await getUserSettings();
 
   return (
     <div className="min-h-dvh text-foreground flex flex-col pb-20 md:pb-10">
@@ -90,7 +94,7 @@ export default async function MainLayout({
         <BottomNavLoader />
       </Suspense>
 
-      <PockyCompanionGate />
+      <PockyCompanionGate birthDate={userSettings.birthDate} />
     </div>
   );
 }

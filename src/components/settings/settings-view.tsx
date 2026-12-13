@@ -72,6 +72,7 @@ interface SettingsViewProps {
   initialTimezoneManual?: string | null;
   initialTimezoneDetected?: string | null;
   initialPreferredCurrency?: string;
+  initialBirthDate?: string | null;
   initialFxMeta?: ForexRatesMeta;
   initialFxShowAll?: boolean;
   activeCurrencies?: string[];
@@ -107,6 +108,7 @@ export function SettingsView({
   initialTimezoneManual,
   initialTimezoneDetected,
   initialPreferredCurrency,
+  initialBirthDate,
   initialFxMeta,
   initialFxShowAll,
   activeCurrencies = [],
@@ -559,7 +561,7 @@ export function SettingsView({
             <ThemeToggle showLabels className="w-full sm:w-auto" />
           </div>
 
-          <PockyPresenceCard />
+          <PockyPresenceCard initialBirthDate={initialBirthDate} />
         </div>
       </section>
 

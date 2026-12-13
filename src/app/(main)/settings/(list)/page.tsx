@@ -27,6 +27,7 @@ export default async function SettingsPage() {
         initialTimezoneManual={userSettings.timezoneManual}
         initialTimezoneDetected={userSettings.timezoneDetected}
         initialPreferredCurrency={userSettings.preferredDisplayCurrency}
+        initialBirthDate={userSettings.birthDate}
         initialFxMeta={fxMeta}
         initialFxShowAll={initialFxShowAll}
         activeCurrencies={activeCurrencies}

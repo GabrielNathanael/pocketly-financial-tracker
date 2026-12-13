@@ -28,6 +28,7 @@ import {
   pockyDragThreshold,
   type PockyGestureIntent,
 } from "@/lib/pocky/gesture";
+import { isPockyBirthday } from "@/lib/pocky/birthday";
 import { cn } from "@/lib/utils/cn";
 
 // Pocky clock follows the effective app timezone from TimezoneProvider
@@ -118,14 +119,18 @@ const getServerPeekSide = (): PockyPeekSide | null => null;
  * and Lottie instance never start) — the whole presence is killed,
  * not merely hidden.
  */
-export function PockyCompanionGate() {
+export function PockyCompanionGate({
+  birthDate,
+}: {
+  birthDate?: string | null;
+}) {
   const enabled = useSyncExternalStore(
     subscribeCompanion,
     getCompanionEnabled,
     getServerCompanionEnabled
   );
   if (!enabled) return null;
-  return <PockyCompanion />;
+  return <PockyCompanion birthDate={birthDate} />;
 }
 // Literal class strings (Tailwind must see them statically).
 const SIZE_CLASSES: Record<PockySize, string> = {
@@ -282,7 +287,11 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
  * the Lottie); landing squishes once; bubbles center over the mascot
  * when they fit and hug the near edge otherwise.
  */
-export function PockyCompanion() {
+export function PockyCompanion({
+  birthDate = null,
+}: {
+  birthDate?: string | null;
+}) {
   const pathname = usePathname();
   const { language } = useLanguage();
   const timeZone = useTimeZone();
@@ -339,6 +348,8 @@ export function PockyCompanion() {
   const lastScrollAtRef = useRef(0);
   const lastInteractRef = useRef(0);
   const lastWaveRef = useRef(0);
+  /** Idle wave alternates happy hop <-> dance so the dance stays a treat. */
+  const nextWaveIsDanceRef = useRef(false);
   // Session-scoped pending bubbles (bounded deferral): evaluated once at
   // mount, held in refs only (never persisted), delivered at the first
   // safe breakpoint. Session cap: greeting + one signal bubble; pet
@@ -563,9 +574,10 @@ export function PockyCompanion() {
       }
       if (idleMs > 24000 && now - lastWaveRef.current > 24000) {
         lastWaveRef.current = now;
-        setHop(true);
-        // Dance is parked: only /mascot-preview keeps it for R&D.
-        setTransientOverride("happy", 3000, "wave");
+        const useDance = nextWaveIsDanceRef.current;
+        nextWaveIsDanceRef.current = !useDance;
+        if (!useDance) setHop(true);
+        setTransientOverride(useDance ? "dance" : "happy", 3000, "wave");
         // Gesture only: pending greeting/signal bubbles are delivered by
         // the deferral tick below at safe moments (idle included) — the
         // wave itself never invents filler speech.
@@ -605,8 +617,20 @@ export function PockyCompanion() {
     ) {
       holiday = { id: "Selamat Idul Adha!", en: "Happy Eid al-Adha!" };
     }
+    // Birthday outranks the regular/holiday greeting: it is personal and
+    // only comes once a year. Its own per-day key keeps it once per day.
+    const isBirthday = isPockyBirthday(birthDate, ymd);
     let pending: PendingBubble;
-    if (holiday && days < 2) {
+    if (isBirthday) {
+      pending = {
+        tip: {
+          id: "Selamat ulang tahun! Semoga harimu menyenangkan.",
+          en: "Happy birthday! Hope your day is a good one.",
+        },
+        key: `birthday:${ymd}`,
+        mood: "dance",
+      };
+    } else if (holiday && days < 2) {
       // First contact on a holiday: greeting first, then the intro —
       // the user should miss neither.
       pending = {
@@ -675,7 +699,7 @@ export function PockyCompanion() {
     } else {
       greetingResolvedRef.current = true;
     }
-  }, [timeZone]);
+  }, [timeZone, birthDate]);
 
   // Signal snapshot: drives both the persistent signal mood and the rare
   // bubble. Fetched once at mount (not per route), refreshed right before
@@ -740,6 +764,10 @@ export function PockyCompanion() {
         greetingResolvedRef.current = true;
         greetingDeliveredRef.current = true;
         displayBubble(greeting);
+        // A birthday greeting dances; signal moods keep the face.
+        if (greeting.mood && !PROTECTED_BASE_MOODS.has(baseMoodRef.current)) {
+          setTransientOverride(greeting.mood, 3200, "wave");
+        }
         return;
       }
 

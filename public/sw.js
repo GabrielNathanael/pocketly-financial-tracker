@@ -4,7 +4,7 @@ const CACHE_NAME = 'pocketly-pwa-v2';
 // cache so repeat visits don't re-download or revalidate them. Bump
 // this version whenever the mascot file changes; the activate handler
 // below deletes the previous mascot cache.
-const MASCOT_CACHE = 'pocketly-mascot-v19';
+const MASCOT_CACHE = 'pocketly-mascot-v20';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

@@ -161,6 +161,8 @@ export async function updateUserSettings(input: {
   /** Auto-detected device zone persisted by cookie sync. */
   timezoneDetected?: string;
   preferredDisplayCurrency?: string;
+  /** Birth date as YYYY-MM-DD, or null to clear it. */
+  birthDate?: string | null;
 }): Promise<{ success: boolean; settings?: UserSettingsData; error?: string }> {
   try {
     const supabase = await createServerSupabaseClient();
@@ -208,11 +210,25 @@ export async function updateUserSettings(input: {
       timezoneDetected = input.timezoneDetected.trim();
     }
 
+    let birthDate: string | null = current.birthDate;
+    if (input.birthDate !== undefined) {
+      if (input.birthDate === null || input.birthDate === "") {
+        birthDate = null;
+      } else {
+        const normalized = normalizeBirthDate(input.birthDate);
+        if (!normalized) {
+          return { success: false, error: "Tanggal lahir tidak valid." };
+        }
+        birthDate = normalized;
+      }
+    }
+
     const next: UserSettingsData = {
       timezone: timezoneManual ?? timezoneDetected ?? current.timezone,
       timezoneManual,
       timezoneDetected,
       preferredDisplayCurrency,
+      birthDate,
     };
 
     const currencyCheck = await ensureCurrencySupported(supabase, next.preferredDisplayCurrency);
@@ -226,6 +242,7 @@ export async function updateUserSettings(input: {
       timezone_manual: next.timezoneManual,
       timezone_detected: next.timezoneDetected,
       preferred_display_currency: next.preferredDisplayCurrency,
+      birth_date: next.birthDate,
       updated_at: new Date().toISOString(),
     };
 
@@ -246,6 +263,22 @@ export async function updateUserSettings(input: {
       const retry = await (supabase as any)
         .from("user_settings")
         .upsert(legacyPayload, { onConflict: "user_id" });
+      error = retry.error;
+    }
+    if (
+      error &&
+      /birth_date/.test(error.message || "") &&
+      input.birthDate === undefined
+    ) {
+      // Pre-migration-060 database: save everything else without the date.
+      // When the caller IS changing the date, surface the error instead of
+      // silently reporting success without persisting it.
+      const withoutBirthDate: Record<string, unknown> = { ...payload };
+      delete withoutBirthDate.birth_date;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const retry = await (supabase as any)
+        .from("user_settings")
+        .upsert(withoutBirthDate, { onConflict: "user_id" });
       error = retry.error;
     }
 
@@ -271,5 +304,12 @@ export async function updatePreferredDisplayCurrency(
   preferredDisplayCurrency: string,
 ): Promise<{ success: boolean; error?: string }> {
   const result = await updateUserSettings({ preferredDisplayCurrency });
+  return { success: result.success, error: result.error };
+}
+
+export async function updateBirthDate(
+  birthDate: string | null,
+): Promise<{ success: boolean; error?: string }> {
+  const result = await updateUserSettings({ birthDate });
   return { success: result.success, error: result.error };
 }

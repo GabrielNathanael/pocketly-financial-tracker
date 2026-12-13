@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useSyncExternalStore } from "react";
+import React, { useRef, useState, useSyncExternalStore } from "react";
 import { Ghost, Heart } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { updateBirthDate } from "@/actions/user-settings";
 import {
   getCompanionEnabled,
   getDaysTogether,
@@ -68,9 +69,38 @@ const SIZES: PockySize[] = ["kecil", "sedang", "besar"];
  * lives here in Settings, not on the companion bubble. Applies
  * immediately app-wide (companion subscribes to the same store).
  */
-export function PockyPresenceCard() {
+export function PockyPresenceCard({
+  initialBirthDate,
+}: {
+  initialBirthDate?: string | null;
+}) {
   const { language } = useLanguage();
   const isId = language === "id";
+  const [birthDate, setBirthDate] = useState(initialBirthDate ?? "");
+  const [birthdaySaving, setBirthdaySaving] = useState(false);
+  const [birthdayStatus, setBirthdayStatus] = useState<{
+    type: "ok" | "error";
+    text: string;
+  } | null>(null);
+  const lastSavedBirthDateRef = useRef(initialBirthDate ?? "");
+
+  const handleBirthDateChange = async (value: string) => {
+    setBirthDate(value);
+    if (value === lastSavedBirthDateRef.current) return;
+    setBirthdaySaving(true);
+    setBirthdayStatus(null);
+    const result = await updateBirthDate(value || null);
+    setBirthdaySaving(false);
+    if (result.success) {
+      lastSavedBirthDateRef.current = value;
+      setBirthdayStatus({ type: "ok", text: isId ? "Tersimpan" : "Saved" });
+    } else {
+      setBirthdayStatus({
+        type: "error",
+        text: result.error ?? (isId ? "Gagal menyimpan." : "Could not save."),
+      });
+    }
+  };
   const level = useSyncExternalStore(subscribeLevel, getPockyLevel, getServerLevel);
   const size = useSyncExternalStore(subscribeSize, getPockySize, getServerSize);
   const companionEnabled = useSyncExternalStore(
@@ -191,6 +221,41 @@ export function PockyPresenceCard() {
           value={companionEnabled ? "on" : "off"}
           onChange={(value) => setCompanionEnabled(value === "on")}
         />
+      </div>
+
+      <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-foreground">
+              {isId ? "Tanggal lahir" : "Birth date"}
+            </p>
+            <p className="text-xs text-foreground-secondary">
+              {isId
+                ? "Pocky bakal ucapin selamat ulang tahun."
+                : "Pocky will wish you a happy birthday."}
+            </p>
+          </div>
+          <input
+            type="date"
+            value={birthDate}
+            max={new Date().toISOString().slice(0, 10)}
+            disabled={birthdaySaving}
+            onChange={(e) => void handleBirthDateChange(e.target.value)}
+            aria-label={isId ? "Tanggal lahir" : "Birth date"}
+            className="w-full shrink-0 rounded-lg border border-border bg-surface-subtle px-3 py-2 text-xs font-bold text-foreground disabled:opacity-60 sm:w-auto"
+          />
+        </div>
+        {birthdayStatus && (
+          <p
+            className={
+              birthdayStatus.type === "ok"
+                ? "text-xs text-foreground-secondary"
+                : "text-xs text-warning"
+            }
+          >
+            {birthdayStatus.text}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
