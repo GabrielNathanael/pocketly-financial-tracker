@@ -4,9 +4,9 @@ const CACHE_NAME = 'pocketly-pwa-v2';
 // cache so repeat visits don't re-download or revalidate them. Bump
 // this version whenever the mascot file changes; the activate handler
 // below deletes the previous mascot cache.
-const MASCOT_CACHE = 'pocketly-mascot-v13';
+const MASCOT_CACHE = 'pocketly-mascot-v19';
 
-self.addEventListener('install', (event) => {
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
@@ -49,5 +49,50 @@ self.addEventListener('fetch', (event) => {
     fetch(event.request).catch(() => {
       return caches.match(event.request);
     })
+  );
+});
+
+// Web Push: show notifications sent by /api/cron/notifications.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+
+  const title = data.title || 'Pocketly';
+  const options = {
+    body: data.body || '',
+    icon: data.icon || '/mascot/pocky-192.png',
+    badge: data.badge || '/mascot/pocky-badge-96.png',
+    image: data.image,
+    tag: data.tag,
+    data: { url: data.url || '/dashboard' },
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// Tap on a notification: focus an existing tab on that route, or open one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/dashboard';
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) {
+          try {
+            if (new URL(client.url).pathname === targetUrl && 'focus' in client) {
+              return client.focus();
+            }
+          } catch {
+            // Ignore malformed client URLs.
+          }
+        }
+        return self.clients.openWindow(targetUrl);
+      })
   );
 });

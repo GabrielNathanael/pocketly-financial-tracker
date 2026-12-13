@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ExportDataCard } from "@/components/settings/export-data-card";
 import { ImportDataCard } from "@/components/settings/import-data-card";
 import { AppLockCard } from "@/components/settings/app-lock-card";
+import { PushNotificationsCard } from "@/components/settings/push-notifications-card";
 import { PockyPresenceCard } from "@/components/settings/pocky-presence-card";
 import { logout } from "@/actions/auth";
 import {
@@ -570,6 +571,7 @@ export function SettingsView({
         </div>
         <div className="flex flex-col gap-3">
           <AppLockCard userEmail={userEmail} />
+          <PushNotificationsCard />
         </div>
       </section>
 

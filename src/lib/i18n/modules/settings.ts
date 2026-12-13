@@ -113,6 +113,21 @@ export const settings = {
       appLockScreenDesc:
         "Verifikasi dengan Face ID, sidik jari, atau kunci layar untuk membuka aplikasi.",
       appLockUnlockBtn: "Buka dengan Biometrik",
+      pushTitle: "Notifikasi Push (Perangkat Ini)",
+      pushDesc:
+        "Kirim ringkasan jatuh tempo tagihan, cicilan, dan target tabungan ke perangkat ini.",
+      pushEnableBtn: "Aktifkan",
+      pushDisableBtn: "Nonaktifkan",
+      pushEnabled: "Aktif di perangkat ini",
+      pushDisabled: "Tidak aktif",
+      pushUnsupported:
+        "Notifikasi belum tersedia di browser ini. Di iPhone, install Pocketly ke Home Screen dulu.",
+      pushDenied:
+        "Izin notifikasi ditolak. Aktifkan lewat pengaturan browser.",
+      pushUnavailable: "Notifikasi belum siap (VAPID key belum diatur).",
+      pushEnableSuccess: "Notifikasi push diaktifkan untuk perangkat ini.",
+      pushDisableSuccess: "Notifikasi push dinonaktifkan untuk perangkat ini.",
+      pushEnableFailed: "Gagal mengubah pengaturan notifikasi push.",
   },
   en: {
       title: "System Settings",
@@ -227,5 +242,20 @@ export const settings = {
       appLockScreenDesc:
         "Verify with Face ID, fingerprint, or your device screen lock to unlock the app.",
       appLockUnlockBtn: "Unlock with Biometrics",
+      pushTitle: "Push Notifications (This Device)",
+      pushDesc:
+        "Send a due-date digest for bills, installments, and savings goals to this device.",
+      pushEnableBtn: "Enable",
+      pushDisableBtn: "Disable",
+      pushEnabled: "Enabled on this device",
+      pushDisabled: "Off",
+      pushUnsupported:
+        "Notifications aren't available in this browser yet. On iPhone, install Pocketly to your Home Screen first.",
+      pushDenied:
+        "Notification permission was denied. Enable it in your browser settings.",
+      pushUnavailable: "Notifications aren't ready yet (VAPID key missing).",
+      pushEnableSuccess: "Push notifications enabled for this device.",
+      pushDisableSuccess: "Push notifications disabled for this device.",
+      pushEnableFailed: "Could not update push notification settings.",
   },
 };
