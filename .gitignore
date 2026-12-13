@@ -46,7 +46,7 @@ migration*
 scratch/
 !supabase/migrations/
 !supabase/migrations/*.sql
-!scripts/merge-split-payment-legacy.sql
 
 /docs
 supabase/.temp/
+scripts/
