@@ -19,6 +19,8 @@ export interface UserSettingsData {
   /** Last auto-detected device zone persisted by cookie sync. */
   timezoneDetected: string | null;
   preferredDisplayCurrency: string;
+  /** Calendar date (YYYY-MM-DD) for Pocky's birthday greeting; null = unset. */
+  birthDate: string | null;
 }
 
 const DEFAULT_SETTINGS: UserSettingsData = {
@@ -26,6 +28,7 @@ const DEFAULT_SETTINGS: UserSettingsData = {
   timezoneManual: null,
   timezoneDetected: null,
   preferredDisplayCurrency: DEFAULT_CURRENCY,
+  birthDate: null,
 };
 
 function normalizeTimezone(value: unknown): string {
@@ -43,6 +46,30 @@ function normalizeTimezoneOrNull(value: unknown): string | null {
 function normalizePreferredDisplayCurrency(value: unknown): string {
   const code = normalizeCurrencyCode(typeof value === "string" ? value : DEFAULT_CURRENCY);
   return /^[A-Z]{3}$/.test(code) ? code : DEFAULT_CURRENCY;
+}
+
+/**
+ * Stored birth date as a calendar date (YYYY-MM-DD), or null when unset.
+ * Invalid input (bad shape, impossible date, future date) returns null on
+ * reads; the update action rejects it explicitly before writing.
+ */
+function normalizeBirthDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (
+    date.getUTCFullYear() !== y ||
+    date.getUTCMonth() !== m - 1 ||
+    date.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  const todayUtc = new Date();
+  const todayYmd = `${todayUtc.getUTCFullYear()}-${String(todayUtc.getUTCMonth() + 1).padStart(2, "0")}-${String(todayUtc.getUTCDate()).padStart(2, "0")}`;
+  return trimmed <= todayYmd ? trimmed : null;
 }
 
 async function ensureCurrencySupported(supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>, code: string): Promise<{ ok: boolean; error?: string }> {
@@ -70,7 +97,7 @@ async function getUserSettingsUncached(): Promise<UserSettingsData> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (supabase as any)
       .from("user_settings")
-      .select("timezone, timezone_manual, timezone_detected, preferred_display_currency")
+      .select("timezone, timezone_manual, timezone_detected, preferred_display_currency, birth_date")
       .eq("user_id", user.id)
       .maybeSingle();
 
@@ -91,6 +118,7 @@ async function getUserSettingsUncached(): Promise<UserSettingsData> {
         preferredDisplayCurrency: normalizePreferredDisplayCurrency(
           legacy.data.preferred_display_currency,
         ),
+        birthDate: null,
       };
     }
     if (!data) return DEFAULT_SETTINGS;
@@ -104,6 +132,7 @@ async function getUserSettingsUncached(): Promise<UserSettingsData> {
       preferredDisplayCurrency: normalizePreferredDisplayCurrency(
         data.preferred_display_currency,
       ),
+      birthDate: normalizeBirthDate(data.birth_date),
     };
   } catch {
     return DEFAULT_SETTINGS;

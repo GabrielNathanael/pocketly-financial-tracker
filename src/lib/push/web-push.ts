@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { sendNotification, setVapidDetails } from "web-push";
 
 export type PushPayload = {
   title: string;
@@ -34,7 +34,7 @@ function ensureConfigured(): boolean {
   const subject =
     process.env.VAPID_SUBJECT || "https://pocketly.gabrielnathanael.com";
   if (!publicKey || !privateKey) return false;
-  webpush.setVapidDetails(subject, publicKey, privateKey);
+  setVapidDetails(subject, publicKey, privateKey);
   configured = true;
   return true;
 }
@@ -56,7 +56,7 @@ export async function sendPush(
   }
 
   try {
-    await webpush.sendNotification(
+    await sendNotification(
       {
         endpoint: target.endpoint,
         keys: { p256dh: target.p256dh, auth: target.auth },

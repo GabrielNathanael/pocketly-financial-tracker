@@ -1482,6 +1482,7 @@ export interface Database {
           timezone_manual: string | null;
           timezone_detected: string | null;
           preferred_display_currency: IsoCurrencyCode;
+          birth_date: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -1491,6 +1492,7 @@ export interface Database {
           timezone_manual?: string | null;
           timezone_detected?: string | null;
           preferred_display_currency?: IsoCurrencyCode;
+          birth_date?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1500,6 +1502,7 @@ export interface Database {
           timezone_manual?: string | null;
           timezone_detected?: string | null;
           preferred_display_currency?: IsoCurrencyCode;
+          birth_date?: string | null;
           created_at?: string;
           updated_at?: string;
         };
