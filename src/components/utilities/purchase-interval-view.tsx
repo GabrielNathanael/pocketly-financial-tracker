@@ -1023,41 +1023,45 @@ export function PurchaseIntervalView({
                 return (
                   <div key={tx.id} className="py-2.5">
                     <div
-                      className="flex flex-col items-start gap-1.5 cursor-pointer min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
+                      className="flex items-center justify-between gap-2 cursor-pointer"
                       onClick={() => a.lines.length > 0 && toggleExpanded(tx.id)}
                     >
-                      <div className="min-w-0">
+                      <div className="flex-1 min-w-0">
                         <Link
                           href={`/transactions/${tx.id}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="block line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-bold text-foreground hover:text-primary"
+                          className="block line-clamp-2 break-words text-xs font-bold text-foreground hover:text-primary"
                         >
                           {getCleanDescription(tx.description) ||
                             tx.category?.name ||
                             t.reports.uncategorized}
                         </Link>
-                        <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]">
-                          <span className="break-words [overflow-wrap:anywhere]">
-                            {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
-                              locale: dateFnsLocale,
-                            })}
-                          </span>
-                          {a.qty != null ? <span className="break-words [overflow-wrap:anywhere]">x{formatQty(a.qty)}</span> : ""}
-                          {tx.category?.name ? <span className="break-words [overflow-wrap:anywhere]">{tx.category.name}</span> : ""}
+                        <div className="text-[10px] font-mono text-foreground-secondary break-words">
+                          {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
+                            locale: dateFnsLocale,
+                          })}
+                          {a.qty != null ? (
+                            <span className="ml-2">x{formatQty(a.qty)}</span>
+                          ) : null}
+                          {tx.category?.name ? (
+                            <span className="ml-2">{tx.category.name}</span>
+                          ) : null}
                         </div>
                         {(() => {
                           const legs = paymentLegsOf(tx);
                           return legs ? <PaymentLegPills legs={legs} /> : null;
                         })()}
                       </div>
-                      <span className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
-                        <span className="font-mono text-xs font-bold tnum text-foreground break-words [overflow-wrap:anywhere]">
-                          -{fmt(a.amount, tx.currency)}
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-right min-w-0">
+                          <span className="block min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground">
+                            -{fmt(a.amount, tx.currency)}
+                          </span>
                         </span>
                         {a.lines.length > 0 && (
                           <ChevronDown
                             className={cn(
-                              "w-4 h-4 text-foreground-secondary transition-transform",
+                              "w-4 h-4 shrink-0 text-foreground-secondary transition-transform",
                               expanded && "rotate-180",
                             )}
                           />
@@ -1082,13 +1086,13 @@ export function PurchaseIntervalView({
                         {visibleLines.map(({ item, i }) => (
                           <div
                             key={lineKey(i, item)}
-                            className="flex flex-col items-start gap-1 py-1 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
+                            className="flex items-center justify-between gap-2 py-1"
                           >
-                            <span className="line-clamp-2 break-words [overflow-wrap:anywhere] text-[11px] font-bold text-foreground min-w-0">
+                            <span className="flex-1 break-words text-[11px] font-bold text-foreground min-w-0">
                               {item.name}
                             </span>
-                            <span className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
-                              <span className="font-mono text-[10px] tnum text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-[10px] tnum text-foreground-secondary">
                                 x{formatQty(parseFloat(item.quantity) || 0)}{" "}
                                 {fmt(getItemMyTotal(item, tx.currency), tx.currency)}
                               </span>
@@ -1121,53 +1125,61 @@ export function PurchaseIntervalView({
                   key={tx.id}
                   className="flex items-center justify-between gap-2 py-2.5"
                 >
-                  <div className="min-w-0">
-                    <div className="line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-bold text-foreground-secondary">
+                  <div className="flex-1 min-w-0">
+                    <div className="block line-clamp-2 break-words text-xs font-bold text-foreground">
                       {getCleanDescription(tx.description) ||
                         tx.category?.name ||
                         t.reports.uncategorized}
                     </div>
-                    <div className="text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                    <div className="text-[10px] font-mono text-foreground-secondary break-words">
                       {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
                         locale: dateFnsLocale,
                       })}
+                      {tx.category?.name ? (
+                        <span className="ml-2">{tx.category.name}</span>
+                      ) : null}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => restoreTx(tx.id)}
-                    title={t.utilities.restoreTx}
-                    aria-label={t.utilities.restoreTx}
-                    className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-right min-w-0">
+                      <span className="block min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground-secondary">
+                        -{fmt(Number(tx.amount) || 0, tx.currency)}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => restoreTx(tx.id)}
+                      title={t.utilities.restoreTx}
+                      aria-label={t.utilities.restoreTx}
+                      className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </button>
+                  </span>
                 </div>
               ))}
               {excludedItemEntries.map(({ tx, item, key }) => (
                 <div
                   key={`${tx.id}:${key}`}
-                  className="flex flex-col items-start gap-1.5 py-2.5 min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
+                  className="flex items-center justify-between gap-2 py-2.5 min-w-0"
                 >
-                  <div className="min-w-0">
-                    <div className="line-clamp-2 break-words [overflow-wrap:anywhere] text-xs font-bold text-foreground-secondary">
+                  <div className="flex-1 min-w-0">
+                    <div className="block line-clamp-2 break-words text-xs font-bold text-foreground">
                       {item.name}
                     </div>
-                    <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]">
-                      <span className="break-words [overflow-wrap:anywhere]">
+                    <div className="text-[10px] font-mono text-foreground-secondary break-words">
+                      {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
+                        locale: dateFnsLocale,
+                      })}
+                      <span className="ml-2">
                         {getCleanDescription(tx.description) ||
                           tx.category?.name ||
                           t.reports.uncategorized}
                       </span>
-                      <span className="break-words [overflow-wrap:anywhere]">
-                        {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
-                          locale: dateFnsLocale,
-                        })}
-                      </span>
                     </div>
                   </div>
-                  <span className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
-                    <span className="font-mono text-[10px] tnum text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-[10px] tnum text-foreground-secondary">
                       {fmt(getItemMyTotal(item, tx.currency), tx.currency)}
                     </span>
                     <button
