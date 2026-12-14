@@ -727,6 +727,82 @@ body {
   animation: chart-ring-reveal 500ms ease-out both;
 }
 
+/* ------------------------------------------------------------------ */
+/* Enter/exit utilities used by components as `animate-in fade-in-0    */
+/* zoom-in-95 slide-in-from-top-2` (shadcn/tailwindcss-animate          */
+/* convention). They were inert because the plugin was never           */
+/* installed; these plain-Tailwind-v4 definitions cover every usage    */
+/* in the app. Modifiers only set CSS variables, defaults live in the   */
+/* keyframe fallbacks, so utility order can never reset one.            */
+/* ------------------------------------------------------------------ */
+
+@keyframes enter {
+  from {
+    opacity: var(--enter-opacity, 1);
+    transform: translate3d(var(--enter-translate-x, 0), var(--enter-translate-y, 0), 0)
+      scale(var(--enter-scale, 1));
+  }
+}
+
+@keyframes exit {
+  to {
+    opacity: var(--exit-opacity, 1);
+    transform: translate3d(var(--exit-translate-x, 0), var(--exit-translate-y, 0), 0)
+      scale(var(--exit-scale, 1));
+  }
+}
+
+@utility animate-in {
+  animation-name: enter;
+  animation-duration: var(--tw-duration, 150ms);
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+@utility animate-out {
+  animation-name: exit;
+  animation-duration: var(--tw-duration, 150ms);
+  animation-timing-function: ease-in;
+  animation-fill-mode: both;
+}
+
+@utility fade-in {
+  --enter-opacity: 0;
+}
+@utility fade-in-0 {
+  --enter-opacity: 0;
+}
+@utility fade-in-50 {
+  --enter-opacity: 0.5;
+}
+@utility fade-out-0 {
+  --exit-opacity: 0;
+}
+@utility zoom-in-95 {
+  --enter-scale: 0.95;
+}
+@utility zoom-out-95 {
+  --exit-scale: 0.95;
+}
+@utility slide-in-from-top {
+  --enter-translate-y: -100%;
+}
+@utility slide-in-from-top-2 {
+  --enter-translate-y: -0.5rem;
+}
+@utility slide-in-from-bottom-1 {
+  --enter-translate-y: 0.25rem;
+}
+@utility slide-in-from-bottom-2 {
+  --enter-translate-y: 0.5rem;
+}
+@utility slide-in-from-left-2 {
+  --enter-translate-x: -0.5rem;
+}
+@utility slide-in-from-right-2 {
+  --enter-translate-x: 0.5rem;
+}
+
 /* Tabular Numbers for all financial quantities */
 .tnum,
 [data-tnum="true"] {
