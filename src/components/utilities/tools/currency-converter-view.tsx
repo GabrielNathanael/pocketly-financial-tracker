@@ -237,8 +237,6 @@ export function CurrencyConverterView({
             type="number"
             step="any"
             autoFocus
-            inputMode="decimal"
-            min="0"
             placeholder="0"
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value)}

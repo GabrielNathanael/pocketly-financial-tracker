@@ -56,6 +56,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
 
       return (
         <NumberInput
+          id={inputId}
           label={label}
           value={stringValue}
           onValueChange={(nextValue) => {

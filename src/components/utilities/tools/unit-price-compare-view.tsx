@@ -139,6 +139,15 @@ function normalizedContents(row: ProductRow): number {
   return amount * (UNIT_TO_BASE[row.unit] ?? 1);
 }
 
+/**
+ * NumberInput displays `Number(value)`, so a legacy free-typed draft such as
+ * "20.000" (id-ID thousands) would otherwise render as 20. Re-parse old drafts
+ * with the same parser the math uses before handing them to the component.
+ */
+function normalizeNumericDraft(value: string): string {
+  return value.trim() === "" ? "" : String(parseNumberInput(value));
+}
+
 /** Legacy drafts may lack the optional fields; fill their defaults. */
 function normalizeProductRow(row: ProductRow): ProductRow {
   const rec = row as unknown as Record<string, unknown>;
@@ -147,25 +156,33 @@ function normalizeProductRow(row: ProductRow): ProductRow {
     (UNIT_OPTIONS as string[]).includes(rec.unit)
       ? (rec.unit as ContentUnit)
       : "g";
+  const price =
+    typeof rec.price === "string"
+      ? rec.price
+      : rec.price != null
+        ? String(rec.price)
+        : "";
+  const contents =
+    typeof rec.contents === "string"
+      ? rec.contents
+      : rec.contents != null
+        ? String(rec.contents)
+        : "";
   return {
     id: typeof rec.id === "number" ? rec.id : row.id,
     name: typeof rec.name === "string" ? rec.name : "",
-    price:
-      typeof rec.price === "string"
-        ? rec.price
-        : rec.price != null
-          ? String(rec.price)
-          : "",
-    contents:
-      typeof rec.contents === "string"
-        ? rec.contents
-        : rec.contents != null
-          ? String(rec.contents)
-          : "",
+    price: normalizeNumericDraft(price),
+    contents: normalizeNumericDraft(contents),
     unit: unitRaw,
-    packCount: rec.packCount != null ? String(rec.packCount) : "1",
-    discountPct: rec.discountPct != null ? String(rec.discountPct) : "0",
-    yieldPct: rec.yieldPct != null ? String(rec.yieldPct) : "100",
+    packCount: normalizeNumericDraft(
+      rec.packCount != null ? String(rec.packCount) : "1",
+    ),
+    discountPct: normalizeNumericDraft(
+      rec.discountPct != null ? String(rec.discountPct) : "0",
+    ),
+    yieldPct: normalizeNumericDraft(
+      rec.yieldPct != null ? String(rec.yieldPct) : "100",
+    ),
   };
 }
 
@@ -751,8 +768,9 @@ export function UnitPriceCompareView() {
                       <Input
                         aria-label={t.utilities.unitPriceComparePrice}
                         id={`unit-price-input-${row.id}`}
-                        type="text"
-                        inputMode="decimal"
+                        type="number"
+                        numberMode="currency"
+                        currency={currency}
                         placeholder="0"
                         value={row.price}
                         onChange={(e) =>
@@ -767,19 +785,14 @@ export function UnitPriceCompareView() {
                       </FieldLabel>
                       <Input
                         aria-label={t.utilities.unitPriceCompareContents}
-                        type="text"
-                        inputMode="decimal"
+                        type="number"
+                        numberMode="decimal"
+                        numberDecimalScale={3}
                         placeholder="0"
                         value={row.contents}
                         onChange={(e) =>
                           updateProduct(row.id, { contents: e.target.value })
                         }
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            addProduct(true);
-                          }
-                        }}
                         className="font-mono tnum"
                       />
                     </div>
@@ -852,8 +865,9 @@ export function UnitPriceCompareView() {
                           </FieldLabel>
                           <Input
                             aria-label={t.utilities.unitPricePackCountLabel}
-                            type="text"
-                            inputMode="numeric"
+                            type="number"
+                            numberMode="decimal"
+                            numberDecimalScale={0}
                             placeholder="1"
                             value={row.packCount ?? "1"}
                             onChange={(e) =>
@@ -870,8 +884,9 @@ export function UnitPriceCompareView() {
                           </FieldLabel>
                           <Input
                             aria-label={t.utilities.unitPriceDiscountPctLabel}
-                            type="text"
-                            inputMode="decimal"
+                            type="number"
+                            numberMode="decimal"
+                            numberDecimalScale={2}
                             placeholder="0"
                             value={row.discountPct ?? "0"}
                             onChange={(e) =>
@@ -888,8 +903,9 @@ export function UnitPriceCompareView() {
                           </FieldLabel>
                           <Input
                             aria-label={t.utilities.unitPriceYieldPctLabel}
-                            type="text"
-                            inputMode="decimal"
+                            type="number"
+                            numberMode="decimal"
+                            numberDecimalScale={2}
                             placeholder="100"
                             value={row.yieldPct ?? "100"}
                             onChange={(e) =>
@@ -981,8 +997,9 @@ export function UnitPriceCompareView() {
               </FieldLabel>
               <Input
                 aria-label={t.utilities.unitPriceNeedLabel}
-                type="text"
-                inputMode="decimal"
+                type="number"
+                numberMode="currency"
+                currency={currency}
                 placeholder="0"
                 value={needAmount}
                 onChange={(e) => setNeedAmount(e.target.value)}

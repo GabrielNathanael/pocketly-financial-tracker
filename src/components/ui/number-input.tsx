@@ -33,6 +33,7 @@ function stripCurrencyPrefix(formatted: string, currencyCode: string): string {
 }
 
 interface NumberInputProps {
+  id?: string;
   label?: string;
   value: string;
   onValueChange: (value: string) => void;
@@ -64,6 +65,7 @@ interface NumberInputProps {
 }
 
 export function NumberInput({
+  id,
   label,
   value,
   onValueChange,
@@ -216,6 +218,7 @@ export function NumberInput({
           )}
         >
           <button
+            id={id}
             type="button"
             disabled={disabled}
             data-required={required || undefined}
@@ -248,6 +251,7 @@ export function NumberInput({
         </label>
       )}
       <button
+        id={id}
         type="button"
         disabled={disabled}
         data-required={required || undefined}
