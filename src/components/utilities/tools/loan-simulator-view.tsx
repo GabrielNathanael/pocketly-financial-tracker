@@ -7,6 +7,7 @@ import { roundMoney } from "@/lib/utils/currency";
 import { clampPercent, parseNumberInput } from "@/lib/utilities/tool-math";
 import { cn } from "@/lib/utils/cn";
 import { getDebtsForList, type DebtListItem } from "@/actions/debts";
+import { installmentRemaining } from "@/lib/debts/debt-schedule";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
@@ -260,14 +261,27 @@ export function LoanSimulatorView() {
   };
 
   const applyDebt = (debt: DebtListItem) => {
-    const nextPrincipal = toInputString(debt.initial_amount);
     const nextRate = toInputString(debt.interest_rate_percent);
     const nextFee = toInputString(debt.upfront_fee_amount);
-    // Tenor from the list DTO's installment rows; legacy debts without a
-    // schedule keep whatever tenor is currently filled in.
+    // The picker lists the outstanding balance, so load the same: remaining
+    // principal over the installments that are still unpaid. Debts without a
+    // schedule keep the current tenor.
     const installmentCount = debt.installments?.length ?? 0;
+    const remainingInstallments =
+      debt.installments?.filter((inst) => installmentRemaining(inst).total > 0)
+        .length ?? 0;
+    const remainingPrincipal = Number(debt.remaining_amount);
+    const useRemaining =
+      Number.isFinite(remainingPrincipal) && remainingPrincipal > 0;
+    const nextPrincipal = toInputString(
+      useRemaining ? remainingPrincipal : debt.initial_amount,
+    );
     const nextTenor =
-      installmentCount > 0 ? String(installmentCount) : tenorMonths;
+      remainingInstallments > 0
+        ? String(remainingInstallments)
+        : installmentCount > 0
+          ? String(installmentCount)
+          : tenorMonths;
 
     setCurrency(debt.currency);
     setPrincipal(nextPrincipal);
@@ -286,7 +300,11 @@ export function LoanSimulatorView() {
     setDebtsSheetOpen(false);
   };
 
-  const tenorMonthsValue = Math.floor(parseNumberInput(tenorMonths));
+  // Same cap the schedule uses, so the years hint matches the computed table.
+  const tenorMonthsValue = Math.min(
+    MAX_TENOR_MONTHS,
+    Math.max(0, Math.floor(parseNumberInput(tenorMonths))),
+  );
   const tenorYearsText =
     tenorMonthsValue >= 1
       ? t.utilities.loanSimulatorTenorYears.replace(
@@ -385,7 +403,7 @@ export function LoanSimulatorView() {
                     type="button"
                     onClick={() => setProvenance(null)}
                     aria-label={t.common.close}
-                    className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground-secondary hover:text-foreground"
+                    className="inline-flex h-8 w-8 -my-2 -mr-2 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground-secondary hover:text-foreground"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -484,7 +502,7 @@ export function LoanSimulatorView() {
                     aria-pressed={isActive}
                     onClick={() => setTenorMonths(String(preset))}
                     className={cn(
-                      "cursor-pointer rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors",
+                      "inline-flex min-h-8 cursor-pointer items-center rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors",
                       isActive
                         ? "border-border-strong bg-surface text-foreground"
                         : "glass-soft border-transparent text-foreground-secondary hover:text-foreground",

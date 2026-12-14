@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Ghost, Heart } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { updateBirthDate } from "@/actions/user-settings";
@@ -18,6 +18,7 @@ import {
   type PockyLevel,
   type PockySize,
 } from "@/lib/pocky/presence";
+import { pullPockyStats } from "@/lib/pocky/sync";
 import { cn } from "@/lib/utils/cn";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -84,6 +85,12 @@ export function PockyPresenceCard({
     text: string;
   } | null>(null);
   const lastSavedBirthDateRef = useRef(initialBirthDate ?? "");
+
+  // Merge the durable counters once on open: the companion can be disabled,
+  // so this card cannot rely on its pull.
+  useEffect(() => {
+    void pullPockyStats();
+  }, []);
 
   const handleBirthDateChange = async (value: string) => {
     setBirthDate(value);

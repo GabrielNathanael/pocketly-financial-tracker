@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { format, parseISO, subDays } from "date-fns";
-import { id as idLocale, enUS } from "date-fns/locale";
 import {
   FieldLabel,
   MetricTile,
@@ -20,7 +19,10 @@ import {
 } from "@/actions/utilities-tools";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
-import { zonedTodayLocalNoon } from "@/lib/utils/date";
+import {
+  formatInstantInTimeZone,
+  zonedTodayLocalNoon,
+} from "@/lib/utils/date";
 import { getCurrencyMinorUnit, roundMoney } from "@/lib/utils/currency";
 import { getCleanDescription } from "@/lib/utils/description";
 import { usePersistentState } from "../use-persistent-state";
@@ -254,7 +256,6 @@ export function MicroSpendingView() {
   const { t, language } = useLanguage();
   const timeZone = useTimeZone();
   const formatMoney = useUtilityMoney();
-  const dateLocale = language === "id" ? idLocale : enUS;
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
@@ -281,7 +282,7 @@ export function MicroSpendingView() {
     setLoadFailed(false);
     try {
       const today = zonedTodayLocalNoon(timeZone);
-      const startDate = format(subDays(today, WINDOW_DAYS), "yyyy-MM-dd");
+      const startDate = format(subDays(today, WINDOW_DAYS - 1), "yyyy-MM-dd");
       const endDate = format(today, "yyyy-MM-dd");
       const fetched: UtilityAnalysisTransaction[] =
         await getUtilityAnalysisTransactions({
@@ -437,7 +438,18 @@ export function MicroSpendingView() {
               <p className="text-[11px] text-foreground-secondary">
                 {t.utilities.analyzedAt.replace(
                   "{time}",
-                  format(analyzedAt, "p", { locale: dateLocale }),
+                  formatInstantInTimeZone(
+                    analyzedAt,
+                    timeZone,
+                    {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    },
+                    language === "id" ? "id-ID" : "en-US",
+                  ),
                 )}
               </p>
               <p className="text-[11px] text-foreground-secondary">

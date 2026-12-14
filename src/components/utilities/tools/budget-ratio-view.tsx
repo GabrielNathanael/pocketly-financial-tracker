@@ -389,7 +389,7 @@ export function BudgetRatioView() {
     setLoadFailed(false);
     try {
       const today = zonedTodayLocalNoon(timeZone);
-      const startDate = format(subDays(today, WINDOW_DAYS), "yyyy-MM-dd");
+      const startDate = format(subDays(today, WINDOW_DAYS - 1), "yyyy-MM-dd");
       const endDate = format(today, "yyyy-MM-dd");
       const fetched = await getUtilityAnalysisTransactions({
         startDate,
@@ -970,8 +970,8 @@ export function BudgetRatioView() {
 
       {analyzed && !hasData ? (
         <EmptyState
-          title={t.utilities.toolNoCandidateYet}
-          description={t.utilities.needNoData}
+          title={t.utilities.needNoData}
+          description={t.utilities.budgetRatioDesc}
           mascot="search"
           mascotSize="sm"
         />

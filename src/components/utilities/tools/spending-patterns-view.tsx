@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { addDays, format, parseISO, subDays } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
-import { ChevronDown } from "lucide-react";
 import {
   InfoPopover,
   MetricTile,
@@ -23,7 +22,6 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   formatInstantInTimeZone,
-  getZonedTimeOfDay,
   instantToDateStringInTimeZone,
   zonedTodayLocalNoon,
 } from "@/lib/utils/date";
@@ -35,12 +33,6 @@ const ROW_LIMIT = 5000;
 const MONDAY_REFERENCE = new Date(2024, 0, 1);
 // Display order Mon..Sun mapped to Date#getDay() values (0 = Sunday).
 const DISPLAY_GET_DAY = [1, 2, 3, 4, 5, 6, 0];
-const HOUR_BUCKETS: Array<{ label: string; from: number; to: number }> = [
-  { label: "00–05", from: 0, to: 5 },
-  { label: "06–11", from: 6, to: 11 },
-  { label: "12–17", from: 12, to: 17 },
-  { label: "18–23", from: 18, to: 23 },
-];
 
 type MoneyFormatter = (value: number, currency: string) => string;
 
@@ -222,8 +214,6 @@ export function SpendingPatternsView() {
   const derived = useMemo(() => {
     const weekdayTotals = [0, 0, 0, 0, 0, 0, 0]; // indexed by getDay()
     const weekdayCounts = [0, 0, 0, 0, 0, 0, 0];
-    const hourTotals = [0, 0, 0, 0];
-    const hourCounts = [0, 0, 0, 0];
     let weekdayTotal = 0;
     let weekdayCount = 0;
     let weekendTotal = 0;
@@ -248,16 +238,9 @@ export function SpendingPatternsView() {
         weekdayTotal += amount;
         weekdayCount += 1;
       }
-
-      const hour = getZonedTimeOfDay(parsed, timeZone).hours;
-      const bucketIndex =
-        hour <= 5 ? 0 : hour <= 11 ? 1 : hour <= 17 ? 2 : 3;
-      hourTotals[bucketIndex] = (hourTotals[bucketIndex] ?? 0) + amount;
-      hourCounts[bucketIndex] = (hourCounts[bucketIndex] ?? 0) + 1;
     }
 
     const weekdayMax = Math.max(0, ...weekdayTotals);
-    const hourMax = Math.max(0, ...hourTotals);
 
     let topDayIndex: number | null = null;
     let topDayTotal = 0;
@@ -288,10 +271,7 @@ export function SpendingPatternsView() {
     return {
       weekdayTotals,
       weekdayCounts,
-      hourTotals,
-      hourCounts,
       weekdayMax,
-      hourMax,
       weekdayTotal,
       weekdayCount,
       weekendTotal,
@@ -357,13 +337,6 @@ export function SpendingPatternsView() {
       ),
     );
   }, [analyzedAt, timeZone, language, t]);
-
-  const hourLabels = [
-    t.utilities.patternsHourDawn,
-    t.utilities.patternsHourMorning,
-    t.utilities.patternsHourAfternoon,
-    t.utilities.patternsHourNight,
-  ];
 
   const resultsClassName = loading
     ? "flex flex-col gap-4 border-t border-border pt-4 min-w-0 opacity-50 pointer-events-none transition-opacity"
@@ -477,15 +450,6 @@ export function SpendingPatternsView() {
             <Skeleton className="h-3.5 w-28 rounded-full" />
             <div className="flex flex-col gap-3">
               {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-                <BarRowSkeleton key={i} />
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 border-t border-border pt-4 min-w-0">
-            <Skeleton className="h-3.5 w-28 rounded-full" />
-            <div className="flex flex-col gap-3">
-              {[1, 2, 3, 4].map((i) => (
                 <BarRowSkeleton key={i} />
               ))}
             </div>
@@ -621,43 +585,6 @@ export function SpendingPatternsView() {
                   })}
                 </div>
               </div>
-
-              <details className="group flex flex-col gap-3 border-t border-border pt-4 min-w-0">
-                <summary className="cursor-pointer flex items-center justify-between gap-2 text-sm font-bold text-foreground list-none [&::-webkit-details-marker]:hidden">
-                  <span className="flex items-center gap-1 min-w-0">
-                    <span className="min-w-0 break-words">
-                      {t.utilities.patternsByHourHeading}
-                    </span>
-                    <InfoPopover text={t.utilities.patternsByHourInfo} />
-                  </span>
-                  <ChevronDown className="h-4 w-4 shrink-0 text-foreground-secondary transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="flex flex-col gap-3">
-                  {HOUR_BUCKETS.map((bucket, index) => {
-                    const hourCount = derived.hourCounts[index] ?? 0;
-                    return (
-                      <BarRow
-                        key={bucket.label}
-                        label={hourLabels[index] ?? bucket.label}
-                        secondaryLabel={`(${bucket.label})`}
-                        amount={derived.hourTotals[index] ?? 0}
-                        max={derived.hourMax}
-                        currency={effectiveCurrency}
-                        formatMoney={formatMoney}
-                        countText={t.utilities.purchasesCount.replace(
-                          "{count}",
-                          String(hourCount),
-                        )}
-                        shareText={`${percentFormatter.format(
-                          derived.count > 0
-                            ? (hourCount / derived.count) * 100
-                            : 0,
-                        )}%`}
-                      />
-                    );
-                  })}
-                </div>
-              </details>
             </>
           ) : (
             <EmptyState

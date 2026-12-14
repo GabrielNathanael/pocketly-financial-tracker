@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { clampPercent, parseNumberInput } from "@/lib/utilities/tool-math";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { roundMoney } from "@/lib/utils/currency";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 
@@ -22,6 +23,11 @@ type DiscountMode = "stacked" | "additive";
 /** Parses a percent field, clamped to [0, 100]. Empty/invalid input counts as 0. */
 function positivePercent(raw: string): number {
   return clampPercent(parseNumberInput(raw));
+}
+
+/** Snap a percent field to 100 when the typed number exceeds it. */
+function clampPercentInput(raw: string): string {
+  return parseNumberInput(raw) > 100 ? "100" : raw;
 }
 
 function PercentField({
@@ -46,7 +52,7 @@ function PercentField({
         step="any"
         placeholder={placeholder}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(clampPercentInput(e.target.value))}
         aria-label={label}
         className="font-mono tnum min-w-0 w-full"
       />
@@ -100,10 +106,15 @@ export function DiscountBillView() {
   const [tipInput, setTipInput] = useState("");
   const [peopleInput, setPeopleInput] = useState("1");
 
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
+
   const result = useMemo(() => {
     if (subtotalInput.trim() === "") return null;
     const subtotal = parseNumberInput(subtotalInput);
-    if (!Number.isFinite(subtotal)) return null;
+    if (!Number.isFinite(subtotal) || subtotal <= 0) return null;
 
     const pcts = discounts.map((d) => positivePercent(d));
     let discountedRaw: number;
@@ -192,6 +203,7 @@ export function DiscountBillView() {
             info={t.utilities.discountBillInfoCurrency}
             value={currency}
             onChange={setCurrency}
+            options={currencyOptions}
             className="w-full min-[420px]:w-28"
           />
         </div>
@@ -224,7 +236,9 @@ export function DiscountBillView() {
                   step="any"
                   placeholder="0"
                   value={discount}
-                  onChange={(e) => updateDiscount(index, e.target.value)}
+                  onChange={(e) =>
+                    updateDiscount(index, clampPercentInput(e.target.value))
+                  }
                   aria-label={`${t.utilities.discountBillDiscountPercent} ${index + 1}`}
                   className="font-mono tnum min-w-0 w-full"
                 />

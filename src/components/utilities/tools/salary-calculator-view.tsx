@@ -96,11 +96,10 @@ export function SalaryCalculatorView() {
   );
   const taxAnnual = annualTax(taxableIncomeAnnual);
   const taxMonthly = taxAnnual / 12;
-  // Receipt arithmetic: net = gross - tax - other deductions.
-  const netMonthly = Math.max(
-    0,
-    grossMonthly - taxMonthly - otherDeductionsMonthly,
-  );
+  // Receipt arithmetic: net = gross - tax - other deductions. Kept
+  // unclamped so the summary line always reconciles with the breakdown;
+  // a negative net is a real result the user should see.
+  const netMonthly = grossMonthly - taxMonthly - otherDeductionsMonthly;
 
   const effectiveRateText =
     grossMonthly > 0
@@ -178,7 +177,7 @@ export function SalaryCalculatorView() {
             variant="ghost"
             size="sm"
             onClick={resetAll}
-            className="h-auto px-1 py-0.5 underline underline-offset-2"
+            className="min-h-8 px-2 py-1 underline underline-offset-2"
           >
             {t.utilities.resetToDefaults}
           </Button>

@@ -62,6 +62,10 @@ const IMPORTANCE_WEIGHT: Record<Importance, number> = {
   high: 3,
 };
 
+// ~100 years: beyond this an estimate is meaningless and date-fns overflows
+// to Invalid Date, which makes format() throw.
+const MAX_ESTIMATE_MONTHS = 1200;
+
 // Priority badges stay neutral for every level (no per-priority color).
 const PRIORITY_CHIP_CLASS: Record<Importance, string> = {
   high: "glass-soft text-foreground-secondary",
@@ -137,6 +141,7 @@ export function WishlistView({
   const [assumptionMonthlyDraft, setAssumptionMonthlyDraft] = useState("");
   const [assumptionCurrencyDraft, setAssumptionCurrencyDraft] =
     useState("IDR");
+  const [assumptionRateMissing, setAssumptionRateMissing] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
   // Latest stored USD-base rates, used only to convert item prices into the
@@ -262,24 +267,30 @@ export function WishlistView({
   const openAssumption = () => {
     setAssumptionMonthlyDraft(monthlySavingInput);
     setAssumptionCurrencyDraft(currency);
+    setAssumptionRateMissing(false);
     setAssumptionOpen(true);
   };
 
   // Switching the planning currency inside the assumption sheet converts the
-  // draft monthly-saving amount when a rate is available. Nothing is applied
-  // or persisted until the sheet is saved.
+  // draft monthly-saving amount only when a rate is available; otherwise the
+  // currency stays as-is (never relabel the same number) and a notice shows.
+  // Nothing is applied or persisted until the sheet is saved.
   const handleAssumptionCurrencyChange = (nextCurrency: string) => {
+    if (nextCurrency === assumptionCurrencyDraft) return;
     const convertedMonthly = convertAmountSafe(
       Math.max(0, parseNumberInput(assumptionMonthlyDraft)),
       assumptionCurrencyDraft,
       nextCurrency,
       rates,
     );
-    if (convertedMonthly != null) {
-      setAssumptionMonthlyDraft(
-        String(roundMoney(convertedMonthly, nextCurrency)),
-      );
+    if (convertedMonthly == null) {
+      setAssumptionRateMissing(true);
+      return;
     }
+    setAssumptionRateMissing(false);
+    setAssumptionMonthlyDraft(
+      String(roundMoney(convertedMonthly, nextCurrency)),
+    );
     setAssumptionCurrencyDraft(nextCurrency);
   };
 
@@ -432,16 +443,28 @@ export function WishlistView({
   const moneyIn = (value: number, itemCurrency: string) =>
     formatMoney(value, itemCurrency);
 
-  const monthLabel = (months: number) =>
-    format(addMonths(zonedTodayLocalNoon(timeZone), months), "MMM yyyy", {
+  // Null when the estimate is non-finite or absurdly far out (date-fns would
+  // produce Invalid Date and format() would throw); callers fall back to the
+  // no-estimate text.
+  const monthLabel = (months: number): string | null => {
+    if (!Number.isFinite(months) || months < 0 || months > MAX_ESTIMATE_MONTHS) {
+      return null;
+    }
+    return format(addMonths(zonedTodayLocalNoon(timeZone), months), "MMM yyyy", {
       locale: dateFnsLocale,
     });
+  };
+
+  const totalMonthsLabel =
+    result.totalMonths != null && result.totalMonths > 0
+      ? monthLabel(result.totalMonths)
+      : null;
 
   const allAffordableText =
-    result.totalMonths != null && result.totalMonths > 0
+    totalMonthsLabel != null
       ? t.utilities.wishlistHeroAllAffordableBy.replace(
           "{date}",
-          monthLabel(result.totalMonths),
+          totalMonthsLabel,
         )
       : result.totalMonths === 0
         ? t.utilities.wishlistAffordableNow
@@ -640,7 +663,8 @@ export function WishlistView({
                       ? t.utilities.wishlistNoEstimate
                       : group.months === 0
                         ? t.utilities.wishlistThisMonth
-                        : monthLabel(group.months)}
+                        : (monthLabel(group.months) ??
+                          t.utilities.wishlistNoEstimate)}
                   </span>
                   <span className="text-[11px] text-foreground-secondary">
                     {t.utilities.wishlistSummaryCount.replace(
@@ -724,7 +748,8 @@ export function WishlistView({
                                 ? t.utilities.wishlistNoEstimate
                                 : row.monthsToAfford === 0
                                   ? t.utilities.wishlistAffordableNow
-                                  : monthLabel(row.monthsToAfford)}
+                                  : (monthLabel(row.monthsToAfford) ??
+                                    t.utilities.wishlistNoEstimate)}
                             </span>
                             {row.monthsToAfford != null &&
                               row.monthsToAfford > 0 && (
@@ -927,6 +952,11 @@ export function WishlistView({
               value={assumptionCurrencyDraft}
               onChange={handleAssumptionCurrencyChange}
             />
+            {assumptionRateMissing ? (
+              <p className="text-[11px] leading-relaxed text-destructive">
+                {t.utilities.wishlistForexUnavailable}
+              </p>
+            ) : null}
             <div className="flex flex-col gap-1.5">
               <FieldLabel info={t.utilities.wishlistMonthlySavingInfo}>
                 {t.utilities.wishlistMonthlySaving}

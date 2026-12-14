@@ -18,6 +18,7 @@ import { Mascot } from "@/components/ui/mascot";
 import { ScenarioBar } from "../scenario-bar";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { clampPercent, parseNumberInput } from "@/lib/utilities/tool-math";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { roundMoney } from "@/lib/utils/currency";
 import { cn } from "@/lib/utils/cn";
 
@@ -39,6 +40,11 @@ export function HppCalculatorView() {
   const [ingredients, setIngredients] = useState<IngredientRow[]>([
     { id: 1, name: "", costUsed: "" },
   ]);
+
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
 
   const updateIngredient = (id: number, patch: Partial<IngredientRow>) => {
     setIngredients((prev) =>
@@ -324,6 +330,7 @@ export function HppCalculatorView() {
             info={t.utilities.toolInfoHppCurrency}
             value={currency}
             onChange={setCurrency}
+            options={currencyOptions}
           />
         </div>
         </div>

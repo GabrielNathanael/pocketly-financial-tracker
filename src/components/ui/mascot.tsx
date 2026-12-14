@@ -9,6 +9,7 @@ import React, {
 import lottie, { type AnimationItem } from "lottie-web";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { recordPet, recordPetDay } from "@/lib/pocky/presence";
+import { schedulePockyStatsSync } from "@/lib/pocky/sync";
 import {
   createPockyGestureTracker,
   updatePockyGesture,
@@ -570,7 +571,10 @@ export function Mascot({
     }
     lastPetAtRef.current = now;
     const count = recordPet();
-    recordPetDay(getTodayDateStringInTimeZone(timeZone));
+    const { isNewDay } = recordPetDay(getTodayDateStringInTimeZone(timeZone));
+    // A new petted day is the one write that must survive; ordinary petting
+    // coalesces into a single idle flush instead of a request per gesture.
+    schedulePockyStatsSync(isNewDay ? "now" : "idle");
     const milestoneTip = PET_MILESTONES[count] ?? null;
     const reduced = reducedMotionRef.current;
     // The melt is never blocked, but on a signal mood it must not linger:

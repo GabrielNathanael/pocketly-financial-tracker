@@ -122,7 +122,7 @@ export function SpendingCutSimulatorView() {
     setLoadFailed(false);
     try {
       const today = zonedTodayLocalNoon(timeZone);
-      const startDate = format(subDays(today, WINDOW_DAYS), "yyyy-MM-dd");
+      const startDate = format(subDays(today, WINDOW_DAYS - 1), "yyyy-MM-dd");
       const endDate = format(today, "yyyy-MM-dd");
       const rows: UtilityAnalysisTransaction[] =
         await getUtilityAnalysisTransactions({
@@ -502,7 +502,7 @@ export function SpendingCutSimulatorView() {
                 variant="ghost"
                 size="sm"
                 onClick={handleResetPrefs}
-                className="h-auto shrink-0 px-2 py-1"
+                className="min-h-8 shrink-0 px-2 py-1"
               >
                 {t.utilities.resetToDefaults}
               </Button>

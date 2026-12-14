@@ -21,6 +21,7 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 
 interface ApplianceRow {
   id: string;
@@ -37,7 +38,8 @@ const DEFAULT_CURRENCY = "IDR";
  * Payload sent to saveElectricityState. Values are clamped to the server
  * schema limits (watts/hours/days/name length) so an out-of-range input
  * still autosaves instead of failing validation silently; the on-screen
- * math below intentionally keeps using the raw parsed inputs.
+ * math applies the same hours/days clamps so the shown cost matches the
+ * saved values after reload.
  */
 function buildSavePayload(
   tariffInput: string,
@@ -83,6 +85,13 @@ export function ElectricityCostView() {
   // Bumped when a save finishes after being superseded mid-flight, forcing
   // the autosave effect to re-evaluate (and persist) the latest state.
   const [saveNonce, setSaveNonce] = useState(0);
+
+  // Formatting-only currency picker: allow the full ISO catalog, keeping a
+  // stored value that is not in it.
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
 
   // Load the persisted profile once. Any failure (e.g. migration 054 not
   // applied yet) degrades to defaults + empty list, and the defaults are
@@ -280,8 +289,10 @@ export function ElectricityCostView() {
     const tariff = Math.max(0, parseNumberInput(tariffInput));
     const rowsInOrder = appliances.map((row, index) => {
       const watts = Math.max(0, parseNumberInput(row.watts));
-      const hours = Math.max(0, parseNumberInput(row.hours));
-      const days = Math.max(0, parseNumberInput(row.days));
+      // Same clamps as buildSavePayload: the persisted row caps hours at 24
+      // and days at 31, so the displayed cost must use the capped values.
+      const hours = Math.min(24, Math.max(0, parseNumberInput(row.hours)));
+      const days = Math.min(31, Math.max(0, parseNumberInput(row.days)));
       const kwh = (watts / 1000) * hours * days;
       const cost = roundMoney(kwh * tariff, currency);
       return { row, index, kwh, cost };
@@ -354,6 +365,7 @@ export function ElectricityCostView() {
             info={t.utilities.toolInfoElectricityCurrency}
             value={currency}
             onChange={setCurrency}
+            options={currencyOptions}
           />
         </div>
 

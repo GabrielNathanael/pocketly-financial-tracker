@@ -252,8 +252,11 @@ export function RetirementCalculatorView() {
         instantToDateStringInTimeZone(tx.transaction_date, timeZone).slice(0, 7),
       );
     }
+    // The fetch window is a fixed EXPENSE_WINDOW_DAYS (90 days), so spread the
+    // total over 3 months. Dividing by the touched calendar-month keys (3-4)
+    // understates the monthly budget whenever the window spans 4 months.
     return monthsCovered.size > 0 && total > 0
-      ? roundMoney(total / monthsCovered.size, currency)
+      ? roundMoney(total / (EXPENSE_WINDOW_DAYS / 30), currency)
       : 0;
   }, [expenses, currency, timeZone]);
 

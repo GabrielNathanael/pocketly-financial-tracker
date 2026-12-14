@@ -19,6 +19,7 @@ import {
   type PockyPeekSide,
   type PockySize,
 } from "@/lib/pocky/presence";
+import { pullPockyStats } from "@/lib/pocky/sync";
 import { getPockySignals, type PockySignals } from "@/actions/pocky-signals";
 import {
   buildPockyExplanation,
@@ -532,6 +533,13 @@ export function PockyCompanion({
   useEffect(() => {
     suppressedRef.current = suppressed;
   }, [suppressed]);
+
+  // Restore the durable closeness counters after cleared site data or on a
+  // new device. Local-first: the UI already renders local values, this only
+  // merges a possibly older/richer DB row in.
+  useEffect(() => {
+    void pullPockyStats();
+  }, []);
 
   useEffect(() => {
     peekRef.current = activePeekSide;

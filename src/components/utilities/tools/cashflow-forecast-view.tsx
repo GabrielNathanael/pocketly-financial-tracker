@@ -217,7 +217,7 @@ function computeForecast(data: ForecastData, currency: string, todayKey: string,
       addOccurrence(todayKey);
       while (
         steps < MAX_STEPS &&
-        format(current, "yyyy-MM-dd") <= todayKey
+        format(current, "yyyy-MM-dd") < todayKey
       ) {
         current = stepDate(current, rec.frequency, interval, anchorDay);
         steps += 1;
@@ -345,7 +345,12 @@ export function CashflowForecastView() {
     setLoading(true);
     setLoadFailed(false);
     try {
-      const startDate = format(subDays(parseISO(todayKey), WINDOW_DAYS), "yyyy-MM-dd");
+      // WINDOW_DAYS inclusive days ending today (today-89..today), so the
+      // per-day average below divides by exactly the queried span.
+      const startDate = format(
+        subDays(parseISO(todayKey), WINDOW_DAYS - 1),
+        "yyyy-MM-dd",
+      );
       const endDate = todayKey;
       const [accounts, recurring, debts, expenses] = await Promise.all([
         getAccounts(),

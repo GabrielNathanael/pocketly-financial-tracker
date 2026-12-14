@@ -93,9 +93,10 @@ function dateKeyOf(date: Date): string {
 
 /**
  * Rare-bill candidates from 365 days of expenses: grouped by cleaned
- * merchant + category + currency (same-day payments merge into one
- * occurrence). A candidate needs >= 2 occurrences with a median gap of
- * 60–400 days; the typical amount is the median of its daily totals.
+ * merchant + category + currency (same-day payments merge into one day,
+ * so `occurrences` counts distinct payment days). A candidate needs
+ * >= 2 occurrences with a median gap of 60–400 days; the typical amount
+ * is the median of its daily totals.
  */
 function detectCandidates(
   rows: UtilityAnalysisTransaction[],
@@ -507,7 +508,7 @@ export function YearlyBillsView() {
                         {candidate.category}
                       </span>
                       <span className="text-[11px] text-foreground-secondary break-words">
-                        {t.utilities.purchasesCount.replace(
+                        {t.utilities.purchaseDaysCount.replace(
                           "{count}",
                           String(candidate.occurrences),
                         )}

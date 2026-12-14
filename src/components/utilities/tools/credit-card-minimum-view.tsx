@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { addMonths, format } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Mascot } from "@/components/ui/mascot";
 import { getAccounts } from "@/actions/accounts";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { clamp, parseNumberInput } from "@/lib/utilities/tool-math";
@@ -25,7 +26,37 @@ import { usePersistentState } from "../use-persistent-state";
 
 const MAX_MONTHS = 600;
 const SCHEDULE_PREVIEW_MONTHS = 12;
-const DEFAULT_CARD_TERMS = { apr: "24", minPct: "3", floor: "50000" };
+interface CardTerms {
+  apr: string;
+  minPct: string;
+  floor: string;
+}
+const DEFAULT_CARD_TERMS: CardTerms = { apr: "24", minPct: "3", floor: "50000" };
+// Money-denominated inputs do not carry across currencies: 50000/500000 are
+// IDR amounts, so each currency gets its own defaults (heuristic card
+// minimums) instead of silently reading IDR numbers as USD/SGD.
+const DEFAULT_MONEY_TERMS: Record<
+  string,
+  { floor: string; fixedPayment: string }
+> = {
+  IDR: { floor: "50000", fixedPayment: "500000" },
+  USD: { floor: "25", fixedPayment: "100" },
+  SGD: { floor: "50", fixedPayment: "100" },
+};
+const FALLBACK_MONEY_TERMS = { floor: "10", fixedPayment: "50" };
+
+function moneyTermDefaults(currency: string) {
+  return DEFAULT_MONEY_TERMS[currency] ?? FALLBACK_MONEY_TERMS;
+}
+
+/** Stored terms may be partial/older objects; fall back per invalid field. */
+function sanitizeTerm(value: unknown, fallback: string): string {
+  const text =
+    typeof value === "string" || typeof value === "number"
+      ? String(value).trim()
+      : "";
+  return text !== "" && Number.isFinite(Number(text)) ? text : fallback;
+}
 
 interface ScheduleRow {
   month: number;
@@ -49,12 +80,20 @@ export function CreditCardMinimumView() {
   const dateFnsLocale = language === "id" ? idLocale : enUS;
   const [currency, setCurrency] = useState("IDR");
   const [balance, setBalance] = useState("5000000");
-  const [terms, setTerms, resetTerms] = usePersistentState(
-    "credit-card-terms",
-    DEFAULT_CARD_TERMS,
+  const [storedTerms, setTerms, resetTerms] = usePersistentState<
+    Partial<CardTerms>
+  >("credit-card-terms", DEFAULT_CARD_TERMS);
+  // Merge each stored field over the defaults: older/partial objects must not
+  // compute with a 0% APR or a 0 floor.
+  const apr = sanitizeTerm(storedTerms?.apr, DEFAULT_CARD_TERMS.apr);
+  const percentOfBalance = sanitizeTerm(
+    storedTerms?.minPct,
+    DEFAULT_CARD_TERMS.minPct,
   );
-  const { apr, minPct: percentOfBalance, floor: floorAmount } = terms;
-  const [fixedPayment, setFixedPayment] = useState("500000");
+  const floorAmount = sanitizeTerm(storedTerms?.floor, DEFAULT_CARD_TERMS.floor);
+  const [fixedPayment, setFixedPayment] = useState(
+    () => moneyTermDefaults("IDR").fixedPayment,
+  );
   const [accounts, setAccounts] = useState<
     Awaited<ReturnType<typeof getAccounts>>
   >([]);
@@ -86,10 +125,46 @@ export function CreditCardMinimumView() {
   const selectedAccount =
     accounts.find((account) => account.id === selectedAccountId) ?? null;
 
+  // Remember money-denominated inputs per currency so a currency switch
+  // (manual or from a synced card account) never relabels IDR amounts as
+  // USD/SGD: restore that currency's values, or its defaults on first visit.
+  const moneyTermsByCurrency = useRef<
+    Record<string, { floor: string; fixedPayment: string }>
+  >({});
+
+  const switchCurrency = (nextCurrency: string) => {
+    if (nextCurrency === currency) return;
+    moneyTermsByCurrency.current[currency] = {
+      floor: floorAmount,
+      fixedPayment,
+    };
+    const next =
+      moneyTermsByCurrency.current[nextCurrency] ??
+      moneyTermDefaults(nextCurrency);
+    setTerms((prev) => ({ ...prev, floor: next.floor }));
+    setFixedPayment(next.fixedPayment);
+    setCurrency(nextCurrency);
+  };
+
+  // Formatting-only picker: allow the full ISO catalog while keeping the
+  // current code in the list when the catalog lacks it.
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
+
+  const handleResetTerms = () => {
+    resetTerms();
+    setTerms((prev) => ({
+      ...prev,
+      floor: moneyTermDefaults(currency).floor,
+    }));
+  };
+
   const syncFromAccount = (accountId: string) => {
     const account = accounts.find((item) => item.id === accountId);
     if (!account) return;
-    setCurrency(account.currency || "IDR");
+    switchCurrency(account.currency || "IDR");
     setBalance(String(Math.abs(Number(account.current_balance) || 0)));
     setProvenance("live");
   };
@@ -323,7 +398,8 @@ export function CreditCardMinimumView() {
             label={t.utilities.toolCurrencyLabel}
             info={t.utilities.toolInfoCreditCardCurrency}
             value={currency}
-            onChange={setCurrency}
+            onChange={switchCurrency}
+            options={currencyOptions}
           />
           <div className="flex flex-col gap-1.5 min-w-0">
             <FieldLabel info={t.utilities.toolInfoCreditCardBalance}>
@@ -360,7 +436,7 @@ export function CreditCardMinimumView() {
                   variant="ghost"
                   size="sm"
                   onClick={handleResyncBalance}
-                  className="h-auto px-1 py-0.5 underline underline-offset-2"
+                  className="h-auto min-h-8 px-1 py-1 underline underline-offset-2"
                 >
                   {t.utilities.creditCardMinimumUseAccountBalance}
                 </Button>
@@ -435,8 +511,8 @@ export function CreditCardMinimumView() {
             type="button"
             variant="ghost"
             size="sm"
-            onClick={resetTerms}
-            className="h-auto px-1 py-0.5 underline underline-offset-2"
+            onClick={handleResetTerms}
+            className="h-auto min-h-8 px-1 py-1 underline underline-offset-2"
           >
             {t.utilities.resetToDefaults}
           </Button>

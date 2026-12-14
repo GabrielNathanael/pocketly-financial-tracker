@@ -176,6 +176,11 @@ export function TextMergeView() {
     setDone(null);
     setConfirming(false);
     setExcludedHitKeys({});
+    // A new preview resets the exclusions, so the previous preview and its
+    // Apply button must go too: applying them now would apply the old
+    // mapping with the reset exclusions.
+    setPreview(null);
+    setAppliedMapping(null);
     setLoading(true);
     try {
       const result = await previewTextMerge(
@@ -226,7 +231,7 @@ export function TextMergeView() {
     }));
 
   const handleApply = async () => {
-    if (applying || !appliedMapping) return;
+    if (applying || loading || !appliedMapping) return;
     setApplying(true);
     setError(null);
     try {

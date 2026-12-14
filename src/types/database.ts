@@ -1477,6 +1477,36 @@ export interface Database {
           fetched_at?: string;
         };
       };
+      user_mascot_stats: {
+        Relationships: [];
+        Row: {
+          user_id: string;
+          first_seen: string;
+          pet_days: number;
+          last_pet_day: string | null;
+          pets: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          first_seen?: string;
+          pet_days?: number;
+          last_pet_day?: string | null;
+          pets?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          first_seen?: string;
+          pet_days?: number;
+          last_pet_day?: string | null;
+          pets?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
       user_settings: {
         Relationships: [];
         Row: {
@@ -1717,6 +1747,7 @@ export type TagRule = Tables<"tag_rules">;
 export type NetWorthSnapshot = Tables<"net_worth_snapshots">;
 export type AssetPrice = Tables<"asset_prices">;
 export type UserSettings = Tables<"user_settings">;
+export type UserMascotStats = Tables<"user_mascot_stats">;
 export type Currency = Tables<"currencies">;
 export type AccountBalanceEvent = Tables<"account_balance_events">;
 

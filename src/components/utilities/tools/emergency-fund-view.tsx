@@ -123,7 +123,7 @@ export function EmergencyFundView() {
   };
 
   // Per-currency monthly totals (yyyy-MM of the transaction date in the effective timezone);
-  // the 180-day average divides the 6-month total by 6.
+  // the 180-day average divides by the months actually present (clamped 1..6).
   const statsByCurrency = useMemo(() => {
     const stats = new Map<string, Map<string, number>>();
     if (!analyzed) return stats;
@@ -157,7 +157,11 @@ export function EmergencyFundView() {
 
   const monthCount = statsByCurrency.get(selectedCurrency)?.size ?? 0;
 
-  const averageMonthly = finiteOrZero(monthlyTotal / 6);
+  // A short history (1-2 months) must not be diluted by an assumed 6 months;
+  // clamp to 1 so no data still yields 0.
+  const averageMonthly = finiteOrZero(
+    monthlyTotal / Math.min(Math.max(monthCount, 1), 6),
+  );
   const liquid = finiteOrZero(
     analyzed?.liquidByCurrency[selectedCurrency] ?? 0,
   );

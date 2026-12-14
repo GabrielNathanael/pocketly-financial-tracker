@@ -213,6 +213,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 
 ### 8.6 Client storage and context
 - `storage/*`: preferred currency, privacy mode, app-lock config, default-account cache (legacy), pinned templates (DB-first store synced from the `pinned_templates` table; in-memory cache only, no localStorage)
+- `pocky/*`: Pocky presence preferences and closeness counters live in localStorage (`presence.ts`); the aggregate closeness counters also mirror to `user_mascot_stats` local-first (`sync.ts`) so cleared site data, a new device or removing the PWA never resets them
 - `context/undo-context.tsx`: deferred delete with timed execution/undo
 
 ### 8.7 Multi-currency display standard (UI)
@@ -248,7 +249,7 @@ This standard prevents misleading conversions (e.g. historical transactions reva
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`-`044` and represent the authoritative schema evolution.
+Migrations are ordered `001`-`063` and represent the authoritative schema evolution.
 
 ### 10.1 Evolution highlights
 - **001-005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
@@ -268,6 +269,7 @@ Migrations are ordered `001`-`044` and represent the authoritative schema evolut
 - **052:** audit triggers on `split_bills` + `split_bill_contacts` only (child tables excluded — the save flow deletes and re-inserts them, so per-row audits would flood `audit_logs` with INSERT/DELETE pairs); matching audit-humanizer handlers render header/contact changes, and `crypto_holdings`/`etf_holdings` gained handlers mirroring `stock_holdings` (holdings rows stay hidden in the global audit query as derived data)
 - **056:** split payment — `transaction_splits` legs (one per paying account) under the unchanged `transactions` parent (`account_id` remains the primary/first leg). The old parent balance trigger is replaced by a leg trigger with a denormalized `transaction_type` snapshot (safe reversal on cascade delete/type flips); direct inserts auto-create one default leg and a parent sync trigger maintains single-leg rows (legacy rows are backfilled with one leg each in the migration itself), while multi-leg create/edit go through the atomic `create_transaction_with_splits` / `update_transaction_with_splits` RPCs. `recompute_account_balance` and `get_account_mutations` now read legs, so each account's balance/history carries only its own amount while reports/budgets still count the parent total once. Same-currency legs in phase 1 (UI toggle works for expense and income); child audit deliberately skipped like 052. Server reads synthesize a single leg pre-migration so deployment order is forgiving
 - **057-058:** audit legs are snapshotted into the single parent audit row (RPCs suppress the parent trigger and write one enriched row via a SECURITY DEFINER helper after legs settle; a BEFORE DELETE trigger captures legs before cascade; unchanged saves write no row) and diffed per account by the humanizer, with account/category names enriched at read time; the update RPC itself rejects managed rows (transfer fees, recurring, trades, goal/debt-linked, split-bill-recorded). `get_most_used_categories_by_account` is now versioned in-repo and leg-aware via `transaction_splits`
+- **059-063:** push subscriptions and weekly push report, `user_settings.birth_date`/`language`, and `user_mascot_stats` (per-user aggregate Pocky closeness counters `first_seen`/`pet_days`/`last_pet_day`/`pets`, owner-scoped RLS; written local-first from `lib/pocky/sync.ts` with monotonic merges, at most once per new petted day, level derived at render)
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)

@@ -14,6 +14,7 @@ import { Mascot } from "@/components/ui/mascot";
 import { ScenarioBar } from "../scenario-bar";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { roundMoney } from "@/lib/utils/currency";
 
 type OptionId = "a" | "b";
@@ -62,6 +63,11 @@ export function RentalCompareView() {
       leaseMonths: "12",
     },
   ]);
+
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
 
   const updateOption = (id: OptionId, patch: Partial<RentalOption>) => {
     setOptions((prev) =>
@@ -276,6 +282,7 @@ export function RentalCompareView() {
           info={t.utilities.rentalInfoCurrency}
           value={currency}
           onChange={setCurrency}
+          options={currencyOptions}
           className="max-w-[180px]"
         />
 

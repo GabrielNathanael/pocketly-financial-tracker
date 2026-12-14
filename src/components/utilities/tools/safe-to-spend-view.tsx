@@ -599,7 +599,7 @@ export function SafeToSpendView() {
                   variant="ghost"
                   size="sm"
                   onClick={handleResetKeepBalance}
-                  className="h-auto shrink-0 whitespace-normal self-start px-2 py-1 text-left sm:self-center"
+                  className="min-h-8 shrink-0 whitespace-normal self-start px-2 py-1 text-left sm:self-center"
                 >
                   {t.utilities.resetToDefaults}
                 </Button>

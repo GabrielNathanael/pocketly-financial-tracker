@@ -238,7 +238,7 @@ export function FixedCostRatioView() {
     setLoadFailed(false);
     try {
       const today = zonedTodayLocalNoon(timeZone);
-      const startDate = format(subDays(today, WINDOW_DAYS), "yyyy-MM-dd");
+      const startDate = format(subDays(today, WINDOW_DAYS - 1), "yyyy-MM-dd");
       const endDate = format(today, "yyyy-MM-dd");
       const [incomes, recurring, debts] = await Promise.all([
         getUtilityAnalysisTransactions({

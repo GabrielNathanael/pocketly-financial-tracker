@@ -17,6 +17,7 @@ import {
   percentChange,
 } from "@/lib/utilities/tool-math";
 import { roundMoney } from "@/lib/utils/currency";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { Mascot } from "@/components/ui/mascot";
 
@@ -87,6 +88,13 @@ export function PercentageCalculatorView() {
   const [costInput, setCostInput] = useState("");
   const [percentInput, setPercentInput] = useState("");
 
+  // Formatting-only currency picker: allow the full ISO catalog, keeping a
+  // restored value that is not in it.
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
+
   const change = useMemo(() => {
     if (!hasValue(fromInput) || !hasValue(toInput)) return { delta: null as number | null, pct: null as number | null };
     const from = parseNumberInput(fromInput);
@@ -106,7 +114,8 @@ export function PercentageCalculatorView() {
     if (!hasValue(costInput)) return null;
     const cost = parseNumberInput(costInput);
     if (!Number.isFinite(cost)) return null;
-    const pct = Math.max(0, parseNumberInput(percentInput));
+    const pct = parseNumberInput(percentInput);
+    if (!(pct >= 0)) return null;
 
     let priceRaw: number;
     if (mode === "markup") {
@@ -158,8 +167,11 @@ export function PercentageCalculatorView() {
   const partValue = parseNumberInputOrNull(partInput);
   const wholeValue = parseNumberInputOrNull(wholeInput);
   const costValue = parseNumberInputOrNull(costInput);
-  const percentRaw = parseNumberInputOrNull(percentInput);
-  const percentValue = percentRaw === null ? null : Math.max(0, percentRaw);
+  const percentValue = parseNumberInputOrNull(percentInput);
+  const percentNegative = percentValue !== null && percentValue < 0;
+
+  const percentMustBeNonNegative =
+    t.utilities.percentageCalculatorPercentMustBeNonNegative;
 
   const changeDelta = change.delta;
   const changePct = change.pct;
@@ -185,7 +197,12 @@ export function PercentageCalculatorView() {
       : t.utilities.percentageCalculatorChangeUpResult)
       .replace("{from}", formatPlain(fromValue))
       .replace("{to}", formatPlain(toValue))
-      .replace("{pct}", formatChangePctBare(changePct));
+      // The down template already says "turun/down", so it takes the
+      // magnitude; the up template keeps the signed value.
+      .replace(
+        "{pct}",
+        formatChangePctBare(changePct < 0 ? Math.abs(changePct) : changePct),
+      );
   }
 
   const ofBothValid = partValue !== null && wholeValue !== null;
@@ -373,12 +390,17 @@ export function PercentageCalculatorView() {
                   info={t.utilities.percentageCalculatorCurrencyInfo}
                   value={currency}
                   onChange={setCurrency}
+                  options={currencyOptions}
                   className="w-24 sm:w-28 shrink-0"
                 />
               </div>
               <NumberField label={percentLabel} info={percentInfo} value={percentInput} onChange={setPercentInput} decimal />
             </div>
-            {marginInvalid ? (
+            {percentNegative ? (
+              <p className="text-xs font-semibold text-warning break-words">
+                {percentMustBeNonNegative}
+              </p>
+            ) : marginInvalid ? (
               <div className="flex items-center gap-2 min-w-0">
                 <Mascot mood="shrug" interactive={false} showTip={false} className="w-9 h-9 shrink-0" />
                 <p className="min-w-0 flex-1 text-xs font-semibold text-warning break-words">

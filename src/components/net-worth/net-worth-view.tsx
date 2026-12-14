@@ -307,6 +307,16 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
   const fmt = (v: number, currency: string = effectiveCurrency) =>
     maskCurrency(formatCurrency(v, currency), isPrivate);
 
+  const formattedNetWorth = fmt(netWorth);
+  // Auto-scale the hero amount so the full number stays visible on mobile
+  // (never truncate or abbreviate). Mirrors the dashboard balance summary.
+  const getNetWorthFontSize = (len: number) => {
+    if (len > 22) return "text-xl sm:text-3xl md:text-5xl";
+    if (len > 16) return "text-2xl sm:text-4xl md:text-5xl";
+    if (len > 12) return "text-[1.7rem] sm:text-4xl md:text-5xl";
+    return "text-3xl sm:text-5xl";
+  };
+
   return (
     <div className="flex flex-col gap-4 max-w-4xl mx-auto">
       <div>
@@ -327,16 +337,17 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
           <span className="text-[10px] font-bold uppercase tracking-widest text-foreground-secondary">
             {t.netWorth.netWorthLabel} ({effectiveCurrency})
           </span>
-          <h1 className="font-mono text-4xl sm:text-5xl font-black tracking-tight tnum leading-none wrap-break-word text-foreground">
-            {fmt(netWorth)}
+          <h1
+            className={`font-mono font-black tracking-tight tnum leading-none wrap-break-word text-foreground ${getNetWorthFontSize(formattedNetWorth.length)}`}
+          >
+            {formattedNetWorth}
           </h1>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs">
-            <span className="font-bold text-success">
+          <div className="flex flex-col gap-y-0.5 font-mono text-xs sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
+            <span className="whitespace-nowrap font-bold text-success">
               +{fmt(totalAssets)} {t.netWorth.assets}
             </span>
-            <span className="text-foreground-secondary">−</span>
-            <span className="font-bold text-destructive">
-              {fmt(totalDebts)} {t.netWorth.debts}
+            <span className="whitespace-nowrap font-bold text-destructive">
+              <span className="text-foreground-secondary">−</span> {fmt(totalDebts)} {t.netWorth.debts}
             </span>
             {effectiveCurrency !== "IDR" && (
               <span className="text-foreground-secondary inline-flex items-baseline gap-0.5">

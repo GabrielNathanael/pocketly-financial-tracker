@@ -528,10 +528,21 @@ export function PaydayPatternView() {
         return past.length > 0 ? past[past.length - 1] : null;
       })()
     : null;
-  const nextPaydayDate =
-    series && lastOccurrence
-      ? addDays(lastOccurrence.date, Math.round(series.medianIntervalDays))
-      : null;
+  const nextPaydayDate = (() => {
+    if (!series || !lastOccurrence) return null;
+    const intervalDays = Math.max(1, Math.round(series.medianIntervalDays));
+    let next = addDays(lastOccurrence.date, intervalDays);
+    // The last occurrence can be months old (no recent payday in the
+    // window): advance by whole intervals until the estimate is not past.
+    if (dateKeyOf(next) < todayKey) {
+      const daysBehind = differenceInCalendarDays(
+        zonedTodayLocalNoon(timeZone),
+        next,
+      );
+      next = addDays(next, Math.ceil(daysBehind / intervalDays) * intervalDays);
+    }
+    return next;
+  })();
 
   const decayEntries = result
     ? [
@@ -837,6 +848,18 @@ export function PaydayPatternView() {
                   </span>
                 ))}
               </div>
+              {/* The bars above are decorative; give each day's value to
+                  screen readers here. */}
+              <ul className="sr-only">
+                {decayEntries.map((entry) => (
+                  <li key={entry.key}>
+                    {entry.kind === "post"
+                      ? t.utilities.paydayPostPerDay
+                      : t.utilities.paydayPrePerDay}{" "}
+                    {entry.label}: {fmt(entry.value)}
+                  </li>
+                ))}
+              </ul>
             </div>
 
             <MetricTile

@@ -12,10 +12,12 @@ export function NetWorthSkeleton() {
       {/* Hero */}
       <div className="glass-strong relative overflow-hidden p-5 sm:p-8 rounded-2xl flex flex-col gap-3">
         <Skeleton className="h-3 w-40 rounded" />
-        <Skeleton className="h-10 sm:h-12 w-64 max-w-full rounded-lg" />
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Skeleton className="h-8 sm:h-12 w-64 max-w-full rounded-lg" />
+        {/* Assets/debts: stacked on mobile (the real hero puts the minus
+            inside the debt line), inline from sm up. */}
+        <div className="flex flex-col gap-y-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
           <Skeleton className="h-3 w-28 rounded" />
-          <Skeleton className="h-3 w-2 rounded" />
+          <Skeleton className="hidden h-3 w-2 rounded sm:block" />
           <Skeleton className="h-3 w-24 rounded" />
         </div>
         <Skeleton className="h-5 w-28 rounded-full" />

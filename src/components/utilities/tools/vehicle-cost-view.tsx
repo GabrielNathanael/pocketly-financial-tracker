@@ -507,17 +507,21 @@ export function VehicleCostView() {
             aria-checked={includeDepreciation}
             aria-label={t.utilities.vehicleCostIncludeDepreciation}
             onClick={() => setIncludeDepreciation((value) => !value)}
-            className={cn(
-              "relative w-11 h-6 rounded-full shrink-0 cursor-pointer transition-colors border border-border",
-              includeDepreciation ? "bg-foreground" : "bg-surface-subtle",
-            )}
+            className="relative flex h-8 w-11 shrink-0 cursor-pointer items-center"
           >
             <span
               className={cn(
-                "absolute top-1/2 -translate-y-1/2 h-5 w-5 rounded-full bg-surface shadow transition-all",
-                includeDepreciation ? "left-[22px]" : "left-0.5",
+                "relative block h-6 w-full rounded-full transition-colors border border-border",
+                includeDepreciation ? "bg-foreground" : "bg-surface-subtle",
               )}
-            />
+            >
+              <span
+                className={cn(
+                  "absolute top-1/2 -translate-y-1/2 h-5 w-5 rounded-full bg-surface shadow transition-all",
+                  includeDepreciation ? "left-[22px]" : "left-0.5",
+                )}
+              />
+            </span>
           </button>
         </div>
         {includeDepreciation ? (

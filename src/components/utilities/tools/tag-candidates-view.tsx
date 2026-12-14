@@ -175,12 +175,14 @@ function buildCandidateGroups(
     });
   }
 
-  // Count is dimensionless, so it can order across currencies; totals only
-  // order rows here and are always displayed per-currency, never summed.
+  // Count is dimensionless, so it can order across currencies. Totals are
+  // only comparable inside one currency (they are never summed or
+  // converted); across currencies fall back to recency, then name.
   candidates.sort(
     (a, b) =>
       b.count - a.count ||
-      b.total - a.total ||
+      (a.currency === b.currency ? b.total - a.total : 0) ||
+      b.lastDate.localeCompare(a.lastDate) ||
       a.displayName.localeCompare(b.displayName),
   );
 

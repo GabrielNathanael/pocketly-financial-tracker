@@ -297,7 +297,11 @@ export function PriceTrackerView() {
     if (sortMode === "change") {
       sorted.sort(compareByChange);
     } else if (sortMode === "latestPrice") {
+      // Unit prices are only comparable within one currency: group by
+      // currency first so IDR and USD amounts never interleave.
       sorted.sort((a, b) => {
+        const byCurrency = a.currency.localeCompare(b.currency);
+        if (byCurrency !== 0) return byCurrency;
         const byPrice = b.latestPurchase.unitPrice - a.latestPurchase.unitPrice;
         return byPrice !== 0 ? byPrice : compareNames(a, b);
       });
@@ -527,11 +531,14 @@ export function PriceTrackerView() {
               />
             ) : (
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {renderedGroups.map((group) => {
+                {renderedGroups.map((group, groupIndex) => {
                   const rowKey = `${group.currency}:${group.normalized}`;
                   const isExpanded = expandedKey === rowKey;
                   const showAll = showAllKeys.has(rowKey);
-                  const panelId = `price-tracker-purchases-${group.currency.toLowerCase()}-${group.normalized.replace(/[^a-z0-9]+/g, "-")}`;
+                  // Normalized names can collide after slugging ("es kopi" vs
+                  // "es-kopi", non-Latin names), so append the row index to
+                  // keep aria-controls pointing at this row's panel only.
+                  const panelId = `price-tracker-purchases-${groupIndex}-${group.currency.toLowerCase()}-${group.normalized.replace(/[^a-z0-9]+/g, "-")}`;
                   const changeLabel =
                     group.change == null
                       ? formatPercent(group.change)

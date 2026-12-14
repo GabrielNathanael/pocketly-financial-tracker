@@ -339,14 +339,34 @@ export function RentVsBuyView() {
   const handleApplyScenario = (scenarioPayload: Record<string, unknown>) => {
     setCurrency(String(scenarioPayload.currency ?? "IDR"));
     setPropertyPrice(String(Number(scenarioPayload.propertyPrice) || 0));
-    setDownPaymentPercent(String(Number(scenarioPayload.downPaymentPct) || 0));
+    // Clamp applied scenario values to the same limits the inputs enforce,
+    // so the displayed value always matches what the math uses.
+    setDownPaymentPercent(
+      String(
+        Math.min(100, Math.max(0, Number(scenarioPayload.downPaymentPct) || 0)),
+      ),
+    );
     setMortgageRate(String(Number(scenarioPayload.mortgageRatePct) || 0));
-    setTenorYears(String(Number(scenarioPayload.tenorYears) || 0));
+    setTenorYears(
+      String(
+        Math.min(
+          MAX_TENOR_MONTHS / 12,
+          Math.max(0, Number(scenarioPayload.tenorYears) || 0),
+        ),
+      ),
+    );
     setMonthlyRent(String(Number(scenarioPayload.monthlyRent) || 0));
     setRentIncrease(String(Number(scenarioPayload.rentIncreasePct) || 0));
     setAppreciation(String(Number(scenarioPayload.appreciationPct) || 0));
     setMaintenancePercent(String(Number(scenarioPayload.maintenancePct) || 0));
-    setHorizonYears(String(Number(scenarioPayload.horizonYears) || 0));
+    setHorizonYears(
+      String(
+        Math.min(
+          MAX_HORIZON_YEARS,
+          Math.max(0, Number(scenarioPayload.horizonYears) || 0),
+        ),
+      ),
+    );
   };
 
   const isInvalid =
@@ -494,6 +514,7 @@ export function RentVsBuyView() {
               type="number"
               numberMode="decimal"
               step="any"
+              max={100}
               rightIcon="%"
               placeholder="0"
               value={downPaymentPercent}
@@ -526,6 +547,7 @@ export function RentVsBuyView() {
               type="number"
               numberMode="decimal"
               numberDecimalScale={0}
+              max={MAX_TENOR_MONTHS / 12}
               rightIcon={t.utilities.rentVsBuyYearsSuffix}
               placeholder="0"
               value={tenorYears}

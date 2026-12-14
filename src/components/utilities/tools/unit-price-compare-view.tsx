@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { format, parseISO, subDays } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
-import { Copy, History, Plus, X } from "lucide-react";
+import { ChevronDown, Copy, History, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { roundMoney } from "@/lib/utils/currency";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { useDraftState } from "@/lib/storage/form-draft";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   CurrencySelect,
   FieldLabel,
@@ -171,6 +173,20 @@ function normalizeNameKey(name: string): string {
   return name.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/** Parse a numeric field, treating empty input as its documented default. */
+function numberOr(value: string | undefined, fallback: number): number {
+  if (value == null || value.trim() === "") return fallback;
+  return parseNumberInput(value);
+}
+
+function hasNonDefaultAdvanced(row: ProductRow): boolean {
+  return (
+    numberOr(row.packCount, 1) !== 1 ||
+    numberOr(row.discountPct, 0) !== 0 ||
+    numberOr(row.yieldPct, 100) !== 100
+  );
+}
+
 export function UnitPriceCompareView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
@@ -205,6 +221,8 @@ export function UnitPriceCompareView() {
   const nextIdRef = useRef(3);
   const autoFocusRef = useRef(false);
   const normalizedRef = useRef(false);
+  const advancedInitRef = useRef(false);
+  const [advancedOpenIds, setAdvancedOpenIds] = useState<number[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyFailed, setHistoryFailed] = useState(false);
@@ -219,6 +237,13 @@ export function UnitPriceCompareView() {
     ? needUnit
     : "g";
 
+  // The comparator is a pure calculator, so every ISO currency in the app
+  // catalog is allowed here (the select searches once the list is long).
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
+
   // Migrate a restored session draft once: older rows have no
   // packCount/discountPct/yieldPct yet.
   useEffect(() => {
@@ -226,6 +251,14 @@ export function UnitPriceCompareView() {
     normalizedRef.current = true;
     setProducts((prev) => prev.map(normalizeProductRow));
   }, [productsRestored, setProducts]);
+
+  // Rows restored with non-default advanced values start expanded, so a
+  // hidden pack count / discount / yield can never silently change results.
+  useEffect(() => {
+    if (!productsRestored || advancedInitRef.current) return;
+    advancedInitRef.current = true;
+    setAdvancedOpenIds(products.filter(hasNonDefaultAdvanced).map((row) => row.id));
+  }, [productsRestored, products]);
 
   // Keep future ids unique when a session draft with higher ids is restored.
   useEffect(() => {
@@ -282,70 +315,102 @@ export function UnitPriceCompareView() {
     setProducts((prev) => (prev.length <= 2 ? prev : prev.filter((p) => p.id !== id)));
   };
 
+  const toggleAdvanced = (id: number) => {
+    setAdvancedOpenIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
   // Per-family comparable price: per 100 g / per 100 ml / per pcs by default,
   // or per 1000 g / per 1000 ml when the display basis is per-kg/L.
   // Effective price applies the discount; effective contents apply the pack
-  // count and the usable yield. Zero/negative price, contents, pack count,
-  // or out-of-range yield never produce a value.
-  const computed = useMemo(() => {
+  // count and the usable yield. Zero/negative price, contents, pack count, or
+  // out-of-range discount/yield never produce a value.
+  const analysis = useMemo(() => {
     const rows = products.map((row) => {
       const price = Math.max(0, parseNumberInput(row.price));
       const contents = normalizedContents(row);
       const family = familyOf(row.unit);
-      const packCount = parseNumberInput(row.packCount ?? "1");
-      const discountPct = Math.min(
-        99,
-        Math.max(0, parseNumberInput(row.discountPct ?? "0")),
-      );
-      const yieldPct = parseNumberInput(row.yieldPct ?? "100");
+      const packCount = numberOr(row.packCount, 1);
+      const discountPct = numberOr(row.discountPct, 0);
+      const yieldPct = numberOr(row.yieldPct, 100);
       const valid =
         price > 0 &&
         contents > 0 &&
         packCount >= 1 &&
+        discountPct >= 0 &&
+        discountPct <= 99 &&
         yieldPct > 0 &&
         yieldPct <= 100;
       const effectivePackPrice = price * (1 - discountPct / 100);
-      const effectiveContents =
-        packCount * contents * (yieldPct / 100);
+      const effectiveContents = packCount * contents * (yieldPct / 100);
       let comparable: number | null = null;
       let perBase: number | null = null;
       if (valid && effectiveContents > 0) {
-        perBase = effectivePackPrice / effectiveContents;
+        const base = effectivePackPrice / effectiveContents;
         const factor =
           family === "count"
             ? 1
             : effectiveBasis === "per1000"
               ? 1000
               : 100;
-        const raw = perBase * factor;
-        // Keep unrounded for cheapest comparison; rounding is display-only.
-        comparable = Number.isFinite(raw) ? raw : null;
-        if (comparable == null || !Number.isFinite(perBase)) perBase = null;
+        const scaled = base * factor;
+        if (Number.isFinite(base) && Number.isFinite(scaled)) {
+          perBase = base;
+          comparable = scaled;
+        }
       }
       return { row, family, comparable, perBase, effectivePackPrice };
     });
 
-    const cheapestIds = new Set<number>();
-    (["weight", "volume", "count"] as UnitFamily[]).forEach((family) => {
-      const inFamily = rows.filter(
-        (r) => r.family === family && r.comparable != null,
+    const validCountByFamily = new Map<UnitFamily, number>();
+    rows.forEach((entry) => {
+      if (entry.comparable == null) return;
+      validCountByFamily.set(
+        entry.family,
+        (validCountByFamily.get(entry.family) ?? 0) + 1,
       );
-      if (inFamily.length < 2) return;
-      const min = Math.min(...inFamily.map((r) => r.comparable as number));
-      inFamily.forEach((r) => {
-        if (r.comparable === min) cheapestIds.add(r.row.id);
-      });
     });
 
-    return rows.map((r) => ({ ...r, isCheapest: cheapestIds.has(r.row.id) }));
+    // Cheapest is only meaningful with at least two valid products in the
+    // family; a lone product gets no badge and no delta line.
+    const cheapestByFamily = new Map<UnitFamily, number>();
+    rows.forEach((entry) => {
+      if (entry.comparable == null) return;
+      if ((validCountByFamily.get(entry.family) ?? 0) < 2) return;
+      const current = cheapestByFamily.get(entry.family);
+      if (current == null || entry.comparable < current) {
+        cheapestByFamily.set(entry.family, entry.comparable);
+      }
+    });
+
+    return {
+      rows: rows.map((entry) => {
+        const min = cheapestByFamily.get(entry.family);
+        const isCheapest =
+          entry.comparable != null &&
+          min != null &&
+          Math.abs(entry.comparable - min) < 1e-9;
+        return { ...entry, isCheapest };
+      }),
+      cheapestByFamily,
+    };
   }, [products, effectiveBasis]);
 
-  const cheapestByFamily = new Map<UnitFamily, number>();
-  computed.forEach(({ family, comparable, isCheapest }) => {
-    if (isCheapest && comparable != null && !cheapestByFamily.has(family)) {
-      cheapestByFamily.set(family, comparable);
+  const computed = analysis.rows;
+  const cheapestByFamily = analysis.cheapestByFamily;
+
+  const perLabelFor = (family: UnitFamily): string => {
+    if (family === "count") return t.utilities.unitPricePerPcs;
+    if (effectiveBasis === "per1000") {
+      return family === "weight"
+        ? t.utilities.unitPricePer1kg
+        : t.utilities.unitPricePer1L;
     }
-  });
+    return family === "weight"
+      ? t.utilities.unitPricePer100Weight
+      : t.utilities.unitPricePer100Volume;
+  };
 
   const needBaseAmount =
     Math.max(0, parseNumberInput(needAmount)) *
@@ -356,28 +421,28 @@ export function UnitPriceCompareView() {
   const verdicts = (["weight", "volume", "count"] as UnitFamily[])
     .map((family) => {
       const cheapestIndex = computed.findIndex(
-        (r) => r.family === family && r.isCheapest && r.comparable != null,
+        (row) => row.family === family && row.isCheapest,
       );
       if (cheapestIndex < 0) return null;
       const cheapest = computed[cheapestIndex];
+      if (cheapest.comparable == null) return null;
       const productLabel = t.utilities.unitProductLabel.replace(
         "{n}",
         String(cheapestIndex + 1),
       );
       const displayName = cheapest.row.name.trim() || productLabel;
       const unitPrice = formatMoney(
-        roundMoney(cheapest.comparable as number, currency),
+        roundMoney(cheapest.comparable, currency),
         currency,
       );
 
       let needLine: string | null = null;
       if (family === needFamily && needBaseAmount > 0 && needAmount.trim()) {
         const inFamily = computed.filter(
-          (r) =>
-            r.family === family && r.perBase != null && r.comparable != null,
+          (row) => row.family === family && row.perBase != null,
         );
         if (inFamily.length >= 2 && cheapest.perBase != null) {
-          const perBaseValues = inFamily.map((r) => r.perBase as number);
+          const perBaseValues = inFamily.map((row) => row.perBase as number);
           const minPerBase = Math.min(...perBaseValues);
           const maxPerBase = Math.max(...perBaseValues);
           const cost = minPerBase * needBaseAmount;
@@ -479,6 +544,8 @@ export function UnitPriceCompareView() {
       );
     });
 
+  const canCheckHistory = products.some((row) => row.name.trim().length > 0);
+
   const formatPurchaseDate = (dateKey: string): string => {
     const parsed = parseISO(dateKey);
     return Number.isNaN(parsed.getTime())
@@ -491,7 +558,7 @@ export function UnitPriceCompareView() {
     const text = verdicts
       .map((verdict) =>
         verdict.needLine
-          ? `${verdict.line} — ${verdict.needLine}`
+          ? `${verdict.line} (${verdict.needLine})`
           : verdict.line,
       )
       .join("\n");
@@ -516,6 +583,9 @@ export function UnitPriceCompareView() {
         : "glass-soft border-transparent text-foreground-secondary hover:text-foreground",
     );
 
+  const summaryChipClassName =
+    "inline-flex items-center rounded-full glass px-2 py-0.5 text-[10px] font-bold text-foreground-secondary";
+
   return (
     <ToolShell
       title={t.utilities.unitPriceCompareTitle}
@@ -528,7 +598,8 @@ export function UnitPriceCompareView() {
             info={t.utilities.unitPriceCurrencyInfo}
             value={currency}
             onChange={setCurrency}
-            className="w-full max-w-[180px] min-w-0"
+            options={currencyOptions}
+            className="w-full min-w-0 sm:max-w-[180px]"
           />
           <div className="flex flex-col gap-1.5 min-w-0">
             <FieldLabel info={t.utilities.unitPriceDisplayBasisInfo}>
@@ -557,60 +628,26 @@ export function UnitPriceCompareView() {
               </button>
             </div>
           </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2 min-w-0 w-full sm:w-auto sm:flex-1 sm:max-w-[320px]">
-            <div className="flex flex-col gap-1.5 min-w-0">
-              <FieldLabel info={t.utilities.unitPriceNeedInfo}>
-                {t.utilities.unitPriceNeedLabel}
-              </FieldLabel>
-              <Input
-                aria-label={t.utilities.unitPriceNeedLabel}
-                type="text"
-                inputMode="decimal"
-                placeholder="0"
-                value={needAmount}
-                onChange={(e) => setNeedAmount(e.target.value)}
-                className="font-mono tnum min-w-0"
-              />
-            </div>
-            <div className="min-w-0">
-              <ToolSelect
-                label={t.utilities.unitPriceCompareUnit}
-                info={t.utilities.unitPriceNeedInfo}
-                className="[&>span]:flex-wrap [&>span]:min-w-0"
-                value={effectiveNeedUnit}
-                onChange={(value) =>
-                  setNeedUnit(value as ContentUnit)
-                }
-                options={unitSelectOptions}
-              />
-            </div>
-          </div>
         </div>
 
-        <div className="flex flex-col min-w-0">
+        <div className="flex flex-col gap-3 min-w-0">
           {computed.map(
-            (
-              {
-                row,
-                family,
-                comparable,
-                effectivePackPrice,
-                isCheapest,
-              },
-              index,
-            ) => {
-              const productLabel = t.utilities.unitProductLabel.replace(
-                "{n}",
-                String(index + 1),
-              );
-              const perLabel =
-                family === "count"
-                  ? t.utilities.unitPriceComparePerPcs
-                  : effectiveBasis === "per1000"
-                    ? `${t.utilities.unitPriceComparePer1000} (${family === "weight" ? "kg" : "l"})`
-                    : `${t.utilities.unitPriceComparePer100} (${family === "weight" ? "g" : "ml"})`;
+            ({
+              row,
+              family,
+              comparable,
+              effectivePackPrice,
+              isCheapest,
+            }) => {
+              const perLabel = perLabelFor(family);
               const priceValue = Math.max(0, parseNumberInput(row.price));
+              const contentsValue = normalizedContents(row);
+              const packCountValue = numberOr(row.packCount, 1);
+              const discountValue = numberOr(row.discountPct, 0);
+              const yieldValue = numberOr(row.yieldPct, 100);
+              const advancedOpen = advancedOpenIds.includes(row.id);
               const cheapestComparable = cheapestByFamily.get(family);
+
               let deltaLine: string | null = null;
               if (
                 comparable != null &&
@@ -628,20 +665,20 @@ export function UnitPriceCompareView() {
                   .replace("{pct}", deltaPct.toFixed(1));
               }
 
-              const packCountValue = parseNumberInput(row.packCount ?? "1");
-              const yieldValue = parseNumberInput(row.yieldPct ?? "100");
-              const optionalInvalid =
+              const invalidOptional =
                 packCountValue < 1 ||
+                discountValue < 0 ||
+                discountValue > 99 ||
                 yieldValue <= 0 ||
                 yieldValue > 100;
               const invalidHint =
                 priceValue <= 0
                   ? t.utilities.unitPriceCompletePriceHint
-                  : normalizedContents(row) <= 0
+                  : contentsValue <= 0
                     ? t.utilities.unitPriceCompleteContentsHint
-                    : optionalInvalid
+                    : invalidOptional
                       ? t.utilities.unitPriceInvalidOptionalHint
-                      : t.utilities.unitPriceCompleteContentsHint;
+                      : null;
 
               let historyLine: string | null = null;
               let historyPackDiffLine: string | null = null;
@@ -657,11 +694,13 @@ export function UnitPriceCompareView() {
                       formatMoney(roundMoney(match.unitPrice, currency), currency),
                     )
                     .replace("{date}", formatPurchaseDate(match.dateKey));
-                  if (priceValue > 0 && match.unitPrice > 0) {
+                  if (priceValue > 0 && match.unitPrice > 0 && packCountValue >= 1) {
+                    // The ledger stores a per-item unit price, so compare it
+                    // with this row's effective price per pack, not the pack
+                    // total (a 2-pack would otherwise look 100% dearer).
+                    const perPackPrice = effectivePackPrice / packCountValue;
                     const diffPct =
-                      ((effectivePackPrice - match.unitPrice) /
-                        match.unitPrice) *
-                      100;
+                      ((perPackPrice - match.unitPrice) / match.unitPrice) * 100;
                     const signedPct = `${diffPct > 0 ? "+" : ""}${diffPct.toFixed(1)}%`;
                     historyPackDiffLine = t.utilities.unitPriceHistoryPackDiff.replace(
                       "{pct}",
@@ -674,22 +713,19 @@ export function UnitPriceCompareView() {
               return (
                 <div
                   key={row.id}
-                  className={cn(
-                    "flex flex-col gap-3 min-w-0 py-4 first:pt-0",
-                    index > 0 && "border-t border-border",
-                  )}
+                  className="glass-soft rounded-xl p-3.5 flex flex-col gap-3 min-w-0"
                 >
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
-                      <span className="text-sm font-bold text-foreground break-words">
-                        {productLabel}
-                      </span>
-                      {isCheapest && comparable != null ? (
-                        <span className="px-2 py-1 rounded-full bg-foreground text-foreground-inverse text-[10px] font-bold uppercase tracking-wider shrink-0">
-                          {t.utilities.unitCheapestBadge}
-                        </span>
-                      ) : null}
-                    </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Input
+                      aria-label={t.utilities.itemNameLabel}
+                      type="text"
+                      placeholder={t.utilities.unitPriceNamePlaceholder}
+                      value={row.name}
+                      onChange={(e) =>
+                        updateProduct(row.id, { name: e.target.value })
+                      }
+                      className="font-semibold min-w-0 flex-1"
+                    />
                     <button
                       type="button"
                       onClick={() => removeProduct(row.id)}
@@ -703,11 +739,11 @@ export function UnitPriceCompareView() {
                           : "cursor-pointer",
                       )}
                     >
-                      <X className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 min-w-0 sm:grid-cols-[minmax(0,1fr)_6rem_6rem] sm:items-start">
+                  <div className="grid grid-cols-2 gap-2 min-w-0 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem] sm:items-start">
                     <div className="col-span-2 sm:col-span-1 flex flex-col gap-1.5 min-w-0">
                       <FieldLabel info={t.utilities.unitPricePriceInfo}>
                         {t.utilities.unitPriceComparePrice}
@@ -760,64 +796,126 @@ export function UnitPriceCompareView() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 min-w-0 sm:grid-cols-3">
-                    <div className="flex flex-col gap-1.5 min-w-0 [&>span]:flex-wrap [&>span]:min-w-0">
-                      <FieldLabel info={t.utilities.unitPricePackCountInfo}>
-                        {t.utilities.unitPricePackCountLabel}
-                      </FieldLabel>
-                      <Input
-                        aria-label={t.utilities.unitPricePackCountLabel}
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="1"
-                        value={row.packCount ?? "1"}
-                        onChange={(e) =>
-                          updateProduct(row.id, { packCount: e.target.value })
-                        }
-                        className="font-mono tnum min-w-0"
+                  <div className="flex flex-col gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleAdvanced(row.id)}
+                      aria-expanded={advancedOpen}
+                      className="self-start inline-flex items-center gap-1.5 text-[11px] font-bold text-foreground-secondary hover:text-foreground cursor-pointer"
+                    >
+                      <ChevronDown
+                        className={cn(
+                          "w-3.5 h-3.5 shrink-0 transition-transform",
+                          advancedOpen && "rotate-180",
+                        )}
                       />
-                    </div>
-                    <div className="flex flex-col gap-1.5 min-w-0 [&>span]:flex-wrap [&>span]:min-w-0">
-                      <FieldLabel info={t.utilities.unitPriceDiscountPctInfo}>
-                        {t.utilities.unitPriceDiscountPctLabel}
-                      </FieldLabel>
-                      <Input
-                        aria-label={t.utilities.unitPriceDiscountPctLabel}
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="0"
-                        value={row.discountPct ?? "0"}
-                        onChange={(e) =>
-                          updateProduct(row.id, {
-                            discountPct: e.target.value,
-                          })
-                        }
-                        className="font-mono tnum min-w-0"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1.5 min-w-0 [&>span]:flex-wrap [&>span]:min-w-0">
-                      <FieldLabel info={t.utilities.unitPriceYieldPctInfo}>
-                        {t.utilities.unitPriceYieldPctLabel}
-                      </FieldLabel>
-                      <Input
-                        aria-label={t.utilities.unitPriceYieldPctLabel}
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="100"
-                        value={row.yieldPct ?? "100"}
-                        onChange={(e) =>
-                          updateProduct(row.id, { yieldPct: e.target.value })
-                        }
-                        className="font-mono tnum min-w-0"
-                      />
-                    </div>
+                      {t.utilities.unitPriceAdvancedToggle}
+                    </button>
+
+                    {!advancedOpen &&
+                    (packCountValue !== 1 ||
+                      discountValue !== 0 ||
+                      yieldValue !== 100) ? (
+                      <div className="flex flex-wrap gap-1.5 min-w-0">
+                        {packCountValue !== 1 ? (
+                          <span className={summaryChipClassName}>
+                            {t.utilities.unitPricePackSummary.replace(
+                              "{count}",
+                              String(packCountValue),
+                            )}
+                          </span>
+                        ) : null}
+                        {discountValue !== 0 ? (
+                          <span className={summaryChipClassName}>
+                            {t.utilities.unitPriceDiscountSummary.replace(
+                              "{pct}",
+                              String(discountValue),
+                            )}
+                          </span>
+                        ) : null}
+                        {yieldValue !== 100 ? (
+                          <span className={summaryChipClassName}>
+                            {t.utilities.unitPriceYieldSummary.replace(
+                              "{pct}",
+                              String(yieldValue),
+                            )}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {advancedOpen ? (
+                      <div className="grid grid-cols-2 gap-2 min-w-0 sm:grid-cols-3">
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          <FieldLabel info={t.utilities.unitPricePackCountInfo}>
+                            {t.utilities.unitPricePackCountLabel}
+                          </FieldLabel>
+                          <Input
+                            aria-label={t.utilities.unitPricePackCountLabel}
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="1"
+                            value={row.packCount ?? "1"}
+                            onChange={(e) =>
+                              updateProduct(row.id, {
+                                packCount: e.target.value,
+                              })
+                            }
+                            className="font-mono tnum min-w-0"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          <FieldLabel info={t.utilities.unitPriceDiscountPctInfo}>
+                            {t.utilities.unitPriceDiscountPctLabel}
+                          </FieldLabel>
+                          <Input
+                            aria-label={t.utilities.unitPriceDiscountPctLabel}
+                            type="text"
+                            inputMode="decimal"
+                            placeholder="0"
+                            value={row.discountPct ?? "0"}
+                            onChange={(e) =>
+                              updateProduct(row.id, {
+                                discountPct: e.target.value,
+                              })
+                            }
+                            className="font-mono tnum min-w-0"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          <FieldLabel info={t.utilities.unitPriceYieldPctInfo}>
+                            {t.utilities.unitPriceYieldPctLabel}
+                          </FieldLabel>
+                          <Input
+                            aria-label={t.utilities.unitPriceYieldPctLabel}
+                            type="text"
+                            inputMode="decimal"
+                            placeholder="100"
+                            value={row.yieldPct ?? "100"}
+                            onChange={(e) =>
+                              updateProduct(row.id, {
+                                yieldPct: e.target.value,
+                              })
+                            }
+                            className="font-mono tnum min-w-0"
+                          />
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
 
                   {comparable != null ? (
-                    <div className="flex flex-col gap-0.5 min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary break-words">
-                        {perLabel}
-                      </span>
+                    <div className="rounded-lg border border-border bg-surface px-3 py-2 flex flex-col gap-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary break-words">
+                          {perLabel}
+                        </span>
+                        {isCheapest ? (
+                          <span className="px-2 py-1 rounded-full bg-foreground text-foreground-inverse text-[10px] font-bold uppercase tracking-wider shrink-0">
+                            {t.utilities.unitCheapestBadge}
+                          </span>
+                        ) : null}
+                      </div>
                       <span
                         className={cn(
                           "font-mono tnum text-foreground break-words [overflow-wrap:anywhere] min-w-0",
@@ -834,55 +932,78 @@ export function UnitPriceCompareView() {
                         </span>
                       ) : null}
                     </div>
-                  ) : (
+                  ) : invalidHint ? (
                     <p className="text-[11px] font-semibold text-foreground-secondary break-words">
                       {invalidHint}
                     </p>
-                  )}
+                  ) : null}
 
                   {historyLine ? (
                     <div className="flex items-start gap-1 min-w-0">
-                      <span className="text-[11px] font-semibold text-foreground-secondary break-words [overflow-wrap:anywhere] min-w-0">
-                        {historyLine}
-                        {historyPackDiffLine
-                          ? ` — ${historyPackDiffLine}`
-                          : ""}
-                      </span>
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <span className="text-[11px] font-semibold text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                          {historyLine}
+                        </span>
+                        {historyPackDiffLine ? (
+                          <span className="text-[11px] font-semibold text-foreground-secondary break-words [overflow-wrap:anywhere]">
+                            {historyPackDiffLine}
+                          </span>
+                        ) : null}
+                      </div>
                       <InfoPopover
                         text={t.utilities.unitPriceLastRecordedInfo}
                       />
                     </div>
                   ) : null}
-
-                  <div className="flex flex-col gap-1.5 min-w-0">
-                    <FieldLabel info={t.utilities.unitPriceNameInfo}>
-                      {t.utilities.itemNameLabel}
-                    </FieldLabel>
-                    <Input
-                      aria-label={t.utilities.itemNameLabel}
-                      id={`unit-price-name-${row.id}`}
-                      type="text"
-                      placeholder={productLabel}
-                      value={row.name}
-                      onChange={(e) => updateProduct(row.id, { name: e.target.value })}
-                      className="font-semibold"
-                    />
-                  </div>
                 </div>
               );
             },
           )}
         </div>
 
-        <div
-          className="flex flex-col gap-2 border-t border-border pt-4 min-w-0"
-          aria-live="polite"
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => addProduct()}
+          className="w-full"
         >
-          {verdicts.length > 0 ? (
+          <Plus className="w-3.5 h-3.5" />
+          {t.utilities.unitPriceCompareAdd}
+        </Button>
+      </ToolSection>
+
+      <ToolSection>
+        <div className="flex flex-col gap-2 min-w-0">
+          <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2 items-end min-w-0 max-w-sm">
             <div className="flex flex-col gap-1.5 min-w-0">
-              <FieldLabel info={t.utilities.unitPriceVerdictInfo}>
-                {t.utilities.unitPriceVerdictTitle}
+              <FieldLabel info={t.utilities.unitPriceNeedInfo}>
+                {t.utilities.unitPriceNeedLabel}
               </FieldLabel>
+              <Input
+                aria-label={t.utilities.unitPriceNeedLabel}
+                type="text"
+                inputMode="decimal"
+                placeholder="0"
+                value={needAmount}
+                onChange={(e) => setNeedAmount(e.target.value)}
+                className="font-mono tnum min-w-0"
+              />
+            </div>
+            <ToolSelect
+              label={t.utilities.unitPriceCompareUnit}
+              value={effectiveNeedUnit}
+              onChange={(value) => setNeedUnit(value as ContentUnit)}
+              options={unitSelectOptions}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2 min-w-0" aria-live="polite">
+          {verdicts.length > 0 ? (
+            <>
+              <h3 className="text-sm font-bold text-foreground">
+                {t.utilities.unitPriceVerdictTitle}
+              </h3>
               {verdicts.map((verdict) => (
                 <div key={verdict.family} className="flex flex-col gap-0.5 min-w-0">
                   <p className="text-sm font-bold text-foreground break-words [overflow-wrap:anywhere]">
@@ -895,7 +1016,7 @@ export function UnitPriceCompareView() {
                   ) : null}
                 </div>
               ))}
-            </div>
+            </>
           ) : null}
 
           {historyFailed ? (
@@ -904,31 +1025,36 @@ export function UnitPriceCompareView() {
             </p>
           ) : null}
 
-          {historyReady && !anyHistoryMatch ? (
+          {historyReady && canCheckHistory && !anyHistoryMatch ? (
             <p className="text-[11px] font-semibold text-foreground-secondary break-words">
               {t.utilities.unitPriceHistoryNoMatchAll}
             </p>
           ) : null}
 
           <div className="flex flex-wrap gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={handleCheckHistory}
-              disabled={
-                historyLoading || (historyLoaded && historyRows != null)
-              }
-              className={cn(
-                "min-h-11 px-3.5 py-2 rounded-full glass text-foreground text-xs font-bold inline-flex items-center gap-1.5",
-                historyLoading || (historyLoaded && historyRows != null)
-                  ? "opacity-50 cursor-not-allowed"
-                  : "cursor-pointer hover:text-foreground",
-              )}
-            >
-              <History className="w-3.5 h-3.5 shrink-0" />
-              {historyLoading
-                ? t.utilities.analyzing
-                : t.utilities.unitPriceCheckHistory}
-            </button>
+            {canCheckHistory ? (
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleCheckHistory}
+                  disabled={
+                    historyLoading || (historyLoaded && historyRows != null)
+                  }
+                  className={cn(
+                    "min-h-11 px-3.5 py-2 rounded-full glass text-foreground text-xs font-bold inline-flex items-center gap-1.5",
+                    historyLoading || (historyLoaded && historyRows != null)
+                      ? "opacity-50 cursor-not-allowed"
+                      : "cursor-pointer hover:text-foreground",
+                  )}
+                >
+                  <History className="w-3.5 h-3.5 shrink-0" />
+                  {historyLoading
+                    ? t.utilities.unitPriceHistoryLoading
+                    : t.utilities.unitPriceCheckHistory}
+                </button>
+                <InfoPopover text={t.utilities.unitPriceLastRecordedInfo} />
+              </span>
+            ) : null}
             {verdicts.length > 0 ? (
               <button
                 type="button"
@@ -941,15 +1067,6 @@ export function UnitPriceCompareView() {
             ) : null}
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={() => addProduct()}
-          className="self-start min-h-11 px-3.5 py-2 rounded-full glass text-foreground text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 hover:text-foreground"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          {t.utilities.unitPriceCompareAdd}
-        </button>
       </ToolSection>
     </ToolShell>
   );

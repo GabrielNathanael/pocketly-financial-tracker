@@ -10,6 +10,16 @@ export type PockyLevel = "rame" | "santai";
 
 export type PockySize = "kecil" | "sedang" | "besar";
 
+/** Aggregate closeness counters mirrored to the user's durable DB row. */
+export interface MascotStatsSnapshot {
+  /** ISO timestamp of the earliest sighting, or null when unknown. */
+  firstSeen: string | null;
+  petDays: number;
+  /** Latest petted day (YYYY-MM-DD in the effective app timezone). */
+  lastPetDay: string | null;
+  pets: number;
+}
+
 /** Companion pixel widths per size (base / md breakpoint). */
 export const POCKY_SIZE_DIMS: Record<PockySize, { base: number; md: number }> = {
   kecil: { base: 48, md: 56 },
@@ -208,6 +218,21 @@ export function getPetDays(): number {
   return readCount(PET_DAYS_KEY);
 }
 
+/** Latest petted day (YYYY-MM-DD) recorded locally, or null. */
+export function getLastPetDay(): string | null {
+  const raw = readStorage(LAST_PET_DAY_KEY);
+  return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+}
+
+/** Earliest sighting as an ISO timestamp, or null when nothing is stored yet. */
+export function getFirstSeenAt(): string | null {
+  const raw = readStorage(FIRST_SEEN_KEY);
+  if (raw === null || raw.trim() === "") return null;
+  const trimmed = raw.trim();
+  const ms = /^-?\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
 /**
  * Records a petting day. Pass today's date string in the effective app
  * timezone (never device-local). Returns the total and whether this
@@ -224,6 +249,55 @@ export function recordPetDay(ymd: string): { days: number; isNewDay: boolean } {
   const days = incrementCount(PET_DAYS_KEY);
   notifyStatsChange();
   return { days, isNewDay: true };
+}
+
+/**
+ * Merges a durable copy of the closeness counters into local storage.
+ *
+ * Counters only ever grow and the first sighting only ever moves earlier, so
+ * a stale or partial DB row can never lower what this device already knows.
+ * Returns whether anything changed (listeners are notified when it did).
+ */
+export function mergeMascotStats(
+  remote: Partial<MascotStatsSnapshot> | null | undefined,
+): boolean {
+  if (!remote) return false;
+  let changed = false;
+
+  const remoteFirstSeen = remote.firstSeen ? Date.parse(remote.firstSeen) : NaN;
+  if (Number.isFinite(remoteFirstSeen)) {
+    const localFirstSeen = getFirstSeenAt();
+    const localMs = localFirstSeen ? Date.parse(localFirstSeen) : NaN;
+    if (!Number.isFinite(localMs) || remoteFirstSeen < localMs) {
+      writeStorage(FIRST_SEEN_KEY, String(remoteFirstSeen));
+      changed = true;
+    }
+  }
+
+  const remotePetDays = Math.max(0, Math.floor(Number(remote.petDays) || 0));
+  if (remotePetDays > getPetDays()) {
+    writeStorage(PET_DAYS_KEY, String(remotePetDays));
+    changed = true;
+  }
+
+  const remoteLastDay =
+    remote.lastPetDay && /^\d{4}-\d{2}-\d{2}$/.test(remote.lastPetDay)
+      ? remote.lastPetDay
+      : null;
+  const localLastDay = getLastPetDay();
+  if (remoteLastDay && (!localLastDay || remoteLastDay > localLastDay)) {
+    writeStorage(LAST_PET_DAY_KEY, remoteLastDay);
+    changed = true;
+  }
+
+  const remotePets = Math.max(0, Math.floor(Number(remote.pets) || 0));
+  if (remotePets > getPetCount()) {
+    writeStorage(PETS_KEY, String(remotePets));
+    changed = true;
+  }
+
+  if (changed) notifyStatsChange();
+  return changed;
 }
 
 /** Petting-day milestones the Settings progress bar aims at. */

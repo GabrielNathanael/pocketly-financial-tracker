@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
 import { ScenarioBar } from "../scenario-bar";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { clamp, parseNumberInput } from "@/lib/utilities/tool-math";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { roundMoney } from "@/lib/utils/currency";
 
 const MAX_YEARS = 100;
@@ -50,6 +51,11 @@ export function InvestmentSimulatorView() {
   const [returnInput, setReturnInput] = useState("10");
   const [inflationInput, setInflationInput] = useState("3");
   const [currency, setCurrency] = useState("IDR");
+
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
 
   const initial = clamp(parseNumberInput(initialInput), 0, Number.MAX_SAFE_INTEGER);
   const monthly = clamp(parseNumberInput(monthlyInput), 0, Number.MAX_SAFE_INTEGER);
@@ -136,6 +142,7 @@ export function InvestmentSimulatorView() {
           info={t.utilities.toolInfoInvestmentCurrency}
           value={currency}
           onChange={setCurrency}
+          options={currencyOptions}
         />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5 min-w-0">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import {
   CurrencySelect,
@@ -13,6 +13,7 @@ import {
 } from "@/components/utilities/tool-ui";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { roundMoney } from "@/lib/utils/currency";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { Mascot } from "@/components/ui/mascot";
@@ -23,6 +24,11 @@ const MAX_RATE_PERCENT = 100;
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));
+}
+
+/** Keeps typed text as-is unless the number exceeds `max`, then snaps to it. */
+function clampInputMax(raw: string, max: number): string {
+  return parseNumberInput(raw) > max ? String(max) : raw;
 }
 
 export function InflationCalculatorView() {
@@ -37,6 +43,11 @@ export function InflationCalculatorView() {
   const [rateInput, setRateInput] = useState("3");
   const [yearsInput, setYearsInput] = useState("10");
   const [currency, setCurrency] = useState("IDR");
+
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
 
   const amount = clamp(parseNumberInput(amountInput), 0, Number.MAX_SAFE_INTEGER);
   const annualRatePercent = clamp(parseNumberInput(rateInput), 0, MAX_RATE_PERCENT);
@@ -96,6 +107,7 @@ export function InflationCalculatorView() {
             info={t.utilities.inflationCalculatorCurrencyInfo}
             value={currency}
             onChange={setCurrency}
+            options={currencyOptions}
             className="w-full min-w-0"
           />
           <div className="flex flex-col gap-1.5 min-w-0">
@@ -133,7 +145,9 @@ export function InflationCalculatorView() {
               numberDecimalScale={2}
               max={MAX_RATE_PERCENT}
               value={rateInput}
-              onChange={(e) => setRateInput(e.target.value)}
+              onChange={(e) =>
+                setRateInput(clampInputMax(e.target.value, MAX_RATE_PERCENT))
+              }
             />
           </div>
           <div className="flex flex-col gap-1.5 min-w-0">
@@ -150,7 +164,9 @@ export function InflationCalculatorView() {
               numberDecimalScale={0}
               max={MAX_YEARS}
               value={yearsInput}
-              onChange={(e) => setYearsInput(e.target.value)}
+              onChange={(e) =>
+                setYearsInput(clampInputMax(e.target.value, MAX_YEARS))
+              }
             />
           </div>
         </div>

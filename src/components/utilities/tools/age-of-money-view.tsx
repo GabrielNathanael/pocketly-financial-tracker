@@ -1,13 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  differenceInCalendarDays,
-  format,
-  parseISO,
-  subDays,
-} from "date-fns";
-import { id as idLocale, enUS } from "date-fns/locale";
+import { differenceInCalendarDays, format, parseISO, subDays } from "date-fns";
 import {
   MetricTile,
   ToolSection,
@@ -24,7 +18,11 @@ import {
   type UtilityAnalysisTransaction,
 } from "@/actions/utilities-tools";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import {
+  formatInstantInTimeZone,
+  instantToDateStringInTimeZone,
+  zonedTodayLocalNoon,
+} from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const WINDOW_DAYS = 180;
@@ -157,7 +155,6 @@ export function AgeOfMoneyView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
   const timeZone = useTimeZone();
-  const dateLocale = language === "id" ? idLocale : enUS;
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [analyzed, setAnalyzed] = useState(false);
@@ -292,7 +289,18 @@ export function AgeOfMoneyView() {
               <p className="text-xs break-words text-foreground-secondary">
                 {t.utilities.analyzedAt.replace(
                   "{time}",
-                  format(analyzedAt, "p", { locale: dateLocale }),
+                  formatInstantInTimeZone(
+                    analyzedAt,
+                    timeZone,
+                    {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    },
+                    language === "id" ? "id-ID" : "en-US",
+                  ),
                 )}
               </p>
               <p className="text-xs break-words text-foreground-secondary">

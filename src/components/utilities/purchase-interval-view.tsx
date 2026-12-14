@@ -354,7 +354,7 @@ export function PurchaseIntervalView({
   };
 
   const saveDismissals = async () => {
-    if (!appliedKw || isSaving) return;
+    if (!appliedKw || isSaving || isLoading) return;
     setIsSaving(true);
     try {
       // Item exclusions on wholly-dismissed transactions are redundant.
@@ -373,6 +373,10 @@ export function PurchaseIntervalView({
       }
       setSavedTxIds(dismissedTxIds);
       setSavedItemKeys(itemExclusions);
+      // The saved payload omits exclusions of wholly-dismissed transactions,
+      // so the draft must adopt the same map or isDirty stays true and a
+      // later Discard would drop them.
+      setDismissedItemKeys(itemExclusions);
       toast.success(t.utilities.groupSavedToast);
     } finally {
       setIsSaving(false);
@@ -386,14 +390,23 @@ export function PurchaseIntervalView({
 
   const analyzed = useMemo<AnalyzedTx[]>(() => {
     if (!appliedKw) return [];
+    // A #tag search is resolved server-side against transactions.tags; the
+    // tag never appears in item names or the clean description, so the
+    // substring re-filter below would drop every server match. Count the
+    // full transaction instead.
+    const isTagKeyword = appliedKw.startsWith("#");
     const out: AnalyzedTx[] = [];
     matches.forEach((tx) => {
       if (dismissedTxIds.includes(tx.id)) return;
       const lines = linesOf(tx);
       const desc = (getCleanDescription(tx.description) ?? "").toLowerCase();
-      const matchingIndexes = lines
-        .map((item, i) => (item.name.toLowerCase().includes(appliedKw) ? i : -1))
-        .filter((i) => i >= 0);
+      const matchingIndexes: number[] = isTagKeyword
+        ? []
+        : lines
+            .map((item, i) =>
+              item.name.toLowerCase().includes(appliedKw) ? i : -1,
+            )
+            .filter((i) => i >= 0);
       const excludedKeys = dismissedItemKeys[tx.id] ?? [];
       const activeMatching = matchingIndexes.filter(
         (i) => !excludedKeys.includes(lineKey(i, lines[i])),
@@ -413,7 +426,7 @@ export function PurchaseIntervalView({
           if (Number.isFinite(q)) qty = (qty ?? 0) + q;
         });
         out.push({ tx, lines, amount, qty });
-      } else if (desc.includes(appliedKw)) {
+      } else if (isTagKeyword || desc.includes(appliedKw)) {
         out.push({ tx, lines, amount: Number(tx.amount) || 0, qty: null });
       }
     });
@@ -453,7 +466,11 @@ export function PurchaseIntervalView({
   }, [matches, dismissedTxIds, dismissedItemKeys]);
 
   const stats = useMemo(() => {
-    const days = analyzed.map((a) => dateKeyOf(a.tx, timeZone)).sort();
+    // One entry per purchase day: two buys on the same day must not create
+    // a 0-day gap that skews median/avg/next date.
+    const days = [
+      ...new Set(analyzed.map((a) => dateKeyOf(a.tx, timeZone))),
+    ].sort();
     const gaps = days
       .slice(1)
       .map((day, i) => differenceInCalendarDays(parseISO(day), parseISO(days[i])));
@@ -763,6 +780,9 @@ export function PurchaseIntervalView({
             startDate={range.start}
             endDate={range.end}
             onChange={(start, end) => {
+              // Clearing the picker emits ('',''); keep the previous range
+              // instead of silently running an all-time query.
+              if (!start || !end) return;
               const next = { start, end };
               setRange(next);
               if (appliedKw) void applyKeyword(appliedKw, next);
@@ -1205,7 +1225,8 @@ export function PurchaseIntervalView({
           <button
             type="button"
             onClick={discardDismissals}
-            className="flex-1 px-4 py-2.5 rounded-xl glass text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-2"
+            disabled={isLoading}
+            className="flex-1 px-4 py-2.5 rounded-xl glass text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <RotateCcw className="w-4 h-4" />
             {t.common.cancel}
@@ -1213,7 +1234,7 @@ export function PurchaseIntervalView({
           <button
             type="button"
             onClick={() => void saveDismissals()}
-            disabled={isSaving}
+            disabled={isSaving || isLoading}
             className="flex-1 px-4 py-2.5 rounded-xl bg-foreground text-foreground-inverse text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isSaving ? (

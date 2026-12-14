@@ -287,8 +287,13 @@ export function NeedAnalysisView({
   const analysisCacheRef = useRef<
     Map<string, { txs: UtilityExpenseTransaction[]; elapsedDays: number }>
   >(new Map());
+  const analysisRequestRef = useRef(0);
 
   const analyzeWith = async (def: NeedDefinition, rangeToUse: { start: string; end: string }) => {
+    // Latest request wins: a slow older response must not overwrite a newer
+    // analysis. Bumped before the cache check so a cache hit also
+    // invalidates any in-flight request.
+    const requestId = ++analysisRequestRef.current;
     const cacheKey = JSON.stringify({
       c: [...def.categoryIds].sort(),
       k: def.keywords.map((x) => x.toLowerCase()).sort(),
@@ -307,6 +312,7 @@ export function NeedAnalysisView({
       setExpandedIds([]);
       setDetailTab("included");
       setScreen("detail");
+      setIsAnalyzing(false);
       return;
     }
     setIsAnalyzing(true);
@@ -335,6 +341,7 @@ export function NeedAnalysisView({
         differenceInCalendarDays(parseISO(effectiveEnd), parseISO(elapsedStart)) + 1,
       );
       analysisCacheRef.current.set(cacheKey, { txs, elapsedDays });
+      if (analysisRequestRef.current !== requestId) return;
       setApplied({
         def: cloneDef(def),
         range: { ...rangeToUse },
@@ -345,10 +352,11 @@ export function NeedAnalysisView({
       setDetailTab("included");
       setScreen("detail");
     } catch {
+      if (analysisRequestRef.current !== requestId) return;
       toast.error(t.utilities.toolLoadFailed);
       if (!applied) setScreen("pockets");
     } finally {
-      setIsAnalyzing(false);
+      if (analysisRequestRef.current === requestId) setIsAnalyzing(false);
     }
   };
 
@@ -1234,6 +1242,9 @@ export function NeedAnalysisView({
               startDate={range.start}
               endDate={range.end}
               onChange={(start, end) => {
+                // Clearing the picker emits ('',''); keep the previous range
+                // so the header never parses an empty date string.
+                if (!start || !end) return;
                 const next = { start, end };
                 setRange(next);
                 void analyzeWith(draft, next);
@@ -1523,6 +1534,9 @@ export function NeedAnalysisView({
                 startDate={range.start}
                 endDate={range.end}
                 onChange={(start, end) => {
+                  // Clearing the picker emits ('',''); keep the previous range
+                  // so the header never parses an empty date string.
+                  if (!start || !end) return;
                   const next = { start, end };
                   setRange(next);
                   void analyzeWith(draft, next);

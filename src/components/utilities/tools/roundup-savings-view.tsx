@@ -223,10 +223,11 @@ export function RoundupSavingsView() {
   }, [analyzedAt, timeZone, language, t]);
 
   const formatCalendarDate = (dateKey: string) => {
-    const parsed = parseISO(dateKey);
+    // dateKey is a calendar date (yyyy-MM-dd) in the effective zone. Parse
+    // it as UTC midnight so formatting in UTC cannot shift the day on
+    // UTC+/- devices (parseISO alone would use local midnight).
+    const parsed = parseISO(`${dateKey}T00:00:00Z`);
     if (Number.isNaN(parsed.getTime())) return dateKey;
-    // dateKey is already a calendar date in the effective zone; format
-    // its components in UTC so the device zone cannot shift the day.
     return formatInstantInTimeZone(
       parsed,
       "UTC",

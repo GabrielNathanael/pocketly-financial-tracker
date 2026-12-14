@@ -14,6 +14,7 @@ import {
 } from "@/components/utilities/tool-ui";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { clamp, clampPercent, parseNumberInput } from "@/lib/utilities/tool-math";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { roundMoney } from "@/lib/utils/currency";
 import { usePersistentState } from "../use-persistent-state";
 
@@ -39,6 +40,11 @@ export function FreelanceRateView() {
   const [billablePercentInput, setBillablePercentInput, resetBillablePercent] =
     usePersistentState("freelance-rate-billablePct", "70");
 
+  const currencyOptions = useMemo(() => {
+    const codes = getCurrencyPickerOptions().map((option) => option.code);
+    return codes.includes(currency) ? codes : [currency, ...codes];
+  }, [currency]);
+
   const result = useMemo(() => {
     const targetMonthly = clamp(
       parseNumberInput(targetMonthlyInput),
@@ -50,7 +56,9 @@ export function FreelanceRateView() {
       0,
       Number.POSITIVE_INFINITY,
     );
-    const taxReservePercent = clamp(parseNumberInput(taxReserveInput), 0, 99.99);
+    const taxReserveRaw = parseNumberInput(taxReserveInput);
+    const taxReservePercent = clamp(taxReserveRaw, 0, 99.99);
+    const taxReserveInvalid = taxReserveRaw >= 100;
     const workingWeeks = clamp(
       parseNumberInput(workingWeeksInput),
       0,
@@ -67,7 +75,7 @@ export function FreelanceRateView() {
 
     const taxDenominator = 1 - taxReservePercent / 100;
     const requiredGrossAnnual =
-      taxDenominator > 0 && Number.isFinite(taxDenominator)
+      !taxReserveInvalid && taxDenominator > 0 && Number.isFinite(taxDenominator)
         ? (targetMonthly * 12 + annualExpenses) / taxDenominator
         : null;
     const requiredGrossMonthly =
@@ -84,6 +92,7 @@ export function FreelanceRateView() {
       targetMonthly,
       annualExpenses,
       taxReservePercent,
+      taxReserveInvalid,
       workingWeeks,
       hoursPerWeek,
       billablePercent,
@@ -146,6 +155,7 @@ export function FreelanceRateView() {
           info={t.utilities.toolInfoFreelanceCurrency}
           value={currency}
           onChange={setCurrency}
+          options={currencyOptions}
           className="w-full"
         />
 
@@ -204,6 +214,11 @@ export function FreelanceRateView() {
               aria-label={t.utilities.freelanceRateTaxReserve}
               className="font-mono tnum"
             />
+            {result.taxReserveInvalid ? (
+              <p className="text-[11px] font-semibold text-destructive">
+                {t.utilities.freelanceRateTaxReserveInvalidHint}
+              </p>
+            ) : null}
           </div>
           </div>
         </div>
@@ -378,7 +393,7 @@ export function FreelanceRateView() {
             variant="ghost"
             size="sm"
             onClick={resetAll}
-            className="h-auto px-1 py-0.5 underline underline-offset-2"
+            className="min-h-8 px-2 py-1 underline underline-offset-2"
           >
             {t.utilities.resetToDefaults}
           </Button>
