@@ -112,6 +112,13 @@ export async function resolveUserTimeZone(options?: {
     return DEFAULT_TIME_ZONE;
   }
 
+  // Fast path for implicit resolution (layouts, pages, actions): the cookie
+  // is kept in sync by TimezoneCookieSync, so a present value avoids the
+  // auth.getUser() + user_settings round-trips on the critical path. The
+  // explicit branch above still resolves from the database first, so
+  // cron/settings callers keep the authoritative chain.
+  if (cookieTz) return cookieTz;
+
   let resolvedParts: TimezoneParts | null = null;
   try {
     const supabase =
