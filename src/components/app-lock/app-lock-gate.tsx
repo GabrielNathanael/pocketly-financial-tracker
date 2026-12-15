@@ -186,22 +186,25 @@ export function AppLockGate({ children, initialLocked = false }: AppLockGateProp
           <AppLockScreen credentialId={credentialId} onUnlocked={markUnlocked} />
         ) : (
           <div
-            className="fixed inset-0 z-[120] flex items-center justify-center bg-canvas"
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-[radial-gradient(circle_at_50%_45%,#3A2A55_0%,#1A1426_65%)] text-white"
             aria-busy="true"
           >
-            <span className="text-sm font-black tracking-tight text-foreground">Pocketly</span>
+            <div className="flex flex-col items-center gap-2">
+              <Lock className="h-10 w-10 text-white/85" />
+              <span className="text-lg font-black tracking-tight">Pocketly</span>
+            </div>
           </div>
         ))}
       <div
         ref={coverRef}
         aria-hidden="true"
-        className="fixed inset-0 z-[10000] items-center justify-center bg-canvas text-foreground"
+        className="fixed inset-0 z-[10000] items-center justify-center bg-[radial-gradient(circle_at_50%_45%,#3A2A55_0%,#1A1426_65%)] text-white"
         style={{ display: "none" }}
       >
         <div className="flex flex-col items-center gap-2">
-          <Lock className="w-10 h-10" />
+          <Lock className="w-10 h-10 text-white/85" />
           <span className="text-lg font-black tracking-tight">Pocketly</span>
-          <span className="text-xs font-mono text-foreground-muted">••••••••</span>
+          <span className="text-xs font-mono text-white/50">••••••••</span>
         </div>
       </div>
     </>

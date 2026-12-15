@@ -89,6 +89,11 @@ export const metadata: Metadata = {
     title: "Pocketly",
     startupImage: IOS_SPLASH_IMAGES,
   },
+  // Next emits the standard `mobile-web-app-capable`; iOS launch images are
+  // historically keyed off the Apple-prefixed meta, so emit that one too.
+  other: {
+    "apple-mobile-web-app-capable": "yes",
+  },
 };
 
 export const viewport: Viewport = {
