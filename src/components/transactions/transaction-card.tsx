@@ -322,7 +322,7 @@ export function TransactionCard({
             </span>
             <span className="block text-[9px]">
               {formatInstantInTimeZone(
-                transaction.transaction_date,
+                transaction.created_at,
                 timeZone,
                 {
                   hour: "2-digit",

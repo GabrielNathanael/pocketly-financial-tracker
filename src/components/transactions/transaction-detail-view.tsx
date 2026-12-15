@@ -408,7 +408,10 @@ export function TransactionDetailView({
               </div>
               {wasUpdated && (
                 <>
-                  <div className="h-3 w-px shrink-0 bg-border" aria-hidden="true" />
+                  <div
+                    className="hidden h-3 w-px shrink-0 bg-border sm:block"
+                    aria-hidden="true"
+                  />
                   <div>
                     {t.transactions.updatedAt}{" "}
                     {formatInstantInTimeZone(
