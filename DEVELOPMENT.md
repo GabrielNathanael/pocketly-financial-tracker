@@ -125,7 +125,8 @@ Open [http://localhost:3000](http://localhost:3000).
 
 | Endpoint | Schedule | Description |
 | --- | --- | --- |
-| `GET /api/cron/daily` | `0 17 * * *` UTC (`vercel.json`, region `sin1`) | Refresh forex rates and asset prices, recurring auto-processing catch-up, net-worth snapshots |
+| `GET /api/cron/daily` | `0 22 * * *` UTC = 05:00 WIB (`vercel.json`, region `sin1`) | Due Center push digest (isolated stage), refresh forex rates and asset prices, recurring auto-processing catch-up, net-worth snapshots |
+| `GET /api/cron/weekly` | `0 12 * * *` UTC = 19:00 WIB (daily; Hobby allows one run per day) | Weekly income/expense push report, sent only on each user's local Monday |
 | `GET /api/cron/recurring` | Manual/external scheduler | Recurring auto-processing catch-up only |
 
 Protect cron endpoints with `CRON_SECRET` and configure the required
@@ -133,18 +134,18 @@ server-side Supabase credentials in deployed environments.
 
 ## Web Push notifications
 
-The Due Center digest (`/api/cron/notifications`, protected by `CRON_SECRET`)
-sends one notification per user when a recurring bill, unpaid debt
-installment, or in-progress savings goal is due. It is triggered by
-`.github/workflows/cron-notifications.yml` (daily, plus manual dispatch) so it
-doesn't consume the Hobby plan's Vercel cron slots.
+The Due Center digest runs as an isolated stage of the Vercel cron
+`/api/cron/daily` (05:00 WIB) and is also reachable through
+`/api/cron/notifications`. It is sent only when a recurring bill, unpaid debt
+installment, or in-progress savings goal is due (or due tomorrow).
 
-The same endpoint with `?mode=weekly` sends a weekly income/expense recap per
-currency (no cross-currency conversion), triggered by
-`.github/workflows/cron-weekly-report.yml` (Mondays, plus manual dispatch).
-Both modes dedupe per user and local day (`last_notified_on` /
-`last_weekly_report_on`). Copy follows `user_settings.language` and falls back
-to English.
+The same sender with `?mode=weekly` sends a weekly income/expense recap per
+currency (no cross-currency conversion). It is scheduled by the second Vercel
+cron entry (`/api/cron/weekly`, daily at 12:00 UTC) and gated to each
+user's local Monday inside the handler. Both GitHub workflows are manual test
+triggers only. Both modes dedupe per user and local day
+(`last_notified_on` / `last_weekly_report_on`). Copy follows
+`user_settings.language` and falls back to English.
 
 1. Generate keys: `npx web-push generate-vapid-keys`
 2. Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (and optionally

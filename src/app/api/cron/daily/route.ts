@@ -13,6 +13,8 @@ import { getTodayDateStringInTimeZone } from "@/lib/utils/date";
 import { getUserTimeZoneFromSettings } from "@/lib/utils/timezone-server";
 import { fetchActiveTagRules } from "@/lib/tags/tag-rules";
 import type { TagRule } from "@/types/database";
+import type { ForexRatesMap } from "@/lib/utils/currency";
+import { runNotificationCron } from "@/lib/push/notification-cron";
 
 const MAX_CATCH_UP_PER_RULE = 36;
 const DEFAULT_CRON_TIME_ZONE = "UTC";
@@ -24,6 +26,10 @@ function addDaysToDateString(dateStr: string, days: number): string {
   const [year, month, day] = dateStr.split("-").map(Number);
   const next = new Date(Date.UTC(year, month - 1, day + days));
   return next.toISOString().slice(0, 10);
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 async function resolveUserTimeZoneCached(
@@ -68,126 +74,182 @@ export async function GET(req: NextRequest) {
   }
   const admin = supabase as unknown as RecurringSupabaseClient;
 
+  // Every stage below is isolated: one failure is recorded in `errors` and
+  // never stops the stages after it (especially the push notification).
+  const errors: Record<string, string> = {};
+
+  // 0) Push notifications first: a failing maintenance stage must never
+  // block them, and they should see bills before recurring auto-process
+  // advances their due dates.
+  let push: unknown = null;
+  try {
+    const pushRes = await runNotificationCron(supabase, { mode: "due" });
+    push = await pushRes.json();
+    if (!pushRes.ok) {
+      errors.push =
+        (push as { error?: string } | null)?.error || "push gagal dikirim";
+    }
+  } catch (err) {
+    errors.push = errorMessage(err);
+  }
+
   // Use UTC as the canonical cron day for global jobs (rates/prices/snapshots).
-  // Recurring processing is filtered per-user timezone below.
   const todayUtc = getTodayDateStringInTimeZone("UTC");
   const queryUpperBound = addDaysToDateString(todayUtc, 2);
 
   // 1) Market prices for owned assets (crypto/stock/ETF cache)
-  const prices = await refreshAssetPrices(
-    supabase as unknown as Parameters<typeof refreshAssetPrices>[0],
-  );
-
-  // 1b) Forex rates only for currencies used by active financial records/prices.
-  const rates = await fetchAndSaveForexRatesAdmin(
-    supabase as unknown as Parameters<typeof fetchAndSaveForexRatesAdmin>[0],
-    prices.currencies,
-  );
-
-  // 2) Recurring auto-process (catch-up), per-user timezone aware.
-  const { data: dueRules, error: dueErr } = await supabase
-    .from("recurring_transactions")
-    .select("*")
-    .eq("is_active", true)
-    .eq("auto_process", true)
-    .lte("next_due_date", queryUpperBound)
-    .order("next_due_date", { ascending: true })
-    .limit(500);
-
-  if (dueErr) {
-    console.error("[cron/daily] fetch due rules error:", dueErr);
-    return NextResponse.json({ error: dueErr.message }, { status: 500 });
+  let prices: Awaited<ReturnType<typeof refreshAssetPrices>> | null = null;
+  try {
+    prices = await refreshAssetPrices(
+      supabase as unknown as Parameters<typeof refreshAssetPrices>[0],
+    );
+  } catch (err) {
+    errors.prices = errorMessage(err);
   }
 
-  // Templates whose end_date already precedes next_due_date can never be
-  // processed or self-deactivate — sweep them off before the due loop.
-  const deactivatedStuckEnded = await deactivateStuckEndedRules(admin);
-
-  let processed = 0;
-  let checked = 0;
-  const skipped: Array<{ id: string; name: string; reason: string }> = [];
-  const failed: Array<{ id: string; name: string; error: string }> = [];
-  const rulesByUser = new Map<string, TagRule[]>();
-  const tzByUser = new Map<string, string>();
-
-  for (const initialRule of dueRules || []) {
-    let rule = initialRule as DueRecurringRule;
-    const userTimeZone = await resolveUserTimeZoneCached(
-      supabase,
-      rule.user_id,
-      tzByUser,
+  // 1b) Forex rates only for currencies used by active financial records/prices.
+  let rates: ForexRatesMap | null = null;
+  try {
+    rates = await fetchAndSaveForexRatesAdmin(
+      supabase as unknown as Parameters<typeof fetchAndSaveForexRatesAdmin>[0],
+      prices?.currencies ?? [],
     );
-    const todayForUser = getTodayDateStringInTimeZone(userTimeZone);
-    if (String(rule.next_due_date).substring(0, 10) > todayForUser) continue;
+  } catch (err) {
+    errors.rates = errorMessage(err);
+  }
 
-    checked++;
-    let userTagRules = rulesByUser.get(rule.user_id);
-    if (!userTagRules) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      userTagRules = await fetchActiveTagRules(supabase as any, rule.user_id);
-      rulesByUser.set(rule.user_id, userTagRules);
-    }
-    let iterations = 0;
-    while (
-      rule &&
-      String(rule.next_due_date).substring(0, 10) <= todayForUser &&
-      (!rule.end_date ||
-        String(rule.next_due_date).substring(0, 10) <=
-          String(rule.end_date).substring(0, 10)) &&
-      iterations < MAX_CATCH_UP_PER_RULE
-    ) {
-      iterations++;
-      const result = await processOneRecurringPeriod(
-        admin,
-        rule,
-        userTimeZone,
-        undefined,
-        userTagRules,
+  // 2) Recurring auto-process (catch-up), per-user timezone aware.
+  const recurringSummary = {
+    checked: 0,
+    processed: 0,
+    skipped: [] as Array<{ id: string; name: string; reason: string }>,
+    failed: [] as Array<{ id: string; name: string; error: string }>,
+    deactivatedStuckEnded: 0,
+  };
+  try {
+    const { data: dueRules, error: dueErr } = await supabase
+      .from("recurring_transactions")
+      .select("*")
+      .eq("is_active", true)
+      .eq("auto_process", true)
+      .lte("next_due_date", queryUpperBound)
+      .order("next_due_date", { ascending: true })
+      .limit(500);
+
+    if (dueErr) throw new Error(dueErr.message);
+
+    // Templates whose end_date already precedes next_due_date can never be
+    // processed or self-deactivate — sweep them off before the due loop.
+    recurringSummary.deactivatedStuckEnded =
+      await deactivateStuckEndedRules(admin);
+
+    const rulesByUser = new Map<string, TagRule[]>();
+    const tzByUser = new Map<string, string>();
+
+    for (const initialRule of dueRules || []) {
+      let rule = initialRule as DueRecurringRule;
+      const userTimeZone = await resolveUserTimeZoneCached(
+        supabase,
+        rule.user_id,
+        tzByUser,
       );
-      if (!result.ok) {
-        if (result.reason === "insert_failed" || result.reason === "update_failed") {
-          failed.push({ id: rule.id, name: rule.name, error: result.error || result.reason });
-        } else {
-          skipped.push({ id: rule.id, name: rule.name, reason: result.reason });
-        }
-        break;
+      const todayForUser = getTodayDateStringInTimeZone(userTimeZone);
+      if (String(rule.next_due_date).substring(0, 10) > todayForUser) continue;
+
+      recurringSummary.checked++;
+      let userTagRules = rulesByUser.get(rule.user_id);
+      if (!userTagRules) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        userTagRules = await fetchActiveTagRules(supabase as any, rule.user_id);
+        rulesByUser.set(rule.user_id, userTagRules);
       }
-      processed++;
-      if (result.shouldDeactivate) break;
-      rule = { ...rule, next_due_date: result.nextDueDate };
+      let iterations = 0;
+      while (
+        rule &&
+        String(rule.next_due_date).substring(0, 10) <= todayForUser &&
+        (!rule.end_date ||
+          String(rule.next_due_date).substring(0, 10) <=
+            String(rule.end_date).substring(0, 10)) &&
+        iterations < MAX_CATCH_UP_PER_RULE
+      ) {
+        iterations++;
+        const result = await processOneRecurringPeriod(
+          admin,
+          rule,
+          userTimeZone,
+          undefined,
+          userTagRules,
+        );
+        if (!result.ok) {
+          if (
+            result.reason === "insert_failed" ||
+            result.reason === "update_failed"
+          ) {
+            recurringSummary.failed.push({
+              id: rule.id,
+              name: rule.name,
+              error: result.error || result.reason,
+            });
+          } else {
+            recurringSummary.skipped.push({
+              id: rule.id,
+              name: rule.name,
+              reason: result.reason,
+            });
+          }
+          break;
+        }
+        recurringSummary.processed++;
+        if (result.shouldDeactivate) break;
+        rule = { ...rule, next_due_date: result.nextDueDate };
+      }
     }
+  } catch (err) {
+    errors.recurring = errorMessage(err);
   }
 
   // 3) Net worth snapshot per user (distinct owners with an active account).
-  // Snapshot date is UTC for a single consistent daily snapshot key on Vercel cron.
-  const { data: accountOwners } = await supabase
-    .from("accounts")
-    .select("user_id")
-    .eq("is_active", true)
-    .limit(1000);
+  // Snapshot date is UTC for a single consistent daily snapshot key.
+  const snapshotSummary = {
+    users: 0,
+    snapshotted: 0,
+    failed: [] as Array<{ userId: string; error: string }>,
+  };
+  try {
+    const { data: accountOwners } = await supabase
+      .from("accounts")
+      .select("user_id")
+      .eq("is_active", true)
+      .limit(1000);
 
-  const userIds = Array.from(
-    new Set(
-      ((accountOwners || []) as Array<{ user_id: string | null }>)
-        .map((r) => r.user_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
-
-  let snapshotted = 0;
-  const snapshotFailed: Array<{ userId: string; error: string }> = [];
-  for (const userId of userIds) {
-    const res = await snapshotNetWorthForUser(
-      supabase as unknown as Parameters<typeof snapshotNetWorthForUser>[0],
-      userId,
-      todayUtc,
-      rates,
+    const userIds = Array.from(
+      new Set(
+        ((accountOwners || []) as Array<{ user_id: string | null }>)
+          .map((r) => r.user_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
     );
-    if (res.ok) snapshotted++;
-    else snapshotFailed.push({ userId, error: res.error || "failed" });
+    snapshotSummary.users = userIds.length;
+
+    for (const userId of userIds) {
+      try {
+        const res = await snapshotNetWorthForUser(
+          supabase as unknown as Parameters<typeof snapshotNetWorthForUser>[0],
+          userId,
+          todayUtc,
+          rates ?? ({} as ForexRatesMap),
+        );
+        if (res.ok) snapshotSummary.snapshotted++;
+        else snapshotSummary.failed.push({ userId, error: res.error || "failed" });
+      } catch (err) {
+        snapshotSummary.failed.push({ userId, error: errorMessage(err) });
+      }
+    }
+  } catch (err) {
+    errors.snapshots = errorMessage(err);
   }
 
-  // Audit retention: prune rows older than 12 months (best-effort).
+  // 4) Audit retention: prune rows older than 12 months (best-effort).
   let auditLogsDeleted: number | null = null;
   try {
     const { data: deletedCount, error: auditErr } = await supabase.rpc(
@@ -204,12 +266,14 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json({
-    ok: true,
+    ok: Object.keys(errors).length === 0,
     today: todayUtc,
+    errors,
+    push,
     rates,
     prices,
     auditRetention: { months: 12, deleted: auditLogsDeleted },
-    recurring: { checked, processed, skipped, failed, deactivatedStuckEnded },
-    snapshots: { users: userIds.length, snapshotted, failed: snapshotFailed },
+    recurring: recurringSummary,
+    snapshots: snapshotSummary,
   });
 }

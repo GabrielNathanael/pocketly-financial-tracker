@@ -1,11 +1,9 @@
-name: Pocketly weekly report
+name: Pocketly weekly report (manual)
 
+# Scheduling now lives in Vercel cron (/api/cron/weekly, daily at 12:00 UTC,
+# gated to each user's local Monday). This workflow is kept only as a manual
+# trigger for testing the weekly push outside of Monday.
 on:
-  schedule:
-    # Mondays at 12:00 UTC: Monday morning across the Americas, Monday
-    # afternoon/evening in Europe and Asia. GitHub schedules are best-effort
-    # and may run a few minutes late.
-    - cron: "0 12 * * 1"
   workflow_dispatch:
 
 concurrency:
