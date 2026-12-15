@@ -13,6 +13,7 @@ import { PwaRegister } from "@/components/pwa/pwa-register";
 import { TimezoneCookieSync } from "@/components/layout/timezone-cookie-sync";
 import { PinnedTemplatesAuthSync } from "@/lib/storage/pinned-templates-auth-sync";
 import { AppLockGate } from "@/components/app-lock/app-lock-gate";
+import { IOS_SPLASH_IMAGES } from "@/lib/pwa/ios-splash";
 import "./globals.css";
 
 const jakartaSans = Plus_Jakarta_Sans({
@@ -86,6 +87,7 @@ export const metadata: Metadata = {
     capable: true,
     statusBarStyle: "default",
     title: "Pocketly",
+    startupImage: IOS_SPLASH_IMAGES,
   },
 };
 
