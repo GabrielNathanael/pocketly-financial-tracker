@@ -126,7 +126,7 @@ Open [http://localhost:3000](http://localhost:3000).
 | Endpoint | Schedule | Description |
 | --- | --- | --- |
 | `GET /api/cron/daily` | `0 22 * * *` UTC = 05:00 WIB (`vercel.json`, region `sin1`) | Due Center push digest (isolated stage), refresh forex rates and asset prices, recurring auto-processing catch-up, net-worth snapshots |
-| `GET /api/cron/weekly` | `0 12 * * *` UTC = 19:00 WIB (daily; Hobby allows one run per day) | Weekly income/expense push report, sent only on each user's local Monday |
+| `GET /api/cron/weekly` | `0 22 * * *` UTC = 05:00 WIB (daily; Hobby allows one run per day) | Weekly income/expense push report, sent only on each user's local Monday |
 | `GET /api/cron/recurring` | Manual/external scheduler | Recurring auto-processing catch-up only |
 
 Protect cron endpoints with `CRON_SECRET` and configure the required
@@ -141,7 +141,7 @@ installment, or in-progress savings goal is due (or due tomorrow).
 
 The same sender with `?mode=weekly` sends a weekly income/expense recap per
 currency (no cross-currency conversion). It is scheduled by the second Vercel
-cron entry (`/api/cron/weekly`, daily at 12:00 UTC) and gated to each
+cron entry (`/api/cron/weekly`, daily at 22:00 UTC) and gated to each
 user's local Monday inside the handler. Both GitHub workflows are manual test
 triggers only. Both modes dedupe per user and local day
 (`last_notified_on` / `last_weekly_report_on`). Copy follows
