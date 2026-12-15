@@ -20,7 +20,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { toast } from "sonner";
-import { Trash2, AlertCircle, ChevronDown } from "lucide-react";
+import { AlertCircle, ChevronDown } from "lucide-react";
 import {
   useDraftState,
   clearFormDraft,
@@ -805,7 +805,8 @@ export function DebtForm({
                 setDeleteTransactions(false);
                 setShowDeleteConfirm(true);
               }}
-              className="px-3"
+              className="px-3 whitespace-nowrap"
+              title={t.debts.deleteKeepConfirmMsg}
             >
               {t.debts.deleteKeepTransactions}
             </Button>
@@ -817,10 +818,10 @@ export function DebtForm({
                 setDeleteTransactions(true);
                 setShowDeleteConfirm(true);
               }}
-              className="px-3"
-              title={t.debts.deleteAndRollback}
+              className="px-3 whitespace-nowrap"
+              title={t.debts.deleteRollbackConfirmMsg}
             >
-              <Trash2 className="w-4 h-4" />
+              {t.debts.deleteAndRollback}
             </Button>
           </>
         )}

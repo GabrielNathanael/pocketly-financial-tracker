@@ -20,6 +20,7 @@ import type { TransactionItem } from "@/lib/utils/transaction-items";
 import { getLocalDateRangeBoundsUTC, zonedDateToUtc } from "@/lib/utils/date";
 import { getUserTimeZone, resolveUserTimeZone } from "@/lib/utils/timezone-server";
 import { buildTransactionTags, normalizeTag } from "@/lib/tags/tag-utils";
+import { findBracketTag } from "@/lib/utils/bracket-tags";
 import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 import { applyTagRules, fetchActiveTagRules } from "@/lib/tags/tag-rules";
 import { getServerLanguage } from "@/lib/i18n/server-language";
@@ -833,6 +834,11 @@ type ManagedTxKind =
  * ([Ref:goal-…] / [Ref:debt-…]), the recurring FK (migration 047), the
  * debt_payments.linked_transaction_id back-reference, a transfer_id, or a
  * split_bills.my_recorded_transaction_id back-reference.
+ *
+ * Ref tags can outlive their owner: deleting a debt/goal keeps the cash ledger
+ * row as independent history. Such an orphan is NOT managed anymore, otherwise
+ * it would be permanently locked (no edit/delete, skipped by bulk actions) with
+ * a banner linking to a record that no longer exists.
  */
 async function getManagedTxKind(
   supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
@@ -848,9 +854,25 @@ async function getManagedTxKind(
   },
 ): Promise<ManagedTxKind | null> {
   const desc = tx.description ?? "";
-  if (desc.includes("[Ref:goal-")) return "goal";
-  if (desc.includes("[Ref:debt-")) return "debt";
-  if (tx.recurring_id) return "recurring";
+  const refInner = findBracketTag(desc, "Ref")?.inner ?? "";
+  const refGoalId = refInner.startsWith("goal-") ? refInner.slice(5) : null;
+  const refDebtId = refInner.startsWith("debt-") ? refInner.slice(5) : null;
+  const ownerExists = async (table: string, id: string | null) => {
+    if (!id) return false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data } = await (supabase.from(table) as any)
+      .select("id")
+      .eq("id", id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    return !!data;
+  };
+  if (await ownerExists("savings_goals", refGoalId)) return "goal";
+  if (await ownerExists("debts", refDebtId)) return "debt";
+  // recurring_id has no FK (migration 047): deleting a schedule leaves the
+  // generated rows pointing at nothing, so verify the template still exists.
+  if (tx.recurring_id && (await ownerExists("recurring_transactions", tx.recurring_id)))
+    return "recurring";
   if (tx.stock_trade_id || tx.crypto_trade_id || tx.etf_trade_id) return "investment";
   if (tx.transfer_id) return "transfer";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

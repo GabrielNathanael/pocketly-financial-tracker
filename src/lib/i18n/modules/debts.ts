@@ -59,8 +59,8 @@ export const debts = {
     deleteConfirmTitle: "Hapus Catatan Utang/Piutang",
     deleteConfirmMsg:
       "Apakah Anda yakin ingin menghapus catatan ini? Transaksi kas terkait, termasuk transaksi awal dan riwayat pembayaran cicilan, akan tetap disimpan di buku kas. Saldo rekening tidak akan berubah.",
-    deleteKeepTransactions: "Hapus card saja, pertahankan transaksi",
-    deleteAndRollback: "Batalkan transaksi & pulihkan saldo",
+    deleteKeepTransactions: "Hapus",
+    deleteAndRollback: "Rollback",
     rollbackShort: "Rollback",
     deleteKeepConfirmMsg:
       "Card akan dihapus, tetapi transaksi awal dan riwayat cicilan tetap disimpan. Saldo rekening tidak berubah.",
@@ -255,8 +255,8 @@ export const debts = {
     deleteConfirmTitle: "Delete Record",
     deleteConfirmMsg:
       "Are you sure you want to delete this record? Linked cash transactions, including the initial transaction and installment payment history, will be kept in the ledger. Account balances will not change.",
-    deleteKeepTransactions: "Delete card only, keep transactions",
-    deleteAndRollback: "Cancel transactions & restore balance",
+    deleteKeepTransactions: "Delete",
+    deleteAndRollback: "Rollback",
     rollbackShort: "Rollback",
     deleteKeepConfirmMsg:
       "The card will be deleted, but the initial and installment transactions will be kept. Account balances will not change.",

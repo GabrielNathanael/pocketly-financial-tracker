@@ -545,8 +545,8 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
                 setDeleteTransactions(true)
                 setShowDeleteDebtConfirm(true)
               }}
-              className="text-[11px] font-bold text-warning hover:underline cursor-pointer px-1 py-1"
-              title={t.debts.deleteAndRollback}
+              className="text-[11px] font-bold text-destructive hover:underline cursor-pointer px-1 py-1"
+              title={t.debts.deleteRollbackConfirmMsg}
             >
               {t.debts.rollbackShort}
             </button>
@@ -556,8 +556,8 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
                 setDeleteTransactions(false)
                 setShowDeleteDebtConfirm(true)
               }}
-              className="text-[11px] font-bold text-destructive hover:underline cursor-pointer px-1 py-1 inline-flex items-center gap-1"
-              title={t.common.delete}
+              className="text-[11px] font-bold text-warning hover:underline cursor-pointer px-1 py-1 inline-flex items-center gap-1"
+              title={t.debts.deleteKeepConfirmMsg}
             >
               <Trash2 className="w-3.5 h-3.5" />
               {t.common.delete}
