@@ -30,6 +30,8 @@ import {
   AlertTriangle,
   Search,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 import { challengeNextDue, goalNextDueInfo, isValidChallengeConfig } from '@/lib/goals/challenge'
@@ -53,11 +55,6 @@ interface DueCenterViewProps {
   goals: DueCenterGoal[]
   accounts: Account[]
 }
-
-// Layout effect on the client (runs before paint), plain effect during SSR so
-// React does not warn. Same helper as components/ui/segmented-switch.tsx.
-const useIsomorphicLayoutEffect =
-  typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect
 
 interface DueItem {
   id: string
@@ -622,42 +619,19 @@ export function DueCenterView({
       ? Math.abs(differenceInCalendarDays(parseISO(effectiveSelectedDate), todayStart))
       : 0
 
-  // Month strip: one calendar month visible at a time, swipe/scroll sideways.
-  // Desktop wheels translate to horizontal scroll while the strip can move
-  // that way (page scroll takes over at either end); mouse drag works too.
-  const stripRef = useRef<HTMLDivElement>(null)
-  const isStripSingleMonth = timelineMonths.length <= 1
-
-  // No wheel hijacking here (unlike a plain strip): vertical wheel always
-  // scrolls the page. The strip itself moves only by drag/swipe, exactly
-  // like the Reports heatmap, so its scrollbar appears only while the
-  // calendar itself is being scrolled and fades again when idle.
-  const dragStateRef = useRef<{ startX: number; startScroll: number } | null>(null)
-  const suppressClickRef = useRef(false)
-
-  // Open the strip on the CURRENT month instead of the oldest overdue
-  // month (scrollLeft 0). Runs once; past months stay reachable by
-  // swiping back, future month stays one swipe ahead. Layout effect (not
-  // effect) so the jump happens before the first paint instead of after it,
-  // which is what made the strip blink on open.
-  const didInitialScrollRef = useRef(false)
+  // Month pager: one calendar month at a time, driven by arrows or a
+  // horizontal swipe. There is no overflow scroller here on purpose: iOS
+  // Safari glitches and flickers the scroll indicator of a snap container,
+  // and a pager simply has no scrollbar to flicker.
   const currentMonthIndex = timelineMonths.findIndex(
     (m) => format(m, 'yyyy-MM') === todayKey.slice(0, 7),
   )
-  useIsomorphicLayoutEffect(() => {
-    if (didInitialScrollRef.current) return
-    const el = stripRef.current
-    if (!el) return
-    if (currentMonthIndex <= 0) {
-      didInitialScrollRef.current = true
-      return
-    }
-    const panel = el.children[currentMonthIndex] as HTMLElement | undefined
-    if (panel) {
-      el.scrollLeft = currentMonthIndex * (panel.offsetWidth + 16)
-      didInitialScrollRef.current = true
-    }
-  }, [currentMonthIndex])
+  const [visibleMonthIndex, setVisibleMonthIndex] = useState(() =>
+    currentMonthIndex >= 0 ? currentMonthIndex : 0,
+  )
+  const activeMonthIndex = Math.min(visibleMonthIndex, timelineMonths.length - 1)
+  const activeMonth = timelineMonths[activeMonthIndex]
+  const monthSwipeStartXRef = useRef<number | null>(null)
 
   // Direct Pay Recurring handler
   const handleQuickPayRecurring = async (recurringId: string) => {
@@ -865,143 +839,116 @@ export function DueCenterView({
           {calendarDays.days.length > 0 && (
             <>
           <div
-            ref={stripRef}
-            className={
-              isStripSingleMonth
-                ? 'mx-auto w-full max-w-[640px]'
-                : 'flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory cursor-grab active:cursor-grabbing touch-pan-x touch-pan-y select-none'
-            }
-            onPointerDown={(e) => {
-              if (isStripSingleMonth || e.pointerType !== 'mouse') return
-              const el = stripRef.current
-              if (!el) return
-              dragStateRef.current = {
-                startX: e.clientX,
-                startScroll: el.scrollLeft,
-              }
-              // Mandatory snap fights the drag on every pointermove (the
-              // strip keeps re-snapping), which reads as rapid flicker.
-              // Disable it only for the duration of the mouse drag.
-              el.style.scrollSnapType = 'none'
-              try {
-                e.currentTarget.setPointerCapture(e.pointerId)
-              } catch {
-                // Pointer capture is best-effort; drag still works without it.
-              }
+            className="mx-auto w-full max-w-[640px] px-1"
+            onTouchStart={(e) => {
+              monthSwipeStartXRef.current = e.touches[0]?.clientX ?? null
             }}
-            onPointerMove={(e) => {
-              const drag = dragStateRef.current
-              const el = stripRef.current
-              if (!drag || !el) return
-              const dx = e.clientX - drag.startX
-              if (Math.abs(dx) > 6) suppressClickRef.current = true
-              el.scrollLeft = drag.startScroll - dx
-            }}
-            onPointerUp={() => {
-              dragStateRef.current = null
-              const el = stripRef.current
-              if (el) el.style.scrollSnapType = ''
-              window.setTimeout(() => {
-                suppressClickRef.current = false
-              }, 0)
-            }}
-            onPointerCancel={() => {
-              dragStateRef.current = null
-              const el = stripRef.current
-              if (el) el.style.scrollSnapType = ''
-              suppressClickRef.current = false
+            onTouchEnd={(e) => {
+              const start = monthSwipeStartXRef.current
+              monthSwipeStartXRef.current = null
+              if (start === null) return
+              const dx = (e.changedTouches[0]?.clientX ?? start) - start
+              if (Math.abs(dx) < 48) return
+              setVisibleMonthIndex((idx) =>
+                Math.max(0, Math.min(timelineMonths.length - 1, idx + (dx < 0 ? 1 : -1))),
+              )
             }}
           >
-            {timelineMonths.map((monthStart) => {
-              const monthKey = format(monthStart, 'yyyy-MM')
-              const padding = startOfMonth(monthStart).getDay()
-              const dayCount = getDaysInMonth(monthStart)
-              return (
-                <div
-                  key={monthKey}
-                  className={isStripSingleMonth ? 'min-w-0' : 'w-full shrink-0 snap-start'}
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-foreground">
+                {format(activeMonth, 'MMMM yyyy', { locale: dateFnsLocale })}
+              </h3>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setVisibleMonthIndex((idx) => Math.max(0, idx - 1))}
+                  disabled={activeMonthIndex <= 0}
+                  aria-label={t.dueCenter.previousMonth}
+                  className="glass-soft flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-foreground transition-colors hover:glass disabled:cursor-default disabled:opacity-40"
                 >
-                  <div className="mx-auto w-full max-w-[640px] px-1">
-                    <h3 className="text-xs font-bold text-foreground">
-                      {format(monthStart, 'MMMM yyyy', { locale: dateFnsLocale })}
-                    </h3>
-                    <div className="grid grid-cols-7 gap-1 mt-2 text-center text-[9px] font-bold uppercase text-foreground-secondary">
-                      {weekdayLabels.map((label, i) => (
-                        <span key={i}>{label}</span>
-                      ))}
-                    </div>
-                    <div className="grid grid-cols-7 gap-1 mt-1">
-                      {Array.from({ length: padding }).map((_, i) => (
-                        <div key={`pad-${i}`} className="h-9 sm:h-10" />
-                      ))}
-                      {Array.from({ length: dayCount }, (_, i) => {
-                        const day = i + 1
-                        const dateKey = `${monthKey}-${String(day).padStart(2, '0')}`
-                        const entry = calendarDays.byDate.get(dateKey)
-                        const isSelected = dateKey === effectiveSelectedDate
-                        const isOverdueDay = Boolean(entry) && dateKey < todayKey
-                        const overdueDays = isOverdueDay
-                          ? Math.abs(differenceInCalendarDays(parseISO(dateKey), todayStart))
-                          : 0
-                        const dayDateLabel = format(parseISO(dateKey), 'd MMM yyyy', {
-                          locale: dateFnsLocale,
-                        })
-                        const overdueLabel = isOverdueDay
-                          ? t.dueCenter.overdueAlert.replace(
-                              '{days}',
-                              String(overdueDays),
-                            )
-                          : null
-                        return (
-                          <button
-                            key={dateKey}
-                            type="button"
-                            onClick={() => {
-                              if (suppressClickRef.current) return
-                              setSelectedCalendarDate(dateKey)
-                            }}
-                            title={overdueLabel ? `${dayDateLabel} · ${overdueLabel}` : dayDateLabel}
-                            aria-label={overdueLabel ? `${dayDateLabel}, ${overdueLabel}` : dayDateLabel}
-                            className={cn(
-                              'relative h-9 sm:h-10 rounded-md p-1 flex items-start justify-start text-[10px] font-bold tnum leading-none transition-colors',
-                              entry
-                                ? 'cursor-pointer text-foreground'
-                                : 'bg-muted/40 text-foreground-secondary cursor-pointer',
-                              isOverdueDay &&
-                                'border border-destructive/30 text-destructive',
-                              dateKey === todayKey &&
-                                !isSelected &&
-                                'ring-1 ring-inset ring-foreground/40',
-                              isSelected && 'ring-2 ring-inset ring-foreground/60',
-                            )}
-                            style={
-                              entry
-                                ? {
-                                    // Not a heatmap: one flat tint marks days
-                                    // that have any filtered schedule; overdue
-                                    // days use the destructive tint.
-                                    backgroundColor: isOverdueDay
-                                      ? 'var(--color-destructive-muted)'
-                                      : 'color-mix(in srgb, var(--token-chart-2) 38%, transparent)',
-                                  }
-                                : undefined
-                            }
-                          >
-                            {day}
-                            {isOverdueDay && (
-                              <AlertTriangle
-                                aria-hidden="true"
-                                className="absolute right-1 top-1 w-2.5 h-2.5 text-destructive"
-                              />
-                            )}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleMonthIndex((idx) =>
+                      Math.min(timelineMonths.length - 1, idx + 1),
+                    )
+                  }
+                  disabled={activeMonthIndex >= timelineMonths.length - 1}
+                  aria-label={t.dueCenter.nextMonth}
+                  className="glass-soft flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-foreground transition-colors hover:glass disabled:cursor-default disabled:opacity-40"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-7 gap-1 mt-2 text-center text-[9px] font-bold uppercase text-foreground-secondary">
+              {weekdayLabels.map((label, i) => (
+                <span key={i}>{label}</span>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1 mt-1">
+              {Array.from({ length: startOfMonth(activeMonth).getDay() }).map((_, i) => (
+                <div key={`pad-${i}`} className="h-9 sm:h-10" />
+              ))}
+              {Array.from({ length: getDaysInMonth(activeMonth) }, (_, i) => {
+                const day = i + 1
+                const dateKey = `${format(activeMonth, 'yyyy-MM')}-${String(day).padStart(2, '0')}`
+                const entry = calendarDays.byDate.get(dateKey)
+                const isSelected = dateKey === effectiveSelectedDate
+                const isOverdueDay = Boolean(entry) && dateKey < todayKey
+                const overdueDays = isOverdueDay
+                  ? Math.abs(differenceInCalendarDays(parseISO(dateKey), todayStart))
+                  : 0
+                const dayDateLabel = format(parseISO(dateKey), 'd MMM yyyy', {
+                  locale: dateFnsLocale,
+                })
+                const overdueLabel = isOverdueDay
+                  ? t.dueCenter.overdueAlert.replace('{days}', String(overdueDays))
+                  : null
+                return (
+                  <button
+                    key={dateKey}
+                    type="button"
+                    onClick={() => setSelectedCalendarDate(dateKey)}
+                    title={overdueLabel ? `${dayDateLabel} · ${overdueLabel}` : dayDateLabel}
+                    aria-label={overdueLabel ? `${dayDateLabel}, ${overdueLabel}` : dayDateLabel}
+                    className={cn(
+                      'relative h-9 sm:h-10 rounded-md p-1 flex items-start justify-start text-[10px] font-bold tnum leading-none transition-colors',
+                      entry
+                        ? 'cursor-pointer text-foreground'
+                        : 'bg-muted/40 text-foreground-secondary cursor-pointer',
+                      isOverdueDay && 'border border-destructive/30 text-destructive',
+                      dateKey === todayKey &&
+                        !isSelected &&
+                        'ring-1 ring-inset ring-foreground/40',
+                      isSelected && 'ring-2 ring-inset ring-foreground/60',
+                    )}
+                    style={
+                      entry
+                        ? {
+                            // Not a heatmap: one flat tint marks days
+                            // that have any filtered schedule; overdue
+                            // days use the destructive tint.
+                            backgroundColor: isOverdueDay
+                              ? 'var(--color-destructive-muted)'
+                              : 'color-mix(in srgb, var(--token-chart-2) 38%, transparent)',
+                          }
+                        : undefined
+                    }
+                  >
+                    {day}
+                    {isOverdueDay && (
+                      <AlertTriangle
+                        aria-hidden="true"
+                        className="absolute right-1 top-1 w-2.5 h-2.5 text-destructive"
+                      />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <div className="border-t border-border pt-3 flex flex-col gap-2">
