@@ -169,6 +169,51 @@ export function ReportsHeaderControls({
     };
   }, [aiExportOpen, updateAiPanelPos]);
 
+  const tagFilterRow = (
+    <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+      {/* Filter tag — sama seperti halaman transaksi */}
+      {availableTags.length > 0 && (
+        <div className="flex-1 sm:w-44 shrink-0">
+          <TagMultiSelect
+            tags={selectedTags}
+            mode="any"
+            options={availableTags.map((tag) => ({ value: tag, label: tag }))}
+            prefix="#"
+            onChange={onSelectedTagsChange}
+            label={t.transactions.tagLabel}
+            anyLabel={t.tags.multiModeAny}
+            allLabel={t.tags.multiModeAll}
+            searchPlaceholder={t.tags.manageSearch}
+            showMode={false}
+          />
+        </div>
+      )}
+
+      {/* Exclude Categories Trigger Button */}
+      <Button
+        type="button"
+        variant="outline"
+        onClick={onOpenExcludeSheet}
+        className={cn(
+          "h-10 px-3 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors",
+          availableTags.length === 0 ? "w-full sm:w-auto" : "",
+          totalExclusionCount > 0
+            ? "glass border border-border-strong text-foreground font-bold"
+            : "glass-soft text-foreground",
+        )}
+        title={t.reports.exclude}
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5" />
+        <span>{t.reports.exclude}</span>
+        {totalExclusionCount > 0 && (
+          <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground font-bold">
+            {totalExclusionCount}
+          </span>
+        )}
+      </Button>
+    </div>
+  );
+
   return (
     <>
         {/* Header with Title & Action Buttons */}
@@ -307,64 +352,26 @@ export function ReportsHeaderControls({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-              {/* Filter tag — sama seperti halaman transaksi */}
-              {availableTags.length > 0 && (
-                <div className="flex-1 sm:w-44 shrink-0">
-                  <TagMultiSelect
-                    tags={selectedTags}
-                    mode="any"
-                    options={availableTags.map((tag) => ({ value: tag, label: tag }))}
-                    prefix="#"
-                    onChange={onSelectedTagsChange}
-                    label={t.transactions.tagLabel}
-                    anyLabel={t.tags.multiModeAny}
-                    allLabel={t.tags.multiModeAll}
-                    searchPlaceholder={t.tags.manageSearch}
-                    showMode={false}
-                  />
-                </div>
-              )}
-
-              {/* Exclude Categories Trigger Button */}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onOpenExcludeSheet}
-                className={cn(
-                  "h-10 px-3 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors",
-                  availableTags.length === 0 ? "w-full sm:w-auto" : "",
-                  totalExclusionCount > 0
-                    ? "glass border border-border-strong text-foreground font-bold"
-                    : "glass-soft text-foreground",
-                )}
-                title={t.reports.exclude}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>{t.reports.exclude}</span>
-                {totalExclusionCount > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground font-bold">
-                    {totalExclusionCount}
-                  </span>
-                )}
-              </Button>
-            </div>
+            {period !== "custom" && tagFilterRow}
           </div>
 
           {/* Custom Range Picker */}
           {period === "custom" && (
-            <div className="glass-soft p-3.5 rounded-xl flex items-center justify-between gap-3">
-              <span className="text-xs font-semibold text-foreground-secondary flex items-center gap-1.5 shrink-0">
-                <Calendar className="w-3.5 h-3.5" />
-                <span>{t.reports.periodLabel}:</span>
-              </span>
-              <DateRangePicker
-                startDate={customRange.start}
-                endDate={customRange.end}
-                onChange={(s, e) => onCustomRangeChange({ start: s, end: e })}
-                placeholder={t.reports.periodLabel}
-              />
-            </div>
+            <>
+              <div className="glass-soft p-3.5 rounded-xl flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold text-foreground-secondary flex items-center gap-1.5 shrink-0">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>{t.reports.periodLabel}:</span>
+                </span>
+                <DateRangePicker
+                  startDate={customRange.start}
+                  endDate={customRange.end}
+                  onChange={(s, e) => onCustomRangeChange({ start: s, end: e })}
+                  placeholder={t.reports.periodLabel}
+                />
+              </div>
+              {tagFilterRow}
+            </>
           )}
 
           {/* Active Tag Pill Indicator */}

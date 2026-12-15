@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Account, type RecurringFrequency } from '@/types/database'
@@ -53,6 +53,11 @@ interface DueCenterViewProps {
   goals: DueCenterGoal[]
   accounts: Account[]
 }
+
+// Layout effect on the client (runs before paint), plain effect during SSR so
+// React does not warn. Same helper as components/ui/segmented-switch.tsx.
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect
 
 interface DueItem {
   id: string
@@ -632,24 +637,27 @@ export function DueCenterView({
 
   // Open the strip on the CURRENT month instead of the oldest overdue
   // month (scrollLeft 0). Runs once; past months stay reachable by
-  // swiping back, future month stays one swipe ahead.
+  // swiping back, future month stays one swipe ahead. Layout effect (not
+  // effect) so the jump happens before the first paint instead of after it,
+  // which is what made the strip blink on open.
   const didInitialScrollRef = useRef(false)
-  useEffect(() => {
+  const currentMonthIndex = timelineMonths.findIndex(
+    (m) => format(m, 'yyyy-MM') === todayKey.slice(0, 7),
+  )
+  useIsomorphicLayoutEffect(() => {
     if (didInitialScrollRef.current) return
     const el = stripRef.current
     if (!el) return
-    const idx = timelineMonths.findIndex((m) => format(m, 'yyyy-MM') === todayKey.slice(0, 7))
-    if (idx < 0) return
-    if (idx === 0) {
+    if (currentMonthIndex <= 0) {
       didInitialScrollRef.current = true
       return
     }
-    const panel = el.children[idx] as HTMLElement | undefined
+    const panel = el.children[currentMonthIndex] as HTMLElement | undefined
     if (panel) {
-      el.scrollLeft = idx * (panel.offsetWidth + 16)
+      el.scrollLeft = currentMonthIndex * (panel.offsetWidth + 16)
       didInitialScrollRef.current = true
     }
-  })
+  }, [currentMonthIndex])
 
   // Direct Pay Recurring handler
   const handleQuickPayRecurring = async (recurringId: string) => {
@@ -813,9 +821,10 @@ export function DueCenterView({
         </div>
       </div>
 
-      {/* Next 30 Days Calendar — the page's main surface. One month is
-          visible at a time (swipe/scroll sideways); the selected day's
-          items and actions flow in the panel beneath the grid. */}
+      {/* Due Calendar — the page's main surface. Covers overdue months
+          through the next 30 days; one month is visible at a time
+          (swipe/scroll sideways) and the selected day's items and actions
+          flow in the panel beneath the grid. */}
       {(calendarDays.days.length > 0 || calendarDays.overdueCount > 0) && (
         <section className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -824,7 +833,7 @@ export function DueCenterView({
                 <CalendarDays className="w-3.5 h-3.5" />
               </div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                {t.dueCenter.next30DaysTitle}
+                {t.dueCenter.calendarTitle}
               </h2>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -857,7 +866,11 @@ export function DueCenterView({
             <>
           <div
             ref={stripRef}
-            className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory cursor-grab active:cursor-grabbing touch-pan-x touch-pan-y"
+            className={
+              isStripSingleMonth
+                ? 'mx-auto w-full max-w-[640px]'
+                : 'flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory cursor-grab active:cursor-grabbing touch-pan-x touch-pan-y select-none'
+            }
             onPointerDown={(e) => {
               if (isStripSingleMonth || e.pointerType !== 'mouse') return
               const el = stripRef.current
@@ -866,6 +879,10 @@ export function DueCenterView({
                 startX: e.clientX,
                 startScroll: el.scrollLeft,
               }
+              // Mandatory snap fights the drag on every pointermove (the
+              // strip keeps re-snapping), which reads as rapid flicker.
+              // Disable it only for the duration of the mouse drag.
+              el.style.scrollSnapType = 'none'
               try {
                 e.currentTarget.setPointerCapture(e.pointerId)
               } catch {
@@ -882,12 +899,16 @@ export function DueCenterView({
             }}
             onPointerUp={() => {
               dragStateRef.current = null
+              const el = stripRef.current
+              if (el) el.style.scrollSnapType = ''
               window.setTimeout(() => {
                 suppressClickRef.current = false
               }, 0)
             }}
             onPointerCancel={() => {
               dragStateRef.current = null
+              const el = stripRef.current
+              if (el) el.style.scrollSnapType = ''
               suppressClickRef.current = false
             }}
           >
@@ -896,7 +917,10 @@ export function DueCenterView({
               const padding = startOfMonth(monthStart).getDay()
               const dayCount = getDaysInMonth(monthStart)
               return (
-                <div key={monthKey} className="w-full shrink-0 snap-start">
+                <div
+                  key={monthKey}
+                  className={isStripSingleMonth ? 'min-w-0' : 'w-full shrink-0 snap-start'}
+                >
                   <div className="mx-auto w-full max-w-[640px] px-1">
                     <h3 className="text-xs font-bold text-foreground">
                       {format(monthStart, 'MMMM yyyy', { locale: dateFnsLocale })}
