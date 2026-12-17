@@ -65,7 +65,7 @@ import {
   ListPlus,
   AlignLeft,
   Plus,
-  Percent,
+  Tag,
   Trash2,
   Pin,
   X,
@@ -1778,7 +1778,7 @@ export function TransactionForm({
                           : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
                       )}
                     >
-                      <Percent className="w-3.5 h-3.5" />
+                      <Tag className="w-3.5 h-3.5" />
                     </button>
 
                     {/* Trash */}

@@ -4,8 +4,8 @@ import {
   Check,
   Eye,
   Pencil,
-  Percent,
   Plus,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { NumberInput } from "@/components/ui/number-input";
@@ -394,7 +394,7 @@ export function QuickAddItemsEditList({
                   : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
               )}
             >
-              <Percent className="w-3.5 h-3.5" />
+              <Tag className="w-3.5 h-3.5" />
             </button>
 
             {/* Trash */}
