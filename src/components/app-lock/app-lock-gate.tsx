@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Lock } from "lucide-react";
 import { useAppLockConfig } from "@/lib/storage/app-lock";
 import { AppLockScreen } from "@/components/app-lock/lock-screen";
 
@@ -14,6 +13,27 @@ import { AppLockScreen } from "@/components/app-lock/lock-screen";
  */
 const UNLOCK_GRACE_MS = 5 * 60_000;
 const UNLOCK_AT_KEY = "pocketly_app_lock_unlocked_at";
+
+// Same aurora wash as the body (globals.css), so launch/privacy covers read as
+// part of the celestial theme in both light and dark mode instead of a flat
+// dark splash.
+const CELESTIAL_WASH: React.CSSProperties = {
+  backgroundImage: [
+    "radial-gradient(48rem 32rem at 5% -10%, var(--token-aurora-lavender), transparent 70%)",
+    "radial-gradient(42rem 30rem at 100% 0%, var(--token-aurora-azure), transparent 70%)",
+    "radial-gradient(38rem 30rem at 50% 45%, var(--token-aurora-pink), transparent 72%)",
+    "radial-gradient(40rem 28rem at 50% 110%, var(--token-aurora-peach), transparent 70%)",
+  ].join(", "),
+};
+
+function CelestialBackdrop() {
+  return (
+    <>
+      <div className="absolute inset-0 bg-canvas" />
+      <div className="absolute inset-0" style={CELESTIAL_WASH} aria-hidden="true" />
+    </>
+  );
+}
 
 interface AppLockGateProps {
   children: React.ReactNode;
@@ -186,26 +206,19 @@ export function AppLockGate({ children, initialLocked = false }: AppLockGateProp
           <AppLockScreen credentialId={credentialId} onUnlocked={markUnlocked} />
         ) : (
           <div
-            className="fixed inset-0 z-[120] flex items-center justify-center bg-[radial-gradient(circle_at_50%_45%,#3A2A55_0%,#1A1426_65%)] text-white"
+            className="fixed inset-0 z-[120] overflow-hidden"
             aria-busy="true"
           >
-            <div className="flex flex-col items-center gap-2">
-              <Lock className="h-10 w-10 text-white/85" />
-              <span className="text-lg font-black tracking-tight">Pocketly</span>
-            </div>
+            <CelestialBackdrop />
           </div>
         ))}
       <div
         ref={coverRef}
         aria-hidden="true"
-        className="fixed inset-0 z-[10000] items-center justify-center bg-[radial-gradient(circle_at_50%_45%,#3A2A55_0%,#1A1426_65%)] text-white"
+        className="fixed inset-0 z-[10000] items-center justify-center overflow-hidden"
         style={{ display: "none" }}
       >
-        <div className="flex flex-col items-center gap-2">
-          <Lock className="w-10 h-10 text-white/85" />
-          <span className="text-lg font-black tracking-tight">Pocketly</span>
-          <span className="text-xs font-mono text-white/50">••••••••</span>
-        </div>
+        <CelestialBackdrop />
       </div>
     </>
   );

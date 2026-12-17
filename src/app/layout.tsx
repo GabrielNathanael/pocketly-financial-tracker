@@ -30,6 +30,11 @@ const geistMono = Geist_Mono({
   weight: ["400", "500", "600", "700"],
 });
 
+// Runs before the rest of the body paints so the celestial tokens (and the
+// app-lock cover) are already in the user's theme: no light flash for dark
+// mode users, no dark flash for light mode users.
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('pocketly_theme');var d=t==='dark'||((!t||t==='system')&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
+
 const BASE_URL = "https://pocketly.gabrielnathanael.com";
 const SITE_TITLE = "Pocketly — Personal Financial Ledger by Gabriel Nathanael";
 const SITE_DESCRIPTION =
@@ -131,6 +136,7 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <body className="min-h-dvh bg-canvas text-foreground font-sans antialiased selection:bg-primary selection:text-primary-foreground">
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <ThemeProvider>
           <TimezoneProvider timeZone={initialTimeZone}>
           <LanguageProvider initialLanguage={initialLanguage}>
