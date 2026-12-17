@@ -2398,58 +2398,6 @@ export function SplitBillDetailClient({
     );
   };
 
-  // Gesture: geser ke atas pada kartu hasil = catat porsi saya (mobile)
-  const resultTouchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const handleResultTouchStart = useCallback(
-    (e: React.TouchEvent | TouchEvent) => {
-      const touch = e.touches[0];
-      resultTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
-    },
-    [],
-  );
-  const handleResultTouchEnd = useCallback(
-    (e: React.TouchEvent | TouchEvent) => {
-      const start = resultTouchStartRef.current;
-      resultTouchStartRef.current = null;
-      if (!start) return;
-      const end = e.changedTouches[0];
-      const dy = end.clientY - start.y;
-      const dx = Math.abs(end.clientX - start.x);
-      if (dy < -60 && dx < 70) {
-        // Kasih tahu alasannya kalau gesture ini gabisa dipakai (bukan diamaja).
-        if (myRecordedTxId) {
-          toast.success(
-            language === "id"
-              ? "Porsi kamu sudah tercatat di transaksi."
-              : "Your portion is already recorded as a transaction.",
-          );
-          return;
-        }
-        if (!meParticipantKey) {
-          toast.error(
-            language === "id"
-              ? "Belum ada peserta yang ditandai sebagai 'Saya'. Tahan avatar (atau klik 2×) untuk menandainya."
-              : "No participant is marked as 'You' yet. Long-press the avatar (or double-click) to mark it.",
-          );
-          return;
-        }
-        if (canMarkBalanced) openRecord();
-        else toast.error(t.splitBill.mustBalance);
-      }
-    },
-    [
-      myRecordedTxId,
-      meParticipantKey,
-      canMarkBalanced,
-      language,
-      t.splitBill.mustBalance,
-      openRecord,
-    ],
-  );
-  const handleResultTouchCancel = useCallback(() => {
-    resultTouchStartRef.current = null;
-  }, []);
-
   const handleStepTouchStart = useCallback(
     (e: React.TouchEvent | TouchEvent) => {
       const t0 = e.touches[0];
@@ -2502,12 +2450,6 @@ export function SplitBillDetailClient({
     handleStepTouchEnd,
   ]);
 
-  // Catatan: gesture "geser ke atas = catat porsi saya" sengaja TIDAK dipasang
-  // sebagai listener global document. Kalau dipasang global, scroll/swipe ke atas
-  // di langkah 1-3 (atau di area mana pun di luar kartu hasil) akan memicu toast
-  // berulang. Gesture ini hanya dipasang langsung pada elemen kartu hasil, yaitu:
-  // - Step 4 (ringkasan) -> lihat onTouchStart/onTouchEnd di blok step === 4.
-  // - Mode lihat patungan tersimpan -> lihat blok `billId && !isEditing`.
   // Initial choice screen for new split bills
   if (entryMode === "choose" && !billId) {
     return (
@@ -2568,12 +2510,10 @@ export function SplitBillDetailClient({
    */
   const renderResultView = (opts?: {
     showShare?: boolean;
-    enableRecordSwipe?: boolean;
     bare?: boolean;
   }) => (
     <SplitBillResultView
       showShare={opts?.showShare}
-      enableRecordSwipe={opts?.enableRecordSwipe}
       bare={opts?.bare}
       title={title}
       billDate={billDate}
@@ -2596,8 +2536,6 @@ export function SplitBillDetailClient({
       openRecord={openRecord}
       shareSummary={shareSummary}
       copySummary={copySummary}
-      handleResultTouchStart={handleResultTouchStart}
-      handleResultTouchEnd={handleResultTouchEnd}
     />
   );
 
@@ -2666,17 +2604,11 @@ export function SplitBillDetailClient({
                 />
               </div>
             )}
-            <div
-              onTouchStart={handleResultTouchStart}
-              onTouchEnd={handleResultTouchEnd}
-              onTouchCancel={handleResultTouchCancel}
-            >
-              {renderResultView({ enableRecordSwipe: false })}
-              <MyPortionBlock
-                language={language}
-                meParticipant={meParticipant}
-              />
-            </div>
+            {renderResultView()}
+            <MyPortionBlock
+              language={language}
+              meParticipant={meParticipant}
+            />
           </div>
         </>
       ) : (
@@ -4144,17 +4076,11 @@ export function SplitBillDetailClient({
                     onDelete={setImageToDelete}
                   />
                 )}
-                <div
-                  onTouchStart={handleResultTouchStart}
-                  onTouchEnd={handleResultTouchEnd}
-                  onTouchCancel={handleResultTouchCancel}
-                >
-                  {renderResultView({ enableRecordSwipe: false, bare: true })}
-                  <MyPortionBlock
-                    language={language}
-                    meParticipant={meParticipant}
-                  />
-                </div>
+                {renderResultView({ bare: true })}
+                <MyPortionBlock
+                  language={language}
+                  meParticipant={meParticipant}
+                />
               </div>
             )}
           </div>

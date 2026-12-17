@@ -1,8 +1,7 @@
 "use client";
 
-import type { TouchEvent as ReactTouchEvent } from "react";
 import { toast } from "sonner";
-import { ArrowUp, Copy, Share2, Users } from "lucide-react";
+import { Copy, ReceiptText, Share2, Users } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { Button } from "@/components/ui/button";
 import { DiceAvatar } from "@/components/ui/dice-avatar";
@@ -25,7 +24,6 @@ export type SplitBillChargeSummaryRow = {
 
 export function SplitBillResultView({
   showShare,
-  enableRecordSwipe,
   bare,
   title,
   billDate,
@@ -48,11 +46,8 @@ export function SplitBillResultView({
   openRecord,
   shareSummary,
   copySummary,
-  handleResultTouchStart,
-  handleResultTouchEnd,
 }: {
   showShare?: boolean;
-  enableRecordSwipe?: boolean;
   bare?: boolean;
   title: string;
   billDate: string;
@@ -75,17 +70,9 @@ export function SplitBillResultView({
   openRecord: () => void;
   shareSummary: () => Promise<void>;
   copySummary: () => Promise<void>;
-  handleResultTouchStart: (e: ReactTouchEvent | TouchEvent) => void;
-  handleResultTouchEnd: (e: ReactTouchEvent | TouchEvent) => void;
 }) {
   return (
-    <div
-      className="flex flex-col gap-4"
-      onTouchStart={
-        enableRecordSwipe ? handleResultTouchStart : undefined
-      }
-      onTouchEnd={enableRecordSwipe ? handleResultTouchEnd : undefined}
-    >
+    <div className="flex flex-col gap-4">
       <div
         className={cn(
           "flex flex-col gap-4",
@@ -236,7 +223,7 @@ export function SplitBillResultView({
                     <span className="text-sm font-bold font-mono text-primary text-right break-words [overflow-wrap:anywhere]">
                       {fmtMoney(p.total, currency)}
                     </span>
-                    {/* Aksi catat porsi: tombol kecil (desktop saja) & gesture swipe up (mobile) */}
+                    {/* Aksi catat porsi: tombol panah yang sama di semua ukuran layar */}
                     {p.is_me && !myRecordedTxId && (
                       <button
                         type="button"
@@ -245,11 +232,11 @@ export function SplitBillResultView({
                             ? openRecord()
                             : toast.error(t.splitBill.mustBalance)
                         }
-                        className="glass-soft hidden sm:flex w-5 h-5 rounded-full text-foreground-secondary items-center justify-center hover:text-primary transition-colors shrink-0"
+                        className="glass-soft flex h-7 w-7 sm:h-5 sm:w-5 rounded-full text-foreground-secondary items-center justify-center hover:text-primary transition-colors shrink-0"
                         title={t.splitBill.recordMyPortion}
                         aria-label={t.splitBill.recordMyPortion}
                       >
-                        <ArrowUp className="w-2.5 h-2.5" />
+                        <ReceiptText className="h-3 w-3 sm:h-2.5 sm:w-2.5" />
                       </button>
                     )}
                   </span>
