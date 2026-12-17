@@ -92,6 +92,8 @@ export interface BulkDraftItemRow {
   quantity: string;
   price: string;
   subtotal?: string;
+  discountMode?: "%" | "amount";
+  portion?: boolean;
   shareCount?: string;
   mySubtotal?: string;
 }

@@ -41,17 +41,18 @@ import {
   getItemTotal,
   getShareAmount,
   hasItemDiscount as hasSharedItemDiscount,
+  isPortionTransaction,
   normalizeStoredItems,
   rescaleMySubtotalForNewTotal,
 } from "@/lib/utils/transaction-items";
 import {
-  computeTransactionCharges,
+  computeTransactionItemsTotals,
   formatChargesBracket,
-  getExpectedItemsTotal,
   type TransactionChargeKind,
   type TransactionChargeRow,
 } from "@/lib/utils/transaction-charges";
 import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
+import { ItemsTotalsSummary } from "@/components/transactions/items-totals-summary";
 import {
   parseTransactionDescription,
   type ItemRow,
@@ -70,7 +71,6 @@ import {
   X,
   Hash,
   Check,
-  AlertCircle,
   Camera,
   Crop,
   Loader2,
@@ -157,6 +157,7 @@ export function TransactionForm({
           quantity: it.quantity ?? "1",
           price: it.price ?? "",
           ...(it.subtotal != null ? { subtotal: it.subtotal } : {}),
+          ...(it.discountMode != null ? { discountMode: it.discountMode } : {}),
           ...(it.shareCount != null ? { shareCount: it.shareCount } : {}),
           ...(it.mySubtotal != null ? { mySubtotal: it.mySubtotal } : {}),
         }))
@@ -688,11 +689,6 @@ export function TransactionForm({
     (sum, item) => sum + getItemTotal(item, currentCurrency),
     0,
   );
-  // Personal portion total (handles patungan/share + manual override/rounding)
-  const myPortionTotal = items.reduce(
-    (sum, item) => sum + getItemMyTotal(item, currentCurrency),
-    0,
-  );
 
   // Numeric amount is strictly driven by the main amountStr input/keypad
   const numericAmount = parseFloat(amountStr) || 0;
@@ -788,39 +784,13 @@ export function TransactionForm({
     }
   };
   // Charges dari total item penuh; bila item dibagi, amount adalah porsi
-  // saya sehingga kecocokan tetap lawan porsi (charges tidak dialokasikan).
-  const chargesCalc = computeTransactionCharges(itemsTotal, charges);
-  const hasSharedItems = items.some((i) => {
-    const shares = parseFloat(i.shareCount ?? "");
-    return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
-  });
-  // Dibulatkan ke unit mata uang: charges persen menghasilkan desimal
-  // pecahan, dan perbandingan guard/tombol tidak boleh gagal hanya
-  // karena selisih sub-unit dari pembulatan POS.
-  const expectedTotal = roundToCurrency(
-    getExpectedItemsTotal(
-      itemsTotal,
-      myPortionTotal,
-      hasSharedItems,
-      chargesCalc.net,
-    ),
-  );
-  const remainingAmount = numericAmount - expectedTotal;
-  const isItemsExceeding =
-    showItemsBreakdown &&
-    items.length > 0 &&
-    expectedTotal > numericAmount &&
-    numericAmount > 0;
-  const isItemsMatching =
-    showItemsBreakdown &&
-    items.length > 0 &&
-    expectedTotal === numericAmount &&
-    numericAmount > 0;
-  const hasRemainingUnitemized =
-    showItemsBreakdown &&
-    items.length > 0 &&
-    remainingAmount > 0 &&
-    numericAmount > 0;
+  // saya sehingga kecocokan tetap lawan porsi (charges tidak dialokasikan),
+  // kecuali transaksi porsi Split Bill yang charges-nya memang porsi saya.
+  const isPortionTx = isPortionTransaction(items, initialData?.description);
+  const expectedTotal = computeTransactionItemsTotals(items, charges, {
+    currency: currentCurrency,
+    isPortion: isPortionTx,
+  }).expectedTotal;
 
   // Preview bersih menampilkan item valid yang masuk ringkasan [Items:]
   // saat disimpan (nama terisi & harga > 0) — sama seperti quick-add,
@@ -833,24 +803,6 @@ export function TransactionForm({
     (sum, item) => sum + getItemTotal(item, currentCurrency),
     0,
   );
-  const previewMyPortionTotal = previewItems.reduce(
-    (sum, item) => sum + getItemMyTotal(item, currentCurrency),
-    0,
-  );
-  const previewHasSharedItems = previewItems.some((i) => {
-    const shares = parseFloat(i.shareCount ?? "");
-    return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
-  });
-  const previewChargesCalc = computeTransactionCharges(previewItemsTotal, charges);
-  const previewExpectedTotal = roundToCurrency(
-    getExpectedItemsTotal(
-      previewItemsTotal,
-      previewMyPortionTotal,
-      previewHasSharedItems,
-      previewChargesCalc.net,
-    ),
-  );
-  const previewRemainingAmount = numericAmount - previewExpectedTotal;
 
   // Type change
   const handleTypeChange = (newType: TransactionType) => {
@@ -998,13 +950,17 @@ export function TransactionForm({
       return;
     }
     const item = items[index];
+    // Mode mengikuti item ini (bisa berasal dari scan struk), bukan mode
+    // terakhir yang dipakai item lain.
+    const mode = item.discountMode ?? "%";
+    setDiscountMode(mode);
     const base = getItemBaseTotal(item);
     const sub = parseFloat(item.subtotal ?? "");
     if (!isNaN(sub) && base > 0 && sub > 0 && sub < base) {
       const implied = base - sub;
       const pct = (implied / base) * 100;
       setDiscountValue(
-        discountMode === "%"
+        mode === "%"
           ? String(Number(pct.toFixed(2)))
           : String(roundToCurrency(implied)),
       );
@@ -1019,6 +975,8 @@ export function TransactionForm({
     const index = openDiscountIndex;
     setDiscountMode(next);
     if (index === null) return;
+    // Simpan mode di item supaya tetap terbaca saat panel dibuka lagi.
+    handleUpdateItem(index, "discountMode", next);
     const item = items[index];
     const base = getItemBaseTotal(item);
     const value = parseFloat(discountValue) || 0;
@@ -1203,6 +1161,8 @@ export function TransactionForm({
                 quantity: it.quantity || "1",
                 price: it.price || "",
                 ...(it.subtotal ? { subtotal: it.subtotal } : {}),
+                ...(it.discountMode ? { discountMode: it.discountMode } : {}),
+                ...(it.portion ? { portion: true } : {}),
                 ...(it.shareCount ? { shareCount: it.shareCount } : {}),
                 ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
               }))
@@ -1675,76 +1635,14 @@ export function TransactionForm({
                   );
                 })}
               </div>
-              {charges.length > 0 && (
-                <TransactionChargesSection
-                  charges={charges}
-                  itemsNetSubtotal={previewItemsTotal}
-                  currency={currentCurrency}
-                />
-              )}
-              <div className="flex flex-col gap-1 border-t border-border pt-2 text-[11px] font-mono">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-foreground-secondary">
-                    {t.quickAdd.receiptTotalLabel}
-                  </span>
-                  <strong className="text-foreground tnum">
-                    <MoneyValue amount={previewItemsTotal} currency={currentCurrency} />
-                  </strong>
-                </div>
-                {previewItems.some((i) => {
-                  const shares = parseFloat(i.shareCount ?? "");
-                  return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
-                }) && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-foreground-secondary">
-                      {t.quickAdd.myPortionTotalLabel}
-                    </span>
-                    <strong className="text-success tnum">
-                      <MoneyValue
-                        amount={previewMyPortionTotal}
-                        currency={currentCurrency}
-                      />
-                    </strong>
-                  </div>
-                )}
-                {charges.length > 0 && !previewHasSharedItems && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-foreground-secondary">
-                      {t.quickAdd.chargeComputedTotal}
-                    </span>
-                    <strong className="text-foreground tnum">
-                      <MoneyValue amount={previewItemsTotal + previewChargesCalc.net} currency={currentCurrency} />
-                    </strong>
-                  </div>
-                )}
-                {previewExpectedTotal === numericAmount && numericAmount > 0 ? (
-                  <span className="flex items-center gap-1 text-[10px] font-bold text-success">
-                    <Check className="w-3 h-3" />
-                    <span>{t.transactions.matchedFull}</span>
-                  </span>
-                ) : previewRemainingAmount > 0 && numericAmount > 0 ? (
-                  <span className="text-[10px] font-bold text-info">
-                    {t.quickAdd.unitemizedRemaining}:{" "}
-                    <MoneyValue
-                      amount={previewRemainingAmount}
-                      currency={currentCurrency}
-                      showSign
-                    />
-                  </span>
-                ) : previewExpectedTotal > numericAmount && numericAmount > 0 ? (
-                  <span className="flex items-center gap-1 text-[10px] font-bold text-destructive">
-                    <AlertCircle className="w-3 h-3" />
-                    <span>
-                      <MoneyValue
-                        amount={previewExpectedTotal - numericAmount}
-                        currency={currentCurrency}
-                        showSign
-                      />{" "}
-                      ({t.transactions.exceedsLabel})
-                    </span>
-                  </span>
-                ) : null}
-              </div>
+              <ItemsTotalsSummary
+                items={previewItems}
+                charges={charges}
+                currency={currentCurrency}
+                amount={numericAmount}
+                variant="preview"
+                isPortion={isPortionTx}
+              />
             </div>
           ) : (
             <div className="flex flex-col max-h-36 overflow-y-auto pr-0.5">
@@ -1876,7 +1774,7 @@ export function TransactionForm({
                       className={cn(
                         "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all cursor-pointer active:scale-95",
                         hasItemDiscount(item)
-                          ? "gloss-strong"
+                          ? "gloss-strong border border-primary/20 shadow-xs"
                           : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
                       )}
                     >
@@ -1931,20 +1829,26 @@ export function TransactionForm({
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          min={0}
-                          step="any"
+                        <NumberInput
                           value={discountValue}
-                          onChange={(e) => {
-                            const next = e.target.value;
+                          onValueChange={(next) => {
                             setDiscountValue(next);
                             applyDiscountValue(idx, discountMode, next);
                           }}
                           placeholder="0"
-                          aria-label={t.quickAdd.discount}
-                          className="w-full min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-border-strong [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          ariaLabel={t.quickAdd.discount}
+                          compact
+                          showCurrency={false}
+                          className="w-full min-w-0 flex-1"
+                          {...(discountMode === "%"
+                            ? {
+                                mode: "decimal" as const,
+                                allowDecimal: true,
+                                decimalScale: 2,
+                                max: 100,
+                                suffix: "%",
+                              }
+                            : { currency: currentCurrency, maxDigits: 12 })}
                         />
 
                         <button
@@ -2046,98 +1950,19 @@ export function TransactionForm({
 
           {/* Smart Allocation Summary Bar — mode edit saja;
               mode preview punya ringkasan sendiri di atas. */}
-          {items.length > 0 && !isItemsPreview && (
-            <div className="pt-2 border-t border-border flex flex-col gap-2">
-              <div className="flex flex-col gap-1 text-[11px] font-mono">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-foreground-secondary">
-                    {t.quickAdd.receiptTotalLabel}
-                  </span>
-                  <strong className="text-foreground tnum">
-                    <MoneyValue amount={itemsTotal} currency={currentCurrency} />
-                  </strong>
-                </div>
-                {chargesCalc.net !== 0 && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-foreground-secondary">
-                      {t.quickAdd.chargesTitle}
-                    </span>
-                    {chargesCalc.net < 0 ? (
-                      <strong className="text-destructive tnum">
-                        −
-                        <MoneyValue amount={Math.abs(chargesCalc.net)} currency={currentCurrency} />
-                      </strong>
-                    ) : (
-                      <strong className="text-foreground tnum">
-                        <MoneyValue amount={chargesCalc.net} currency={currentCurrency} showSign />
-                      </strong>
-                    )}
-                  </div>
-                )}
-                {chargesCalc.net !== 0 && !hasSharedItems && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-foreground-secondary">
-                      {t.quickAdd.chargeComputedTotal}
-                    </span>
-                    <strong className="text-foreground tnum">
-                      <MoneyValue amount={itemsTotal + chargesCalc.net} currency={currentCurrency} />
-                    </strong>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-foreground-secondary">
-                    {t.quickAdd.myPortionTotalLabel}
-                  </span>
-                  <strong className="text-success tnum">
-                    <MoneyValue amount={myPortionTotal} currency={currentCurrency} />
-                  </strong>
-                </div>
-
-                {isItemsMatching ? (
-                  <span className="text-[10px] font-bold text-success flex items-center gap-1">
-                    <Check className="w-3 h-3" />
-                    <span>{t.transactions.matchedFull}</span>
-                  </span>
-                ) : hasRemainingUnitemized ? (
-                  <span className="text-[10px] font-bold text-info">
-                    {t.quickAdd.unitemizedRemaining}:{" "}
-                    <MoneyValue amount={remainingAmount} currency={currentCurrency} showSign />
-                  </span>
-                ) : isItemsExceeding ? (
-                  <span className="text-[10px] font-bold text-destructive flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3" />
-                    <span>
-                      <MoneyValue
-                        amount={expectedTotal - numericAmount}
-                        currency={currentCurrency}
-                        showSign
-                      />{" "}
-                      ({t.transactions.exceedsLabel})
-                    </span>
-                  </span>
-                ) : null}
-              </div>
-
-              {/* Sync Button when total does not match */}
-              {expectedTotal > 0 && expectedTotal !== numericAmount && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAmountStr(String(Number(expectedTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
-                    setError(null);
-                  }}
-                  className="w-full py-1.5 px-2 rounded-lg glass-soft border border-dashed border-border-strong hover:border-foreground text-[11px] font-medium text-foreground-secondary flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Check className="w-3 h-3 text-success" />
-                  <span>
-                    {t.quickAdd.syncTotalWithItems}:{" "}
-                    <strong>
-                      <MoneyValue amount={expectedTotal} currency={currentCurrency} />
-                    </strong>
-                  </span>
-                </button>
-              )}
-            </div>
+          {!isItemsPreview && (items.length > 0 || charges.length > 0) && (
+            <ItemsTotalsSummary
+              items={items}
+              charges={charges}
+              currency={currentCurrency}
+              amount={numericAmount}
+              variant="edit"
+              isPortion={isPortionTx}
+              onSyncTotal={() => {
+                setAmountStr(String(Number(expectedTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
+                setError(null);
+              }}
+            />
           )}
 
         </div>

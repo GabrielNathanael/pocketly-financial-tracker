@@ -782,6 +782,7 @@ export function SplitBillDetailClient({
             ),
             shareCount: String(l.share_count || 0),
             mySubtotal: String(amount),
+            portion: true,
           };
         }
         const effectivePrice = shareQty > 0 ? amount / shareQty : 0;
@@ -794,6 +795,7 @@ export function SplitBillDetailClient({
           // implisit oleh form/detail seperti item OCR.
           price: String(origPrice > 0 ? origPrice : effectivePrice),
           subtotal: String(amount),
+          portion: true,
         };
       })
       .filter(
@@ -1995,6 +1997,7 @@ export function SplitBillDetailClient({
             ),
             shareCount: String(l.share_count || 0),
             mySubtotal: String(amount),
+            portion: true,
           };
         }
         const effectivePrice = shareQty > 0 ? amount / shareQty : 0;
@@ -2004,6 +2007,7 @@ export function SplitBillDetailClient({
           quantity: String(l.share_quantity),
           price: String(origPrice > 0 ? origPrice : effectivePrice),
           subtotal: String(amount),
+          portion: true,
         };
       })
       .filter(
@@ -2868,7 +2872,7 @@ export function SplitBillDetailClient({
                                   {fmtMoney(toNum(it.unit_price), currency)}
                                 </span>
                                 {disc > 0 && (
-                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-success-muted text-success border border-success/20">
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-destructive-muted text-destructive border border-destructive/20">
                                     −{fmtMoney(disc, currency)}
                                   </span>
                                 )}
@@ -3055,7 +3059,7 @@ export function SplitBillDetailClient({
                             {showDiscount ? (
                               <div className="flex flex-col gap-2 glass rounded-xl p-3">
                                 <div className="flex items-center justify-between gap-2">
-                                  <label className="text-[11px] font-semibold text-success">
+                                  <label className="text-[11px] font-semibold text-destructive">
                                     {t.splitBill.perItemDiscount}
                                   </label>
                                   <button
@@ -3120,12 +3124,10 @@ export function SplitBillDetailClient({
                                     </SelectContent>
                                   </Select>
                                   {it.item_discount_mode === "percent" ? (
-                                    <input
-                                      type="number"
-                                      inputMode="decimal"
-                                      value={it.item_discount ?? ""}
-                                      onChange={(e) => {
-                                        const raw = toNum(e.target.value, 0);
+                                    <NumberInput
+                                      value={String(it.item_discount ?? "")}
+                                      onValueChange={(v) => {
+                                        const raw = toNum(v, 0);
                                         const clamped = Math.max(
                                           0,
                                           Math.min(raw, 100),
@@ -3138,7 +3140,13 @@ export function SplitBillDetailClient({
                                           ),
                                         );
                                       }}
-                                      className="h-10 w-full min-w-0 glass rounded-lg px-3 text-sm text-right"
+                                      mode="decimal"
+                                      allowDecimal
+                                      decimalScale={2}
+                                      max={100}
+                                      ariaLabel={t.splitBill.perItemDiscount}
+                                      compact
+                                      className="w-full min-w-0"
                                     />
                                   ) : (
                                     <NumberInput

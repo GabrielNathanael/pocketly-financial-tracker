@@ -113,6 +113,15 @@ Aturan:
               : Math.min(Math.max(rawDiscount, 0), line);
           const netLine = Math.max(0, line - discountAmount);
           const hasSubtotal = printedSubtotal != null || discountAmount > 0;
+          // Mode diskon per item ikut dikembalikan supaya form bisa menampilkan
+          // panel diskon dalam mode yang sama dengan struk (persen vs nominal).
+          // Nominalnya tetap dilebur ke `subtotal` (net) seperti sebelumnya.
+          const discountMode: "%" | "amount" | undefined =
+            discountAmount > 0
+              ? discMode === "percent"
+                ? "%"
+                : "amount"
+              : undefined;
           return {
             name: String(it.name).slice(0, 80),
             quantity: String(quantity),
@@ -120,6 +129,7 @@ Aturan:
             ...(hasSubtotal && netLine > 0
               ? { subtotal: String(Number(netLine.toFixed(2))) }
               : {}),
+            ...(discountMode ? { discountMode } : {}),
           };
         })
     : [];

@@ -9,19 +9,18 @@ import { formatCurrency, getCurrencyMinorUnit, type ForexRatesMap } from "@/lib/
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
 import {
-  getItemMyTotal,
   getShareAmount,
   formatItemsSummary,
   rescaleMySubtotalForNewTotal,
 } from "@/lib/utils/transaction-items";
 import {
-  computeTransactionCharges,
+  computeTransactionItemsTotals,
   formatChargesBracket,
-  getExpectedItemsTotal,
   type TransactionChargeKind,
   type TransactionChargeRow,
 } from "@/lib/utils/transaction-charges";
 import { TransactionChargesSection } from "@/components/transactions/transaction-charges-section";
+import { ItemsTotalsSummary } from "@/components/transactions/items-totals-summary";
 import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import { createTransaction, getAllUserTags } from "@/actions/transactions";
 import {
@@ -65,7 +64,6 @@ import {
   QuickAddItemsDrawerHeader,
   QuickAddItemsEditList,
   QuickAddItemsPreview,
-  QuickAddItemsSummaryBar,
   type ItemRow,
 } from "./quick-add-items-breakdown";
 import { QuickAddScanPortal } from "./quick-add-scan-overlay";
@@ -765,11 +763,6 @@ function QuickAddSheetContent({
 
   // Sub-items calculation
   const itemsTotal = items.reduce((sum, item) => sum + getItemTotal(item), 0);
-  // Personal portion total (handles patungan/share + manual override/rounding)
-  const myPortionTotal = items.reduce(
-    (sum, item) => sum + getItemMyTotal(item, currentCurrency),
-    0,
-  );
 
   // Numeric amount is strictly driven by the main amountStr input/keypad
   const numericAmount = parseFloat(amountStr) || 0;
@@ -889,39 +882,12 @@ function QuickAddSheetContent({
   };
   // Charges dihitung dari total item penuh (net setelah diskon per item).
   // Bila ada item dibagi, amount adalah porsi saya — charges tidak
-  // dialokasikan ke porsi, jadi kecocokan tetap lawan porsi saya.
-  const chargesCalc = computeTransactionCharges(itemsTotal, charges);
-  const hasSharedItems = items.some((i) => {
-    const shares = parseFloat(i.shareCount ?? "");
-    return (!isNaN(shares) && shares >= 2) || i.mySubtotal != null;
-  });
-  // Dibulatkan ke unit mata uang: charges persen menghasilkan desimal
-  // pecahan, dan perbandingan guard/tombol tidak boleh gagal hanya
-  // karena selisih sub-unit dari pembulatan POS.
-  const expectedTotal = roundToCurrency(
-    getExpectedItemsTotal(
-      itemsTotal,
-      myPortionTotal,
-      hasSharedItems,
-      chargesCalc.net,
-    ),
-  );
-  const remainingAmount = numericAmount - expectedTotal;
-  const isItemsExceeding =
-    showItemsBreakdown &&
-    items.length > 0 &&
-    expectedTotal > numericAmount &&
-    numericAmount > 0;
-  const isItemsMatching =
-    showItemsBreakdown &&
-    items.length > 0 &&
-    expectedTotal === numericAmount &&
-    numericAmount > 0;
-  const hasRemainingUnitemized =
-    showItemsBreakdown &&
-    items.length > 0 &&
-    remainingAmount > 0 &&
-    numericAmount > 0;
+  // dialokasikan ke porsi, kecuali untuk transaksi porsi Split Bill yang
+  // charges-nya memang porsi saya. Aturannya ada di helper bersama.
+  const expectedTotal = computeTransactionItemsTotals(items, charges, {
+    currency: currentCurrency,
+    isPortion: items.some((i) => i.portion),
+  }).expectedTotal;
 
   // Preview bersih menampilkan persis item valid yang akan disimpan
   // handleSave (nama terisi & harga > 0) — bukan semua baris draft,
@@ -1126,6 +1092,10 @@ function QuickAddSheetContent({
       return;
     }
     const item = items[index];
+    // Mode mengikuti item ini: hasil scan bisa persen atau nominal per baris,
+    // jadi jangan paksa ke mode terakhir yang dipakai item lain.
+    const mode = item.discountMode ?? "%";
+    setDiscountMode(mode);
     const base = getItemBaseTotal(item);
     const sub = parseFloat(item.subtotal ?? "");
     if (!isNaN(sub) && base > 0 && sub > 0 && sub < base) {
@@ -1135,7 +1105,7 @@ function QuickAddSheetContent({
       const implied = base - sub;
       const pct = (implied / base) * 100;
       setDiscountValue(
-        discountMode === "%"
+        mode === "%"
           ? String(Number(pct.toFixed(2)))
           : String(roundToCurrency(implied)),
       );
@@ -1150,6 +1120,8 @@ function QuickAddSheetContent({
     const index = openDiscountIndex;
     setDiscountMode(next);
     if (index === null) return;
+    // Simpan mode di item supaya panel berikutnya (dan draft) tetap konsisten.
+    handleUpdateItem(index, "discountMode", next);
 
     const item = items[index];
     const base = getItemBaseTotal(item);
@@ -1400,6 +1372,8 @@ function QuickAddSheetContent({
         quantity: it.quantity || "1",
         price: it.price,
         ...(it.subtotal ? { subtotal: it.subtotal } : {}),
+        ...(it.discountMode ? { discountMode: it.discountMode } : {}),
+        ...(it.portion ? { portion: true } : {}),
         ...(it.shareCount ? { shareCount: it.shareCount } : {}),
         ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
       })),
@@ -1743,6 +1717,8 @@ function QuickAddSheetContent({
                 quantity: it.quantity || "1",
                 price: it.price || "",
                 ...(it.subtotal ? { subtotal: it.subtotal } : {}),
+                ...(it.discountMode ? { discountMode: it.discountMode } : {}),
+                ...(it.portion ? { portion: true } : {}),
                 ...(it.shareCount ? { shareCount: it.shareCount } : {}),
                 ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
               }))
@@ -2033,18 +2009,13 @@ function QuickAddSheetContent({
 
               {/* Smart Allocation Summary Bar — mode edit saja;
                   mode preview punya ringkasan sendiri di atas. */}
-              {items.length > 0 && !isItemsPreview && (
-                <QuickAddItemsSummaryBar
-                  currentCurrency={currentCurrency}
-                  itemsTotal={itemsTotal}
-                  myPortionTotal={myPortionTotal}
-                  numericAmount={numericAmount}
-                  remainingAmount={remainingAmount}
-                  chargesNet={chargesCalc.net}
-                  expectedTotal={expectedTotal}
-                  isItemsMatching={isItemsMatching}
-                  hasRemainingUnitemized={hasRemainingUnitemized}
-                  isItemsExceeding={isItemsExceeding}
+              {!isItemsPreview && (items.length > 0 || charges.length > 0) && (
+                <ItemsTotalsSummary
+                  items={items}
+                  charges={charges}
+                  currency={currentCurrency}
+                  amount={numericAmount}
+                  variant="edit"
                   onSyncTotal={() => {
                     setAmountStr(String(Number(expectedTotal.toFixed(getCurrencyMinorUnit(currentCurrency)))));
                     clearTextParseMark("amount");

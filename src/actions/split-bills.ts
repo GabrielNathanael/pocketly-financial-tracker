@@ -741,6 +741,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
                 subtotal: String(Number(it.line_subtotal) || 0),
                 shareCount: String(Number(l.share_count) || 0),
                 mySubtotal: String(Number(l.amount) || 0),
+                portion: true,
               };
             }
             const share = Number(l.share_quantity) || 0;
@@ -751,6 +752,7 @@ export async function saveSplitBill(input: SaveSplitBillInput): Promise<{ id?: s
               quantity: String(share),
               price: String(effectivePrice),
               subtotal: String(netAmount),
+              portion: true,
             };
           })
           .filter(Boolean) as TransactionItem[];

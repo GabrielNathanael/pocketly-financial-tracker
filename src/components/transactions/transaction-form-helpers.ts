@@ -11,6 +11,10 @@ export interface ItemRow {
   quantity: string;
   price: string;
   subtotal?: string;
+  /** Input mode of the per-item discount panel, restored when it reopens. */
+  discountMode?: "%" | "amount";
+  /** Row belongs to a Split Bill "my portion" transaction. */
+  portion?: boolean;
   shareCount?: string;
   mySubtotal?: string;
 }

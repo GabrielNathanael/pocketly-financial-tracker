@@ -23,6 +23,18 @@ export interface TransactionItem {
   price: string;
   /** Printed line total as plain string number, if stored */
   subtotal?: string;
+  /**
+   * Input mode of the per-item discount panel ("%" or nominal "amount").
+   * Metadata only: the net line total lives in `subtotal`, so old rows
+   * without this field still parse (the form falls back to "%").
+   */
+  discountMode?: "%" | "amount";
+  /**
+   * True when this row belongs to a transaction recorded from Split Bill
+   * ("catat porsi saya"). The flag is written into the JSONB items column so
+   * the summary knows the stored charges are MY portion, not the full receipt.
+   */
+  portion?: boolean;
   /** Number of people sharing this line item (for split/patungan). Optional. */
   shareCount?: string;
   /** User's own portion of this line item (manual / rounded override). Optional. */
@@ -118,6 +130,20 @@ export function hasItemDiscount(
   if (getItemTotal(item, currency) <= 0) return false;
   const factor = 10 ** getCurrencyMinorUnit(currency);
   return Math.round(getItemDiscountAmount(item, currency) * factor) >= 1;
+}
+
+/**
+ * True when a recorded transaction came from Split Bill's "record my
+ * portion" flow. New rows carry `portion: true` on every item; older rows
+ * are recognized by the "Split Bill - {title}" description prefix written
+ * by buildMyPortionDescriptionFromRows.
+ */
+export function isPortionTransaction(
+  items: TransactionItem[],
+  description?: string | null,
+): boolean {
+  if (items.some((item) => item.portion)) return true;
+  return /^split bill\s*-/i.test(String(description ?? "").trim());
 }
 
 /**
@@ -330,6 +356,12 @@ export function normalizeStoredItems(raw: unknown): TransactionItem[] {
     };
     if (rec.subtotal != null && String(rec.subtotal).trim() !== "") {
       item.subtotal = String(rec.subtotal);
+    }
+    if (rec.discountMode === "%" || rec.discountMode === "amount") {
+      item.discountMode = rec.discountMode;
+    }
+    if (rec.portion === true) {
+      item.portion = true;
     }
     if (rec.shareCount != null && String(rec.shareCount).trim() !== "") {
       item.shareCount = String(rec.shareCount);

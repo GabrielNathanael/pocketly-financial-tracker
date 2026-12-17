@@ -429,6 +429,8 @@ export async function bulkCreateTransactions(inputs: unknown) {
         quantity: it.quantity ?? "1",
         price: it.price ?? "",
         ...(it.subtotal ? { subtotal: it.subtotal } : {}),
+        ...(it.discountMode ? { discountMode: it.discountMode } : {}),
+        ...(it.portion ? { portion: true } : {}),
         ...(it.shareCount ? { shareCount: it.shareCount } : {}),
         ...(it.mySubtotal ? { mySubtotal: it.mySubtotal } : {}),
       })),

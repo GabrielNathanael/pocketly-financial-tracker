@@ -1,6 +1,11 @@
 import { findBracketTag } from "@/lib/utils/bracket-tags";
-import { parseFormattedPriceToPlainString } from "@/lib/utils/transaction-items";
-import { formatCurrency } from "@/lib/utils/currency";
+import {
+  getItemMyTotal,
+  getItemTotal,
+  parseFormattedPriceToPlainString,
+  type TransactionItem,
+} from "@/lib/utils/transaction-items";
+import { formatCurrency, getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { computeChargeAmounts } from "@/lib/utils/split-bill";
 
 /**
@@ -31,6 +36,67 @@ export function computeTransactionCharges(
   charges: TransactionChargeRow[],
 ) {
   return computeChargeAmounts(itemsNetSubtotal, charges);
+}
+
+export interface TransactionItemsTotals {
+  /** Sum of net line totals (after per-item discounts). */
+  itemsTotal: number;
+  /** Sum of the user's portion of each line. */
+  myPortionTotal: number;
+  /** Net bill-level charges (tax + service + other − discount). */
+  chargesNet: number;
+  /** Any line is shared with other people. */
+  hasSharedItems: boolean;
+  /** Transaction is a Split Bill "my portion" record. */
+  isPortion: boolean;
+  /** Amount the breakdown should match. */
+  expectedTotal: number;
+}
+
+/**
+ * Single source of truth for the item summary numbers (quick add, edit form,
+ * detail view and the shared summary component all call this).
+ *
+ * Matching rule: a Split Bill portion record stores MY charges, so they are
+ * part of the expected amount. A regular shared transaction stores the FULL
+ * receipt charges, which are not allocated to the portion, so only the
+ * portion is expected. Everything else matches items + charges.
+ */
+export function computeTransactionItemsTotals(
+  items: TransactionItem[],
+  charges: TransactionChargeRow[],
+  opts?: { currency?: string; isPortion?: boolean },
+): TransactionItemsTotals {
+  const currency = opts?.currency ?? "IDR";
+  const itemsTotal = items.reduce(
+    (sum, item) => sum + getItemTotal(item, currency),
+    0,
+  );
+  const myPortionTotal = items.reduce(
+    (sum, item) => sum + getItemMyTotal(item, currency),
+    0,
+  );
+  const chargesNet = computeTransactionCharges(itemsTotal, charges).net;
+  const hasSharedItems = items.some((item) => {
+    const shares = parseFloat(item.shareCount ?? "");
+    return (!isNaN(shares) && shares >= 2) || item.mySubtotal != null;
+  });
+  const isPortion = opts?.isPortion ?? items.some((item) => item.portion);
+  const rawExpected = isPortion
+    ? myPortionTotal + chargesNet
+    : hasSharedItems
+      ? myPortionTotal
+      : itemsTotal + chargesNet;
+  const factor = 10 ** getCurrencyMinorUnit(currency);
+  const expectedTotal = Math.round(rawExpected * factor) / factor;
+  return {
+    itemsTotal,
+    myPortionTotal,
+    chargesNet,
+    hasSharedItems,
+    isPortion,
+    expectedTotal,
+  };
 }
 
 /**

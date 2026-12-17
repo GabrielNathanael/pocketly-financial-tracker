@@ -16,6 +16,8 @@ const transactionItemSchema = z.object({
   quantity: positiveNumericString().optional(),
   price: z.string().max(40).optional(),
   subtotal: z.string().max(40).optional(),
+  discountMode: z.enum(["%", "amount"]).optional(),
+  portion: z.boolean().optional(),
   shareCount: positiveNumericString().optional(),
   mySubtotal: z.string().max(40).optional(),
 })
