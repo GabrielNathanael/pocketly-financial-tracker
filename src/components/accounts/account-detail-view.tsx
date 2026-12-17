@@ -10,7 +10,12 @@ import { Button } from '@/components/ui/button'
 import { formatNaturalForexRate, type ForexRatesMap } from '@/lib/utils/currency'
 import { formatCategoryName } from '@/lib/utils/category-i18n'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
-import { formatDateTime } from '@/lib/utils/date'
+import {
+  formatDate,
+  formatInstantInTimeZone,
+  instantToDateStringInTimeZone,
+} from '@/lib/utils/date'
+import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { ArrowLeft, ArrowDownRight, ArrowUpRight, ArrowRightLeft, BadgeCheck } from 'lucide-react'
@@ -38,8 +43,10 @@ const PAGE_SIZE = 50
 export function AccountDetailView({ account, mutations, totalMutations, page, totalPages, startDate = '', endDate = '', accounts = [], rates, ratesAsOf }: AccountDetailViewProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
   const displayCurrency = usePreferredCurrency()
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
+  const [editingTransferId, setEditingTransferId] = useState<string | null>(null)
   const [selectedTransfer, setSelectedTransfer] = useState<AccountMutation | null>(null)
 
   const getMutationTitle = (m: AccountMutation) => {
@@ -208,7 +215,27 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                             <span className="hidden sm:inline">•</span>
                           </>
                         ) : null}
-                        <span className="shrink-0">{formatDateTime(m.date, language, { style: 'medium' })}</span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <span>
+                            {formatDate(
+                              instantToDateStringInTimeZone(m.date, timeZone),
+                              'dd MMM yyyy',
+                              language,
+                            )}
+                          </span>
+                          <span className="font-mono text-foreground-secondary">
+                            {formatInstantInTimeZone(
+                              m.createdAt ?? m.date,
+                              timeZone,
+                              {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                hour12: language === 'en',
+                              },
+                              language === 'en' ? 'en-US' : 'id-ID',
+                            )}
+                          </span>
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -292,12 +319,16 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
       </div>
 
       <TransferModal
-        isOpen={isTransferModalOpen}
-        onClose={() => setIsTransferModalOpen(false)}
+        isOpen={isTransferModalOpen || Boolean(editingTransferId)}
+        onClose={() => {
+          setIsTransferModalOpen(false)
+          setEditingTransferId(null)
+        }}
         accounts={accounts}
         defaultFromAccountId={account.id}
         initialRates={rates && typeof rates === "object" ? rates : undefined}
         initialRatesAsOf={ratesAsOf}
+        editTransferId={editingTransferId}
         onSuccess={() => {
           router.refresh()
         }}
@@ -308,6 +339,11 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
         onClose={() => setSelectedTransfer(null)}
         mutation={selectedTransfer}
         currentAccountName={account.name}
+        onEdit={() => {
+          if (!selectedTransfer) return
+          setEditingTransferId(selectedTransfer.id)
+          setSelectedTransfer(null)
+        }}
         onSuccess={() => {
           router.refresh()
         }}

@@ -20,6 +20,7 @@ export function AccountsSkeleton() {
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2 shrink-0">
+          <Skeleton className="h-8 w-8 rounded-lg" />
           <Skeleton className="h-8 w-24 rounded-lg" />
           <Skeleton className="h-8 w-28 rounded-lg" />
         </div>

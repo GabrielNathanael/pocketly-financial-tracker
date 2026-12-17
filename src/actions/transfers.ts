@@ -345,6 +345,30 @@ export async function getTransfers(accountIds?: string[]): Promise<EnrichedTrans
   return (data as unknown as EnrichedTransfer[]) || [];
 }
 
+export async function getTransferById(id: string): Promise<EnrichedTransfer | null> {
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+
+  const { data, error } = await supabase
+    .from("transfers")
+    .select(
+      `
+      *,
+      from_account:accounts!transfers_from_account_id_fkey(*),
+      to_account:accounts!transfers_to_account_id_fkey(*)
+    `,
+    )
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return data as unknown as EnrichedTransfer;
+}
+
 export async function createTransfer(input: TransferInput) {
   const validation = transferSchema.safeParse(input);
   if (!validation.success) {

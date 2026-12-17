@@ -307,6 +307,8 @@ export async function deleteAccount(id: string) {
 export interface AccountMutation {
   id: string;
   date: string;
+  /** Real creation instant; `date` is the ledger date (noon-anchored). */
+  createdAt?: string;
   type: "income" | "expense" | "transfer_in" | "transfer_out";
   amount: number;
   currency: string;
@@ -484,6 +486,7 @@ async function getAccountMutationsLegacy(
     type: string;
     description: string | null;
     transaction_date: string;
+    created_at: string;
     categories: { name?: string; icon?: string } | null;
   };
   let txs: LegacyTxRow[] | null = null;
@@ -493,7 +496,7 @@ async function getAccountMutationsLegacy(
     let splitQuery: any = supabase
       .from("transaction_splits")
       .select(
-        "amount, currency, transactions!inner(id, type, description, transaction_date, categories(name, icon))",
+        "amount, currency, transactions!inner(id, type, description, transaction_date, created_at, categories(name, icon))",
         { count: "exact" },
       )
       .eq("account_id", accountId)
@@ -517,6 +520,7 @@ async function getAccountMutationsLegacy(
         type: row.transactions.type,
         description: row.transactions.description,
         transaction_date: row.transactions.transaction_date,
+        created_at: row.transactions.created_at,
         categories: row.transactions.categories,
       }));
     }
@@ -525,7 +529,7 @@ async function getAccountMutationsLegacy(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let txQuery: any = (supabase.from("transactions") as any)
       .select(
-        "id, amount, currency, type, description, transaction_date, categories(name, icon)",
+        "id, amount, currency, type, description, transaction_date, created_at, categories(name, icon)",
         { count: "exact" },
       )
       .eq("account_id", accountId)
@@ -542,7 +546,7 @@ async function getAccountMutationsLegacy(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let outQuery: any = (supabase.from("transfers") as any)
     .select(
-      "id, amount, from_currency, to_currency, exchange_rate_used, description, transfer_date, to_account:accounts!transfers_to_account_id_fkey(name)",
+      "id, amount, from_currency, to_currency, exchange_rate_used, description, transfer_date, created_at, to_account:accounts!transfers_to_account_id_fkey(name)",
       { count: "exact" },
     )
     .eq("from_account_id", accountId)
@@ -555,7 +559,7 @@ async function getAccountMutationsLegacy(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let inQuery: any = (supabase.from("transfers") as any)
     .select(
-      "id, amount, from_currency, to_currency, exchange_rate_used, description, transfer_date, from_account:accounts!transfers_from_account_id_fkey(name)",
+      "id, amount, from_currency, to_currency, exchange_rate_used, description, transfer_date, created_at, from_account:accounts!transfers_from_account_id_fkey(name)",
       { count: "exact" },
     )
     .eq("to_account_id", accountId)
@@ -581,6 +585,7 @@ async function getAccountMutationsLegacy(
       mutations.push({
         id: t.id,
         date: t.transaction_date,
+        createdAt: t.created_at,
         type: t.type as "income" | "expense",
         amount: Number(t.amount),
         currency: t.currency,
@@ -602,6 +607,7 @@ async function getAccountMutationsLegacy(
       mutations.push({
         id: t.id,
         date: t.transfer_date,
+        createdAt: t.created_at,
         type: "transfer_out",
         amount: Number(t.amount),
         currency: t.from_currency,
@@ -630,6 +636,7 @@ async function getAccountMutationsLegacy(
       mutations.push({
         id: t.id,
         date: t.transfer_date,
+        createdAt: t.created_at,
         type: "transfer_in",
         amount: inAmount,
         currency: t.to_currency,
@@ -700,6 +707,7 @@ export async function getAccountMutations(
         data: Array<{
           id: string | null;
           mutation_date: string;
+          mutation_created_at: string;
           type: string;
           amount: number | string;
           currency: string;
@@ -734,6 +742,7 @@ export async function getAccountMutations(
           mutations.push({
             id: row.id,
             date: row.mutation_date,
+            createdAt: row.mutation_created_at,
             type: row.type,
             amount: Number(row.amount),
             currency: row.currency,
@@ -758,6 +767,7 @@ export async function getAccountMutations(
           mutations.push({
             id: row.id,
             date: row.mutation_date,
+            createdAt: row.mutation_created_at,
             type: row.type as "income" | "expense",
             amount: Number(row.amount),
             currency: row.currency,

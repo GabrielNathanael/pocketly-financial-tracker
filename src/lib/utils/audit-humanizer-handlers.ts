@@ -1338,9 +1338,9 @@ export function handleTransfers(
     }
     if (oldVal.net_amount !== newVal.net_amount) {
       transferChanges.push({
-        field: isId ? "Nominal Bersih" : "Net Amount",
-        from: formatAuditMoney(Number(oldVal.net_amount || 0), fromCur),
-        to: formatAuditMoney(Number(newVal.net_amount || 0), fromCur),
+        field: isId ? "Nominal Diterima" : "Received Amount",
+        from: formatAuditMoney(Number(oldVal.net_amount || 0), toCur),
+        to: formatAuditMoney(Number(newVal.net_amount || 0), toCur),
       });
     }
     if (
@@ -1365,14 +1365,22 @@ export function handleTransfers(
         to: `1 ${fromCurLabel} = ${newVal.exchange_rate_used ?? 1} ${toCurLabel}`,
       });
     }
+    // audit-logs.ts enriches transfer snapshots with from/to account names;
+    // fall back to the short id only when a name could not be resolved.
+    const transferAccountLabel = (
+      name: unknown,
+      id: unknown,
+    ): string =>
+      asStr(name) ||
+      (id ? String(id).slice(0, 8) : "-");
     if (
       oldVal.from_account_id !== newVal.from_account_id &&
       (oldVal.from_account_id || newVal.from_account_id)
     ) {
       transferChanges.push({
         field: isId ? "Akun Asal" : "Source Account",
-        from: oldVal.from_account_id ? String(oldVal.from_account_id).slice(0, 8) : "-",
-        to: newVal.from_account_id ? String(newVal.from_account_id).slice(0, 8) : "-",
+        from: transferAccountLabel(oldVal.from_account_name, oldVal.from_account_id),
+        to: transferAccountLabel(newVal.from_account_name, newVal.from_account_id),
       });
     }
     if (
@@ -1381,8 +1389,8 @@ export function handleTransfers(
     ) {
       transferChanges.push({
         field: isId ? "Akun Tujuan" : "Destination Account",
-        from: oldVal.to_account_id ? String(oldVal.to_account_id).slice(0, 8) : "-",
-        to: newVal.to_account_id ? String(newVal.to_account_id).slice(0, 8) : "-",
+        from: transferAccountLabel(oldVal.to_account_name, oldVal.to_account_id),
+        to: transferAccountLabel(newVal.to_account_name, newVal.to_account_id),
       });
     }
     const normTransferDate = (d?: string) =>

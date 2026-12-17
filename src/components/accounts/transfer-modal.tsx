@@ -17,8 +17,12 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Account } from "@/types/database";
-import { createTransfer } from "@/actions/transfers";
+import { Account, EnrichedTransfer } from "@/types/database";
+import {
+  createTransfer,
+  getTransferById,
+  updateTransfer,
+} from "@/actions/transfers";
 import {
   getLatestForexRates,
   getLatestForexRatesMeta,
@@ -34,7 +38,11 @@ import { useLanguage } from "@/lib/i18n/language-context";
 
 import { ArrowRightLeft, ArrowUpDown, RefreshCw, RotateCcw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
+import {
+  useTimeZone,
+  useTodayDateStringInTimeZone,
+} from "@/lib/timezone/timezone-context";
+import { instantToDateStringInTimeZone } from "@/lib/utils/date";
 interface TransferModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -44,6 +52,10 @@ interface TransferModalProps {
   initialRates?: ForexRatesMap | null;
   initialRatesAsOf?: string | null;
   onSuccess?: () => void;
+  /** When set, the sheet edits that transfer instead of creating a new one. */
+  editTransferId?: string | null;
+  /** Already-loaded transfer to edit (skips the fetch/loading state). */
+  editTransfer?: EnrichedTransfer | null;
 }
 
 export function TransferModal({
@@ -54,24 +66,48 @@ export function TransferModal({
   initialRates,
   initialRatesAsOf,
   onSuccess,
+  editTransferId,
+  editTransfer,
 }: TransferModalProps) {
   const { t } = useLanguage();
+  const isEdit = Boolean(editTransferId || editTransfer);
 
   return (
     <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
-      title={t.transfer.modalTitle}
+      title={isEdit ? t.transfer.editTitle : t.transfer.modalTitle}
       className="max-w-md"
     >
-      <TransferForm
-        accounts={accounts}
-        defaultFromAccountId={defaultFromAccountId}
-        initialRates={initialRates}
-        initialRatesAsOf={initialRatesAsOf}
-        onClose={onClose}
-        onSuccess={onSuccess}
-      />
+      {editTransfer ? (
+        <TransferForm
+          key={editTransfer.id}
+          accounts={accounts}
+          initialRates={initialRates}
+          initialRatesAsOf={initialRatesAsOf}
+          onClose={onClose}
+          onSuccess={onSuccess}
+          editTransfer={editTransfer}
+        />
+      ) : isEdit ? (
+        <EditTransferLoader
+          id={editTransferId as string}
+          accounts={accounts}
+          initialRates={initialRates}
+          initialRatesAsOf={initialRatesAsOf}
+          onClose={onClose}
+          onSuccess={onSuccess}
+        />
+      ) : (
+        <TransferForm
+          accounts={accounts}
+          defaultFromAccountId={defaultFromAccountId}
+          initialRates={initialRates}
+          initialRatesAsOf={initialRatesAsOf}
+          onClose={onClose}
+          onSuccess={onSuccess}
+        />
+      )}
     </BottomSheet>
   );
 }
@@ -83,6 +119,66 @@ interface TransferFormProps {
   initialRatesAsOf?: string | null;
   onClose: () => void;
   onSuccess?: () => void;
+  editTransfer?: EnrichedTransfer;
+}
+
+/** Loads the transfer being edited, then mounts the form with its values. */
+function EditTransferLoader({
+  id,
+  accounts,
+  initialRates,
+  initialRatesAsOf,
+  onClose,
+  onSuccess,
+}: { id: string } & Omit<
+  TransferFormProps,
+  "editTransfer" | "defaultFromAccountId"
+>) {
+  const { t } = useLanguage();
+  const [transfer, setTransfer] = useState<EnrichedTransfer | null>(null);
+  const [isLoadingTransfer, setIsLoadingTransfer] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    getTransferById(id)
+      .then((row) => {
+        if (active) setTransfer(row);
+      })
+      .finally(() => {
+        if (active) setIsLoadingTransfer(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  if (isLoadingTransfer) {
+    return (
+      <div className="flex items-center justify-center py-10 text-foreground-secondary">
+        <Loader2 className="h-5 w-5 animate-spin" />
+      </div>
+    );
+  }
+
+  if (!transfer) {
+    return (
+      <p className="py-6 text-center text-sm text-foreground-secondary">
+        {t.transfer.editNotFound}
+      </p>
+    );
+  }
+
+  return (
+    <TransferForm
+      key={transfer.id}
+      accounts={accounts}
+      initialRates={initialRates}
+      initialRatesAsOf={initialRatesAsOf}
+      onClose={onClose}
+      onSuccess={onSuccess}
+      editTransfer={transfer}
+    />
+  );
 }
 
 function TransferForm({
@@ -92,50 +188,74 @@ function TransferForm({
   initialRatesAsOf,
   onClose,
   onSuccess,
+  editTransfer,
 }: TransferFormProps) {
   const { t } = useLanguage();
+  const timeZone = useTimeZone();
+  const todayStr = useTodayDateStringInTimeZone();
+  // A separate draft key per edited transfer so an in-progress "new transfer"
+  // draft is never clobbered by opening an edit sheet (and vice versa).
+  const formKey = editTransfer ? `transfer-edit-${editTransfer.id}` : "transfer";
+  const editAmount = editTransfer ? Number(editTransfer.amount) || 0 : 0;
+  const editNet = editTransfer ? Number(editTransfer.net_amount) || 0 : 0;
+  const editIsCross = editTransfer
+    ? editTransfer.from_currency !== editTransfer.to_currency
+    : false;
   const initialFrom =
+    editTransfer?.from_account_id ||
     defaultFromAccountId ||
     accounts.find((a) => a.is_default)?.id ||
     accounts[0]?.id ||
     "";
-  const initialTo = accounts.find((a) => a.id !== initialFrom)?.id || "";
+  const initialTo =
+    editTransfer?.to_account_id ||
+    accounts.find((a) => a.id !== initialFrom)?.id ||
+    "";
   const [fromAccountId, setFromAccountId] = useDraftState<string>(
-    "transfer",
+    formKey,
     "fromAccountId",
     initialFrom,
   );
   const [toAccountId, setToAccountId] = useDraftState<string>(
-    "transfer",
+    formKey,
     "toAccountId",
     initialTo,
   );
-  const [amount, setAmount] = useDraftState<string>("transfer", "amount", "");
+  const [amount, setAmount] = useDraftState<string>(
+    formKey,
+    "amount",
+    editTransfer ? String(editAmount) : "",
+  );
   const [transferFee, setTransferFee] = useDraftState<string>(
-    "transfer",
+    formKey,
     "transferFee",
-    "",
+    editTransfer && Number(editTransfer.fee_amount) > 0
+      ? String(Number(editTransfer.fee_amount))
+      : "",
   );
   const [receivedAmount, setReceivedAmount] = useDraftState<string>(
-    "transfer",
+    formKey,
     "receivedAmount",
-    "",
+    editTransfer ? String(editIsCross ? editNet : editAmount) : "",
   );
   const [naturalRate, setNaturalRate] = useDraftState<string>(
-    "transfer",
+    formKey,
     "naturalRate",
-    "1",
+    editTransfer && editIsCross && editAmount > 0
+      ? (editNet / editAmount).toFixed(2)
+      : "1",
   );
   const [description, setDescription] = useDraftState<string>(
-    "transfer",
+    formKey,
     "description",
-    "",
+    editTransfer?.description ?? "",
   );
-  const todayStr = useTodayDateStringInTimeZone();
   const [transferDate, setTransferDate] = useDraftState<string>(
-    "transfer",
+    formKey,
     "transferDate",
-    todayStr,
+    editTransfer
+      ? instantToDateStringInTimeZone(editTransfer.transfer_date, timeZone)
+      : todayStr,
   );
   const [rates, setRates] = useState<ForexRatesMap>(initialRates ?? { USD: 1 });
   const [rateMeta, setRateMeta] = useState<{ asOf: string | null; source: string | null }>({
@@ -197,8 +317,9 @@ function TransferForm({
   // Snapshot before the debounced draft saves create keys for untouched fields,
   // so the initial rate sync never overwrites a restored received amount / rate.
   const hasRestoredRateDraft =
-    hasFormDraft("transfer", "receivedAmount") ||
-    hasFormDraft("transfer", "naturalRate");
+    Boolean(editTransfer) ||
+    hasFormDraft(formKey, "receivedAmount") ||
+    hasFormDraft(formKey, "naturalRate");
 
   // Fetch forex rates once on mount — unless the parent already provided
   // fresh rates (fetched for the page render), in which case an open no
@@ -376,7 +497,14 @@ function TransferForm({
     const numFee = parseFloat(transferFee) || 0;
     const totalRequired = numAmount + numFee;
 
-    if (fromAccount && Number(fromAccount.current_balance) < totalRequired) {
+    // On edit the current balance already includes the old transfer; the
+    // action's projected guard (old reversal + new application) is the
+    // correct check there, so don't block on the raw current balance.
+    if (
+      !editTransfer &&
+      fromAccount &&
+      Number(fromAccount.current_balance) < totalRequired
+    ) {
       const err = t.transfer.insufficientBalance.replace(
         "{account}",
         fromAccount.name,
@@ -402,7 +530,7 @@ function TransferForm({
     setIsLoading(true);
 
     try {
-      const res = await createTransfer({
+      const payload = {
         fromAccountId,
         toAccountId,
         amount: numAmount,
@@ -415,7 +543,10 @@ function TransferForm({
         description: description.trim() || null,
         transferDate,
         transferDateLocal: transferDate,
-      });
+      };
+      const res = editTransfer
+        ? await updateTransfer(editTransfer.id, payload)
+        : await createTransfer(payload);
 
       if (res.error) {
         setError(res.error);
@@ -424,10 +555,14 @@ function TransferForm({
         });
       } else {
         toast.success(
-          isCrossCurrency ? t.transfer.forexSuccess : t.transfer.transferSaved,
+          editTransfer
+            ? t.transfer.updateSuccess
+            : isCrossCurrency
+              ? t.transfer.forexSuccess
+              : t.transfer.transferSaved,
         );
         window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "happy" } }));
-        clearFormDraft("transfer");
+        clearFormDraft(formKey);
         onSuccess?.();
         onClose();
       }

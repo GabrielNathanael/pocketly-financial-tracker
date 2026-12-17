@@ -7,10 +7,15 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { AccountMutation } from '@/actions/accounts'
 import { deleteTransfer } from '@/actions/transfers'
 import { formatNaturalForexRate } from '@/lib/utils/currency'
-import { formatDateTime } from '@/lib/utils/date'
+import {
+  formatDate,
+  formatInstantInTimeZone,
+  instantToDateStringInTimeZone,
+} from '@/lib/utils/date'
+import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { MoneyValue } from '@/components/ui/money-display'
-import { ArrowRightLeft, ArrowUpRight, ArrowDownRight, Calendar, FileText, CheckCircle2, Trash2 } from 'lucide-react'
+import { ArrowRightLeft, ArrowUpRight, ArrowDownRight, Calendar, FileText, CheckCircle2, Pencil, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface TransferDetailModalProps {
@@ -19,6 +24,8 @@ interface TransferDetailModalProps {
   mutation: AccountMutation | null
   currentAccountName: string
   onSuccess?: () => void
+  /** Opens the edit sheet for this transfer (icon affordance, no text button). */
+  onEdit?: () => void
 }
 
 export function TransferDetailModal({
@@ -27,8 +34,10 @@ export function TransferDetailModal({
   mutation,
   currentAccountName,
   onSuccess,
+  onEdit,
 }: TransferDetailModalProps) {
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -71,7 +80,18 @@ export function TransferDetailModal({
     >
       <div className="flex flex-col gap-4">
         {/* Hero Amount & Status */}
-        <div className="glass-strong p-4 rounded-xl flex flex-col items-center justify-center text-center gap-1.5">
+        <div className="glass-strong p-4 rounded-xl flex flex-col items-center justify-center text-center gap-1.5 relative">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label={t.common.edit}
+              title={t.common.edit}
+              className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full glass-soft text-foreground-secondary transition-colors hover:text-foreground"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          )}
           <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-success-muted text-success border border-success/20 text-[10px] font-bold uppercase tracking-wider">
             <CheckCircle2 className="w-3 h-3" />
             <span>{t.transfer.completed}</span>
@@ -162,8 +182,26 @@ export function TransferDetailModal({
               <Calendar className="w-3.5 h-3.5" />
               <span>{t.transfer.dateLabel}</span>
             </div>
-            <span className="font-medium text-foreground">
-              {formatDateTime(mutation.date, language, { style: 'long' })}
+            <span className="flex items-center gap-1.5 font-medium text-foreground">
+              <span>
+                {formatDate(
+                  instantToDateStringInTimeZone(mutation.date, timeZone),
+                  'dd MMM yyyy',
+                  language,
+                )}
+              </span>
+              <span className="font-mono text-foreground-secondary">
+                {formatInstantInTimeZone(
+                  mutation.createdAt ?? mutation.date,
+                  timeZone,
+                  {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: language === 'en',
+                  },
+                  language === 'en' ? 'en-US' : 'id-ID',
+                )}
+              </span>
             </span>
           </div>
 

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { AccountCard } from '@/components/accounts/account-card'
@@ -14,7 +15,7 @@ import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { FxAsOfNote } from '@/components/ui/money-display'
 import { useLanguage } from '@/lib/i18n/language-context'
-import { Plus, ArrowRightLeft } from 'lucide-react'
+import { Plus, ArrowRightLeft, History } from 'lucide-react'
 
 interface AccountsManagerProps {
   accounts: Account[]
@@ -116,6 +117,14 @@ export function AccountsManager({ accounts: accountsProp, exchangeRate, rates, r
         </div>
 
         <div className="flex items-center gap-2">
+          <Link
+            href="/accounts/transfers"
+            aria-label={t.transfer.historyTitle}
+            title={t.transfer.historyTitle}
+            className="glass inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-foreground transition-all hover:glass-strong"
+          >
+            <History className="w-3.5 h-3.5" />
+          </Link>
           {accounts.length >= 2 && (
             <Button
               variant="outline"
