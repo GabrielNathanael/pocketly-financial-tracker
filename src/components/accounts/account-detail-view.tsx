@@ -1,10 +1,14 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { AccountMutation } from '@/actions/accounts'
+import {
+  getCreditCardStatements,
+  type CreditCardStatementHistoryItem,
+} from '@/actions/credit-cards'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
 import { formatNaturalForexRate, type ForexRatesMap } from '@/lib/utils/currency'
@@ -18,7 +22,14 @@ import {
 import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
-import { ArrowLeft, ArrowDownRight, ArrowUpRight, ArrowRightLeft, BadgeCheck } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import {
+  availableCredit,
+  isOverLimit,
+  outstandingAmount,
+  utilizationPct,
+} from '@/lib/credit-cards/summary'
+import { ArrowLeft, ArrowDownRight, ArrowUpRight, ArrowRightLeft, BadgeCheck, CalendarClock, CalendarDays, CreditCard } from 'lucide-react'
 import { AccountActionsMenu } from '@/components/accounts/account-actions-menu'
 import { TransferModal } from '@/components/accounts/transfer-modal'
 import { TransferDetailModal } from '@/components/accounts/transfer-detail-modal'
@@ -48,6 +59,62 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
   const [editingTransferId, setEditingTransferId] = useState<string | null>(null)
   const [selectedTransfer, setSelectedTransfer] = useState<AccountMutation | null>(null)
+  // Set when the sheet is opened as a bill payment: destination = this card
+  // and amount = outstanding (when there is something to pay).
+  const [transferPrefill, setTransferPrefill] = useState<{
+    toAccountId?: string
+    amount?: number
+  } | null>(null)
+  // Statement history is informational: fetched after mount, failures degrade
+  // to the empty state instead of breaking the account page.
+  const [statements, setStatements] = useState<CreditCardStatementHistoryItem[]>([])
+  const [statementsAccountId, setStatementsAccountId] = useState<string | null>(null)
+  const [statementsLoading, setStatementsLoading] = useState(account.type === 'credit_card')
+
+  const balance = Number(account.current_balance) || 0
+  const isCreditCard = account.type === 'credit_card'
+  const outstanding = outstandingAmount(balance)
+  const available = availableCredit(account.credit_limit, balance)
+  const utilization = utilizationPct(account.credit_limit, balance)
+  const overLimit = isOverLimit(account.credit_limit, balance)
+
+  useEffect(() => {
+    if (!isCreditCard) return
+    let active = true
+    getCreditCardStatements(account.id)
+      .then((rows) => {
+        if (!active) return
+        setStatements(rows)
+        setStatementsAccountId(account.id)
+      })
+      .catch(() => {
+        if (!active) return
+        setStatements([])
+        setStatementsAccountId(account.id)
+      })
+      .finally(() => {
+        if (active) setStatementsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [account.id, isCreditCard])
+
+  // While another account's statements are still loaded, show the loading
+  // state instead of stale rows from the previous card.
+  const statementsReady = statementsAccountId === account.id
+
+  const openTransferSheet = () => {
+    setTransferPrefill(null)
+    setIsTransferModalOpen(true)
+  }
+  const openPayBillSheet = () => {
+    setTransferPrefill({
+      toAccountId: account.id,
+      amount: outstanding > 0 ? outstanding : undefined,
+    })
+    setIsTransferModalOpen(true)
+  }
 
   const getMutationTitle = (m: AccountMutation) => {
     if (m.type === 'transfer_out') {
@@ -65,6 +132,21 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
       return (t.transfer.transferFrom || 'Transfer from {name}').replace('{name}', sourceName)
     }
     return formatCategoryName(m.title, language)
+  }
+
+  const getStatementStatus = (
+    status: CreditCardStatementHistoryItem['status']
+  ): { label: string; variant: 'success' | 'warning' | 'info' | 'danger' } => {
+    switch (status) {
+      case 'paid':
+        return { label: t.accounts.creditCard.statusPaid, variant: 'success' }
+      case 'partial':
+        return { label: t.accounts.creditCard.statusPartial, variant: 'warning' }
+      case 'overdue':
+        return { label: t.accounts.creditCard.statusOverdue, variant: 'danger' }
+      default:
+        return { label: t.accounts.creditCard.statusOpen, variant: 'info' }
+    }
   }
 
   return (
@@ -111,11 +193,21 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setIsTransferModalOpen(true)}
+                onClick={openTransferSheet}
                 className="flex-1 sm:flex-initial gap-1.5 text-xs font-bold cursor-pointer h-8 sm:h-9 px-2.5 sm:px-3"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5 text-info" />
                 <span>Transfer</span>
+              </Button>
+            )}
+            {isCreditCard && accounts.length > 1 && (
+              <Button
+                size="sm"
+                onClick={openPayBillSheet}
+                className="flex-1 sm:flex-initial gap-1.5 text-xs font-bold cursor-pointer h-8 sm:h-9 px-2.5 sm:px-3"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>{t.accounts.creditCard.payBillBtn}</span>
               </Button>
             )}
             <AccountActionsMenu account={account} />
@@ -141,7 +233,228 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
             )}
           </div>
         </div>
+
+        {isCreditCard && (
+          <div className="pt-3 border-t border-border flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.accounts.creditCard.sectionTitle}
+              </span>
+              {overLimit && (
+                <Badge variant="danger" className="shrink-0">
+                  {t.accounts.creditCard.overLimitBadge}
+                </Badge>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[10px] font-semibold text-foreground-secondary">
+                  {t.accounts.creditCard.outstandingLabel}
+                </span>
+                <MoneyWithConversion
+                  amount={outstanding}
+                  currency={account.currency}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  truncate
+                  amountClassName={cn(
+                    'text-sm font-mono font-bold tracking-tight tnum',
+                    outstanding > 0 ? 'text-destructive' : 'text-foreground'
+                  )}
+                  approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
+                />
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[10px] font-semibold text-foreground-secondary">
+                  {t.accounts.creditCard.availableCreditLabel}
+                </span>
+                {available !== null ? (
+                  <MoneyWithConversion
+                    amount={Math.max(0, available)}
+                    currency={account.currency}
+                    displayCurrency={displayCurrency}
+                    rates={rates}
+                    truncate
+                    amountClassName="text-sm font-mono font-bold tracking-tight tnum text-foreground"
+                    approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
+                  />
+                ) : (
+                  <span className="text-[11px] text-foreground-secondary">
+                    {t.accounts.creditCard.noLimitHint}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {utilization !== null && (
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-foreground-secondary">
+                  <span>{t.accounts.creditCard.utilizationLabel}</span>
+                  <span className="font-mono tnum text-foreground">
+                    {Math.round(utilization)}%
+                  </span>
+                </div>
+                <div
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-border"
+                  role="progressbar"
+                  aria-label={t.accounts.creditCard.utilizationLabel}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(utilization)}
+                >
+                  <div
+                    className={cn(
+                      'h-full rounded-full transition-all duration-300 ease-out',
+                      utilization >= 90
+                        ? 'bg-destructive'
+                        : utilization >= 70
+                          ? 'bg-warning'
+                          : 'bg-success'
+                    )}
+                    style={{ width: `${utilization}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {(account.statement_day !== null || account.due_day !== null) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {account.statement_day !== null && (
+                  <Badge variant="outline" className="normal-case tracking-normal gap-1">
+                    <CalendarDays className="h-3 w-3" />
+                    <span>{t.accounts.creditCard.statementDayLabel}</span>
+                    <span className="font-mono tnum text-foreground">{account.statement_day}</span>
+                  </Badge>
+                )}
+                {account.due_day !== null && (
+                  <Badge variant="outline" className="normal-case tracking-normal gap-1">
+                    <CalendarClock className="h-3 w-3" />
+                    <span>{t.accounts.creditCard.dueDayLabel}</span>
+                    <span className="font-mono tnum text-foreground">{account.due_day}</span>
+                  </Badge>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Credit card statement history */}
+      {isCreditCard && (
+        <div className="flex flex-col gap-2.5">
+          <h2 className="px-0.5 text-xs font-bold uppercase tracking-wider text-foreground">
+            {t.accounts.creditCard.statementsTitle}
+          </h2>
+
+          {statementsLoading || !statementsReady ? (
+            <div className="glass rounded-xl p-6 text-center text-xs text-foreground-secondary">
+              {t.accounts.creditCard.statementsLoading}
+            </div>
+          ) : statements.length === 0 ? (
+            <div className="glass rounded-xl p-6 text-center text-xs text-foreground-secondary">
+              {t.accounts.creditCard.statementsEmpty}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              {statements.map((statement) => {
+                const status = getStatementStatus(statement.status)
+                const hasCharges =
+                  statement.interestCharged > 0 || statement.lateFee > 0
+                return (
+                  <div
+                    key={statement.id}
+                    className="glass flex flex-col gap-2 rounded-xl p-3 sm:p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate text-xs font-bold text-foreground sm:text-sm">
+                          {formatDate(statement.periodStart, 'dd MMM yyyy', language)}
+                          {' – '}
+                          {formatDate(statement.periodEnd, 'dd MMM yyyy', language)}
+                        </span>
+                        <span className="text-[11px] text-foreground-secondary">
+                          {t.accounts.creditCard.dueDateLabel}{' '}
+                          {formatDate(statement.dueDate, 'dd MMM yyyy', language)}
+                        </span>
+                      </div>
+                      <Badge variant={status.variant} className="shrink-0">
+                        {status.label}
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-[11px]">
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-[10px] font-semibold text-foreground-secondary">
+                          {t.accounts.creditCard.statementTotalLabel}
+                        </span>
+                        <MoneyValue
+                          amount={statement.totalDue}
+                          currency={account.currency}
+                          truncate
+                          className="font-bold text-foreground"
+                        />
+                      </div>
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-[10px] font-semibold text-foreground-secondary">
+                          {t.accounts.creditCard.statementPaidLabel}
+                        </span>
+                        <MoneyValue
+                          amount={statement.paidAmount}
+                          currency={account.currency}
+                          truncate
+                          className="text-success"
+                        />
+                      </div>
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-[10px] font-semibold text-foreground-secondary">
+                          {t.accounts.creditCard.statementRemainingLabel}
+                        </span>
+                        <MoneyValue
+                          amount={statement.remaining}
+                          currency={account.currency}
+                          truncate
+                          className={cn(
+                            statement.remaining > 0 ? 'text-destructive' : 'text-foreground'
+                          )}
+                        />
+                      </div>
+                    </div>
+
+                    {hasCharges && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2 text-[10px]">
+                        {statement.interestCharged > 0 && (
+                          <span className="inline-flex items-center gap-1 text-warning">
+                            <span className="font-semibold">
+                              {t.accounts.creditCard.statementInterestLabel}
+                            </span>
+                            <MoneyValue
+                              amount={statement.interestCharged}
+                              currency={account.currency}
+                            />
+                          </span>
+                        )}
+                        {statement.lateFee > 0 && (
+                          <span className="inline-flex items-center gap-1 text-destructive">
+                            <span className="font-semibold">
+                              {t.accounts.creditCard.statementFeeLabel}
+                            </span>
+                            <MoneyValue
+                              amount={statement.lateFee}
+                              currency={account.currency}
+                            />
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Mutation History */}
       <div className="flex flex-col gap-2.5">
@@ -323,9 +636,12 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
         onClose={() => {
           setIsTransferModalOpen(false)
           setEditingTransferId(null)
+          setTransferPrefill(null)
         }}
         accounts={accounts}
-        defaultFromAccountId={account.id}
+        defaultFromAccountId={transferPrefill?.toAccountId ? undefined : account.id}
+        defaultToAccountId={transferPrefill?.toAccountId}
+        defaultAmount={transferPrefill?.amount}
         initialRates={rates && typeof rates === "object" ? rates : undefined}
         initialRatesAsOf={ratesAsOf}
         editTransferId={editingTransferId}

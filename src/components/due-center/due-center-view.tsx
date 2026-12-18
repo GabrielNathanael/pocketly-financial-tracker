@@ -9,8 +9,10 @@ import type { DebtListItem } from '@/actions/debts'
 import { installmentRemaining } from '@/lib/debts/debt-schedule'
 import { processRecurringPayment, type DueCenterRecurringItem } from '@/actions/recurring'
 import type { DueCenterGoal, GoalListItem } from '@/actions/goals'
+import { getCreditCardsForDueCenter, type CreditCardDueItem } from '@/actions/credit-cards'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { GoalDepositModal } from '@/components/goals/goal-deposit-modal'
+import { TransferModal } from '@/components/accounts/transfer-modal'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { Button } from '@/components/ui/button'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -58,7 +60,7 @@ interface DueCenterViewProps {
 
 interface DueItem {
   id: string
-  source: 'recurring' | 'debt' | 'goal'
+  source: 'recurring' | 'debt' | 'goal' | 'credit_card'
   rawId: string
   title: string
   subtitle: string
@@ -89,7 +91,7 @@ export function DueCenterView({
   // Local noon whose calendar components are the effective-today date, so
   // date-fns calendar math reasons about the effective zone, not device local.
   const effectiveToday = zonedTodayLocalNoon(timeZone)
-  const [filterSource, setFilterSource] = useState<'all' | 'recurring' | 'debt' | 'goal'>('all')
+  const [filterSource, setFilterSource] = useState<'all' | 'recurring' | 'debt' | 'goal' | 'credit_card'>('all')
   const [filterUrgency, setFilterUrgency] = useState<'all' | 'overdue' | 'today' | 'soon' | 'later'>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [processingId, setProcessingId] = useState<string | null>(null)
@@ -105,6 +107,28 @@ export function DueCenterView({
     occurrenceDate: string
   } | null>(null)
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null)
+  const [payCardState, setPayCardState] = useState<{
+    accountId: string
+    amount?: number
+  } | null>(null)
+  // Credit-card statements come from their own action; fetched here (the
+  // page passes the other sources as props) and refetched after a payment.
+  const [creditCardDues, setCreditCardDues] = useState<CreditCardDueItem[]>([])
+  const [creditCardRefreshKey, setCreditCardRefreshKey] = useState(0)
+
+  React.useEffect(() => {
+    let active = true
+    getCreditCardsForDueCenter()
+      .then((rows) => {
+        if (active) setCreditCardDues(rows)
+      })
+      .catch(() => {
+        // Keep the rest of the due center usable when statements fail.
+      })
+    return () => {
+      active = false
+    }
+  }, [creditCardRefreshKey])
 
   // Local copies so a quick-pay can patch the schedule (next due date +
   // account balance) immediately instead of a full route refresh.
@@ -239,6 +263,37 @@ export function DueCenterView({
       link: `/goals/${goal.id}`,
       ctaText: t.dueCenter.depositGoal,
       categoryName: goal.category?.name,
+    })
+  })
+
+  // 4. Process Credit Card Statements — payment is a transfer into the card,
+  // never an expense, so it stays out of the calendar cash totals below.
+  creditCardDues.forEach((card) => {
+    const rawDaysDiff = diffDateStrings(todayStr, card.dueDate)
+    // A statement flagged overdue is treated as overdue even if the stored
+    // due date has not gone past today yet.
+    const daysDiff = card.status === 'overdue' ? Math.min(rawDaysDiff, -1) : rawDaysDiff
+    const statusLabel =
+      card.status === 'overdue'
+        ? t.dueCenter.creditCardStatusOverdue
+        : card.status === 'partial'
+          ? t.dueCenter.creditCardStatusPartial
+          : t.dueCenter.creditCardStatusOpen
+
+    items.push({
+      id: `card-${card.accountId}-${card.statementId}`,
+      rawId: card.accountId,
+      source: 'credit_card',
+      title: card.accountName,
+      subtitle: statusLabel,
+      amount: Number(card.totalDue) || 0,
+      currency: card.currency,
+      dueDate: card.dueDate,
+      daysDiff,
+      icon: 'CreditCard',
+      link: `/accounts/${card.accountId}`,
+      ctaText: t.dueCenter.payCard,
+      accountName: card.accountName,
     })
   })
 
@@ -393,12 +448,14 @@ export function DueCenterView({
     const horizon = addDays(todayStart, 30)
 
     type CalItem = {
-      kind: 'recurring' | 'debt' | 'goal'
+      kind: 'recurring' | 'debt' | 'goal' | 'credit_card'
       id: string
       name: string
       amount: number
       currency: string
-      type: 'expense' | 'income' | 'goal'
+      // 'transfer' (credit-card payment) tints the day but is never cash
+      // expense/income, so it stays out of the day totals.
+      type: 'expense' | 'income' | 'goal' | 'transfer'
       icon: string
       href: string
       debtId?: string
@@ -406,6 +463,8 @@ export function DueCenterView({
       debtType?: string
       sequence?: number
       metaText?: string
+      creditCardAccountId?: string
+      creditCardPayAmount?: number
     }
     type CalDay = {
       dateKey: string
@@ -581,6 +640,39 @@ export function DueCenterView({
       })
     }
 
+    if (filterSource === 'all' || filterSource === 'credit_card') {
+      creditCardDues.forEach((card) => {
+        if (!matchesSearch(card.accountName)) return
+        const due = parseISO(card.dueDate)
+        if (Number.isNaN(due.getTime()) || due > horizon) return
+        if (differenceInCalendarDays(due, todayStart) < 0 || card.status === 'overdue') {
+          calendarOverdueCount += 1
+        }
+        if (!matchesUrgency(due)) return
+        const payAmount =
+          card.remaining > 0 ? card.remaining : Number(card.totalDue) || 0
+        addItem(format(due, 'yyyy-MM-dd'), {
+          kind: 'credit_card',
+          dateStr: card.dueDate,
+          id: `${card.accountId}-${card.statementId}`,
+          name: card.accountName,
+          amount: payAmount,
+          currency: card.currency,
+          type: 'transfer',
+          icon: 'CreditCard',
+          href: `/accounts/${card.accountId}`,
+          metaText:
+            card.status === 'overdue'
+              ? t.dueCenter.creditCardStatusOverdue
+              : card.status === 'partial'
+                ? t.dueCenter.creditCardStatusPartial
+                : t.dueCenter.creditCardStatusOpen,
+          creditCardAccountId: card.accountId,
+          creditCardPayAmount: payAmount,
+        })
+      })
+    }
+
     const days = Array.from(byDate.values()).sort((a, b) =>
       a.dateKey.localeCompare(b.dateKey),
     )
@@ -600,10 +692,14 @@ export function DueCenterView({
     recurringTimeline,
     debts,
     goals,
+    creditCardDues,
     filterSource,
     t.dueCenter.payDebt,
     t.dueCenter.collectLoan,
     t.dueCenter.goalPeriodLabel,
+    t.dueCenter.creditCardStatusOpen,
+    t.dueCenter.creditCardStatusPartial,
+    t.dueCenter.creditCardStatusOverdue,
     t.debts.installmentOf,
     searchQuery,
     filterUrgency,
@@ -739,7 +835,7 @@ export function DueCenterView({
             <Select
               value={filterSource}
               onValueChange={(val) =>
-                setFilterSource(val as "all" | "recurring" | "debt" | "goal")
+                setFilterSource(val as "all" | "recurring" | "debt" | "goal" | "credit_card")
               }
             >
               <SelectTrigger className="w-full px-3 py-2 rounded-xl text-xs font-semibold">
@@ -757,6 +853,9 @@ export function DueCenterView({
                 </SelectItem>
                 <SelectItem value="goal">
                   {t.dueCenter.goalsCount.replace('{count}', String(items.filter((i) => i.source === 'goal').length))}
+                </SelectItem>
+                <SelectItem value="credit_card">
+                  {t.dueCenter.creditCardsCount.replace('{count}', String(items.filter((i) => i.source === 'credit_card').length))}
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -974,7 +1073,47 @@ export function DueCenterView({
             </div>
             {selectedDay ? (
               selectedDay.items.map((item, idx) =>
-                item.kind === 'debt' ? (
+                item.kind === 'credit_card' ? (
+                  <div
+                    key={`${item.kind}-${item.id}-${idx}`}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
+                    <Link
+                      href={item.href}
+                      className="flex items-center gap-2 min-w-0 hover:text-primary"
+                    >
+                      <DynamicIcon name={item.icon} className="w-3.5 h-3.5 shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block truncate">{item.name}</span>
+                        {item.metaText && (
+                          <span className="block text-[10px] font-medium text-foreground-secondary">
+                            {item.metaText}
+                          </span>
+                        )}
+                      </span>
+                    </Link>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      <MoneyValue
+                        amount={item.amount}
+                        currency={item.currency}
+                        className="font-mono font-bold tnum"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!item.creditCardAccountId) return
+                          setPayCardState({
+                            accountId: item.creditCardAccountId,
+                            amount: item.creditCardPayAmount,
+                          })
+                        }}
+                        className="px-2 py-1 rounded-md glass text-[10px] font-bold cursor-pointer hover:glass-strong"
+                      >
+                        {t.dueCenter.payCard}
+                      </button>
+                    </span>
+                  </div>
+                ) : item.kind === 'debt' ? (
                   <div
                     key={`${item.kind}-${item.id}-${idx}`}
                     className="flex items-center justify-between gap-2 text-xs"
@@ -1135,6 +1274,21 @@ export function DueCenterView({
         }
         onSuccess={() => {
           setDepositGoalState(null)
+          router.refresh()
+        }}
+      />
+
+      <TransferModal
+        isOpen={!!payCardState}
+        onClose={() => setPayCardState(null)}
+        accounts={accounts}
+        defaultToAccountId={payCardState?.accountId}
+        defaultAmount={payCardState?.amount}
+        onSuccess={() => {
+          setPayCardState(null)
+          // Statements and account balances both changed: refetch the card
+          // dues and let the server page re-render the rest.
+          setCreditCardRefreshKey((key) => key + 1)
           router.refresh()
         }}
       />

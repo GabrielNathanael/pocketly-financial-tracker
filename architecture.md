@@ -48,7 +48,7 @@ src/
   types/          # Database and domain types (e.g. split-bill)
   proxy.ts        # Request entry -> session/auth middleware helper
 supabase/
-  migrations/     # Ordered SQL migrations (001..035)
+  migrations/     # Ordered SQL migrations (001..065)
   functions/      # Edge Functions (e.g. fetch-exchange-rate)
 public/           # Static assets
 ```
@@ -92,7 +92,7 @@ public/           # Static assets
   - `/categories`
   - `/budget`, `/budget/[categoryId]`
   - `/debts`, `/debts/[id]`, `/debts/[id]/history`
-  - `/due-center` (links to per-item detail pages)
+  - `/due-center` (links to per-item detail pages; sources: recurring, debt installments, savings goals, and credit card statements)
   - `/goals`, `/goals/[id]`, `/goals/[id]/history` (create form has a goal/challenge mode selector — savings challenge is a schedule pattern (named weekly/daily presets or custom linear schedule) stored in `savings_goals.challenge_config`, with target/deadline derived from the pattern; live pace preview with optional return assumption for regular goals, weekly/daily pace + challenge period progress, upcoming periods, and catch-up deposit shortcut in detail)
   - `/recurring`, `/recurring/[id]`, `/recurring/[id]/history` (detail and history on separate pages)
   - `/reports`
@@ -112,7 +112,7 @@ public/           # Static assets
   - `/settings`
 
 ### 5.3 API routes (background/cron)
-- `GET /api/cron/daily`: bearer-secret protected (when configured), `force-dynamic`, admin client; refreshes forex rates and asset prices, performs per-user timezone-aware recurring auto-processing catch-up (effective zone = manual Settings choice -> last detected device zone -> legacy column -> UTC; cron cannot read cookies), and snapshots net worth per active user using a canonical UTC snapshot date
+- `GET /api/cron/daily`: bearer-secret protected (when configured), `force-dynamic`, admin client; refreshes forex rates and asset prices, performs per-user timezone-aware recurring auto-processing catch-up (effective zone = manual Settings choice -> last detected device zone -> legacy column -> UTC; cron cannot read cookies), processes credit card statements (closing snapshots, FIFO payment allocation, interest/late fees on overdue statements; statement dates are calendar dates so the UTC cron day is used), and snapshots net worth per active user using a canonical UTC snapshot date
 - `GET /api/cron/recurring`: recurring auto-processing catch-up only (overlaps recurring responsibility with daily cron)
 
 ### 5.4 UX/loading patterns
@@ -140,7 +140,8 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | `tag-analytics.ts` | Per-tag totals per currency, category/trend breakdown, recent transactions |
 | `tag-manager.ts` | Rename/merge/remove tag across all transactions, legacy hashtag backfill |
 | `bulk-tags.ts` | Bulk add/remove tags on selected transactions |
-| `transfers.ts` | Inter-account transfers with fee/exchange snapshots and guards |
+| `transfers.ts` | Inter-account transfers with fee/exchange snapshots and guards; card bill payments are transfers into the card |
+| `credit-cards.ts` | Credit card read APIs: due-center items (oldest unpaid statement per card with minimum/due/limit) and per-card statement history with FIFO-allocated paid/remaining/status |
 | `categories.ts` | Category CRUD, defaults seeding + dedupe/canonicalization (heal-on-anomaly against the rows just read; steady-state reads are a single select), system-category protection |
 | `budgets.ts` | Period budgets, actuals, carryover/virtual budget cards, history |
 | `debts.ts` | Debt/receivable obligations: schedule generation (reducing-balance interest/fees), FIFO payment allocation (interest→fee→principal), allocation-driven principal/status recompute, write-offs, per-installment reschedule, linked transactions |
@@ -241,6 +242,18 @@ This standard prevents misleading conversions (e.g. historical transactions reva
 
 **Shared helpers:** `src/components/ui/money-display.tsx` (`MoneyValue`, `MoneyWithConversion`, `FxAsOfNote`), `src/lib/utils/currency.ts`, `src/lib/storage/privacy-mode.ts`, `src/lib/storage/preferred-currency.ts`.
 
+### 8.8 Credit cards
+
+A credit card is a liability account, not a wallet: `accounts.current_balance` may go negative (negative = outstanding debt), and every non-negative balance guard exempts it through one helper, `canGoNegative` in `utils/balance-guard.ts` (transactions, bulk delete, transfers, recurring processing). Purchases are ordinary expenses at transaction time (budget applies immediately); paying the bill is a transfer into the card, never an expense. `credit-cards/summary.ts` turns the signed balance into outstanding, available credit (`limit + balance`), utilization, and an over-limit flag.
+
+- `credit-cards/statement.ts`: pure statement math (closing date clamped to the month length, due date, minimum payment, monthly interest, capped late fee, payoff simulation)
+- `credit-cards/plan.ts`: plans missing monthly statements from ledger balance events (split legs + transfers) up to today
+- `credit-cards/recompute.ts`: FIFO payment allocation to the oldest statements that had already closed before the payment date; derives paid/remaining and `open`/`partial`/`paid`/`overdue` status
+- `credit-cards/process.ts`: daily-cron orchestration per active card (create statements, allocate payments, post interest and late fees as real expense transactions in category `Loan & Debt`, with claim/rollback so overlapping runs cannot double-charge)
+- `actions/credit-cards.ts`: due-center items and statement-history reads (FIFO allocation computed over every statement so an older unpaid one is never skipped)
+
+Card settings live on `accounts` (`credit_limit`, `statement_day`, `due_day`, `interest_rate_monthly`, `min_payment_pct`, `late_fee_pct`, `late_fee_cap`) and monthly statements in `credit_card_statements` (owner-scoped RLS, universal audit trigger, unique per `(account_id, period_end)`).
+
 ## 9. Types and schema contracts (`src/types`, Supabase)
 
 - `src/types/database.ts`: typed Supabase schema contract for core/public tables, enums/unions, row aliases, and enriched join models (partial coverage relative to all migrations/features)
@@ -249,7 +262,7 @@ This standard prevents misleading conversions (e.g. historical transactions reva
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`-`063` and represent the authoritative schema evolution.
+Migrations are ordered `001`-`065` and represent the authoritative schema evolution. They are applied manually to Supabase; the repo has no migration runner.
 
 ### 10.1 Evolution highlights
 - **001-005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
@@ -270,6 +283,7 @@ Migrations are ordered `001`-`063` and represent the authoritative schema evolut
 - **056:** split payment — `transaction_splits` legs (one per paying account) under the unchanged `transactions` parent (`account_id` remains the primary/first leg). The old parent balance trigger is replaced by a leg trigger with a denormalized `transaction_type` snapshot (safe reversal on cascade delete/type flips); direct inserts auto-create one default leg and a parent sync trigger maintains single-leg rows (legacy rows are backfilled with one leg each in the migration itself), while multi-leg create/edit go through the atomic `create_transaction_with_splits` / `update_transaction_with_splits` RPCs. `recompute_account_balance` and `get_account_mutations` now read legs, so each account's balance/history carries only its own amount while reports/budgets still count the parent total once. Same-currency legs in phase 1 (UI toggle works for expense and income); child audit deliberately skipped like 052. Server reads synthesize a single leg pre-migration so deployment order is forgiving
 - **057-058:** audit legs are snapshotted into the single parent audit row (RPCs suppress the parent trigger and write one enriched row via a SECURITY DEFINER helper after legs settle; a BEFORE DELETE trigger captures legs before cascade; unchanged saves write no row) and diffed per account by the humanizer, with account/category names enriched at read time; the update RPC itself rejects managed rows (transfer fees, recurring, trades, goal/debt-linked, split-bill-recorded). `get_most_used_categories_by_account` is now versioned in-repo and leg-aware via `transaction_splits`
 - **059-063:** push subscriptions and weekly push report, `user_settings.birth_date`/`language`, and `user_mascot_stats` (per-user aggregate Pocky closeness counters `first_seen`/`pet_days`/`last_pet_day`/`pets`, owner-scoped RLS; written local-first from `lib/pocky/sync.ts` with monotonic merges, at most once per new petted day, level derived at render)
+- **065:** credit card accounts as real liabilities — card-only settings on `accounts` (`credit_limit`, `statement_day`, `due_day`, `interest_rate_monthly`, `min_payment_pct`, `late_fee_pct`, `late_fee_cap`) and the `credit_card_statements` table (closing snapshot, minimum, due date, paid/interest/fee tracking, status; owner-scoped RLS + audit trigger, unique per `(account_id, period_end)`). No non-negative CHECK is added (see 032): a card balance is debt and may be negative by design. The migration is written in-repo but must be applied manually to Supabase before the feature works live
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)
@@ -278,7 +292,7 @@ Migrations are ordered `001`-`063` and represent the authoritative schema evolut
 
 ## 11. Background jobs and integrations
 
-- **Cron (Vercel/HTTP):** `/api/cron/daily` and `/api/cron/recurring` perform scheduled maintenance/processing (forex/prices/snapshots/recurring) with bearer-secret protection expectations
+- **Cron (Vercel/HTTP):** `/api/cron/daily` and `/api/cron/recurring` perform scheduled maintenance/processing (forex/prices/credit-card statements/snapshots/recurring) with bearer-secret protection expectations
 - **Supabase Edge Function:** `supabase/functions/fetch-exchange-rate/index.ts` fetches the provider bundle and upserts it into the latest-only `exchange_rates` cache (alternative/parallel FX refresh path)
 - **External data/services:** Supabase, Gemini Vision (OCR), exchange-rate providers, market/asset price sources used by net-worth/pricing utilities
 

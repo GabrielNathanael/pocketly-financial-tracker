@@ -37,6 +37,14 @@ interface AccountFormProps {
   onSuccess?: (saved?: Account | null) => void;
 }
 
+/** Parse an optional numeric form string: undefined when empty, NaN when invalid. */
+function parseOptionalNumber(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
 export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
   const router = useRouter();
   const { t } = useLanguage();
@@ -82,16 +90,137 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
       : false,
   );
 
+  // Credit-card settings (migration 065), kept as raw input strings so a
+  // partially typed value survives; parsed and validated on submit.
+  const [creditLimit, setCreditLimit] = useDraftState<string>(
+    formKey,
+    "creditLimit",
+    initialData?.credit_limit != null ? String(initialData.credit_limit) : "",
+  );
+  const [statementDay, setStatementDay] = useDraftState<string>(
+    formKey,
+    "statementDay",
+    initialData?.statement_day != null ? String(initialData.statement_day) : "",
+  );
+  const [dueDay, setDueDay] = useDraftState<string>(
+    formKey,
+    "dueDay",
+    initialData?.due_day != null ? String(initialData.due_day) : "",
+  );
+  const [interestRateMonthly, setInterestRateMonthly] = useDraftState<string>(
+    formKey,
+    "interestRateMonthly",
+    initialData ? String(initialData.interest_rate_monthly) : "",
+  );
+  const [minPaymentPct, setMinPaymentPct] = useDraftState<string>(
+    formKey,
+    "minPaymentPct",
+    initialData ? String(initialData.min_payment_pct) : "",
+  );
+  const [lateFeePct, setLateFeePct] = useDraftState<string>(
+    formKey,
+    "lateFeePct",
+    initialData ? String(initialData.late_fee_pct) : "",
+  );
+  const [lateFeeCap, setLateFeeCap] = useDraftState<string>(
+    formKey,
+    "lateFeeCap",
+    initialData ? String(initialData.late_fee_cap) : "",
+  );
+
   const [isLoading, setIsLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError(t.accounts.nameLabel + " is required");
       return;
+    }
+
+    // Credit-card fields are optional, but anything typed must be numeric
+    // and billing days must be whole numbers within 1-31.
+    const creditCardValues: {
+      creditLimit?: number;
+      statementDay?: number;
+      dueDay?: number;
+      interestRateMonthly?: number;
+      minPaymentPct?: number;
+      lateFeePct?: number;
+      lateFeeCap?: number;
+    } = {};
+    if (type === "credit_card") {
+      const errors: Record<string, string> = {};
+      const parsedLimit = parseOptionalNumber(creditLimit);
+      const parsedStatementDay = parseOptionalNumber(statementDay);
+      const parsedDueDay = parseOptionalNumber(dueDay);
+      const parsedInterest = parseOptionalNumber(interestRateMonthly);
+      const parsedMinPayment = parseOptionalNumber(minPaymentPct);
+      const parsedLateFee = parseOptionalNumber(lateFeePct);
+      const parsedLateFeeCap = parseOptionalNumber(lateFeeCap);
+
+      if (
+        parsedLimit !== undefined &&
+        (Number.isNaN(parsedLimit) || parsedLimit < 0)
+      ) {
+        errors.creditLimit = t.accounts.invalidAmountError;
+      }
+      if (
+        parsedStatementDay !== undefined &&
+        (!Number.isInteger(parsedStatementDay) ||
+          parsedStatementDay < 1 ||
+          parsedStatementDay > 31)
+      ) {
+        errors.statementDay = t.accounts.invalidDayError;
+      }
+      if (
+        parsedDueDay !== undefined &&
+        (!Number.isInteger(parsedDueDay) ||
+          parsedDueDay < 1 ||
+          parsedDueDay > 31)
+      ) {
+        errors.dueDay = t.accounts.invalidDayError;
+      }
+      if (
+        parsedInterest !== undefined &&
+        (Number.isNaN(parsedInterest) || parsedInterest < 0)
+      ) {
+        errors.interestRateMonthly = t.accounts.invalidAmountError;
+      }
+      if (
+        parsedMinPayment !== undefined &&
+        (Number.isNaN(parsedMinPayment) || parsedMinPayment < 0)
+      ) {
+        errors.minPaymentPct = t.accounts.invalidAmountError;
+      }
+      if (
+        parsedLateFee !== undefined &&
+        (Number.isNaN(parsedLateFee) || parsedLateFee < 0)
+      ) {
+        errors.lateFeePct = t.accounts.invalidAmountError;
+      }
+      if (
+        parsedLateFeeCap !== undefined &&
+        (Number.isNaN(parsedLateFeeCap) || parsedLateFeeCap < 0)
+      ) {
+        errors.lateFeeCap = t.accounts.invalidAmountError;
+      }
+
+      setFieldErrors(errors);
+      if (Object.keys(errors).length > 0) return;
+
+      creditCardValues.creditLimit = parsedLimit;
+      creditCardValues.statementDay = parsedStatementDay;
+      creditCardValues.dueDay = parsedDueDay;
+      creditCardValues.interestRateMonthly = parsedInterest;
+      creditCardValues.minPaymentPct = parsedMinPayment;
+      creditCardValues.lateFeePct = parsedLateFee;
+      creditCardValues.lateFeeCap = parsedLateFeeCap;
+    } else {
+      setFieldErrors({});
     }
 
     const numericInit = parseFloat(initialBalance) || 0;
@@ -108,6 +237,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
           currency,
           initialBalance: numericInit,
           icon,
+          ...creditCardValues,
         });
         if (res.error) {
           setError(res.error);
@@ -128,6 +258,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
           currency,
           initialBalance: numericInit,
           icon,
+          ...creditCardValues,
         });
         if (res.error) {
           setError(res.error);
@@ -224,7 +355,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="flex flex-col gap-2.5">
         {/* Type */}
         <div className="flex flex-col gap-1.5">
           <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
@@ -279,6 +410,101 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
           currency={currency}
           className="font-mono font-bold text-sm tnum"
         />
+      )}
+
+      {type === "credit_card" && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border p-3.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.accounts.creditCard.sectionTitle}
+          </span>
+
+          <Input
+            label={t.accounts.creditCard.limitLabel}
+            type="number"
+            numberMode="decimal"
+            step="any"
+            placeholder="0"
+            value={creditLimit}
+            onChange={(e) => setCreditLimit(e.target.value)}
+            currency={currency}
+            error={fieldErrors.creditLimit}
+            className="font-mono font-bold text-sm tnum"
+          />
+
+          <div className="flex flex-col gap-2.5">
+            <Input
+              label={t.accounts.creditCard.statementDayLabel}
+              type="number"
+              numberMode="decimal"
+              placeholder="1"
+              value={statementDay}
+              onChange={(e) => setStatementDay(e.target.value)}
+              error={fieldErrors.statementDay}
+              className="font-mono tnum"
+            />
+            <Input
+              label={t.accounts.creditCard.dueDayLabel}
+              type="number"
+              numberMode="decimal"
+              placeholder="15"
+              value={dueDay}
+              onChange={(e) => setDueDay(e.target.value)}
+              error={fieldErrors.dueDay}
+              className="font-mono tnum"
+            />
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <Input
+              label={t.accounts.creditCard.interestLabel}
+              type="number"
+              numberMode="decimal"
+              step="any"
+              placeholder="1.75"
+              value={interestRateMonthly}
+              onChange={(e) => setInterestRateMonthly(e.target.value)}
+              error={fieldErrors.interestRateMonthly}
+              className="font-mono tnum"
+            />
+            <Input
+              label={t.accounts.creditCard.minPaymentLabel}
+              type="number"
+              numberMode="decimal"
+              step="any"
+              placeholder="5"
+              value={minPaymentPct}
+              onChange={(e) => setMinPaymentPct(e.target.value)}
+              error={fieldErrors.minPaymentPct}
+              className="font-mono tnum"
+            />
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <Input
+              label={t.accounts.creditCard.lateFeeLabel}
+              type="number"
+              numberMode="decimal"
+              step="any"
+              placeholder="1"
+              value={lateFeePct}
+              onChange={(e) => setLateFeePct(e.target.value)}
+              error={fieldErrors.lateFeePct}
+              className="font-mono tnum"
+            />
+            <Input
+              label={t.accounts.creditCard.lateFeeCapLabel}
+              type="number"
+              numberMode="decimal"
+              step="any"
+              placeholder="100000"
+              value={lateFeeCap}
+              onChange={(e) => setLateFeeCap(e.target.value)}
+              currency={currency}
+              error={fieldErrors.lateFeeCap}
+              className="font-mono tnum"
+            />
+          </div>
+        </div>
       )}
 
       {/* Default Account Checkbox Toggle */}

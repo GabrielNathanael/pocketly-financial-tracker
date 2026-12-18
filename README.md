@@ -41,7 +41,10 @@ Bank accounts, e-wallets, cash, credit cards, and investment accounts, each
 in its own currency. See your total liquidity converted to your display
 currency, transfer between accounts with a natural exchange rate (and an
 optional fee), and reconcile any account to its real-world balance in one
-step. Every account keeps a full mutation history.
+step. Every account keeps a full mutation history. Credit cards are tracked
+as real liabilities: the balance may go negative as you spend, available
+credit is your limit minus your outstanding balance, and paying the bill is
+a transfer from your bank account, never an expense.
 
 **Log in seconds.**
 Quick Add is built for speed: a numpad, your most-used categories first,
@@ -76,8 +79,11 @@ limit from your recent median spending.
 **Stay ahead of obligations.**
 Recurring bills and income process on schedule, with catch-up if you were
 away. The Due Center gathers everything that needs attention: upcoming
-recurring items, debt installments, and savings-goal milestones, on one
-calendar with one-tap payment flows, plus optional push reminders.
+recurring items, debt installments, savings-goal milestones, and credit card
+statements, on one calendar with one-tap payment flows, plus optional push
+reminders. Each card closes a statement every month with its due date and
+minimum payment; carried balances accrue interest and overdue statements a
+late fee, both recorded as real expenses.
 
 **Handle debts properly.**
 Track payables and receivables as real contracts: installment schedules,

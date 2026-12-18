@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { EnrichedTransfer, CurrencyCode } from "@/types/database";
+import { EnrichedTransfer, AccountType, CurrencyCode } from "@/types/database";
+import { canGoNegative } from "@/lib/utils/balance-guard";
 import { normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import { transferSchema, updateTransferSchema } from "@/lib/validations/transfer";
 import { formatCurrency, roundMoney, convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
@@ -42,6 +43,8 @@ type TransferAccount = {
   name: string;
   currency: string;
   current_balance: number | string;
+  /** Credit cards are liabilities and may go negative as a source. */
+  type: AccountType;
 };
 
 function normalizeCurrency(code: string | null | undefined): CurrencyCode {
@@ -104,7 +107,7 @@ async function getOwnedAccount(
 ) {
   const { data, error } = await supabase
     .from("accounts")
-    .select("id, name, currency, current_balance")
+    .select("id, name, currency, current_balance, type")
     .eq("id", accountId)
     .eq("user_id", userId)
     .single();
@@ -490,7 +493,8 @@ export async function createTransfer(input: TransferInput) {
 
   const fromBal = roundMoney(Number(fromAcc.current_balance) || 0, fromCurrency);
   const totalDeducted = roundMoney(amounts.amount + fee, fromCurrency);
-  if (fromBal - totalDeducted < 0) {
+  // Credit cards are liabilities: the source balance may go negative.
+  if (!canGoNegative(fromAcc.type) && fromBal - totalDeducted < 0) {
     return {
       error: `Saldo akun asal (${fromAcc.name}) tidak mencukupi untuk transfer & biaya admin. (Tersedia: ${formatCurrency(fromBal, fromCurrency)}, Diperlukan: ${formatCurrency(totalDeducted, fromCurrency)})`,
     };
@@ -668,6 +672,8 @@ export async function updateTransfer(id: string, input: TransferInput) {
   for (const [accId, bal] of projected.entries()) {
     if (bal < 0) {
       const acc = [oldFromAcc, oldToAcc, newFromAcc, newToAcc].find((a) => a.id === accId);
+      // Credit cards are liabilities: their projected balance may go negative.
+      if (acc && canGoNegative(acc.type)) continue;
       const c = normalizeCurrency(acc?.currency);
       return {
         error: `Perubahan transfer gagal: saldo ${acc?.name ?? "akun"} akan menjadi minus (${formatCurrency(bal, c)}).`,
@@ -777,7 +783,7 @@ export async function deleteTransfer(id: string) {
   const { data: transferRaw, error: tErr } = await supabase
     .from("transfers")
     .select(
-      "*, to_account:accounts!transfers_to_account_id_fkey(id, name, currency, current_balance)",
+      "*, to_account:accounts!transfers_to_account_id_fkey(id, name, currency, current_balance, type)",
     )
     .eq("id", id)
     .eq("user_id", user.id)
@@ -789,7 +795,7 @@ export async function deleteTransfer(id: string) {
 
   const transfer = transferRaw as Record<string, unknown>;
   const toAccount = transfer.to_account as
-    | { id: string; name: string; currency: string; current_balance: number | string }
+    | { id: string; name: string; currency: string; current_balance: number | string; type?: AccountType }
     | null
     | undefined;
 
@@ -816,7 +822,10 @@ export async function deleteTransfer(id: string) {
         netAmount = roundMoney(amount * rate, toCurrency);
       }
     }
-    if (toBal - netAmount < 0) {
+    // Credit cards are liabilities: reversing a payment into the card only
+    // restores the debt, so the destination may go negative. Unknown types
+    // keep the guard (fail-safe).
+    if (!canGoNegative(toAccount.type ?? "bank") && toBal - netAmount < 0) {
       return {
         error: `Gagal membatalkan transfer: Saldo akun penerima (${toAccount.name}) saat ini tidak mencukupi untuk menarik kembali dana sebesar ${formatCurrency(netAmount, toCurrency)}.`,
       };

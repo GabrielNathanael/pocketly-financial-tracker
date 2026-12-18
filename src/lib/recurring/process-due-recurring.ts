@@ -3,8 +3,9 @@ import { calculateNextDueDate } from "@/lib/utils/recurring";
 import { zonedDateToUtc, getZonedTimeOfDay } from "@/lib/utils/date";
 import { roundMoney } from "@/lib/utils/currency";
 import { normalizeCurrencyCode } from "@/lib/constants/currencies";
-import type { RecurringFrequency, TagRule } from "@/types/database";
+import type { AccountType, RecurringFrequency, TagRule } from "@/types/database";
 import { applyTagRules } from "@/lib/tags/tag-rules";
+import { canGoNegative } from "@/lib/utils/balance-guard";
 
 /**
  * Minimal Supabase client surface needed by the helper.
@@ -158,7 +159,7 @@ export async function processOneRecurringPeriod(
 
   const { data: account, error: accErr } = await supabase
     .from("accounts")
-    .select("id, current_balance, currency")
+    .select("id, current_balance, currency, type")
     .eq("id", rule.account_id)
     .eq("user_id", rule.user_id)
     .single();
@@ -183,9 +184,13 @@ export async function processOneRecurringPeriod(
   }
 
   if (rule.type === "expense") {
-    const currentBal = roundMoney(Number(account.current_balance) || 0, accountCurrency);
-    if (currentBal - amount < 0) {
-      return { ok: false, reason: "insufficient_balance" };
+    // Credit cards are liabilities: their balance may go negative.
+    const accountType = account.type as AccountType | undefined;
+    if (!accountType || !canGoNegative(accountType)) {
+      const currentBal = roundMoney(Number(account.current_balance) || 0, accountCurrency);
+      if (currentBal - amount < 0) {
+        return { ok: false, reason: "insufficient_balance" };
+      }
     }
   }
 

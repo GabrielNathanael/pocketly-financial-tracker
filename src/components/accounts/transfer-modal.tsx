@@ -48,6 +48,10 @@ interface TransferModalProps {
   onClose: () => void;
   accounts: Account[];
   defaultFromAccountId?: string;
+  /** Preselect this account as the destination (e.g. paying a credit card bill). */
+  defaultToAccountId?: string;
+  /** Prefill the amount field, in the source account's currency. */
+  defaultAmount?: number;
   /** Rates already fetched by the parent page — avoids a refetch on every open. */
   initialRates?: ForexRatesMap | null;
   initialRatesAsOf?: string | null;
@@ -63,6 +67,8 @@ export function TransferModal({
   onClose,
   accounts,
   defaultFromAccountId,
+  defaultToAccountId,
+  defaultAmount,
   initialRates,
   initialRatesAsOf,
   onSuccess,
@@ -71,12 +77,22 @@ export function TransferModal({
 }: TransferModalProps) {
   const { t } = useLanguage();
   const isEdit = Boolean(editTransferId || editTransfer);
+  // Paying a card is still a transfer, but the sheet reads better as a bill
+  // payment when the destination prefill is a credit card.
+  const destinationAccount = defaultToAccountId
+    ? accounts.find((a) => a.id === defaultToAccountId)
+    : undefined;
+  const title = isEdit
+    ? t.transfer.editTitle
+    : destinationAccount?.type === "credit_card"
+      ? t.accounts.creditCard.paymentTitle
+      : t.transfer.modalTitle;
 
   return (
     <BottomSheet
       isOpen={isOpen}
       onClose={onClose}
-      title={isEdit ? t.transfer.editTitle : t.transfer.modalTitle}
+      title={title}
       className="max-w-md"
     >
       {editTransfer ? (
@@ -100,8 +116,11 @@ export function TransferModal({
         />
       ) : (
         <TransferForm
+          key={defaultToAccountId ?? "new-transfer"}
           accounts={accounts}
           defaultFromAccountId={defaultFromAccountId}
+          defaultToAccountId={defaultToAccountId}
+          defaultAmount={defaultAmount}
           initialRates={initialRates}
           initialRatesAsOf={initialRatesAsOf}
           onClose={onClose}
@@ -115,6 +134,8 @@ export function TransferModal({
 interface TransferFormProps {
   accounts: Account[];
   defaultFromAccountId?: string;
+  defaultToAccountId?: string;
+  defaultAmount?: number;
   initialRates?: ForexRatesMap | null;
   initialRatesAsOf?: string | null;
   onClose: () => void;
@@ -184,6 +205,8 @@ function EditTransferLoader({
 function TransferForm({
   accounts,
   defaultFromAccountId,
+  defaultToAccountId,
+  defaultAmount,
   initialRates,
   initialRatesAsOf,
   onClose,
@@ -194,22 +217,49 @@ function TransferForm({
   const timeZone = useTimeZone();
   const todayStr = useTodayDateStringInTimeZone();
   // A separate draft key per edited transfer so an in-progress "new transfer"
-  // draft is never clobbered by opening an edit sheet (and vice versa).
-  const formKey = editTransfer ? `transfer-edit-${editTransfer.id}` : "transfer";
+  // draft is never clobbered by opening an edit sheet (and vice versa). A
+  // prefilled bill payment gets its own per-card key too, so an unrelated
+  // transfer draft cannot override the prefilled destination/amount.
+  const formKey = editTransfer
+    ? `transfer-edit-${editTransfer.id}`
+    : defaultToAccountId
+      ? `transfer-pay-${defaultToAccountId}`
+      : "transfer";
   const editAmount = editTransfer ? Number(editTransfer.amount) || 0 : 0;
   const editNet = editTransfer ? Number(editTransfer.net_amount) || 0 : 0;
   const editIsCross = editTransfer
     ? editTransfer.from_currency !== editTransfer.to_currency
     : false;
+  const defaultToAccount = defaultToAccountId
+    ? accounts.find((a) => a.id === defaultToAccountId)
+    : undefined;
+  // When a destination is prefilled (bill payment), suggest a source: prefer
+  // the primary account with the same currency, and never the destination.
+  const suggestedFrom = (() => {
+    if (!defaultToAccountId) return undefined;
+    const candidates = accounts.filter((a) => a.id !== defaultToAccountId);
+    const sameCurrency = defaultToAccount
+      ? candidates.filter((a) => a.currency === defaultToAccount.currency)
+      : [];
+    return (
+      sameCurrency.find((a) => a.is_default)?.id ||
+      sameCurrency[0]?.id ||
+      candidates.find((a) => a.is_default)?.id ||
+      candidates[0]?.id
+    );
+  })();
   const initialFrom =
     editTransfer?.from_account_id ||
     defaultFromAccountId ||
+    suggestedFrom ||
     accounts.find((a) => a.is_default)?.id ||
     accounts[0]?.id ||
     "";
   const initialTo =
     editTransfer?.to_account_id ||
-    accounts.find((a) => a.id !== initialFrom)?.id ||
+    (defaultToAccountId && defaultToAccountId !== initialFrom
+      ? defaultToAccountId
+      : accounts.find((a) => a.id !== initialFrom)?.id) ||
     "";
   const [fromAccountId, setFromAccountId] = useDraftState<string>(
     formKey,
@@ -224,7 +274,11 @@ function TransferForm({
   const [amount, setAmount] = useDraftState<string>(
     formKey,
     "amount",
-    editTransfer ? String(editAmount) : "",
+    editTransfer
+      ? String(editAmount)
+      : defaultAmount && defaultAmount > 0
+        ? String(defaultAmount)
+        : "",
   );
   const [transferFee, setTransferFee] = useDraftState<string>(
     formKey,
@@ -248,7 +302,13 @@ function TransferForm({
   const [description, setDescription] = useDraftState<string>(
     formKey,
     "description",
-    editTransfer?.description ?? "",
+    editTransfer?.description ??
+      (defaultToAccount?.type === "credit_card"
+        ? t.accounts.creditCard.paymentDescription.replace(
+            "{name}",
+            defaultToAccount.name,
+          )
+        : ""),
   );
   const [transferDate, setTransferDate] = useDraftState<string>(
     formKey,

@@ -4,11 +4,13 @@ import { cache } from "react";
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
+  AccountType,
   EnrichedTransaction,
   EnrichedTransactionSplit,
   TransactionType,
   CurrencyCode,
 } from "@/types/database";
+import { canGoNegative } from "@/lib/utils/balance-guard";
 import {
   findSplitBalanceViolation,
   paymentSplitsEqual,
@@ -45,6 +47,8 @@ type SplitAccountRow = {
   name: string;
   currency: string;
   current_balance: number | string;
+  /** Credit cards are liabilities and may go negative. */
+  type: AccountType;
 };
 
 /**
@@ -96,7 +100,7 @@ async function fetchSplitAccounts(
   if (uniqueIds.length === 0) return map;
   const { data, error } = await supabase
     .from("accounts")
-    .select("id, name, currency, current_balance")
+    .select("id, name, currency, current_balance, type")
     .eq("user_id", userId)
     .in("id", uniqueIds);
   if (error || !data) return map;
@@ -669,7 +673,7 @@ export async function createTransaction(input: {
   // 1. Fetch Account Details
   const { data: acc, error: accError } = await supabase
     .from("accounts")
-    .select("id, name, currency, current_balance")
+    .select("id, name, currency, current_balance, type")
     .eq("id", input.accountId)
     .eq("user_id", user.id)
     .single();
@@ -735,11 +739,14 @@ export async function createTransaction(input: {
     computedTags,
   );
 
-  // 2. Strict Non-Negative Balance Guard for Expense (per payment leg)
+  // 2. Strict Non-Negative Balance Guard for Expense (per payment leg).
+  // Credit cards are liabilities, so their legs are exempt (balance may go
+  // negative); every other account type keeps the guard.
   if (input.type === "expense") {
     for (const leg of legs) {
       const legAcc = resolvedLegs.accountsById.get(leg.accountId);
       if (!legAcc) continue;
+      if (canGoNegative(legAcc.type)) continue;
       const currentBal = roundMoney(Number(legAcc.current_balance) || 0, accountCurrency);
       if (currentBal - leg.amount < 0) {
         return {
@@ -993,7 +1000,7 @@ export async function updateTransaction(
   // 2. Fetch Target Account
   const { data: targetAcc, error: targetAccErr } = await supabase
     .from("accounts")
-    .select("id, name, currency, current_balance")
+    .select("id, name, currency, current_balance, type")
     .eq("id", input.accountId)
     .eq("user_id", user.id)
     .single();
@@ -1070,7 +1077,11 @@ export async function updateTransaction(
   const violation = findSplitBalanceViolation({
     type: input.type,
     legs,
-    accounts: [...guardAccountsById.values()],
+    // Credit cards are liabilities and may go negative; exclude them from the
+    // non-negative guard while keeping it for every other account type.
+    accounts: [...guardAccountsById.values()].filter(
+      (account) => !canGoNegative(account.type),
+    ),
     oldLegs,
     oldType: oldTx.type,
   });
@@ -1180,7 +1191,7 @@ export async function deleteTransaction(id: string) {
     stock_trade_id?: string | null;
     crypto_trade_id?: string | null;
     etf_trade_id?: string | null;
-    account: { id?: string; current_balance: number | string; name?: string; currency?: string } | null;
+    account: { id?: string; current_balance: number | string; name?: string; currency?: string; type?: AccountType } | null;
   };
 
   const managedKind = await getManagedTxKind(supabase, user.id, { id, ...tx });
@@ -1207,11 +1218,14 @@ export async function deleteTransaction(id: string) {
         name: tx.account.name ?? "",
         currency: tx.account.currency ?? tx.currency ?? "IDR",
         current_balance: tx.account.current_balance,
+        type: tx.account.type ?? "bank",
       });
     }
     for (const leg of legs) {
       const legAcc = accountsById.get(leg.accountId);
       if (!legAcc) continue;
+      // Credit cards are liabilities: reversing income may push them negative.
+      if (canGoNegative(legAcc.type)) continue;
       const legCurrency =
         normalizeCurrencyCodeStrict(legAcc.currency) ?? tx.currency ?? "IDR";
       const currentBal = Number(legAcc.current_balance) || 0;

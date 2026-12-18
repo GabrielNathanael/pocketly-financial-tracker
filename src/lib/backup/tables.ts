@@ -8,7 +8,7 @@
 /** Pilihan UI JSON -> tabel backup yang ikut. */
 export const JSON_GROUP_MEMBERS: Record<string, string[]> = {
   transactions: ["transactions", "transactionSplits"],
-  accounts: ["accounts"],
+  accounts: ["accounts", "creditCardStatements"],
   categories: ["categories"],
   budgets: ["budgets"],
   transfers: ["transfers"],
@@ -53,6 +53,7 @@ export const BACKUP_TABLES: Record<
   transactions: { table: "transactions", order: "transaction_date" },
   transactionSplits: { table: "transaction_splits", order: "transaction_id" },
   accounts: { table: "accounts", order: "created_at" },
+  creditCardStatements: { table: "credit_card_statements", order: "period_end" },
   categories: { table: "categories", order: "created_at" },
   budgets: { table: "budgets", order: "period_start_date" },
   transfers: { table: "transfers", order: "transfer_date" },
@@ -124,6 +125,7 @@ export const JSON_DEPENDENCIES: Record<string, string[]> = {
   transactions: ["accounts", "categories"],
   transactionSplits: ["transactions"],
   transfers: ["accounts"],
+  creditCardStatements: ["accounts"],
   budgets: ["categories"],
   stockHoldings: ["accounts"],
   stockTrades: ["accounts"],
@@ -147,6 +149,7 @@ export const JSON_DEPENDENCIES: Record<string, string[]> = {
 export const BACKUP_TABLES_ORDER: string[] = [
   "userSettings",
   "accounts",
+  "creditCardStatements",
   "categories",
   "budgets",
   "transactions",

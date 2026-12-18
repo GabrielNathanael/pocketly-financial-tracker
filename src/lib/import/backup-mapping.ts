@@ -11,6 +11,7 @@ export type BackupRow = Record<string, unknown>;
 /** Sections this importer understands (financial core). */
 export const IMPORTABLE_SECTIONS = [
   "accounts",
+  "creditCardStatements",
   "categories",
   "budgets",
   "transactions",

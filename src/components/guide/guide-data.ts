@@ -3,6 +3,7 @@ import {
   CalendarClock,
   Camera,
   Coins,
+  CreditCard,
   Hash,
   History,
   PieChart,
@@ -68,6 +69,13 @@ export function getGuideSections(
       icon: Wallet,
       data: g.sections.accounts,
       color: "text-info bg-info-muted border-info/20",
+      group: "daily",
+    },
+    {
+      key: "creditCards",
+      icon: CreditCard,
+      data: g.sections.creditCards,
+      color: "text-destructive bg-destructive-muted border-destructive/20",
       group: "daily",
     },
     {

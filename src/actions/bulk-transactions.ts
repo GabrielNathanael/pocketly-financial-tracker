@@ -5,6 +5,8 @@ import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { findBracketTag } from "@/lib/utils/bracket-tags";
 import { transactionSchema } from "@/lib/validations/transaction";
+import { canGoNegative } from "@/lib/utils/balance-guard";
+import type { AccountType } from "@/types/database";
 import { createTransaction } from "./transactions";
 
 const MAX_BULK_IDS = 200;
@@ -45,7 +47,7 @@ interface SelectedTransaction {
   stock_trade_id?: string | null;
   crypto_trade_id?: string | null;
   etf_trade_id?: string | null;
-  account: { id: string; name: string; currency: string; current_balance: number } | null;
+  account: { id: string; name: string; currency: string; current_balance: number; type: AccountType } | null;
   /** Split-payment legs (migration 056); absent pre-migration. */
   payments?: Array<{ account_id: string; amount: number; currency?: string }> | null;
 }
@@ -266,7 +268,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
   let { data, error } = await supabase
     .from("transactions")
     .select(
-      "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance), payments:transaction_splits(account_id, amount, currency)",
+      "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance, type), payments:transaction_splits(account_id, amount, currency)",
     )
     .eq("user_id", user.id)
     .in("id", ids);
@@ -276,7 +278,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
     const retry = await supabase
       .from("transactions")
       .select(
-        "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance)",
+        "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance, type)",
       )
       .eq("user_id", user.id)
       .in("id", ids);
@@ -312,8 +314,11 @@ export async function bulkDeleteTransactions(ids: string[]) {
   // transactions are simulated per leg (each leg's account receives the
   // reversal for its own amount).
   const balances = new Map<string, number>();
+  const accountTypes = new Map<string, AccountType>();
   const seedAccount = (account: SelectedTransaction["account"]) => {
-    if (!account || balances.has(account.id)) return;
+    if (!account) return;
+    if (!accountTypes.has(account.id)) accountTypes.set(account.id, account.type);
+    if (balances.has(account.id)) return;
     balances.set(account.id, Number(account.current_balance) || 0);
   };
   for (const tx of deletableRows) seedAccount(tx.account);
@@ -332,7 +337,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
   if (missingAccountIds.length > 0) {
     const { data: extraAccounts } = await supabase
       .from("accounts")
-      .select("id, name, currency, current_balance")
+      .select("id, name, currency, current_balance, type")
       .eq("user_id", user.id)
       .in("id", missingAccountIds);
     for (const acc of extraAccounts ?? []) {
@@ -353,9 +358,12 @@ export async function bulkDeleteTransactions(ids: string[]) {
       const delta = tx.type === "expense" ? leg.amount : -leg.amount;
       deltas.set(leg.accountId, (deltas.get(leg.accountId) ?? 0) + delta);
     }
-    const wouldGoNegative = [...deltas.entries()].some(
-      ([accountId, delta]) => (balances.get(accountId) ?? 0) + delta < 0,
-    );
+    const wouldGoNegative = [...deltas.entries()].some(([accountId, delta]) => {
+      const accountType = accountTypes.get(accountId);
+      // Credit cards are liabilities: their balance may go negative.
+      if (accountType && canGoNegative(accountType)) return false;
+      return (balances.get(accountId) ?? 0) + delta < 0;
+    });
     if (wouldGoNegative) {
       skippedBalance += 1;
       continue;

@@ -71,6 +71,14 @@ export async function createAccount(input: {
   initialBalance: number;
   icon?: string | null;
   color?: string | null;
+  /** Credit-card settings (migration 065); only persisted when type is credit_card. */
+  creditLimit?: number | null;
+  statementDay?: number | null;
+  dueDay?: number | null;
+  interestRateMonthly?: number;
+  minPaymentPct?: number;
+  lateFeePct?: number;
+  lateFeeCap?: number;
 }) {
   const validation = accountSchema.safeParse(input);
   if (!validation.success) {
@@ -88,6 +96,29 @@ export async function createAccount(input: {
   }
 
   const parsed = validation.data;
+  // Credit-card settings only exist on credit_card accounts. For a new card,
+  // missing billing days fall back to 1/15; rates, percentages and the cap
+  // keep their DB defaults when the caller omits them.
+  const creditCardColumns =
+    parsed.type === "credit_card"
+      ? {
+          credit_limit: parsed.creditLimit ?? null,
+          statement_day: parsed.statementDay ?? 1,
+          due_day: parsed.dueDay ?? 15,
+          ...(parsed.interestRateMonthly !== undefined
+            ? { interest_rate_monthly: parsed.interestRateMonthly }
+            : {}),
+          ...(parsed.minPaymentPct !== undefined
+            ? { min_payment_pct: parsed.minPaymentPct }
+            : {}),
+          ...(parsed.lateFeePct !== undefined
+            ? { late_fee_pct: parsed.lateFeePct }
+            : {}),
+          ...(parsed.lateFeeCap !== undefined
+            ? { late_fee_cap: parsed.lateFeeCap }
+            : {}),
+        }
+      : {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase.from("accounts") as any)
     .insert({
@@ -100,6 +131,7 @@ export async function createAccount(input: {
       icon: parsed.icon || "Wallet",
       color: parsed.color || "#3B82F6",
       is_active: true,
+      ...creditCardColumns,
     })
     .select()
     .single();
@@ -123,6 +155,14 @@ export async function updateAccount(
     icon?: string | null;
     color?: string | null;
     isActive?: boolean;
+    /** Credit-card settings (migration 065); only persisted when type is credit_card. */
+    creditLimit?: number | null;
+    statementDay?: number | null;
+    dueDay?: number | null;
+    interestRateMonthly?: number;
+    minPaymentPct?: number;
+    lateFeePct?: number;
+    lateFeeCap?: number;
   },
 ) {
   const validation = accountSchema.safeParse(input);
@@ -171,6 +211,34 @@ export async function updateAccount(
     }
   }
 
+  // Credit-card settings follow the account only while it stays a credit
+  // card: switching the type away leaves the stored values untouched, and
+  // fields the caller did not send are never overwritten.
+  const creditCardColumns =
+    parsed.type === "credit_card"
+      ? {
+          ...(parsed.creditLimit !== undefined
+            ? { credit_limit: parsed.creditLimit }
+            : {}),
+          ...(parsed.statementDay !== undefined
+            ? { statement_day: parsed.statementDay }
+            : {}),
+          ...(parsed.dueDay !== undefined ? { due_day: parsed.dueDay } : {}),
+          ...(parsed.interestRateMonthly !== undefined
+            ? { interest_rate_monthly: parsed.interestRateMonthly }
+            : {}),
+          ...(parsed.minPaymentPct !== undefined
+            ? { min_payment_pct: parsed.minPaymentPct }
+            : {}),
+          ...(parsed.lateFeePct !== undefined
+            ? { late_fee_pct: parsed.lateFeePct }
+            : {}),
+          ...(parsed.lateFeeCap !== undefined
+            ? { late_fee_cap: parsed.lateFeeCap }
+            : {}),
+        }
+      : {};
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase.from("accounts") as any)
     .update({
@@ -180,6 +248,7 @@ export async function updateAccount(
       icon: parsed.icon,
       color: parsed.color,
       is_active: input.isActive ?? true,
+      ...creditCardColumns,
     })
     .eq("id", id)
     .eq("user_id", user.id);
@@ -291,6 +360,20 @@ export async function deleteAccount(id: string) {
         error: `Akun ini tidak dapat dihapus karena masih memiliki ${count} catatan investasi. Selesaikan atau pindahkan posisi investasinya dahulu.`,
       };
     }
+  }
+
+  // Credit card statements must not cascade-delete silently (the FK is
+  // ON DELETE CASCADE): a card with billing history cannot just vanish.
+  const { count: statementCount } = await supabase
+    .from("credit_card_statements")
+    .select("*", { count: "exact", head: true })
+    .eq("account_id", id)
+    .eq("user_id", user.id);
+
+  if (statementCount && statementCount > 0) {
+    return {
+      error: `Akun ini tidak dapat dihapus karena masih memiliki ${statementCount} riwayat tagihan kartu kredit.`,
+    };
   }
 
   const { error } = await supabase.from("accounts").delete().eq("id", id).eq("user_id", user.id);

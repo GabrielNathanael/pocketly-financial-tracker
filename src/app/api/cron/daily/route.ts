@@ -15,6 +15,7 @@ import { fetchActiveTagRules } from "@/lib/tags/tag-rules";
 import type { TagRule } from "@/types/database";
 import type { ForexRatesMap } from "@/lib/utils/currency";
 import { runNotificationCron } from "@/lib/push/notification-cron";
+import { processCreditCardStatements } from "@/lib/credit-cards/process";
 
 const MAX_CATCH_UP_PER_RULE = 36;
 const DEFAULT_CRON_TIME_ZONE = "UTC";
@@ -208,6 +209,21 @@ export async function GET(req: NextRequest) {
     errors.recurring = errorMessage(err);
   }
 
+  // 2b) Credit card statements, interest and late fees. Statement dates are
+  // calendar dates, so the UTC cron day is acceptable and consistent with the
+  // net-worth snapshot below.
+  let creditCards: Awaited<
+    ReturnType<typeof processCreditCardStatements>
+  > | null = null;
+  try {
+    creditCards = await processCreditCardStatements(
+      supabase as unknown as Parameters<typeof processCreditCardStatements>[0],
+      todayUtc,
+    );
+  } catch (err) {
+    errors.creditCards = errorMessage(err);
+  }
+
   // 3) Net worth snapshot per user (distinct owners with an active account).
   // Snapshot date is UTC for a single consistent daily snapshot key.
   const snapshotSummary = {
@@ -274,6 +290,7 @@ export async function GET(req: NextRequest) {
     prices,
     auditRetention: { months: 12, deleted: auditLogsDeleted },
     recurring: recurringSummary,
+    creditCards,
     snapshots: snapshotSummary,
   });
 }

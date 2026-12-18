@@ -4,7 +4,7 @@
  * panjang, dan karakter selalu sama di semua jalur.
  */
 
-import { stripSystemTags } from "@/lib/utils/bracket-tags";
+import { stripSystemTags } from "../utils/bracket-tags.ts";
 
 export const HASHTAG_REGEX = /#[a-zA-Z0-9_-]+/g;
 export const TAG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,39}$/;

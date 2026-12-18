@@ -8,6 +8,7 @@ import { type ForexRatesMap } from "@/lib/utils/currency";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { MoneyWithConversion } from "@/components/ui/money-display";
+import { outstandingAmount } from "@/lib/credit-cards/summary";
 import { ChevronRight, BadgeCheck } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
@@ -20,6 +21,12 @@ export function AccountCard({ account, rates }: AccountCardProps) {
   const { t } = useLanguage();
   const displayCurrency = usePreferredCurrency();
   const isDefault = account.is_default;
+  const balance = Number(account.current_balance) || 0;
+  // Credit cards carry debt as a negative balance; show it as a positive
+  // outstanding amount with its own label instead of a bare minus number.
+  const outstanding =
+    account.type === "credit_card" ? outstandingAmount(balance) : 0;
+  const showOutstanding = outstanding > 0;
 
   return (
     <Link
@@ -55,17 +62,20 @@ export function AccountCard({ account, rates }: AccountCardProps) {
 
       <div className="flex items-center gap-2 min-w-0 ml-3">
         <div className="flex flex-col items-end min-w-0">
+          {showOutstanding && (
+            <span className="max-w-full truncate text-[9px] font-bold uppercase tracking-wider text-foreground-secondary">
+              {t.accounts.creditCard.outstandingLabel}
+            </span>
+          )}
           <MoneyWithConversion
-            amount={account.current_balance}
+            amount={showOutstanding ? outstanding : balance}
             currency={account.currency}
             displayCurrency={displayCurrency}
             rates={rates}
             truncate
             amountClassName={cn(
               "text-xs sm:text-sm font-mono font-bold tracking-tight tnum",
-              Number(account.current_balance) < 0
-                ? "text-destructive"
-                : "text-foreground",
+              balance < 0 ? "text-destructive" : "text-foreground",
             )}
             approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
             className="items-end"

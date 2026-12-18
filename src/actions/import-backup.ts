@@ -128,6 +128,7 @@ const CLEANUP_ORDER = [
   "debts",
   "recurring_transactions",
   "savings_goals",
+  "credit_card_statements",
   "accounts",
   "categories",
 ];
@@ -245,6 +246,18 @@ export async function importBackupData(payload: unknown): Promise<ImportBackupRe
 
     // 2) Accounts (balances start from initial_balance; reconciled at the end).
     await importSection(ctx, "accounts", tables.accounts, { map: accountMap });
+
+    // 2b) Credit card statements (snapshots only; they never move balances,
+    // but they must follow their accounts so the FK remap resolves).
+    await importSection(
+      ctx,
+      "credit_card_statements",
+      tables.creditCardStatements,
+      {
+        map: new Map<string, string>(),
+        fields: (row) => ({ account_id: mapId(accountMap, row.account_id) }),
+      },
+    );
 
     // 3) Goals + recurring (transactions reference recurring_id).
     await importSection(ctx, "savings_goals", tables.goals, {

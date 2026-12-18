@@ -50,6 +50,23 @@ export const guide = {
           "Rekening yang masih terhubung ke transaksi, template, atau investasi tidak bisa dihapus; kartu kredit dihitung sebagai utang, bukan saldo likuid.",
         ],
       },
+      creditCards: {
+        short: "Kartu Kredit",
+        title: "Kartu Kredit: Belanja, Tagihan & Bunga",
+        subtitle:
+          "Akun kartu sebagai utang: belanja jadi pengeluaran, bayar tagihan lewat transfer",
+        content:
+          "Kartu kredit adalah akun bertipe khusus yang dihitung sebagai liabilitas, bukan saldo likuid:",
+        steps: [
+          "Saldo kartu boleh minus, dan minus berarti utang. Sisa limit = limit kredit + saldo; pemakaian limit tampil sebagai bar di halaman detail.",
+          "Belanja dengan kartu dicatat sebagai pengeluaran biasa, jadi langsung terhitung di anggaran dan laporan.",
+          "Membayar tagihan kartu adalah transfer dari rekening bank ke kartu, bukan pengeluaran, supaya tidak dihitung dua kali.",
+          "Atur limit, tanggal cetak tagihan, tanggal jatuh tempo, bunga per bulan, pembayaran minimum, dan denda di form akun.",
+          "Setiap periode tagihan menyimpan saldo tagihan, minimum, jatuh tempo, bunga, dan denda; pembayaran dialokasikan ke tagihan tertua lebih dulu.",
+          "Riwayat tagihan di halaman detail kartu menampilkan periode, total tagihan, yang sudah dibayar, sisa, serta status lunas/sebagian/berjalan/terlambat.",
+          "Gunakan kalkulator Credit Card Minimum di Utilities untuk melihat berapa lama lunas bila hanya membayar minimum.",
+        ],
+      },
       tagsAndBulk: {
         short: "Tag & Aksi Massal",
         title: "Tagar Cerdas, Analitik & Aksi Massal",
@@ -342,6 +359,23 @@ export const guide = {
           "The account detail page lists mutations (transactions + transfers) with a date filter and 50 rows per page.",
           "Adjust Balance: reconcile the recorded balance with real money; the difference becomes a correction transaction under the Discrepancy category.",
           "Accounts still linked to transactions, templates, or investments can't be deleted; a credit card counts as debt, not liquid cash.",
+        ],
+      },
+      creditCards: {
+        short: "Credit Cards",
+        title: "Credit Cards: Spending, Statements & Interest",
+        subtitle:
+          "A card account is a liability: purchases are expenses, paying the bill is a transfer",
+        content:
+          "A credit card is a special account type counted as a liability, not liquid cash:",
+        steps: [
+          "A card balance may go negative, and negative means outstanding debt. Available credit = credit limit + balance; utilization is shown as a bar on the detail page.",
+          "Card purchases are ordinary expenses, so they hit budgets and reports immediately.",
+          "Paying the card bill is a transfer from a bank account into the card, not an expense, so it is never counted twice.",
+          "Set the limit, statement day, due day, monthly interest, minimum payment, and late fee in the account form.",
+          "Each statement period stores the statement balance, minimum, due date, interest, and late fee; payments allocate to the oldest statement first.",
+          "Statement history on the card detail page shows the period, total due, paid, remaining, and paid/partial/open/overdue status.",
+          "Use the Credit Card Minimum calculator in Utilities to see how long payoff takes when paying only the minimum.",
         ],
       },
       tagsAndBulk: {

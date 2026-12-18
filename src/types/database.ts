@@ -60,6 +60,14 @@ export interface Database {
           is_active: boolean;
           is_default: boolean;
           created_at: string;
+          /** Credit-card settings (migration 065); NULL/default for other types. */
+          credit_limit: number | null;
+          statement_day: number | null;
+          due_day: number | null;
+          interest_rate_monthly: number;
+          min_payment_pct: number;
+          late_fee_pct: number;
+          late_fee_cap: number;
         };
         Insert: {
           id?: string;
@@ -74,6 +82,13 @@ export interface Database {
           is_active?: boolean;
           is_default?: boolean;
           created_at?: string;
+          credit_limit?: number | null;
+          statement_day?: number | null;
+          due_day?: number | null;
+          interest_rate_monthly?: number;
+          min_payment_pct?: number;
+          late_fee_pct?: number;
+          late_fee_cap?: number;
         };
         Update: {
           id?: string;
@@ -88,6 +103,64 @@ export interface Database {
           is_active?: boolean;
           is_default?: boolean;
           created_at?: string;
+          credit_limit?: number | null;
+          statement_day?: number | null;
+          due_day?: number | null;
+          interest_rate_monthly?: number;
+          min_payment_pct?: number;
+          late_fee_pct?: number;
+          late_fee_cap?: number;
+        };
+      };
+      credit_card_statements: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          account_id: string;
+          period_start: string;
+          period_end: string;
+          statement_balance: number;
+          min_payment: number;
+          due_date: string;
+          paid_amount: number;
+          interest_charged: number;
+          late_fee: number;
+          status: "open" | "paid" | "partial" | "overdue";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          account_id: string;
+          period_start: string;
+          period_end: string;
+          statement_balance?: number;
+          min_payment?: number;
+          due_date: string;
+          paid_amount?: number;
+          interest_charged?: number;
+          late_fee?: number;
+          status?: "open" | "paid" | "partial" | "overdue";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          account_id?: string;
+          period_start?: string;
+          period_end?: string;
+          statement_balance?: number;
+          min_payment?: number;
+          due_date?: string;
+          paid_amount?: number;
+          interest_charged?: number;
+          late_fee?: number;
+          status?: "open" | "paid" | "partial" | "overdue";
+          created_at?: string;
+          updated_at?: string;
         };
       };
       categories: {
@@ -1693,6 +1766,7 @@ export type Tables<T extends keyof Database["public"]["Tables"]> =
 export type Enums<T extends keyof Database["public"]> = T extends T ? never : never;
 
 export type Account = Tables<"accounts">;
+export type CreditCardStatement = Tables<"credit_card_statements">;
 export type Category = Tables<"categories">;
 export type Transaction = Tables<"transactions">;
 export type TransactionSplit = Tables<"transaction_splits">;
