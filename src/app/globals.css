@@ -304,99 +304,109 @@
     --token-gloss-surface: linear-gradient(120deg, rgba(199, 180, 240, 0.38) 0%, rgba(242, 187, 216, 0.32) 50%, rgba(169, 210, 244, 0.38) 100%);
     --token-gloss-foreground: #2E2440;
     --token-gloss-foreground-surface: #2E2440;
+
+    /* Starfield layer behind the canvas (dark only; `none` keeps light clean) */
+    --token-starfield: none;
   }
 
   .dark {
     /* Backward-compatible aliases */
-    --canvas: #1A1426;
-    --surface: #241C33;
-    --surface-sub: #2E2342;
-    --border: #3D3054;
-    --border-active: #C9A6EA;
-    --ink-primary: #F6F0FF;
-    --ink-secondary: #C4B6D8;
-    --ink-muted: #B4A6C9;
+    --canvas: #0F0A1C;
+    --surface: #18112B;
+    --surface-sub: #211738;
+    --border: #392B57;
+    --border-active: #D3B0F7;
+    --ink-primary: #F7F2FF;
+    --ink-secondary: #C9BBE0;
+    --ink-muted: #AFA1C8;
 
-    /* Semantic tokens (dark) - Celestial Night (soft pastel after dark) */
-    --token-canvas: #1A1426;
-    --token-surface: #241C33;
-    --token-surface-subtle: #2E2342;
-    --token-surface-muted: #3A2C52;
+    /* Semantic tokens (dark) - Celestial Night (deep space + luminous aurora) */
+    --token-canvas: #0F0A1C;
+    --token-surface: #18112B;
+    --token-surface-subtle: #211738;
+    --token-surface-muted: #2C2047;
     --token-surface-inverse: #F0E7FA;
     --token-surface-inverse-hover: #FAF4FF;
-    --token-surface-contrast: #3A2C52;
+    --token-surface-contrast: #2C2047;
 
-    --token-border: #3D3054;
-    --token-border-strong: #B391D8;
+    --token-border: #392B57;
+    --token-border-strong: #C6A2F0;
     --token-border-inverse: #6C5A8A;
 
-    --token-foreground: #F6F0FF;
-    --token-foreground-secondary: #C4B6D8;
-    --token-foreground-muted: #B4A6C9;
-    --token-foreground-inverse: #241C33;
+    --token-foreground: #F7F2FF;
+    --token-foreground-secondary: #C9BBE0;
+    --token-foreground-muted: #AFA1C8;
+    --token-foreground-inverse: #18112B;
 
-    --token-primary: #C9A6EA;
-    --token-primary-hover: #D9BDF2;
-    --token-primary-foreground: #241532;
+    --token-primary: #D3B0F7;
+    --token-primary-hover: #E3C9FF;
+    --token-primary-foreground: #1C1030;
 
-    --token-secondary: #392B52;
-    --token-secondary-hover: #483664;
-    --token-secondary-foreground: #F6F0FF;
+    --token-secondary: #2A1E44;
+    --token-secondary-hover: #372852;
+    --token-secondary-foreground: #F7F2FF;
 
-    --token-accent: #3B3021;
-    --token-accent-foreground: #F7DFAF;
+    --token-accent: #3E3223;
+    --token-accent-foreground: #F9E4B8;
 
-    --token-muted: #2E2342;
-    --token-muted-foreground: #B5A5CB;
+    --token-muted: #241A3B;
+    --token-muted-foreground: #B7A8D0;
 
     /* Celestial status palette (dark) - harmonized with aurora */
-    --token-destructive: #E3ABC0;
-    --token-destructive-hover: #EABCCE;
+    --token-destructive: #F0B4CC;
+    --token-destructive-hover: #F5C6D8;
     --token-destructive-foreground: #2A1018;
-    --token-destructive-muted: rgba(227, 171, 192, 0.20);
+    --token-destructive-muted: rgba(240, 180, 204, 0.22);
 
-    --token-success: #9DD4C6;
-    --token-success-hover: #AFDDD1;
+    --token-success: #A5DDCF;
+    --token-success-hover: #B8E6DB;
     --token-success-foreground: #10241A;
-    --token-success-muted: rgba(157, 212, 198, 0.20);
+    --token-success-muted: rgba(165, 221, 207, 0.22);
 
-    --token-warning: #E8BE95;
-    --token-warning-hover: #EECAA8;
+    --token-warning: #F0C9A2;
+    --token-warning-hover: #F5D6B4;
     --token-warning-foreground: #2A1810;
-    --token-warning-muted: rgba(232, 190, 149, 0.20);
+    --token-warning-muted: rgba(240, 201, 162, 0.22);
 
-    --token-info: #B2CBE8;
-    --token-info-hover: #C2D7EE;
+    --token-info: #BCD4F0;
+    --token-info-hover: #CBDFF4;
     --token-info-foreground: #0F1E2C;
-    --token-info-muted: rgba(178, 203, 232, 0.22);
+    --token-info-muted: rgba(188, 212, 240, 0.24);
 
-    --token-ring: #C9A6EA;
-    --token-overlay: rgba(8, 5, 14, 0.66);
+    --token-ring: #D3B0F7;
+    --token-overlay: rgba(5, 3, 12, 0.72);
 
-    --token-aurora-lavender: rgba(150, 105, 200, 0.20);
-    --token-aurora-azure: rgba(80, 130, 190, 0.16);
-    --token-aurora-pink: rgba(200, 120, 170, 0.12);
-    --token-aurora-peach: rgba(210, 145, 140, 0.10);
+    /* Luminous aurora: the light source has to be BRIGHTER than the night
+       canvas (the old dark values were darker than the base, so the wash
+       barely showed). Alpha stays low so text contrast is unaffected. */
+    --token-aurora-lavender: rgba(180, 140, 255, 0.26);
+    --token-aurora-azure: rgba(110, 175, 255, 0.20);
+    --token-aurora-pink: rgba(250, 145, 205, 0.16);
+    --token-aurora-peach: rgba(255, 170, 155, 0.10);
 
-    --token-gloss-surface: linear-gradient(120deg, rgba(169, 139, 224, 0.28) 0%, rgba(224, 163, 204, 0.24) 50%, rgba(139, 189, 232, 0.28) 100%);
-    --token-gloss-foreground: #241532;
-    --token-gloss-foreground-surface: #F6F0FF;
+    --token-gloss-surface: linear-gradient(120deg, rgba(190, 160, 255, 0.34) 0%, rgba(255, 170, 220, 0.26) 50%, rgba(150, 200, 255, 0.34) 100%);
+    --token-gloss-foreground: #1C1030;
+    --token-gloss-foreground-surface: #F7F2FF;
 
-    /* Liquid glass — dark */
-    --token-glass-fill: rgba(46, 35, 66, 0.52);
-    --token-glass-fill-strong: rgba(58, 44, 82, 0.80);
-    --token-glass-stroke: rgba(255, 255, 255, 0.16);
-    --token-glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 46%);
-    --token-glass-iridescence: linear-gradient(135deg, rgba(176, 160, 208, 0.22) 0%, rgba(208, 178, 198, 0.20) 50%, rgba(164, 186, 208, 0.22) 100%);
-    --token-glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    /* Liquid glass — dark. Colorful iridescence (not gray) so the glass
+       refracts the aurora instead of looking muddy. */
+    --token-glass-fill: rgba(40, 30, 68, 0.55);
+    --token-glass-fill-strong: rgba(56, 42, 92, 0.82);
+    --token-glass-stroke: rgba(214, 194, 255, 0.22);
+    --token-glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 46%);
+    --token-glass-iridescence: linear-gradient(135deg, rgba(186, 155, 255, 0.32) 0%, rgba(255, 168, 216, 0.26) 50%, rgba(148, 198, 255, 0.32) 100%);
+    --token-glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
     --token-glass-blur: 18px;
-    --token-glass-card-base: #2F2444;
+    --token-glass-card-base: #241A3D;
 
     --token-chart-1: #CBB4F5;
     --token-chart-2: #F5C4DE;
     --token-chart-3: #B2DCF8;
     --token-chart-4: #F8DFC4;
     --token-chart-5: #C4EAD8;
+
+    /* Sparse fixed starfield over the deep canvas. */
+    --token-starfield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cg fill='%23fff'%3E%3Ccircle cx='14' cy='22' r='.7' opacity='.45'/%3E%3Ccircle cx='58' cy='9' r='.5' opacity='.35'/%3E%3Ccircle cx='102' cy='36' r='.8' opacity='.5'/%3E%3Ccircle cx='150' cy='14' r='.5' opacity='.3'/%3E%3Ccircle cx='30' cy='74' r='.6' opacity='.4'/%3E%3Ccircle cx='84' cy='92' r='.5' opacity='.3'/%3E%3Ccircle cx='132' cy='68' r='.7' opacity='.45'/%3E%3Ccircle cx='168' cy='104' r='.5' opacity='.3'/%3E%3Ccircle cx='12' cy='132' r='.5' opacity='.35'/%3E%3Ccircle cx='64' cy='148' r='.7' opacity='.4'/%3E%3Ccircle cx='110' cy='126' r='.5' opacity='.3'/%3E%3Ccircle cx='156' cy='156' r='.6' opacity='.4'/%3E%3Ccircle cx='44' cy='112' r='.4' opacity='.25'/%3E%3Ccircle cx='140' cy='132' r='.4' opacity='.25'/%3E%3C/g%3E%3C/svg%3E");
   }
 }
 
@@ -536,6 +546,7 @@ body {
 body {
   background-color: var(--token-canvas);
   background-image:
+    var(--token-starfield),
     radial-gradient(48rem 32rem at 5% -10%, var(--token-aurora-lavender), transparent 70%),
     radial-gradient(42rem 30rem at 100% 0%, var(--token-aurora-azure), transparent 70%),
     radial-gradient(38rem 30rem at 50% 45%, var(--token-aurora-pink), transparent 72%),
