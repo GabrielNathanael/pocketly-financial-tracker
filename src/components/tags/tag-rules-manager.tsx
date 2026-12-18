@@ -152,24 +152,32 @@ export function TagRulesManager({ initialRuleKeyword, initialRuleTag, initialRul
     // Kalau user minta, aturan yang baru disimpan langsung ditandai
     // juga ke transaksi lama yang cocok (dari hasil preview).
     let applied = 0;
+    let failedChunks = 0;
     if (form.applyToOld && preview && preview > 0) {
       const match = await getTagRuleMatchingTransactionIds(payload);
       if (!("error" in match) && match.ids) {
         for (let i = 0; i < match.ids.length; i += 200) {
           const bulk = await bulkAddTags(match.ids.slice(i, i + 200), form.tags);
           if ("success" in bulk && bulk.success) applied += bulk.updated ?? 0;
+          else failedChunks += 1;
         }
       }
     }
 
     setIsSaving(false);
-    toast.success(
+    const successMessage =
       applied > 0
         ? t.tags.rulesApplied.replace("{count}", String(applied))
         : form.id
           ? t.tags.rulesUpdated
-          : t.tags.rulesCreated,
-    );
+          : t.tags.rulesCreated;
+    if (failedChunks > 0) {
+      toast.warning(t.tags.rulesApplyPartialFailed, {
+        description: successMessage,
+      });
+    } else {
+      toast.success(successMessage);
+    }
     onDataChanged?.();
     setForm(null);
     setPreview(null);

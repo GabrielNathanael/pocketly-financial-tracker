@@ -380,6 +380,8 @@ export function BudgetRatioView() {
         return copy;
       });
       toast.error(t.utilities.budgetRatioBucketSaveFailed);
+    } else {
+      toast.success(t.utilities.budgetRatioBucketSaved);
     }
   };
 

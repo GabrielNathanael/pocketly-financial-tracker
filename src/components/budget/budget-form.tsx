@@ -14,6 +14,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select'
 // currency is a dynamic ISO code string
 import { useLanguage } from '@/lib/i18n/language-context'
 import { Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { clearFormDraft, useDraftState } from '@/lib/storage/form-draft'
 
 interface BudgetFormModalProps {
@@ -199,6 +200,7 @@ function BudgetForm({
         setError(res.error)
       } else {
         clearFormDraft(formKey)
+        toast.success(t.budgets.saveSuccess)
         onSuccess?.("data" in res && res.data ? res.data : null)
         onClose()
       }
@@ -222,6 +224,7 @@ function BudgetForm({
         setError(res.error)
       } else {
         clearFormDraft(formKey)
+        toast.success(t.budgets.deleteSuccess)
         onSuccess?.(null)
         onClose()
       }

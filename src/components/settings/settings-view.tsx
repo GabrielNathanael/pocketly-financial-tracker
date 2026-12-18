@@ -192,6 +192,8 @@ export function SettingsView({
       const res = await updateUserSettings({ preferredDisplayCurrency: code });
       if (!res.success) {
         toast.error(res.error || t.settings.ratesFailed);
+      } else {
+        toast.success(t.settings.settingsSaved);
       }
     } catch {
       // keep local preference as fast source
@@ -215,6 +217,8 @@ export function SettingsView({
         });
         if (!res.success) {
           toast.error(res.error || t.settings.ratesFailed);
+        } else {
+          toast.success(t.settings.settingsSaved);
         }
       } catch {
         // ignore
@@ -231,6 +235,8 @@ export function SettingsView({
       const res = await updateUserSettings({ timezoneManual: normalized });
       if (!res.success) {
         toast.error(res.error || t.settings.ratesFailed);
+      } else {
+        toast.success(t.settings.settingsSaved);
       }
       // No router.refresh(): the action revalidates the layout for the
       // next navigation, and this page already reflects the new zone via

@@ -90,6 +90,7 @@ export const settings = {
       ratesUpToDate: "Kurs mata uang sudah yang paling terbaru",
       ratesUpdated: "Kurs mata uang berhasil diperbarui",
       ratesFailed: "Gagal memperbarui kurs mata uang",
+      settingsSaved: "Pengaturan tersimpan",
       demoResetTitle: "Reset Data Demo Awal",
       demoResetDesc:
         "Kembalikan data akun bank, transaksi multi-valas, target tabungan, dan portofolio demo ke kondisi awal yang bersih.",
@@ -219,6 +220,7 @@ export const settings = {
       ratesUpToDate: "Exchange rates are already up to date",
       ratesUpdated: "Currency exchange rates updated successfully",
       ratesFailed: "Failed to fetch exchange rates",
+      settingsSaved: "Setting saved",
       demoResetTitle: "Reset Demo Data",
       demoResetDesc:
         "Restore clean initial sample accounts, multi-currency transactions, savings goals, and portfolio holdings.",

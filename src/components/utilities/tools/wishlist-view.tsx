@@ -236,6 +236,7 @@ export function WishlistView({
         }
         setItems((prev) => [...prev, recordToRow(created)]);
       }
+      toast.success(t.utilities.wishlistSaved);
       setFormOpen(false);
     } finally {
       setSavingItem(false);
@@ -312,6 +313,7 @@ export function WishlistView({
       setCurrency(saved.currency);
       setMonthlySavingInput(String(saved.monthlySaving));
       setAssumptionOpen(false);
+      toast.success(t.utilities.wishlistSettingsSaved);
     } finally {
       setSavingSettings(false);
     }

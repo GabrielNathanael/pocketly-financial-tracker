@@ -233,6 +233,8 @@ export function TransactionsView({
       toast.warning(t.tags.bulkSkipped.replace('{count}', String(skipped)), {
         description: reasons.length > 0 ? reasons.join(' ') : undefined,
       })
+    } else {
+      toast.success(t.tags.bulkDone.replace('{count}', String(selectedIds.length)))
     }
     setPendingAction(null)
     setSelectedIds([])

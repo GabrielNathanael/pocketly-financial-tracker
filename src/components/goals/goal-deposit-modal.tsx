@@ -510,14 +510,19 @@ export function GoalDepositModal({
             size="sm"
             disabled={loading || matchingAccounts.length === 0}
             isLoading={loading}
-            className={cn(
-              "h-9 text-xs font-bold cursor-pointer",
-              type === "deposit"
-                ? "bg-success text-success-foreground hover:opacity-90"
-                : "bg-destructive text-destructive-foreground hover:bg-destructive-hover",
-            )}
+            className="h-9 text-xs font-bold cursor-pointer !gloss-strong"
           >
-            {type === "deposit" ? t.goals.depositBtn : t.goals.withdrawBtn}
+            {type === "deposit" ? (
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowDownRight className="h-3.5 w-3.5 text-success" />
+                {t.goals.depositBtn}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowUpRight className="h-3.5 w-3.5 text-destructive" />
+                {t.goals.withdrawBtn}
+              </span>
+            )}
           </Button>
         </div>
       </form>

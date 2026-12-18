@@ -271,25 +271,25 @@
     --token-muted-foreground: #6B5C80;
 
     /* Celestial status palette - harmonized with aurora (lavender/pink/blue/peach/mint) */
-    --token-destructive: #B07A95;
-    --token-destructive-hover: #9C6882;
+    --token-destructive: #C06B8E;
+    --token-destructive-hover: #A85A7A;
     --token-destructive-foreground: #FFFFFF;
-    --token-destructive-muted: #F7EDF3;
+    --token-destructive-muted: #FBE9F0;
 
-    --token-success: #5A9E8F;
-    --token-success-hover: #4A8A7C;
+    --token-success: #3F9C86;
+    --token-success-hover: #358A75;
     --token-success-foreground: #FFFFFF;
-    --token-success-muted: #E8F4F1;
+    --token-success-muted: #E7F6F1;
 
-    --token-warning: #C4885C;
-    --token-warning-hover: #B0784E;
+    --token-warning: #C58A4F;
+    --token-warning-hover: #B37A42;
     --token-warning-foreground: #FFFFFF;
-    --token-warning-muted: #FCF1E8;
+    --token-warning-muted: #FBF0E3;
 
-    --token-info: #7296BF;
-    --token-info-hover: #6183AC;
+    --token-info: #5F8FC0;
+    --token-info-hover: #517FAF;
     --token-info-foreground: #FFFFFF;
-    --token-info-muted: #EBF2FA;
+    --token-info-muted: #EAF2FA;
 
     --token-ring: #7B52A8;
     --token-overlay: rgba(46, 36, 64, 0.42);
@@ -946,3 +946,57 @@ path:focus-visible {
   }
 }
 
+
+/* ---- Celestial toasts (sonner) ----
+   The toast surface reuses the glass recipe (composited over its own card base
+   so it reads over any backdrop) and the status color only shows as a rim,
+   icon tint and hairline border - never as a flat pastel fill. */
+[data-sonner-toaster] {
+  --border-radius: 0.85rem;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  --celestial-status: var(--token-primary);
+  background-color: var(--token-glass-card-base) !important;
+  background-image:
+    linear-gradient(var(--token-glass-fill), var(--token-glass-fill)),
+    var(--token-glass-iridescence),
+    var(--token-glass-sheen) !important;
+  border: 1px solid var(--token-glass-stroke) !important;
+  border-radius: 0.85rem !important;
+  color: var(--token-foreground) !important;
+  box-shadow: var(--token-glass-shadow) !important;
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-description] {
+  color: var(--token-foreground-secondary) !important;
+}
+
+[data-sonner-toast][data-type="success"] { --celestial-status: var(--token-success); }
+[data-sonner-toast][data-type="error"] { --celestial-status: var(--token-destructive); }
+[data-sonner-toast][data-type="warning"] { --celestial-status: var(--token-warning); }
+[data-sonner-toast][data-type="info"] { --celestial-status: var(--token-info); }
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"][data-type] {
+  border-color: color-mix(in srgb, var(--celestial-status) 45%, transparent) !important;
+  box-shadow:
+    inset 3px 0 0 var(--celestial-status),
+    var(--token-glass-shadow) !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-icon] {
+  color: var(--celestial-status);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button] {
+  background: var(--token-surface) !important;
+  border-color: var(--token-glass-stroke) !important;
+  color: var(--token-foreground-secondary) !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button]:hover {
+  background: var(--token-surface-muted) !important;
+  color: var(--token-foreground) !important;
+}

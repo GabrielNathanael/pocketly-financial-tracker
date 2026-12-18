@@ -68,6 +68,8 @@ export const tags = {
     rulesError: "Aturan gagal disimpan",
     rulesApplyNow: "Terapkan ke transaksi lama",
     rulesApplied: "{count} transaksi lama berhasil ditandai.",
+    rulesApplyPartialFailed:
+      "Sebagian transaksi lama gagal ditandai. Coba jalankan lagi.",
     rulesEmptyTags: "Pilih minimal satu tag.",
     quickRulePrompt: "Simpan aturan untuk #{tag}?",
     quickRuleAction: "Buat aturan",
@@ -199,6 +201,8 @@ export const tags = {
     rulesError: "Could not save the rule",
     rulesApplyNow: "Apply to old transactions",
     rulesApplied: "{count} old transactions tagged.",
+    rulesApplyPartialFailed:
+      "Some old transactions could not be tagged. Try running it again.",
     rulesEmptyTags: "Pick at least one tag.",
     quickRulePrompt: "Save a rule for #{tag}?",
     quickRuleAction: "Create rule",

@@ -823,7 +823,7 @@ export function GoalFormModal({
             size="sm"
             disabled={loading}
             isLoading={loading}
-            className="h-9 text-xs font-bold cursor-pointer"
+            className="h-9 text-xs font-bold cursor-pointer !gloss-strong"
           >
             {t.common.save}
           </Button>

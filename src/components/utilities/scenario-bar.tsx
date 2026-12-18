@@ -194,6 +194,7 @@ export function ScenarioBar({
     }
     setConfirmDeleteId(null);
     await reloadList();
+    toast.success(t.utilities.scenarioDeletedToast);
   };
 
   const displayName = openedId

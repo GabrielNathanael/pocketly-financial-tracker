@@ -117,7 +117,8 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
         // previously every edit reset+set it (2 updates), even for a
         // simple rename. The local mirror is synced either way.
         if (isDefault !== !!initialData.is_default) {
-          await setDefaultAccount(isDefault ? initialData.id : null);
+          const defRes = await setDefaultAccount(isDefault ? initialData.id : null);
+          if (defRes.error) toast.error(defRes.error);
         }
         setDefaultAccountId(isDefault ? initialData.id : null);
       } else {
@@ -135,13 +136,18 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
         savedAccount = (res.data as Account | null | undefined) ?? null;
         const createdId = savedAccount?.id;
         if (isDefault && createdId) {
-          await setDefaultAccount(createdId);
-          setDefaultAccountId(createdId); // sync cache lokal
-          if (savedAccount) savedAccount = { ...savedAccount, is_default: true };
+          const defRes = await setDefaultAccount(createdId);
+          if (defRes.error) {
+            toast.error(defRes.error);
+          } else {
+            setDefaultAccountId(createdId); // sync cache lokal
+            if (savedAccount) savedAccount = { ...savedAccount, is_default: true };
+          }
         }
       }
 
       clearFormDraft(formKey);
+      toast.success(t.accounts.savedSuccess);
       if (onSuccess) {
         onSuccess(savedAccount);
       } else {

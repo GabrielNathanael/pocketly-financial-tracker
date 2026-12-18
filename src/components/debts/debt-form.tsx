@@ -302,6 +302,7 @@ export function DebtForm({
       }
 
       clearFormDraft(formKey);
+      toast.success(t.debts.saveSuccess);
 
       if (onSuccess) {
         onSuccess();

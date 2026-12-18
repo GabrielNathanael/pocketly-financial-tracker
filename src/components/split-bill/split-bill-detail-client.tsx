@@ -856,7 +856,6 @@ export function SplitBillDetailClient({
   // transaksi tercatat tidak pernah terbarui.
   const syncRecordedPortionIfNeeded = async (
     savedId: string,
-    opts?: { silent?: boolean },
   ) => {
     if (!myRecordedTxId || !needsSync) return;
     const syncRes = await syncMyPortionTransaction({
@@ -868,9 +867,12 @@ export function SplitBillDetailClient({
     });
     if (!syncRes.error) {
       setLastSyncedSig(myPortionSignature);
-      if (!opts?.silent) toast.success(t.splitBill.synced);
-    } else if (!opts?.silent) {
-      toast.error(syncRes.error);
+      // Sukses tetap senyap: save split bill sudah punya toast sendiri.
+      // Kegagalan yang perlu ditampilkan (di bawah).
+    } else {
+      // Never swallow a failed sync: the bill and the recorded transaction
+      // would silently drift apart. `id` dedupes repeated autosave failures.
+      toast.error(syncRes.error, { id: "split-portion-sync" });
     }
   };
 
@@ -1595,6 +1597,7 @@ export function SplitBillDetailClient({
       }
 
       const uploaded: SplitBillImage[] = [];
+      let imageUploadFailed = false;
       for (const entry of nextEntries) {
         try {
           let useId = savedId || billIdRef.current || billId;
@@ -1614,11 +1617,14 @@ export function SplitBillDetailClient({
           fd.append("file", blob, "receipt.jpg");
           const up = await uploadSplitBillImage(fd);
           if (up.image) uploaded.push(up.image);
+          else if (up.error) imageUploadFailed = true;
         } catch (err) {
           console.error(err);
+          imageUploadFailed = true;
         }
       }
       setImages(uploaded);
+      if (imageUploadFailed) toast.error(t.splitBill.uploadFailed);
 
       toast.success(t.splitBill.scanSuccess);
       if (results.length < nextEntries.length) {
@@ -1787,7 +1793,7 @@ export function SplitBillDetailClient({
         setSaveStatus("saved");
         scheduleSaveStatusReset();
 
-        await syncRecordedPortionIfNeeded(savedId, { silent: opts?.silent });
+        await syncRecordedPortionIfNeeded(savedId);
 
         if (!opts?.silent) toast.success(t.splitBill.saved);
         if (wasNew && !opts?.skipRouteReplace) {
@@ -1838,7 +1844,7 @@ export function SplitBillDetailClient({
           } as Parameters<typeof payloadSignature>[0]);
           setSaveStatus("saved");
           scheduleSaveStatusReset();
-          await syncRecordedPortionIfNeeded(savedId, { silent: true });
+          await syncRecordedPortionIfNeeded(savedId);
           if (wasNew && !isScanning) {
             const isManualEntry = initialMode === "manual";
             const targetUrl = `/split-bill/${savedId}${isManualEntry ? "?manual=1" : ""}`;
@@ -2207,7 +2213,11 @@ export function SplitBillDetailClient({
   };
 
   const removeContact = async (id: string) => {
-    await deleteSplitBillContact(id);
+    const res = await deleteSplitBillContact(id);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
     setContacts((prev) => prev.filter((c) => c.id !== id));
     // Lepaskan relasi peserta -> kontak ini juga di state lokal.
     // (di DB FK-nya sudah jadi NULL, tapi kalau state lokal masih nunjuk ke kontak
@@ -2215,6 +2225,7 @@ export function SplitBillDetailClient({
     setParticipants((prev) =>
       prev.map((p) => (p.contact_id === id ? { ...p, contact_id: null } : p)),
     );
+    toast.success(t.splitBill.contactRemoved);
   };
 
   /** Ganti avatar peserta (dan kontaknya kalau dia kontak tersimpan). */
@@ -2243,7 +2254,9 @@ export function SplitBillDetailClient({
       );
       if (contact) {
         const res = await upsertSplitBillContact(contact.name, contact.id, ref);
-        if (!res.error) {
+        if (res.error) {
+          toast.error(res.error);
+        } else {
           setContacts((prev) =>
             prev.map((c) =>
               c.id === contact.id

@@ -138,8 +138,9 @@ export function ElectricityCostView() {
     };
   }, []);
 
-  // Debounced autosave. Failures are silent (no toast, indicator hides) and
-  // keep the in-memory state; the next edit retries with the full payload.
+  // Debounced autosave. Success stays silent (the inline indicator shows it);
+  // a failure toasts once (deduped) and keeps the in-memory state, so the next
+  // edit retries with the full payload.
   useEffect(() => {
     if (!loadedRef.current) return;
     const payload = buildSavePayload(tariffInput, currency, appliances);
@@ -171,11 +172,22 @@ export function ElectricityCostView() {
           setSaveNonce((n) => n + 1);
           return;
         }
+        if (!ok) {
+          toast.error(t.utilities.electricityCostSaveFailed, {
+            id: "electricity-autosave",
+          });
+        }
         setSaveStatus(ok ? "saved" : "idle");
       })();
     }, 800);
     return () => clearTimeout(timer);
-  }, [tariffInput, currency, appliances, saveNonce]);
+  }, [
+    tariffInput,
+    currency,
+    appliances,
+    saveNonce,
+    t.utilities.electricityCostSaveFailed,
+  ]);
 
   // Scroll a freshly appended row into view once it has rendered.
   useEffect(() => {

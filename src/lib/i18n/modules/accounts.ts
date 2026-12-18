@@ -38,6 +38,7 @@ export const accounts = {
       adjustNotesPlaceholder:
         "Contoh: Koreksi selisih uang kas fisik / rekonsiliasi",
       adjustSuccess: "Saldo akun berhasil disesuaikan!",
+      savedSuccess: "Akun tersimpan",
       adjustFailed: "Gagal menyesuaikan saldo",
       invalidAmountError: "Masukkan nominal saldo riil yang valid",
       balanceAlreadyEqualError: "Saldo riil sama dengan saldo saat ini",
@@ -94,6 +95,7 @@ export const accounts = {
       adjustNotesPlaceholder:
         "e.g. Physical cash reconciliation / month-end adjustment",
       adjustSuccess: "Account balance adjusted successfully!",
+      savedSuccess: "Account saved",
       adjustFailed: "Failed to adjust balance",
       invalidAmountError: "Please enter a valid amount",
       balanceAlreadyEqualError: "Actual balance is already equal to recorded balance",
