@@ -61,6 +61,8 @@ export const accounts = {
         limitLabel: "Limit Kredit",
         statementDayLabel: "Tanggal Cetak Tagihan",
         dueDayLabel: "Tanggal Jatuh Tempo",
+        dayClampHint:
+          "Tanggal 29-31 otomatis menyesuaikan ke akhir bulan di bulan yang lebih pendek (mis. 31 di Februari jadi 28/29).",
         interestLabel: "Bunga per Bulan (%)",
         minPaymentLabel: "Pembayaran Minimum (%)",
         lateFeeLabel: "Denda Keterlambatan (%)",
@@ -152,6 +154,8 @@ export const accounts = {
         limitLabel: "Credit Limit",
         statementDayLabel: "Statement Day",
         dueDayLabel: "Due Day",
+        dayClampHint:
+          "Days 29-31 automatically clamp to the end of shorter months (e.g. 31 in February becomes 28/29).",
         interestLabel: "Interest per Month (%)",
         minPaymentLabel: "Minimum Payment (%)",
         lateFeeLabel: "Late Fee (%)",

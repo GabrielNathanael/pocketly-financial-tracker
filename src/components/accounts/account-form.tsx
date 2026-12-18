@@ -413,7 +413,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
       )}
 
       {type === "credit_card" && (
-        <div className="flex flex-col gap-3 rounded-xl border border-border p-3.5">
+        <div className="flex flex-col gap-3 border-t border-border pt-3.5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.accounts.creditCard.sectionTitle}
           </span>
@@ -452,6 +452,9 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
               error={fieldErrors.dueDay}
               className="font-mono tnum"
             />
+            <p className="text-[10px] leading-relaxed text-foreground-secondary">
+              {t.accounts.creditCard.dayClampHint}
+            </p>
           </div>
 
           <div className="flex flex-col gap-2.5">
