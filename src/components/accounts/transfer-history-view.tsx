@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import type { Account, EnrichedTransfer } from '@/types/database'
@@ -27,27 +27,34 @@ import {
   instantToDateStringInTimeZone,
 } from '@/lib/utils/date'
 import { formatNaturalForexRate } from '@/lib/utils/currency'
-import { ArrowLeft, ArrowRightLeft, ChevronDown } from 'lucide-react'
-
-const PAGE_SIZE = 30
+import { ArrowLeft, ArrowRightLeft } from 'lucide-react'
 
 interface TransferHistoryViewProps {
   transfers: EnrichedTransfer[]
   accounts: Account[]
+  total: number
+  page: number
+  pageSize: number
+  accountId: string
+  startDate: string
+  endDate: string
 }
 
 export function TransferHistoryView({
   transfers,
   accounts,
+  total,
+  page,
+  pageSize,
+  accountId,
+  startDate,
+  endDate,
 }: TransferHistoryViewProps) {
   const { t, language } = useLanguage()
   const timeZone = useTimeZone()
   const router = useRouter()
+  const [isPending, startTransition] = useTransition()
 
-  const [accountFilter, setAccountFilter] = useState('all')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [selectedTransfer, setSelectedTransfer] =
     useState<EnrichedTransfer | null>(null)
   const [editingTransfer, setEditingTransfer] = useState<EnrichedTransfer | null>(null)
@@ -59,37 +66,33 @@ export function TransferHistoryView({
     [accounts],
   )
 
-  const sortedTransfers = useMemo(
-    () =>
-      [...transfers].sort(
-        (a, b) =>
-          b.transfer_date.localeCompare(a.transfer_date) ||
-          b.created_at.localeCompare(a.created_at),
-      ),
-    [transfers],
-  )
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const rangeFrom = total === 0 ? 0 : (page - 1) * pageSize + 1
+  const rangeTo = Math.min((page - 1) * pageSize + transfers.length, total)
 
-  const filteredTransfers = useMemo(
-    () =>
-      sortedTransfers.filter((transfer) => {
-        if (
-          accountFilter !== 'all' &&
-          transfer.from_account_id !== accountFilter &&
-          transfer.to_account_id !== accountFilter
-        ) {
-          return false
-        }
-        if (startDate || endDate) {
-          const day = instantToDateStringInTimeZone(transfer.transfer_date, timeZone)
-          if (startDate && day < startDate) return false
-          if (endDate && day > endDate) return false
-        }
-        return true
-      }),
-    [sortedTransfers, accountFilter, startDate, endDate, timeZone],
-  )
-
-  const visibleTransfers = filteredTransfers.slice(0, visibleCount)
+  // Filters and pagination live in the URL so the server only ever loads the
+  // requested page (no full transfer history in the client payload).
+  const goTo = (next: {
+    account?: string
+    start?: string
+    end?: string
+    page?: number
+  }) => {
+    const params = new URLSearchParams()
+    const nextAccount = next.account ?? accountId
+    if (nextAccount && nextAccount !== 'all') params.set('account', nextAccount)
+    const nextStart = next.start ?? startDate
+    if (nextStart) params.set('start', nextStart)
+    const nextEnd = next.end ?? endDate
+    if (nextEnd) params.set('end', nextEnd)
+    const nextPage = next.page ?? 1
+    if (nextPage > 1) params.set('page', String(nextPage))
+    startTransition(() => {
+      router.push(
+        `/accounts/transfers${params.toString() ? `?${params.toString()}` : ''}`,
+      )
+    })
+  }
 
   const accountName = (account?: Account) => account?.name || t.transfer.unknownAccount
 
@@ -160,11 +163,8 @@ export function TransferHistoryView({
       <div className="glass-soft flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
           <Select
-            value={accountFilter}
-            onValueChange={(value) => {
-              setAccountFilter(value)
-              setVisibleCount(PAGE_SIZE)
-            }}
+            value={accountId}
+            onValueChange={(value) => goTo({ account: value, page: 1 })}
           >
             <SelectTrigger className="h-10 w-full text-xs">
               <SelectValue placeholder={t.transfer.historyAllAccounts} />
@@ -182,22 +182,16 @@ export function TransferHistoryView({
         <DateRangePicker
           startDate={startDate}
           endDate={endDate}
-          onChange={(start, end) => {
-            setStartDate(start)
-            setEndDate(end)
-            setVisibleCount(PAGE_SIZE)
-          }}
+          onChange={(start, end) => goTo({ start, end, page: 1 })}
           className="sm:w-auto"
         />
       </div>
 
       <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-foreground-secondary">
-        <span>
-          {t.transfer.historyCount.replace('{n}', String(filteredTransfers.length))}
-        </span>
+        <span>{t.transfer.historyCount.replace('{n}', String(total))}</span>
       </div>
 
-      {filteredTransfers.length === 0 ? (
+      {total === 0 ? (
         <EmptyState
           icon="History"
           title={t.transfer.historyEmptyTitle}
@@ -205,8 +199,11 @@ export function TransferHistoryView({
           mascot="idle"
         />
       ) : (
-        <div className="flex flex-col gap-2.5">
-          {visibleTransfers.map((transfer) => {
+        <div
+          className={`flex flex-col gap-2.5 transition-opacity ${isPending ? 'pointer-events-none opacity-60' : ''}`}
+          aria-busy={isPending}
+        >
+          {transfers.map((transfer) => {
             const from = transfer.from_account ?? accountById.get(transfer.from_account_id)
             const to = transfer.to_account ?? accountById.get(transfer.to_account_id)
             const isCross = transfer.from_currency !== transfer.to_currency
@@ -290,17 +287,34 @@ export function TransferHistoryView({
             )
           })}
 
-          {visibleCount < filteredTransfers.length && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-              className="mx-auto mt-1 gap-1.5"
-            >
-              <ChevronDown className="h-3.5 w-3.5" />
-              {t.transfer.historyLoadMore}
-            </Button>
-          )}
+          <div className="glass mt-1 flex flex-col items-center justify-between gap-3 rounded-xl p-3.5 text-xs sm:flex-row">
+            <span className="text-center font-medium text-foreground-secondary sm:text-left">
+              {t.common.showing} <span className="font-bold text-foreground">{rangeFrom} - {rangeTo}</span> / {total}
+            </span>
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1 || isPending}
+                onClick={() => goTo({ page: page - 1 })}
+                className="flex-1 text-xs font-bold sm:flex-initial"
+              >
+                {t.accounts.previousBtn}
+              </Button>
+              <span className="shrink-0 font-mono text-foreground-secondary">
+                {page} / {totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages || isPending}
+                onClick={() => goTo({ page: page + 1 })}
+                className="flex-1 text-xs font-bold sm:flex-initial"
+              >
+                {t.accounts.nextBtn}
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 

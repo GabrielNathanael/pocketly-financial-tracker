@@ -7,8 +7,9 @@ import { normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import { transferSchema, updateTransferSchema } from "@/lib/validations/transfer";
 import { formatCurrency, roundMoney, convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
-import { zonedDateToUtc } from "@/lib/utils/date";
+import { getLocalDateRangeBoundsUTC, zonedDateToUtc } from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
+import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 
 /** Plain YYYY-MM-DD inputs anchor at noon in the effective timezone. */
 async function normalizeTransferDate(value?: string | null): Promise<string> {
@@ -343,6 +344,80 @@ export async function getTransfers(accountIds?: string[]): Promise<EnrichedTrans
   }
 
   return (data as unknown as EnrichedTransfer[]) || [];
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * One page of the global transfer history, filtered in the database.
+ * Kept separate from getTransfers() (which other modules use to load a
+ * complete, already-scoped list).
+ */
+export async function getTransferHistoryPage(
+  options: {
+    accountId?: string | null;
+    start?: string | null;
+    end?: string | null;
+    page?: number;
+    pageSize?: number;
+  } = {},
+): Promise<{ transfers: EnrichedTransfer[]; total: number }> {
+  const { supabase, user } = await getCachedAuthClient();
+  if (!user) return { transfers: [], total: 0 };
+
+  const pageSize = Math.min(Math.max(Math.trunc(options.pageSize ?? 20), 1), 50);
+  const page = Math.max(Math.trunc(options.page ?? 1), 1);
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  let query = supabase
+    .from("transfers")
+    .select(
+      `
+      *,
+      from_account:accounts!transfers_from_account_id_fkey(*),
+      to_account:accounts!transfers_to_account_id_fkey(*)
+    `,
+      { count: "exact" },
+    )
+    .eq("user_id", user.id)
+    .order("transfer_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .range(from, to);
+
+  const accountId = options.accountId?.trim();
+  if (accountId && UUID_RE.test(accountId)) {
+    query = query.or(
+      `from_account_id.eq.${accountId},to_account_id.eq.${accountId}`,
+    );
+  }
+
+  const isDate = (value?: string | null): value is string =>
+    Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
+  const start = options.start?.trim();
+  const end = options.end?.trim();
+  if (isDate(start) || isDate(end)) {
+    const timeZone = await getUserTimeZone();
+    const bounds = getLocalDateRangeBoundsUTC(
+      start || end || "",
+      end || start || "",
+      timeZone,
+    );
+    if (isDate(start)) query = query.gte("transfer_date", bounds.startUtc);
+    if (isDate(end)) query = query.lt("transfer_date", bounds.endUtcExclusive);
+  }
+
+  const { data, error, count } = await query;
+  if (error) {
+    console.error("Error fetching transfer history:", error);
+    return { transfers: [], total: 0 };
+  }
+
+  return {
+    transfers: (data as unknown as EnrichedTransfer[]) || [],
+    total: count ?? 0,
+  };
 }
 
 export async function getTransferById(id: string): Promise<EnrichedTransfer | null> {
