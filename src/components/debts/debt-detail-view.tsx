@@ -510,15 +510,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
               <Edit2 className="w-3.5 h-3.5 shrink-0" />
               {t.common.edit}
             </Button>
-            <Link
-              href={`/debts/${debt.id}/history`}
-              aria-label={t.debts.installmentsTitle}
-              title={t.debts.installmentsTitle}
-              className="h-10 w-10 shrink-0 rounded-xl gloss-soft border border-border flex items-center justify-center text-foreground hover:glass-strong transition-colors"
-            >
-              <History className="w-4 h-4" />
-            </Link>
-            {!isPaid ? (
+            {!isPaid && (
               <Button
                 variant="outline"
                 onClick={() => { setWriteOffAmount(''); setWriteOffError(null); setIsWriteOffOpen(true) }}
@@ -533,8 +525,6 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
                   {isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}
                 </span>
               </Button>
-            ) : (
-              <span className="flex-1" />
             )}
           </div>
 

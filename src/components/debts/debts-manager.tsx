@@ -21,7 +21,7 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { DEFAULT_CURRENCY } from "@/lib/constants/currencies";
-import { convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
+import { convertAmountSafe, formatCurrency, type ForexRatesMap } from "@/lib/utils/currency";
 import { diffDateStrings, formatDate, zonedTodayLocalNoon } from "@/lib/utils/date";
 import { useTimeZone, useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 import { useLanguage } from "@/lib/i18n/language-context";
@@ -32,8 +32,10 @@ import {
   installmentRemaining,
   agingBucket,
   groupDebtsByCounterparty,
+  normalizeCounterpartyName,
   type AgingBucket,
 } from "@/lib/debts/debt-schedule";
+import { getCardFont } from "@/lib/utils/text-scale";
 import { cn } from "@/lib/utils/cn";
 import {
   Plus,
@@ -156,6 +158,15 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
 
   const netPosition = receivablePrincipal.total - payablePrincipal.total;
 
+  // KPI amounts auto-scale by formatted length so the 4-column desktop grid
+  // never wraps a number mid-digit (same pattern as the reports KPI cards).
+  const kpiAmountClass = (amount: number, tone?: string) =>
+    cn(
+      getCardFont(formatCurrency(amount, displayCurrency).length),
+      "font-extrabold tracking-tight leading-tight break-words [overflow-wrap:anywhere]",
+      tone,
+    );
+
   const agingCounts = useMemo(() => {
     const counts = new Map<AgingBucket, number>();
     for (const d of activeDebts) {
@@ -237,10 +248,18 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
     return { payable, receivable };
   }, [activeDebts, summaries, monthBoundary, todayStr]);
 
-  const counterpartySuggestions = useMemo(
-    () => [...new Set(debts.map((d) => d.counterparty_name).filter(Boolean))],
-    [debts],
-  );
+  // Same normalization as the per-person grouping: case/space variants of one
+  // party must not show up as separate suggestions while Per Orang merges them.
+  const counterpartySuggestions = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const d of debts) {
+      const name = (d.counterparty_name || "").trim();
+      if (!name) continue;
+      const key = normalizeCounterpartyName(name);
+      if (!byKey.has(key)) byKey.set(key, name);
+    }
+    return [...byKey.values()];
+  }, [debts]);
 
   const openPayment = (debt: DebtListItem, preset?: number) => {
     setPaymentDebt(debt);
@@ -367,7 +386,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
           <MoneyValue
             amount={payablePrincipal.total}
             currency={displayCurrency}
-            className="text-[15px] sm:text-xl font-extrabold text-destructive tracking-tight leading-tight break-words [overflow-wrap:anywhere]"
+            className={kpiAmountClass(payablePrincipal.total, "text-destructive")}
           />
           <span className="text-[10px] leading-snug text-foreground-secondary">
             {t.debts.activeContractsLabel.replace("{count}", String(payableActiveCount))}
@@ -386,7 +405,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
           <MoneyValue
             amount={receivablePrincipal.total}
             currency={displayCurrency}
-            className="text-[15px] sm:text-xl font-extrabold text-success tracking-tight leading-tight break-words [overflow-wrap:anywhere]"
+            className={kpiAmountClass(receivablePrincipal.total, "text-success")}
           />
           <span className="text-[10px] leading-snug text-foreground-secondary">
             {t.debts.activeContractsLabel.replace("{count}", String(receivableActiveCount))}
@@ -409,7 +428,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
           <MoneyValue
             amount={overdueTotals.payable.total + overdueTotals.receivable.total}
             currency={displayCurrency}
-            className="text-[15px] sm:text-xl font-extrabold text-warning tracking-tight leading-tight break-words [overflow-wrap:anywhere]"
+            className={kpiAmountClass(overdueTotals.payable.total + overdueTotals.receivable.total, "text-warning")}
           />
           <span className="text-[10px] leading-snug text-foreground-secondary break-words [overflow-wrap:anywhere]">
             <span className="block">
@@ -433,8 +452,8 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
           <MoneyValue
             amount={netPosition}
             currency={displayCurrency}
-            className={cn(
-              "text-[15px] sm:text-xl font-extrabold tracking-tight leading-tight break-words [overflow-wrap:anywhere]",
+            className={kpiAmountClass(
+              netPosition,
               netPosition >= 0 ? "text-success" : "text-destructive",
             )}
           />
@@ -557,7 +576,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
             mascot="idle"
           />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-2.5">
             {filtered.map((d) => (
               <DebtCard
                 key={d.id}

@@ -6,9 +6,6 @@ export interface ReportPrintInsight {
   description: string;
 }
 
-// Dynamic Auto-scale helper
-export function getCardFont(strLen: number) {
-  if (strLen > 18) return "text-[11px] sm:text-xs";
-  if (strLen > 13) return "text-xs sm:text-sm";
-  return "text-sm sm:text-base";
-}
+// Dynamic Auto-scale helper now lives in the shared text-scale util.
+export { getCardFont } from "@/lib/utils/text-scale";
+

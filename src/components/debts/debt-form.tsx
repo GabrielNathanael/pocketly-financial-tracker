@@ -17,6 +17,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DEFAULT_CURRENCY, getCurrencyOptions } from "@/lib/constants/currencies";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { AutocompleteInput } from "@/components/ui/autocomplete-input";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { toast } from "sonner";
@@ -400,15 +401,13 @@ export function DebtForm({
         <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
           {t.debts.counterpartyLabel}
         </label>
-        <SearchableSelect
+        <AutocompleteInput
           value={counterpartyName}
           onValueChange={setCounterpartyName}
-          options={counterpartySuggestions.map((name) => ({ value: name, label: name }))}
+          suggestions={counterpartySuggestions}
           placeholder={t.debts.counterpartyPlaceholder}
-          searchPlaceholder={t.debts.counterpartyPlaceholder}
-          allowCustomValue
-          customValueLabel={t.debts.counterpartyUseValue}
-          triggerClassName="w-full px-3.5 py-2.5 text-sm"
+          suggestionsLabel={t.debts.counterpartySuggestionsLabel}
+          aria-label={t.debts.counterpartyLabel}
         />
       </div>
 

@@ -31,7 +31,7 @@ export const debts = {
     counterpartyLabel: "Nama Pihak / Orang / Lembaga",
     counterpartyPlaceholder:
       "Contoh: Budi Santoso, Koperasi Kantor, Pinjaman Bank",
-    counterpartyUseValue: 'Gunakan "{value}"',
+    counterpartySuggestionsLabel: "Pihak dari catatan sebelumnya",
     principalLabel: "Pokok Pinjaman",
     amountLabel: "Nominal Pokok Utang / Piutang",
     currencyLabel: "Mata Uang",
@@ -228,7 +228,7 @@ export const debts = {
     personPlaceholder: "e.g. John Doe, Bank Loan, Colleague",
     counterpartyLabel: "Counterparty Name",
     counterpartyPlaceholder: "e.g. John Doe, Office Coop, Bank Loan",
-    counterpartyUseValue: 'Use "{value}"',
+    counterpartySuggestionsLabel: "Parties from previous records",
     principalLabel: "Principal Amount",
     amountLabel: "Principal Nominal",
     currencyLabel: "Currency",
