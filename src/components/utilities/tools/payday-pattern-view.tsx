@@ -29,6 +29,12 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { getCleanDescription } from "@/lib/utils/description";
 import { medianOf } from "@/lib/utilities/tool-math";
 import {
+  buildCompletePaydayCycles,
+  MIN_VALID_PAYDAY_CYCLES,
+  summarizePaydayCycles,
+  type PaydaySummary,
+} from "@/lib/utilities/payday";
+import {
   formatInstantInTimeZone,
   instantToDateStringInTimeZone,
   zonedTodayLocalNoon,
@@ -42,7 +48,6 @@ const MIN_MEDIAN_INTERVAL_DAYS = 25;
 const MAX_MEDIAN_INTERVAL_DAYS = 35;
 const STABLE_TOLERANCE = 0.25;
 const MIN_STABLE_SHARE = 0.6;
-const POST_WINDOW_DAYS = 7;
 const PRE_WINDOW_DAYS = 7;
 const MAX_CATEGORY_DELTAS = 5;
 
@@ -60,32 +65,6 @@ interface PaydaySeries {
   occurrences: PaydayOccurrence[];
   medianAmount: number;
   medianIntervalDays: number;
-}
-
-interface CycleSummary {
-  paydayDateKey: string;
-  postPerDay: number;
-  prePerDay: number;
-  multiplier: number | null;
-}
-
-interface CategoryDelta {
-  category: string;
-  postPerDay: number;
-  prePerDay: number;
-  deltaPerDay: number;
-}
-
-interface PaydayResult {
-  postPerDay: number;
-  prePerDay: number;
-  cycles: number;
-  categoryDeltas: CategoryDelta[];
-  cycleSummaries: CycleSummary[];
-  /** Avg/day per offset 0..6 across cycles. */
-  dailyPost: number[];
-  /** Avg/day per offset −7..−1 across cycles (index 0 = −7). */
-  dailyPre: number[];
 }
 
 function sortCurrencies(currencies: string[]): string[] {
@@ -253,16 +232,19 @@ function detectCandidatesByCurrency(
 }
 
 /**
- * Paired completed cycles only: each consecutive payday pair contributes
- * a post window (payday..payday+6) and a pre window (nextPayday-7..
- * nextPayday-1). When a short interval makes the windows overlap, an
- * expense in the overlap counts toward the post window only.
+ * Complete cycles only: each consecutive payday pair contributes a post
+ * window (payday..payday+6, must have fully passed) and a pre window
+ * (nextPayday-7..nextPayday-1, must lie inside the fetched range). The pure
+ * helper assigns every expense to at most one window so overlapping cycles
+ * (interval < 14 days) never double count, and normalizes by observed days.
  */
 function computeCycles(
   rows: UtilityAnalysisTransaction[],
   series: PaydaySeries,
   timeZone: string,
-): PaydayResult {
+  rangeStartKey: string,
+  todayKey: string,
+): PaydaySummary {
   const expenses: Array<{ dateKey: string; amount: number; category: string }> =
     [];
   for (const tx of rows) {
@@ -279,100 +261,12 @@ function computeCycles(
     });
   }
 
-  let cycles = 0;
-  let postTotal = 0;
-  let preTotal = 0;
-  const postByCategory = new Map<string, number>();
-  const preByCategory = new Map<string, number>();
-  const cycleSummaries: CycleSummary[] = [];
-  const dailyPostTotals = Array<number>(POST_WINDOW_DAYS).fill(0);
-  const dailyPreTotals = Array<number>(PRE_WINDOW_DAYS).fill(0);
-
-  for (let i = 0; i < series.occurrences.length - 1; i += 1) {
-    const payday = series.occurrences[i].date;
-    const nextPayday = series.occurrences[i + 1].date;
-    const postStart = dateKeyOf(payday);
-    const postEnd = dateKeyOf(addDays(payday, POST_WINDOW_DAYS - 1));
-    const preStart = dateKeyOf(addDays(nextPayday, -PRE_WINDOW_DAYS));
-    const preEnd = dateKeyOf(addDays(nextPayday, -1));
-    cycles += 1;
-    let cyclePostTotal = 0;
-    let cyclePreTotal = 0;
-    for (const expense of expenses) {
-      if (expense.dateKey >= postStart && expense.dateKey <= postEnd) {
-        postTotal += expense.amount;
-        cyclePostTotal += expense.amount;
-        const postOffset = differenceInCalendarDays(
-          parseISO(expense.dateKey),
-          payday,
-        );
-        if (postOffset >= 0 && postOffset < POST_WINDOW_DAYS) {
-          dailyPostTotals[postOffset] += expense.amount;
-        }
-        postByCategory.set(
-          expense.category,
-          (postByCategory.get(expense.category) ?? 0) + expense.amount,
-        );
-      } else if (expense.dateKey >= preStart && expense.dateKey <= preEnd) {
-        preTotal += expense.amount;
-        cyclePreTotal += expense.amount;
-        const preOffset = differenceInCalendarDays(
-          parseISO(expense.dateKey),
-          nextPayday,
-        );
-        if (preOffset >= -PRE_WINDOW_DAYS && preOffset < 0) {
-          dailyPreTotals[preOffset + PRE_WINDOW_DAYS] += expense.amount;
-        }
-        preByCategory.set(
-          expense.category,
-          (preByCategory.get(expense.category) ?? 0) + expense.amount,
-        );
-      }
-    }
-    const cyclePostPerDay = cyclePostTotal / POST_WINDOW_DAYS;
-    const cyclePrePerDay = cyclePreTotal / PRE_WINDOW_DAYS;
-    cycleSummaries.push({
-      paydayDateKey: dateKeyOf(payday),
-      postPerDay: cyclePostPerDay,
-      prePerDay: cyclePrePerDay,
-      multiplier:
-        cyclePrePerDay > 0 ? cyclePostPerDay / cyclePrePerDay : null,
-    });
-  }
-
-  const postPerDay = cycles > 0 ? postTotal / (POST_WINDOW_DAYS * cycles) : 0;
-  const prePerDay = cycles > 0 ? preTotal / (PRE_WINDOW_DAYS * cycles) : 0;
-
-  const categoryNames = new Set<string>([
-    ...postByCategory.keys(),
-    ...preByCategory.keys(),
-  ]);
-  const categoryDeltas: CategoryDelta[] = [...categoryNames]
-    .map((category) => {
-      const post = (postByCategory.get(category) ?? 0) / (POST_WINDOW_DAYS * Math.max(1, cycles));
-      const pre = (preByCategory.get(category) ?? 0) / (PRE_WINDOW_DAYS * Math.max(1, cycles));
-      return {
-        category,
-        postPerDay: Number.isFinite(post) ? post : 0,
-        prePerDay: Number.isFinite(pre) ? pre : 0,
-        deltaPerDay: (Number.isFinite(post) ? post : 0) - (Number.isFinite(pre) ? pre : 0),
-      };
-    })
-    .filter((delta) => delta.deltaPerDay > 0)
-    .sort((a, b) => b.deltaPerDay - a.deltaPerDay)
-    .slice(0, MAX_CATEGORY_DELTAS);
-
-  return {
-    postPerDay,
-    prePerDay,
-    cycles,
-    categoryDeltas,
-    cycleSummaries,
-    dailyPost: dailyPostTotals.map((total) =>
-      cycles > 0 ? total / cycles : 0,
-    ),
-    dailyPre: dailyPreTotals.map((total) => (cycles > 0 ? total / cycles : 0)),
-  };
+  const cycles = buildCompletePaydayCycles(
+    series.occurrences.map((occurrence) => occurrence.dateKey),
+    rangeStartKey,
+    todayKey,
+  );
+  return summarizePaydayCycles(cycles, expenses, MAX_CATEGORY_DELTAS);
 }
 
 export function PaydayPatternView() {
@@ -476,6 +370,10 @@ export function PaydayPatternView() {
     setShowAllCycles(false);
   };
 
+  const todayKey = dateKeyOf(zonedTodayLocalNoon(timeZone));
+  // Same inclusive range the analyze fetch uses (today − WINDOW_DAYS .. today).
+  const rangeStartKey = dateKeyOf(subDays(parseISO(todayKey), WINDOW_DAYS));
+
   const result = useMemo(() => {
     if (!rows) return null;
     const candidates = candidatesByCurrency.get(effectiveCurrency) ?? [];
@@ -483,11 +381,20 @@ export function PaydayPatternView() {
       candidates.find((candidate) => candidate.key === selectedSeriesKey) ??
       candidates[0] ??
       null;
-    return s ? computeCycles(rows, s, timeZone) : null;
-  }, [rows, candidatesByCurrency, effectiveCurrency, selectedSeriesKey, timeZone]);
+    return s
+      ? computeCycles(rows, s, timeZone, rangeStartKey, todayKey)
+      : null;
+  }, [
+    rows,
+    candidatesByCurrency,
+    effectiveCurrency,
+    selectedSeriesKey,
+    timeZone,
+    rangeStartKey,
+    todayKey,
+  ]);
 
-  const multiplier =
-    result && result.prePerDay > 0 ? result.postPerDay / result.prePerDay : null;
+  const multiplier = result?.enoughData ? result.multiplier : null;
 
   const fmt = (value: number) =>
     formatMoney(Number.isFinite(value) ? value : 0, effectiveCurrency);
@@ -521,7 +428,6 @@ export function PaydayPatternView() {
       )
     : null;
 
-  const todayKey = dateKeyOf(zonedTodayLocalNoon(timeZone));
   const lastOccurrence = series
     ? (() => {
         const past = series.occurrences.filter((o) => o.dateKey < todayKey);
@@ -862,11 +768,28 @@ export function PaydayPatternView() {
               </ul>
             </div>
 
-            <MetricTile
-              label={t.utilities.paydayMultiplier}
-              info={t.utilities.paydayMultiplierInfo}
-              value={fmtMultiplier(multiplier)}
-            />
+            {result.enoughData ? (
+              <MetricTile
+                label={t.utilities.paydayMultiplier}
+                info={t.utilities.paydayMultiplierInfo}
+                value={fmtMultiplier(multiplier)}
+              />
+            ) : (
+              <div className="glass-soft rounded-xl px-3.5 py-3 flex items-start gap-3 min-w-0">
+                <Mascot
+                  mood="shrug"
+                  interactive={false}
+                  showTip={false}
+                  className="w-9 h-9 shrink-0"
+                />
+                <p className="min-w-0 flex-1 text-xs leading-relaxed text-foreground-secondary break-words">
+                  {t.utilities.paydayNotEnoughCycles.replace(
+                    "{count}",
+                    String(MIN_VALID_PAYDAY_CYCLES),
+                  )}
+                </p>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <MetricTile
                 label={t.utilities.paydayPostPerDay}
@@ -882,6 +805,9 @@ export function PaydayPatternView() {
               />
             </div>
             <p className="text-[11px] text-foreground-secondary">
+              {t.utilities.paydayCompleteCyclesNote}
+            </p>
+            <p className="text-[11px] text-foreground-secondary">
               {t.utilities.toolDisclaimerEstimate}
             </p>
               </div>
@@ -893,12 +819,12 @@ export function PaydayPatternView() {
                 <ul className="flex flex-col gap-2.5">
               {visibleCycles.map((cycle) => (
                 <li
-                  key={cycle.paydayDateKey}
+                  key={cycle.paydayKey}
                   className="glass-soft rounded-xl px-3.5 py-3 flex flex-col gap-2 min-w-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
                 >
                   <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                     <p className="text-sm font-bold text-foreground break-words">
-                      {formatCalendarDate(cycle.paydayDateKey)}
+                      {formatCalendarDate(cycle.paydayKey)}
                     </p>
                     <p className="text-[11px] text-foreground-secondary break-words">
                       {t.utilities.paydayPostPerDay}: {fmt(cycle.postPerDay)}

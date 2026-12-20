@@ -1,11 +1,14 @@
 "use server";
 
-import { addDays, parseISO } from "date-fns";
 import { getBudgetsWithActuals } from "@/actions/budgets";
 import { getRecurringForDueCenter } from "@/actions/recurring";
 import { getDebtsForDueCenter } from "@/actions/debts";
 import { getGoalsForPockySignals } from "@/actions/goals";
-import { getCurrentPeriodStartDate, getZonedDateString } from "@/lib/utils/date";
+import {
+  getCurrentPeriodStartDate,
+  getLocalDateRangeBoundsUTC,
+  getZonedDateString,
+} from "@/lib/utils/date";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
 
 /**
@@ -37,7 +40,14 @@ export async function getPockySignals(): Promise<PockySignals> {
   try {
     const timeZone = await getUserTimeZone();
     const today = getZonedDateString(new Date(), timeZone);
-    const tomorrow = addDays(parseISO(today), 1).toISOString().slice(0, 10);
+    // Tomorrow is a calendar date in the user's zone. Derive it from the
+    // local-midnight bound (the same helpers the ledger uses) instead of
+    // adding a day to a server-local Date and slicing its UTC ISO string,
+    // which on a non-UTC server can collapse back to today.
+    const tomorrow = getZonedDateString(
+      new Date(getLocalDateRangeBoundsUTC(today, today, timeZone).endUtcExclusive),
+      timeZone,
+    );
     const periodStart = getCurrentPeriodStartDate(timeZone);
 
     const [budgets, recurring, debts, goals] = await Promise.all([

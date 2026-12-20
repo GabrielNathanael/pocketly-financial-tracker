@@ -9,7 +9,7 @@ import { humanizeAuditLog } from '@/lib/utils/audit-humanizer'
 import { AuditItemsList } from '@/components/audit/audit-items-list'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
-import { ArrowLeft, Clock, PlusCircle, Edit, Trash2, ArrowRight } from 'lucide-react'
+import { ArrowLeft, Clock, PlusCircle, Edit, Trash2, ArrowRight, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 
 interface SingleTransactionAuditViewProps {
@@ -92,6 +92,15 @@ export function SingleTransactionAuditView({
                       {h.badgeType === 'delete' && <Trash2 className="w-3 h-3" />}
                       {h.badgeLabel}
                     </span>
+                    {(log.source === 'pocky' || log.pocky_action_id) && (
+                      <span
+                        title={t.auditLog.pockyBadgeHint}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        {t.auditLog.pockyBadge}
+                      </span>
+                    )}
                     <span className="min-w-0 text-xs font-bold text-foreground">
                       {maskMoneyText(h.title)}
                     </span>

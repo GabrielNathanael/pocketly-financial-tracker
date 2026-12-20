@@ -2,11 +2,6 @@
 
 import { useMemo, useState } from "react";
 import {
-  addDays,
-  addMonths,
-  addWeeks,
-  differenceInCalendarDays,
-  endOfMonth,
   format,
   parseISO,
 } from "date-fns";
@@ -17,9 +12,17 @@ import {
   type DueCenterRecurringItem,
 } from "@/actions/recurring";
 import { getDebtsForList, type DebtListItem } from "@/actions/debts";
-import { dateOnly, installmentRemaining } from "@/lib/debts/debt-schedule";
-import { calculateNextDueDate } from "@/lib/utils/recurring";
-import type { RecurringFrequency } from "@/types/database";
+import { installmentRemaining } from "@/lib/debts/debt-schedule";
+import {
+  dateOnlyKey,
+  daysLeftInMonth,
+  isLiquidAccountType,
+  isPayableDebt,
+  monthEndOf,
+  recurringObligationsUntil,
+  sumInstallmentObligations,
+  type InstallmentObligationInput,
+} from "@/lib/utilities/safe-to-spend";
 import {
   useTimeZone,
   useTodayDateStringInTimeZone,
@@ -41,30 +44,10 @@ import {
 } from "@/components/utilities/tool-ui";
 import { usePersistentState } from "../use-persistent-state";
 
-const LIQUID_ACCOUNT_TYPES = new Set(["bank", "cash", "ewallet"]);
-
 interface AnalyzedData {
   liquidByCurrency: Record<string, number>;
   recurring: DueCenterRecurringItem[];
   debts: DebtListItem[];
-}
-
-interface ObligationItem {
-  label: string;
-  dateKey: string | null;
-  amount: number;
-}
-
-interface ObligationsResult {
-  total: number;
-  items: ObligationItem[];
-}
-
-/** Chronological order for display (undated rows last); sums are unaffected. */
-function sortObligationItems(items: ObligationItem[]): ObligationItem[] {
-  return [...items].sort((a, b) =>
-    (a.dateKey ?? "9999-12-31").localeCompare(b.dateKey ?? "9999-12-31"),
-  );
 }
 
 /** Currencies present in liquid accounts, IDR first, then alphabetical. */
@@ -82,132 +65,6 @@ function pickDefaultCurrency(currencies: string[]): string {
 
 function finiteOrZero(value: number): number {
   return Number.isFinite(value) ? value : 0;
-}
-
-function stepRecurringDate(
-  date: Date,
-  frequency: string,
-  interval: number,
-  anchorDay?: number | null,
-): Date {
-  // Monthly/yearly go through the canonical helper so an anchor day of 29–31
-  // is preserved across shorter months/years instead of drifting.
-  if (frequency === "monthly" || frequency === "yearly") {
-    return parseISO(
-      calculateNextDueDate(
-        format(date, "yyyy-MM-dd"),
-        frequency as RecurringFrequency,
-        interval,
-        anchorDay,
-      ),
-    );
-  }
-  if (frequency === "daily") return addDays(date, interval);
-  if (frequency === "weekly") return addWeeks(date, interval);
-  // The helper has no biweekly case (it would fall back to monthly), so
-  // keep the explicit two-week step here.
-  if (frequency === "biweekly") return addWeeks(date, interval * 2);
-  return addMonths(date, interval);
-}
-
-/**
- * Expense recurring occurrences from next_due_date forward while
- * <= monthEndStr (overdue occurrences included) and <= end_date when set.
- */
-function recurringObligations(
-  items: DueCenterRecurringItem[],
-  currency: string,
-  monthEndStr: string,
-  fallbackLabel: string,
-): ObligationsResult {
-  let total = 0;
-  const detail: ObligationItem[] = [];
-  for (const item of items) {
-    if (item.type !== "expense") continue;
-    if (!item.is_active) continue;
-    const itemCurrency = item.currency || item.account?.currency || "IDR";
-    if (itemCurrency !== currency) continue;
-    const amount = Number(item.amount);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
-    const label =
-      item.name?.trim() ||
-      item.account?.name?.trim() ||
-      item.category?.name?.trim() ||
-      fallbackLabel;
-
-    const startStr = dateOnly(item.next_due_date);
-    if (!startStr) continue;
-    let current = parseISO(startStr);
-    if (Number.isNaN(current.getTime())) continue;
-
-    const endLimitStr = dateOnly(item.end_date);
-    const rawInterval = Number(item.interval_count);
-    const interval =
-      Number.isFinite(rawInterval) && rawInterval > 0
-        ? Math.trunc(rawInterval)
-        : 1;
-    const startDay = Number(String(item.start_date ?? startStr).substring(8, 10));
-    const anchorDay =
-      item.anchor_day ??
-      (Number.isFinite(startDay) && startDay >= 1 && startDay <= 31
-        ? startDay
-        : undefined);
-
-    for (let step = 0; step < 200; step += 1) {
-      const occurrenceStr = format(current, "yyyy-MM-dd");
-      if (occurrenceStr > monthEndStr) break;
-      if (endLimitStr && occurrenceStr > endLimitStr) break;
-      total += amount;
-      detail.push({ label, dateKey: occurrenceStr, amount });
-      current = stepRecurringDate(current, item.frequency, interval, anchorDay);
-      if (Number.isNaN(current.getTime())) break;
-    }
-  }
-  return { total, items: sortObligationItems(detail) };
-}
-
-/**
- * Remaining amounts on active payable debt installments due by month end
- * in this currency. Receivables are inflows (money to collect), not
- * obligations, so only type==="debt" rows count here.
- */
-function debtObligations(
-  debts: DebtListItem[],
-  currency: string,
-  monthEndStr: string,
-  fallbackLabel: string,
-): ObligationsResult {
-  let total = 0;
-  const detail: ObligationItem[] = [];
-  for (const debt of debts) {
-    if (debt.status !== "active") continue;
-    if (debt.type !== "debt") continue;
-    if (debt.currency !== currency) continue;
-    const label = debt.counterparty_name?.trim() || fallbackLabel;
-    const installments = debt.installments ?? [];
-    if (installments.length === 0) {
-      // Legacy debt without schedule rows: summary carries the remaining
-      // total (same semantics as the synthetic installment row).
-      const dueStr = dateOnly(debt.due_date);
-      if (dueStr && dueStr <= monthEndStr) {
-        const remaining = Number(debt.summary?.totalRemaining);
-        if (Number.isFinite(remaining) && remaining > 0) {
-          total += remaining;
-          detail.push({ label, dateKey: dueStr, amount: remaining });
-        }
-      }
-      continue;
-    }
-    for (const installment of installments) {
-      const dueStr = dateOnly(installment.due_date);
-      if (!dueStr || dueStr > monthEndStr) continue;
-      const remaining = installmentRemaining(installment).total;
-      if (!Number.isFinite(remaining) || remaining <= 0) continue;
-      total += remaining;
-      detail.push({ label, dateKey: dueStr, amount: remaining });
-    }
-  }
-  return { total, items: sortObligationItems(detail) };
 }
 
 export function SafeToSpendView() {
@@ -259,7 +116,7 @@ export function SafeToSpendView() {
       const liquidByCurrency: Record<string, number> = {};
       for (const account of accounts) {
         if (!account.is_active) continue;
-        if (!LIQUID_ACCOUNT_TYPES.has(account.type)) continue;
+        if (!isLiquidAccountType(account.type)) continue;
         const currency = account.currency || "IDR";
         const balance = Number(account.current_balance);
         liquidByCurrency[currency] =
@@ -288,12 +145,8 @@ export function SafeToSpendView() {
     [analyzed],
   );
 
-  const todayDate = parseISO(todayKey);
-  const monthEndStr = format(endOfMonth(todayDate), "yyyy-MM-dd");
-  const daysLeft = Math.max(
-    1,
-    differenceInCalendarDays(endOfMonth(todayDate), todayDate) + 1,
-  );
+  const monthEndStr = monthEndOf(todayKey);
+  const daysLeft = daysLeftInMonth(todayKey);
 
   const liquid = finiteOrZero(
     analyzed?.liquidByCurrency[selectedCurrency] ?? 0,
@@ -301,23 +154,61 @@ export function SafeToSpendView() {
   const obligationsDetail = useMemo(() => {
     if (!analyzed) {
       return {
-        recurring: { total: 0, items: [] } as ObligationsResult,
-        debt: { total: 0, items: [] } as ObligationsResult,
+        recurring: { total: 0, count: 0, items: [] },
+        debt: { total: 0, count: 0, items: [] },
       };
     }
+    const recurring = recurringObligationsUntil(
+      analyzed.recurring.map((item) => ({
+        type: item.type,
+        isActive: item.is_active,
+        currency: item.currency || item.account?.currency || "IDR",
+        amount: Number(item.amount),
+        nextDueDate: item.next_due_date,
+        endDate: item.end_date,
+        frequency: item.frequency,
+        intervalCount: item.interval_count,
+        anchorDay: item.anchor_day,
+        startDate: item.start_date,
+        label:
+          item.name?.trim() ||
+          item.account?.name?.trim() ||
+          item.category?.name?.trim() ||
+          t.utilities.safeToSpendRecurringGroup,
+      })),
+      selectedCurrency,
+      monthEndStr,
+    );
+
+    // Payable installments are obligations; receivables are inflows.
+    const installmentEntries: InstallmentObligationInput[] = [];
+    for (const debt of analyzed.debts) {
+      if (!isPayableDebt(debt)) continue;
+      if (debt.currency !== selectedCurrency) continue;
+      const label =
+        debt.counterparty_name?.trim() || t.utilities.safeToSpendDebtGroup;
+      const installments = debt.installments ?? [];
+      if (installments.length === 0) {
+        // Legacy debt without schedule rows: summary carries the remaining
+        // total (same semantics as the synthetic installment row).
+        const due = dateOnlyKey(debt.due_date);
+        const remaining = Number(debt.summary?.totalRemaining);
+        if (due && Number.isFinite(remaining) && remaining > 0) {
+          installmentEntries.push({ dueDate: due, remaining, label });
+        }
+        continue;
+      }
+      for (const installment of installments) {
+        installmentEntries.push({
+          dueDate: installment.due_date,
+          remaining: installmentRemaining(installment).total,
+          label,
+        });
+      }
+    }
     return {
-      recurring: recurringObligations(
-        analyzed.recurring,
-        selectedCurrency,
-        monthEndStr,
-        t.utilities.safeToSpendRecurringGroup,
-      ),
-      debt: debtObligations(
-        analyzed.debts,
-        selectedCurrency,
-        monthEndStr,
-        t.utilities.safeToSpendDebtGroup,
-      ),
+      recurring,
+      debt: sumInstallmentObligations(installmentEntries, monthEndStr),
     };
   }, [analyzed, selectedCurrency, monthEndStr, t]);
   const obligations =

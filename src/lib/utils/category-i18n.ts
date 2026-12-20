@@ -40,6 +40,21 @@ export function getCanonicalCategoryName(name: string): string {
   return item ? item.en : name.trim()
 }
 
+/** The five reserved categories the app's modules rely on. */
+export const PROTECTED_SYSTEM_CATEGORY_NAMES = [
+  'Discrepancy',
+  'Loan & Debt',
+  'Transfer Fee',
+  'Savings',
+  'Trading Fees',
+] as const
+
+/** True when the category is one of the reserved system categories. */
+export function isProtectedSystemCategoryName(name: string): boolean {
+  const canonical = getCanonicalCategoryName(name)
+  return (PROTECTED_SYSTEM_CATEGORY_NAMES as readonly string[]).includes(canonical)
+}
+
 /**
  * Formats category name:
  * - If it is a system-reserved category (Discrepancy, Loan & Debt, Transfer Fee, Savings, Trading Fees), returns its localized bilingual label.

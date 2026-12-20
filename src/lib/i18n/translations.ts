@@ -22,6 +22,7 @@ import { landing } from "./modules/landing";
 import { splitBill } from "./modules/splitBill";
 import { tags } from "./modules/tags";
 import { utilities } from "./modules/utilities";
+import { pocky } from "./modules/pocky";
 
 export type Language = "id" | "en";
 
@@ -51,6 +52,7 @@ export const translations = {
     splitBill: splitBill.id,
     tags: tags.id,
     utilities: utilities.id,
+    pocky: pocky.id,
   },
   en: {
     common: common.en,
@@ -77,5 +79,6 @@ export const translations = {
     splitBill: splitBill.en,
     tags: tags.en,
     utilities: utilities.en,
+    pocky: pocky.en,
   },
 };

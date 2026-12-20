@@ -1,0 +1,257 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { PLANNER_RULES, planToolCall } from "../src/lib/pocky/ai/planner.ts";
+
+const TODAY = "2026-12-18";
+
+/** Shorthand: plan with the fixed test date and optional candidates. */
+function plan(text, candidates) {
+  return planToolCall(text, { today: TODAY, candidates });
+}
+
+test("plans balances, budgets, due items and net worth", () => {
+  assert.deepEqual(plan("saldo gue berapa"), { tool: "getAccountBalances", args: {} });
+  assert.deepEqual(plan("what's my balance?"), { tool: "getAccountBalances", args: {} });
+  assert.deepEqual(plan("sisa budget makan"), { tool: "getBudgetStatus", args: {} });
+  assert.deepEqual(plan("tagihan jatuh tempo"), {
+    tool: "getDueItems",
+    args: { days: 30 },
+  });
+  assert.deepEqual(plan("net worth sekarang"), { tool: "getNetWorthSummary", args: {} });
+});
+
+test("plans exchange rates with optional currency codes", () => {
+  assert.deepEqual(plan("kurs usd ke sgd"), {
+    tool: "getExchangeRates",
+    args: { currencies: ["USD", "SGD"] },
+  });
+  assert.deepEqual(plan("nilai tukar hari ini"), {
+    tool: "getExchangeRates",
+    args: {},
+  });
+});
+
+test("plans goals, debts, investments and split bills", () => {
+  assert.deepEqual(plan("progress goal motor"), { tool: "getGoalsSummary", args: {} });
+  assert.deepEqual(plan("utang gue berapa"), { tool: "getDebtsSummary", args: {} });
+  assert.deepEqual(plan("portfolio saham gue"), {
+    tool: "getInvestmentSummary",
+    args: {},
+  });
+  assert.deepEqual(plan("total split bill gue"), {
+    tool: "getSplitBillsSummary",
+    args: {},
+  });
+});
+
+test("split bill action phrasing never plans", () => {
+  assert.equal(plan("buat split bill baru"), null);
+  assert.equal(plan("bayar split bill kemarin"), null);
+});
+
+test("plans transfers with a resolved period", () => {
+  assert.deepEqual(plan("transfer gue bulan ini"), {
+    tool: "getTransfersSummary",
+    args: { period: "this_month" },
+  });
+  assert.deepEqual(plan("transfer bulan lalu"), {
+    tool: "getTransfersSummary",
+    args: { period: "last_month" },
+  });
+  assert.deepEqual(plan("transfers this year"), {
+    tool: "getTransfersSummary",
+    args: { period: "this_year" },
+  });
+});
+
+test("plans the utilities insight tools", () => {
+  assert.deepEqual(plan("pola belanja gue"), {
+    tool: "getSpendingPatterns",
+    args: {},
+  });
+  assert.deepEqual(plan("micro spending bulan ini"), {
+    tool: "getMicroSpending",
+    args: {},
+  });
+  assert.deepEqual(plan("rasio budget 50/30/20"), {
+    tool: "getBudgetRatio",
+    args: {},
+  });
+  assert.deepEqual(plan("biaya tetap gue berapa"), {
+    tool: "getFixedCostRatio",
+    args: {},
+  });
+  assert.deepEqual(plan("aman gak buat belanja"), {
+    tool: "getSafeToSpend",
+    args: {},
+  });
+  assert.deepEqual(plan("umur uang gue"), { tool: "getAgeOfMoney", args: {} });
+  assert.deepEqual(plan("kualitas data transaksi"), {
+    tool: "getDataHealth",
+    args: {},
+  });
+});
+
+test("purchase interval extracts the item keyword", () => {
+  assert.deepEqual(plan("interval beli kopi"), {
+    tool: "getPurchaseInterval",
+    args: { keyword: "kopi" },
+  });
+  assert.deepEqual(plan("berapa lama sekali beli kopi susu"), {
+    tool: "getPurchaseInterval",
+    args: { keyword: "kopi susu" },
+  });
+  assert.deepEqual(plan("kapan beli lagi kopi"), {
+    tool: "getPurchaseInterval",
+    args: { keyword: "kopi" },
+  });
+  // No item keyword -> no plan (the tool requires one).
+  assert.equal(plan("interval beli"), null);
+});
+
+test("spending uses an explicit range when one is named", () => {
+  assert.deepEqual(plan("pengeluaran 3 bulan terakhir"), {
+    tool: "getSpendingSummary",
+    args: { from: "2026-09-19", to: TODAY },
+  });
+  assert.deepEqual(plan("spending last 2 weeks"), {
+    tool: "getSpendingSummary",
+    args: { from: "2026-12-05", to: TODAY },
+  });
+  assert.deepEqual(plan("pengeluaran tahun lalu"), {
+    tool: "getSpendingSummary",
+    args: { from: "2025-01-01", to: "2025-12-31" },
+  });
+});
+
+test("an explicit period that cannot be parsed never collapses to this month", () => {
+  // parseSpendingRange has no from/to for these, so the planner stays out and
+  // the model can pass the range itself.
+  assert.equal(plan("pengeluaran minggu lalu"), null);
+  assert.equal(plan("pengeluaran kemarin"), null);
+  assert.equal(plan("pengeluaran januari"), null);
+  assert.equal(plan("pengeluaran sejak juni"), null);
+  assert.equal(plan("transfer minggu lalu"), null);
+  assert.equal(plan("transfer kemarin"), null);
+  assert.equal(plan("transfer 2025"), null);
+});
+
+test("action intents with a missing detail never plan a data summary", () => {
+  // The draft builders could not complete these, so the model should ask for
+  // the missing amount/account instead of getting an unrelated summary.
+  assert.equal(plan("buat goal liburan"), null);
+  assert.equal(plan("beli saham BBCA"), null);
+  assert.equal(plan("beli crypto BTC"), null);
+  assert.equal(plan("buat budget makan"), null);
+  assert.equal(plan("bayar utang budi"), null);
+  assert.equal(plan("transfer 500rb dari BCA ke Mandiri"), null);
+  assert.equal(plan("tolong buat goal motor"), null);
+  // Data questions with the same nouns still plan.
+  assert.deepEqual(plan("progress goal motor"), { tool: "getGoalsSummary", args: {} });
+  assert.deepEqual(plan("portfolio saham gue"), { tool: "getInvestmentSummary", args: {} });
+  assert.deepEqual(plan("transfer gue bulan ini"), {
+    tool: "getTransfersSummary",
+    args: { period: "this_month" },
+  });
+});
+
+test("spending falls back to this month without a range", () => {
+  assert.deepEqual(plan("berapa pengeluaran gue"), {
+    tool: "getSpendingSummary",
+    args: { period: "this_month" },
+  });
+  assert.deepEqual(plan("bulan ini habis berapa"), {
+    tool: "getSpendingSummary",
+    args: { period: "this_month" },
+  });
+});
+
+test("resolves an account mention to accountId", () => {
+  const candidates = {
+    accounts: [
+      { id: "acc-bca-utama", name: "BCA Utama" },
+      { id: "acc-mandiri", name: "Mandiri" },
+    ],
+  };
+  assert.deepEqual(plan("transaksi di BCA Utama", candidates), {
+    tool: "searchTransactions",
+    args: { accountId: "acc-bca-utama" },
+  });
+});
+
+test("resolves a category mention to categoryId", () => {
+  const candidates = { categories: [{ id: "cat-food", name: "Food & Drinks" }] };
+  assert.deepEqual(plan("transaksi Food & Drinks", candidates), {
+    tool: "searchTransactions",
+    args: { categoryId: "cat-food" },
+  });
+});
+
+test("account mention wins over category mention", () => {
+  const candidates = {
+    accounts: [{ id: "acc-bca", name: "BCA" }],
+    categories: [{ id: "cat-food", name: "Food" }],
+  };
+  assert.deepEqual(plan("transaksi BCA Food", candidates), {
+    tool: "searchTransactions",
+    args: { accountId: "acc-bca" },
+  });
+});
+
+test("transaction search needs a resolvable entity", () => {
+  assert.equal(plan("transaksi BCA"), null);
+  assert.equal(plan("transaksi tanpa nama"), null);
+});
+
+test("how-to questions never plan", () => {
+  for (const text of [
+    "gimana cara bikin budget",
+    "cara cek saldo",
+    "how to split bill",
+    "apa itu net worth",
+    "gimana cara lihat pengeluaran 3 bulan terakhir",
+    "gimana cara lihat pola belanja",
+    "how to check data health",
+    "cara interval beli kopi",
+  ]) {
+    assert.equal(plan(text), null, text);
+  }
+});
+
+test("data questions phrased with 'gimana' still plan", () => {
+  // First-person marker: about the user's own data, not how the app works.
+  assert.deepEqual(plan("pola belanja gue gimana"), {
+    tool: "getSpendingPatterns",
+    args: {},
+  });
+  // Without a first-person marker it stays a how-to question (see above).
+  assert.equal(plan("gimana cara lihat pola belanja"), null);
+});
+
+test("safe-to-spend needs a spending context", () => {
+  // "aman" alone is not a safe-to-spend question.
+  assert.equal(plan("apakah data aman"), null);
+  assert.deepEqual(plan("aman gak buat jajan"), {
+    tool: "getSafeToSpend",
+    args: {},
+  });
+});
+
+test("returns null when no rule matches", () => {
+  assert.equal(plan("halo pocky"), null);
+  assert.equal(plan(""), null);
+  assert.equal(plan("mau makan siang"), null);
+  assert.equal(plan("cuaca hari ini"), null);
+});
+
+test("rules are exported, ordered and uniquely identified", () => {
+  assert.ok(Array.isArray(PLANNER_RULES));
+  const ids = PLANNER_RULES.map((rule) => rule.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const rule of PLANNER_RULES) {
+    assert.equal(typeof rule.plan, "function");
+    assert.ok(rule.keywords.length > 0);
+  }
+  // Most specific first: "split bill" is handled before the generic "bill".
+  assert.ok(ids.indexOf("split-bills") < ids.indexOf("due-items"));
+});

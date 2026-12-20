@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { format, parseISO, subDays } from "date-fns";
+import { differenceInCalendarDays, format, parseISO, subDays } from "date-fns";
 import { getAccounts } from "@/actions/accounts";
 import {
   getUtilityAnalysisTransactions,
   type UtilityAnalysisTransaction,
 } from "@/actions/utilities-tools";
+import { averageMonthlyNeed } from "@/lib/utilities/emergency-fund";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -32,10 +33,14 @@ import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 const LIQUID_ACCOUNT_TYPES = new Set(["bank", "cash", "ewallet"]);
 const TARGET_MONTH_OPTIONS = [3, 6, 12];
+/** Trailing window for the monthly-need average, inclusive of today. */
+const WINDOW_DAYS = 180;
 
 interface AnalyzedData {
   transactions: UtilityAnalysisTransaction[];
   liquidByCurrency: Record<string, number>;
+  rangeStartKey: string;
+  rangeEndKey: string;
 }
 
 /** Currencies present in the data, IDR first, then alphabetical. */
@@ -75,7 +80,7 @@ export function EmergencyFundView() {
     setLoadFailed(false);
     try {
       const today = zonedTodayLocalNoon(timeZone);
-      const startDate = format(subDays(today, 180), "yyyy-MM-dd");
+      const startDate = format(subDays(today, WINDOW_DAYS - 1), "yyyy-MM-dd");
       const endDate = format(today, "yyyy-MM-dd");
       const [transactions, accounts] = await Promise.all([
         getUtilityAnalysisTransactions({
@@ -113,7 +118,12 @@ export function EmergencyFundView() {
       setSelectedCurrency(
         pickDefaultCurrency(orderCurrencies(expenseCurrencies)),
       );
-      setAnalyzed({ transactions, liquidByCurrency });
+      setAnalyzed({
+        transactions,
+        liquidByCurrency,
+        rangeStartKey: startDate,
+        rangeEndKey: endDate,
+      });
       setAnalyzedAt(new Date());
     } catch {
       setLoadFailed(true);
@@ -122,46 +132,69 @@ export function EmergencyFundView() {
     }
   };
 
-  // Per-currency monthly totals (yyyy-MM of the transaction date in the effective timezone);
-  // the 180-day average divides by the months actually present (clamped 1..6).
-  const statsByCurrency = useMemo(() => {
-    const stats = new Map<string, Map<string, number>>();
-    if (!analyzed) return stats;
-    for (const tx of analyzed.transactions) {
-      const date = parseISO(tx.transaction_date);
-      if (Number.isNaN(date.getTime())) continue;
-      const amount = Number(tx.amount);
-      if (!Number.isFinite(amount)) continue;
-      const currency = tx.currency || "IDR";
-      const month = instantToDateStringInTimeZone(tx.transaction_date, timeZone).slice(0, 7);
-      const byMonth = stats.get(currency) ?? new Map<string, number>();
-      byMonth.set(month, (byMonth.get(month) ?? 0) + amount);
-      stats.set(currency, byMonth);
+  // Effective monthly need per currency: essential expenses over the window
+  // divided by (days in window / 30.4375), not by calendar months present.
+  const needByCurrency = useMemo(() => {
+    const needs = new Map<
+      string,
+      ReturnType<typeof averageMonthlyNeed>
+    >();
+    if (!analyzed) return needs;
+    const currencies = new Set(
+      analyzed.transactions.map((tx) => tx.currency || "IDR"),
+    );
+    for (const currency of currencies) {
+      needs.set(
+        currency,
+        averageMonthlyNeed(
+          analyzed.transactions.map((tx) => ({
+            amount: Number(tx.amount),
+            currency: tx.currency || "IDR",
+            type: tx.type,
+            categoryName: tx.category?.name ?? null,
+            description: tx.description,
+          })),
+          currency,
+          WINDOW_DAYS,
+        ),
+      );
     }
-    return stats;
-  }, [analyzed, timeZone]);
+    return needs;
+  }, [analyzed]);
 
   const currencyOptions = useMemo(
-    () => orderCurrencies([...statsByCurrency.keys()]),
-    [statsByCurrency],
+    () => orderCurrencies([...needByCurrency.keys()]),
+    [needByCurrency],
   );
 
-  const monthlyTotal = useMemo(() => {
-    const byMonth = statsByCurrency.get(selectedCurrency);
-    if (!byMonth) return 0;
-    return [...byMonth.values()].reduce(
-      (sum, value) => sum + finiteOrZero(value),
-      0,
-    );
-  }, [statsByCurrency, selectedCurrency]);
-
-  const monthCount = statsByCurrency.get(selectedCurrency)?.size ?? 0;
-
-  // A short history (1-2 months) must not be diluted by an assumed 6 months;
-  // clamp to 1 so no data still yields 0.
   const averageMonthly = finiteOrZero(
-    monthlyTotal / Math.min(Math.max(monthCount, 1), 6),
+    needByCurrency.get(selectedCurrency)?.monthlyNeed ?? 0,
   );
+
+  // How much of the window actually has data (for the short-history note).
+  const observedSpanDays = useMemo(() => {
+    if (!analyzed) return 0;
+    let earliest: string | null = null;
+    for (const tx of analyzed.transactions) {
+      if ((tx.currency || "IDR") !== selectedCurrency) continue;
+      const parsed = parseISO(tx.transaction_date);
+      if (Number.isNaN(parsed.getTime())) continue;
+      const dateKey = instantToDateStringInTimeZone(
+        tx.transaction_date,
+        timeZone,
+      );
+      if (!earliest || dateKey < earliest) earliest = dateKey;
+    }
+    if (!earliest) return 0;
+    return Math.max(
+      1,
+      differenceInCalendarDays(
+        parseISO(analyzed.rangeEndKey),
+        parseISO(earliest),
+      ) + 1,
+    );
+  }, [analyzed, selectedCurrency, timeZone]);
+
   const liquid = finiteOrZero(
     analyzed?.liquidByCurrency[selectedCurrency] ?? 0,
   );
@@ -179,6 +212,9 @@ export function EmergencyFundView() {
     target > 0
       ? Math.min(Math.max(finiteOrZero((liquid / target) * 100), 0), 100)
       : 0;
+  // Unclamped coverage for the raw surplus/deficit readout; only the bar caps.
+  const rawCoveragePercent =
+    target > 0 ? finiteOrZero((liquid / target) * 100) : 0;
   const monthsCoveredText = t.utilities.emergencyFundMonthsCovered
     .replace(
       "{months}",
@@ -341,6 +377,9 @@ export function EmergencyFundView() {
                 {t.utilities.emergencyFundNoSpendingPanel}
               </p>
             </div>
+            <p className="text-[11px] text-foreground-secondary">
+              {t.utilities.emergencyFundExclusions}
+            </p>
           </div>
         ) : (
           <div className={resultsClassName}>
@@ -364,8 +403,20 @@ export function EmergencyFundView() {
                   style={{ width: `${coveragePercent}%` }}
                 />
               </div>
+              <p className="text-[11px] text-foreground-secondary">
+                {t.utilities.emergencyFundRawCoverage.replace(
+                  "{percent}",
+                  `${new Intl.NumberFormat(
+                    language === "id" ? "id-ID" : "en-US",
+                    {
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 1,
+                    },
+                  ).format(rawCoveragePercent)}%`,
+                )}
+              </p>
             </div>
-            {monthCount < 6 ? (
+            {observedSpanDays > 0 && observedSpanDays < WINDOW_DAYS ? (
               <p className="text-[11px] text-foreground-secondary">
                 {t.utilities.emergencyFundShortHistory}
               </p>
@@ -390,6 +441,17 @@ export function EmergencyFundView() {
                 info={t.utilities.toolInfoEmergencyFundGap}
                 value={gapValueLabel}
               />
+            </div>
+            <div className="flex flex-col gap-1">
+              <p className="text-[11px] text-foreground-secondary">
+                {t.utilities.emergencyFundAverageNote.replace(
+                  "{days}",
+                  String(WINDOW_DAYS),
+                )}
+              </p>
+              <p className="text-[11px] text-foreground-secondary">
+                {t.utilities.emergencyFundExclusions}
+              </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-[11px] text-foreground-secondary">

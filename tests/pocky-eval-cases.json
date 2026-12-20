@@ -1,0 +1,111 @@
+[
+  {
+    "id": "router-greeting",
+    "input": "halo pocky",
+    "expect": { "intent": "greeting", "language": null }
+  },
+  {
+    "id": "router-balance-id",
+    "input": "saldo gue berapa",
+    "expect": { "intent": "balances", "language": "id", "tool": "getAccountBalances" }
+  },
+  {
+    "id": "router-balance-en",
+    "input": "what's my balance?",
+    "expect": { "intent": "balances", "language": "en", "tool": "getAccountBalances" }
+  },
+  {
+    "id": "router-spending-id",
+    "input": "bulan ini habis berapa",
+    "expect": { "intent": "spending" }
+  },
+  {
+    "id": "tool-spending-patterns",
+    "input": "pola belanja gue",
+    "expect": { "tool": "getSpendingPatterns", "args": {} }
+  },
+  {
+    "id": "tool-budget-status",
+    "input": "sisa budget makan",
+    "expect": { "tool": "getBudgetStatus" }
+  },
+  {
+    "id": "tool-due-items",
+    "input": "tagihan jatuh tempo",
+    "expect": { "tool": "getDueItems", "args": { "days": 30 } }
+  },
+  {
+    "id": "tool-net-worth",
+    "input": "net worth sekarang",
+    "expect": { "tool": "getNetWorthSummary" }
+  },
+  {
+    "id": "tool-exchange-rates",
+    "input": "kurs usd ke sgd",
+    "expect": { "tool": "getExchangeRates", "args": { "currencies": ["USD", "SGD"] } }
+  },
+  {
+    "id": "tool-goals",
+    "input": "progress goal motor",
+    "expect": { "tool": "getGoalsSummary" }
+  },
+  {
+    "id": "tool-debts",
+    "input": "utang gue berapa",
+    "expect": { "tool": "getDebtsSummary" }
+  },
+  {
+    "id": "tool-investments",
+    "input": "portfolio saham gue",
+    "expect": { "tool": "getInvestmentSummary" }
+  },
+  {
+    "id": "tool-split-bills",
+    "input": "total split bill gue",
+    "expect": { "tool": "getSplitBillsSummary" }
+  },
+  {
+    "id": "tool-transfers-period",
+    "input": "transfer gue bulan ini",
+    "expect": { "tool": "getTransfersSummary", "args": { "period": "this_month" } }
+  },
+  {
+    "id": "tool-purchase-interval",
+    "input": "interval beli kopi",
+    "expect": { "tool": "getPurchaseInterval", "args": { "keyword": "kopi" } }
+  },
+  {
+    "id": "planner-no-action",
+    "input": "buat split bill baru",
+    "expect": { "tool": null }
+  },
+  {
+    "id": "faq-split-bill",
+    "input": "gimana cara pakai split bill?",
+    "expect": { "faq": "splitBill" }
+  },
+  {
+    "id": "faq-not-data-question",
+    "input": "berapa total split bill bulan ini?",
+    "expect": { "faq": null }
+  },
+  {
+    "id": "faq-topic-alone",
+    "input": "split bill",
+    "expect": { "faq": null }
+  },
+  {
+    "id": "grounding-ok",
+    "input": "Saldo kamu Rp 85.000 di BCA",
+    "expect": {
+      "grounding": { "toolData": { "balance": 85000, "account": "BCA" }, "ok": true }
+    }
+  },
+  {
+    "id": "grounding-hallucinated",
+    "input": "Saldo kamu Rp 99.000",
+    "expect": {
+      "grounding": { "toolData": { "balance": 85000 }, "ok": false, "ungrounded": [99000] }
+    }
+  }
+]

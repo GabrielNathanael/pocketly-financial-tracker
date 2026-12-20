@@ -1,5 +1,6 @@
 import React from "react";
 import Image from "next/image";
+import Link from "next/link";
 
 export function LandingFooter() {
   return (
@@ -16,9 +17,28 @@ export function LandingFooter() {
           <span className="font-bold text-sm text-foreground">Pocketly</span>
         </div>
 
-        <div className="text-[11px] text-foreground-secondary">
-          Pocketly &copy; {new Date().getFullYear()} — Multi-Currency Financial
-          Ledger
+        <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-5">
+          <nav
+            aria-label="Legal"
+            className="flex items-center gap-4 text-[11px] font-semibold"
+          >
+            <Link
+              href="/privacy"
+              className="text-foreground-secondary hover:text-foreground transition-colors"
+            >
+              Privacy
+            </Link>
+            <Link
+              href="/terms"
+              className="text-foreground-secondary hover:text-foreground transition-colors"
+            >
+              Terms
+            </Link>
+          </nav>
+          <div className="text-[11px] text-foreground-secondary">
+            Pocketly &copy; {new Date().getFullYear()} — Multi-Currency
+            Financial Ledger
+          </div>
         </div>
       </div>
     </footer>

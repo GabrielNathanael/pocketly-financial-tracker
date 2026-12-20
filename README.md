@@ -114,6 +114,22 @@ forecast, micro-spending leaks, and more), quick calculators, planners
 (loan, retirement, rent vs buy), and data-health checks. Tools only read
 your ledger when you ask them to, one currency at a time.
 
+**Ask Pocky.**
+Your companion doubles as an AI assistant: open the chat and ask about any
+part of your ledger, from balances, spending and budgets to bills, goals,
+debts, investments, split bills, reports, or how a feature works, in English
+or Indonesian. Common questions are answered straight from your own data
+without calling the model; only free-form questions go to Gemini, which
+reads your data through read-only tools and never raw SQL. Pocky can also
+draft actions - transactions, transfers (including credit-card payments),
+budgets, goals and deposits, subscriptions, debt payments, accounts, debts,
+categories, stock/crypto/ETF trades, RDN top-ups, tag rules and pinned
+templates - and run several of them from one message with a confirmation per
+step. Nothing is written until you confirm it, confirmed creates can be
+undone, and a per-user access mode decides whether safe creates run right
+away (ask / auto / full). AI chat runs on a free tier, so it is rate-limited:
+a short cooldown between messages and a daily cap.
+
 **Trust what you see.**
 Every change is recorded in a 12-month activity history you can filter and
 search. Global search (Ctrl/Cmd + K) jumps to any page, transaction,
@@ -130,8 +146,9 @@ Pocketly takes a privacy-first stance on your finances:
 - Your ledger belongs to you: it lives in your own Supabase-backed
   database, protected by row-level security. You can export everything
   (JSON or CSV) whenever you want.
-- AI features (receipt scanning, sentence parsing, AI export) run only when
-  you choose to use them.
+- AI features (receipt scanning, sentence parsing, AI export, Pocky chat)
+  run only when you choose to use them; policy details are on `/privacy`
+  and `/terms`.
 
 ## Install
 

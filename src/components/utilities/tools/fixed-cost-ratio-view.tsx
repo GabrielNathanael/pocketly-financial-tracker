@@ -16,6 +16,15 @@ import {
   resolveScheduleInterval,
 } from "@/lib/debts/debt-schedule";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
+import {
+  FIXED_COST_WINDOW_DAYS as WINDOW_DAYS,
+  averageMonthlyIncomeFrom90Days,
+  emptyFixedCostAggregate,
+  fixedCostRatioPct,
+  isExcludedIncomeCategory,
+  summarizeFixedCosts,
+  type FixedCostItem,
+} from "@/lib/utilities/fixed-cost-ratio";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { zonedTodayLocalNoon } from "@/lib/utils/date";
@@ -35,10 +44,7 @@ import {
 } from "@/components/utilities/tool-ui";
 import { usePersistentState } from "../use-persistent-state";
 
-const WINDOW_DAYS = 90;
 const ROW_LIMIT = 5000;
-const DAYS_PER_MONTH = 365 / 12;
-const WEEKS_PER_MONTH = 52 / 12;
 const DEFAULT_THRESHOLD_PERCENT = 35;
 const MAX_TOP_ITEMS = 8;
 
@@ -48,21 +54,13 @@ interface AnalyzedData {
   debts: DebtListItem[];
 }
 
-interface FixedCostItem {
-  id: string;
-  label: string;
-  monthlyAmount: number;
-  kind: "recurring" | "debt";
-}
-
 interface CurrencyStats {
   incomeAvgPerMonth: number;
   recurringPerMonth: number;
   debtPerMonth: number;
-  recurringItems: FixedCostItem[];
-  debtItems: FixedCostItem[];
   recurringCount: number;
   debtCount: number;
+  items: FixedCostItem[];
 }
 
 function sortCurrencies(currencies: string[]): string[] {
@@ -76,46 +74,6 @@ function sortCurrencies(currencies: string[]): string[] {
 function finiteNumber(value: number | string | null | undefined): number {
   const n = Number(value ?? 0);
   return Number.isFinite(n) ? n : 0;
-}
-
-/** Loan proceeds, savings withdrawals, and discrepancy income are not earnings. */
-function isExcludedIncomeCategory(name: string | null | undefined): boolean {
-  const compact = (name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (compact === "loananddebt" || compact === "savings") return true;
-  return compact.includes("discrepancy");
-}
-
-function safeInterval(raw: number | null | undefined): number {
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 1;
-}
-
-/** Occurrences per month for a recurring schedule (frequency × interval_count). */
-function recurringOccurrencesPerMonth(frequency: string, interval: number): number {
-  const count = Math.max(1, interval);
-  switch (frequency) {
-    case "daily":
-      return DAYS_PER_MONTH / count;
-    case "weekly":
-      return WEEKS_PER_MONTH / count;
-    case "biweekly":
-      return WEEKS_PER_MONTH / (2 * count);
-    case "yearly":
-      return 1 / (12 * count);
-    default:
-      return 1 / count;
-  }
-}
-
-/** Payments per month for a debt schedule interval (every N days/weeks/months). */
-function debtPaymentsPerMonth(interval: {
-  count: number;
-  unit: "day" | "week" | "month";
-}): number {
-  const count = Math.max(1, interval.count);
-  if (interval.unit === "day") return DAYS_PER_MONTH / count;
-  if (interval.unit === "week") return WEEKS_PER_MONTH / count;
-  return 1 / count;
 }
 
 function currenciesFromData(data: AnalyzedData): string[] {
@@ -136,14 +94,6 @@ function currenciesFromData(data: AnalyzedData): string[] {
   return sortCurrencies([...present]);
 }
 
-function sortFixedCostItems(items: FixedCostItem[]): FixedCostItem[] {
-  return [...items].sort((a, b) => {
-    const diff = b.monthlyAmount - a.monthlyAmount;
-    if (diff !== 0) return diff;
-    return a.label.localeCompare(b.label);
-  });
-}
-
 function computeStats(data: AnalyzedData, currency: string): CurrencyStats {
   let incomeTotal90d = 0;
   for (const tx of data.incomes) {
@@ -153,66 +103,40 @@ function computeStats(data: AnalyzedData, currency: string): CurrencyStats {
     if (!(amount > 0)) continue;
     incomeTotal90d += amount;
   }
-  const incomeAvgPerMonth = incomeTotal90d / 3;
 
-  let recurringPerMonth = 0;
-  const recurringItems: FixedCostItem[] = [];
-  for (const rec of data.recurring) {
-    if (!rec.is_active) continue;
-    if (rec.type !== "expense") continue;
-    const recCurrency = rec.currency || rec.account?.currency || "IDR";
-    if (recCurrency !== currency) continue;
-    const amount = finiteNumber(rec.amount);
-    if (!(amount > 0)) continue;
-    const monthlyAmount =
-      amount *
-      recurringOccurrencesPerMonth(rec.frequency, safeInterval(rec.interval_count));
-    recurringPerMonth += monthlyAmount;
-    recurringItems.push({
+  const aggregates = summarizeFixedCosts(
+    data.recurring.map((rec) => ({
       id: rec.id,
       label: rec.name?.trim() || "—",
-      monthlyAmount,
-      kind: "recurring",
-    });
-  }
-
-  let debtPerMonth = 0;
-  const debtItems: FixedCostItem[] = [];
-  for (const debt of data.debts) {
-    if (debt.status !== "active") continue;
-    if (debt.type !== "debt") continue;
-    if ((debt.currency || "IDR") !== currency) continue;
-    // One-off / legacy single-row debts are not a recurring monthly charge
-    // (same guard as the detail payoff simulator).
-    if ((debt.summary?.installmentCount ?? debt.installments?.length ?? 0) <= 1) continue;
-    let basePayment = deriveBasePayment(debt, debt.summary);
-    if (!(basePayment > 0)) {
-      // Fallback: the next installment's remaining total.
-      basePayment = finiteNumber(debt.summary?.nextDueAmount);
-    }
-    if (!(basePayment > 0)) continue;
-    const interval = resolveScheduleInterval(debt);
-    const monthlyAmount = basePayment * debtPaymentsPerMonth(interval);
-    debtPerMonth += monthlyAmount;
-    debtItems.push({
+      amount: Number(rec.amount),
+      currency: rec.currency || rec.account?.currency || "IDR",
+      isActive: rec.is_active,
+      type: rec.type,
+      frequency: rec.frequency,
+      intervalCount: rec.interval_count,
+    })),
+    data.debts.map((debt) => ({
       id: debt.id,
       label: debt.counterparty_name?.trim() || "—",
-      monthlyAmount,
-      kind: "debt",
-    });
-  }
-
-  const sortedRecurringItems = sortFixedCostItems(recurringItems);
-  const sortedDebtItems = sortFixedCostItems(debtItems);
+      currency: debt.currency || "IDR",
+      status: debt.status,
+      type: debt.type,
+      installmentCount:
+        debt.summary?.installmentCount ?? debt.installments?.length ?? 0,
+      basePayment: deriveBasePayment(debt, debt.summary),
+      nextDueAmount: finiteNumber(debt.summary?.nextDueAmount),
+      interval: resolveScheduleInterval(debt),
+    })),
+  );
+  const aggregate = aggregates.get(currency) ?? emptyFixedCostAggregate();
 
   return {
-    incomeAvgPerMonth,
-    recurringPerMonth,
-    debtPerMonth,
-    recurringItems: sortedRecurringItems,
-    debtItems: sortedDebtItems,
-    recurringCount: sortedRecurringItems.length,
-    debtCount: sortedDebtItems.length,
+    incomeAvgPerMonth: averageMonthlyIncomeFrom90Days(incomeTotal90d),
+    recurringPerMonth: aggregate.recurringPerMonth,
+    debtPerMonth: aggregate.debtPerMonth,
+    recurringCount: aggregate.recurringCount,
+    debtCount: aggregate.debtCount,
+    items: aggregate.items,
   };
 }
 
@@ -294,10 +218,9 @@ export function FixedCostRatioView() {
   const fixedTotal = stats
     ? stats.recurringPerMonth + stats.debtPerMonth
     : 0;
-  const ratioPercent =
-    stats && stats.incomeAvgPerMonth > 0
-      ? (fixedTotal / stats.incomeAvgPerMonth) * 100
-      : null;
+  const ratioPercent = stats
+    ? fixedCostRatioPct(fixedTotal, stats.incomeAvgPerMonth)
+    : null;
   const clampedRatioPercent =
     ratioPercent !== null && Number.isFinite(ratioPercent)
       ? Math.min(100, Math.max(0, ratioPercent))
@@ -334,12 +257,7 @@ export function FixedCostRatioView() {
     (ratioPercent === null ||
       (fixedTotal > 0 && ratioPercent > safeThreshold));
 
-  const topFixedItems = stats
-    ? sortFixedCostItems([...stats.recurringItems, ...stats.debtItems]).slice(
-        0,
-        MAX_TOP_ITEMS,
-      )
-    : [];
+  const topFixedItems = stats ? stats.items.slice(0, MAX_TOP_ITEMS) : [];
 
   const analyzedAtLabel = analyzedAtMs
     ? t.utilities.analyzedAt.replace(

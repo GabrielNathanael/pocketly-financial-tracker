@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { EnrichedSavingsGoal, EnrichedSavingsGoalDeposit, GoalChallengeConfig, GoalStatus, SavingsGoal } from '@/types/database'
 import { savingsGoalSchema, goalDepositSchema, SavingsGoalInput, GoalDepositInput } from '@/lib/validations/goal'
-import { getZonedDateString, zonedDateToUtc } from '@/lib/utils/date'
+import { getZonedDateString, instantToDateStringInTimeZone, zonedDateToUtc } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
 import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from '@/lib/constants/currencies'
 import { formatCurrency, roundMoney } from '@/lib/utils/currency'
@@ -956,6 +956,278 @@ export async function recordGoalDeposit(input: GoalDepositInput) {
   }
 
   // Account balance is updated by the transaction balance trigger.
+
+  revalidatePath('/goals')
+  revalidatePath('/dashboard')
+  revalidatePath('/accounts')
+  revalidatePath('/transactions')
+  revalidatePath('/reports')
+  revalidatePath('/net-worth')
+
+  return { success: true, newAmount: newGoalAmount, status: newStatus, depositId: depositRowId }
+}
+
+/**
+ * Finds the one ledger transaction a goal deposit wrote. A deposit row has no
+ * transaction id, so the link is rebuilt from exactly what recordGoalDeposit
+ * stored on both rows: the goal Ref tag (or the legacy description without
+ * it), the transaction type (expense for a deposit, income for a withdrawal),
+ * amount, currency, account and the deposit date as seen in the user's
+ * timezone. Zero or several matches return null - the caller refuses instead
+ * of guessing.
+ */
+async function findGoalDepositLedger(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  userId: string,
+  goal: { id: string; name: string },
+  deposit: {
+    type: string | null
+    amount: number | string | null
+    currency: string | null
+    account_id: string | null
+    deposit_date: string | null
+    notes?: string | null
+  },
+  timeZone: string,
+) {
+  const txType = deposit.type === 'deposit' ? 'expense' : deposit.type === 'withdraw' ? 'income' : null
+  const amount = Number(deposit.amount)
+  const currency = normalizeCurrencyCodeStrict(deposit.currency)
+  const depositDate = (deposit.deposit_date ?? '').slice(0, 10)
+  if (
+    !txType ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    !deposit.account_id ||
+    !currency ||
+    !depositDate
+  ) {
+    return null
+  }
+
+  const columns =
+    'id, account_id, category_id, type, amount, currency, description, transaction_date, tags, items'
+  // Same two lookups deleteSavingsGoal uses: the Ref tag first, the legacy
+  // name prefix as fallback. The exact match below is the real filter.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const refSelect = (supabase.from('transactions') as any)
+    .select(columns)
+    .eq('user_id', userId)
+    .ilike('description', `%[Ref:goal-${goal.id}]%`)
+  const safeGoalName = goal.name.replace(/[%_,()]/g, ' ').trim()
+  const nameSelect = safeGoalName
+    ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (supabase.from('transactions') as any)
+        .select(columns)
+        .eq('user_id', userId)
+        .or(
+          `description.ilike.%Alokasi Tabungan: ${safeGoalName}%,description.ilike.%Penarikan Tabungan: ${safeGoalName}%`,
+        )
+    : null
+  const [refResult, nameResult] = await Promise.all([
+    refSelect,
+    nameSelect ?? Promise.resolve({ data: null, error: null }),
+  ])
+  if (refResult.error || nameResult.error) {
+    console.error(
+      'Error loading goal deposit transactions:',
+      refResult.error ?? nameResult.error,
+    )
+    return null
+  }
+
+  const byId = new Map<string, Record<string, unknown>>()
+  for (const row of [...(refResult.data ?? []), ...(nameResult.data ?? [])]) {
+    byId.set(row.id, row)
+  }
+
+  const title =
+    txType === 'expense'
+      ? `Alokasi Tabungan: ${goal.name}`
+      : `Penarikan Tabungan: ${goal.name}`
+  const notes = deposit.notes ?? null
+  const refSuffix = ` [Ref:goal-${goal.id}]`
+  const expectedDescriptions = new Set<string>([
+    notes ? `${title} • ${notes}${refSuffix}` : `${title}${refSuffix}`,
+    notes ? `${title} • ${notes}` : title,
+  ])
+  const matches = [...byId.values()].filter(
+    (row) =>
+      expectedDescriptions.has((row.description as string) ?? '') &&
+      row.type === txType &&
+      row.account_id === deposit.account_id &&
+      normalizeCurrencyCodeStrict(row.currency as string) === currency &&
+      Math.abs(Number(row.amount) - amount) < 0.005 &&
+      instantToDateStringInTimeZone(row.transaction_date as string, timeZone) === depositDate,
+  )
+  return matches.length === 1 ? matches[0] : null
+}
+
+/**
+ * Re-creates a ledger row removed by a failed deposit delete. The compensation
+ * gets a new id and created_at (Supabase has no cross-statement transaction
+ * here), but the same account, amount, type and description, so the balance
+ * effect is exactly reversed.
+ */
+async function restoreGoalDepositLedger(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  userId: string,
+  transaction: Record<string, unknown>,
+) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase.from('transactions') as any).insert({
+    user_id: userId,
+    account_id: transaction.account_id,
+    category_id: transaction.category_id,
+    type: transaction.type,
+    amount: transaction.amount,
+    currency: transaction.currency,
+    description: transaction.description,
+    transaction_date: transaction.transaction_date,
+    tags: transaction.tags,
+    items: transaction.items,
+  })
+  if (error) {
+    console.error('Error restoring goal deposit transaction after a failed delete:', error)
+  }
+}
+
+/**
+ * Delete one savings goal deposit (and its ledger transaction), reversing the
+ * goal amount: a deposit decreases it, a withdrawal increases it (never below
+ * 0). The ledger transaction goes first, then the goal amount, then the
+ * deposit row - each later step is compensated if it fails, so a partial
+ * failure never leaves money moved without its history row.
+ */
+export async function deleteGoalDeposit({ depositId }: { depositId: string }) {
+  const supabase = await createServerSupabaseClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Unauthorized' }
+  if (!depositId) return { error: 'Invalid input' }
+
+  const timeZone = await getUserTimeZone()
+
+  // 1. Deposit user-scoped, then its goal (ownership re-checked, never trusted
+  // from the id alone).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: deposit, error: depositLoadErr } = await (supabase.from('savings_goal_deposits') as any)
+    .select('id, goal_id, account_id, type, amount, currency, deposit_date, notes')
+    .eq('id', depositId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (depositLoadErr) {
+    return { error: friendlyDbError(depositLoadErr, depositLoadErr.message) }
+  }
+  if (!deposit) return { error: 'Setoran tidak ditemukan' }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: goal, error: goalErr } = await (supabase.from('savings_goals') as any)
+    .select('*')
+    .eq('id', deposit.goal_id)
+    .eq('user_id', user.id)
+    .single()
+  if (goalErr || !goal) return { error: 'Target tabungan tidak ditemukan' }
+
+  // 2. The linked ledger row, matched exactly (see findGoalDepositLedger).
+  const linked = await findGoalDepositLedger(supabase, user.id, goal, deposit, timeZone)
+  if (!linked) {
+    return {
+      error:
+        'Transaksi terkait setoran ini tidak bisa dicocokkan dengan pasti, jadi setoran tidak dihapus.',
+    }
+  }
+
+  // Multi-account rows are no longer the shape recordGoalDeposit wrote, and
+  // their compensation would need every leg: refuse instead of guessing.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: splitRows, error: splitErr } = await (supabase.from('transaction_splits') as any)
+    .select('account_id, amount')
+    .eq('transaction_id', linked.id)
+    .eq('user_id', user.id)
+  if (splitErr) return { error: friendlyDbError(splitErr, splitErr.message) }
+  const splits = (splitRows ?? []) as Array<{ account_id: string | null; amount: number | string }>
+  if (splits.length > 1) {
+    return {
+      error: 'Transaksi terkait dibayar dari beberapa akun, jadi setoran ini belum bisa dihapus.',
+    }
+  }
+  if (
+    splits.length === 1 &&
+    (splits[0].account_id !== linked.account_id ||
+      Math.abs(Number(splits[0].amount) - Number(linked.amount)) > 0.005)
+  ) {
+    return { error: 'Transaksi terkait tidak konsisten dengan setorannya.' }
+  }
+
+  // 3. Delete the ledger transaction first: its BEFORE DELETE audit trigger
+  // keeps the history row and the leg trigger reverses the account balance.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: deletedTx, error: txDeleteErr } = await (supabase.from('transactions') as any)
+    .delete()
+    .eq('id', linked.id)
+    .eq('user_id', user.id)
+    .select('id')
+  if (txDeleteErr || !deletedTx || deletedTx.length === 0) {
+    return {
+      error: txDeleteErr
+        ? friendlyDbError(txDeleteErr, txDeleteErr.message)
+        : 'Transaksi terkait gagal dihapus.',
+    }
+  }
+
+  // 4. Move the goal amount back and re-derive the status. Guarded on the
+  // amount we read, like recordGoalDeposit.
+  const currentGoalAmount = Number(goal.current_amount)
+  const depositAmount = Number(deposit.amount)
+  const goalCurrency = normalizeCurrencyCodeStrict(goal.currency) ?? DEFAULT_CURRENCY
+  const newGoalAmount =
+    deposit.type === 'deposit'
+      ? Math.max(0, roundMoney(currentGoalAmount - depositAmount, goalCurrency))
+      : roundMoney(currentGoalAmount + depositAmount, goalCurrency)
+  const targetAmount = Number(goal.target_amount)
+  let newStatus: GoalStatus = goal.status
+  if (goal.status !== 'paused') {
+    if (newGoalAmount >= targetAmount) newStatus = 'completed'
+    else if (goal.status === 'completed') newStatus = 'in_progress'
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: updatedGoalRows, error: goalUpdateErr } = await (supabase.from('savings_goals') as any)
+    .update({
+      current_amount: newGoalAmount,
+      status: newStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', goal.id)
+    .eq('user_id', user.id)
+    .eq('current_amount', goal.current_amount)
+    .select('id')
+  if (goalUpdateErr || !updatedGoalRows || updatedGoalRows.length === 0) {
+    // Compensating rollback: put the ledger row back so the deposit can be
+    // retried instead of losing its transaction.
+    await restoreGoalDepositLedger(supabase, user.id, linked)
+    return {
+      error: goalUpdateErr
+        ? friendlyDbError(goalUpdateErr, goalUpdateErr.message)
+        : 'Saldo target berubah bersamaan. Muat ulang lalu coba lagi.',
+    }
+  }
+
+  // 5. Delete the deposit row last. On failure put the goal and the ledger row
+  // back (best effort, same style as recordGoalDeposit's rollbacks).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error: depositDeleteErr } = await (supabase.from('savings_goal_deposits') as any)
+    .delete()
+    .eq('id', deposit.id)
+    .eq('user_id', user.id)
+  if (depositDeleteErr) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (supabase.from('savings_goals') as any)
+      .update({ current_amount: goal.current_amount, status: goal.status })
+      .eq('id', goal.id)
+      .eq('user_id', user.id)
+    await restoreGoalDepositLedger(supabase, user.id, linked)
+    return { error: friendlyDbError(depositDeleteErr, depositDeleteErr.message) }
+  }
 
   revalidatePath('/goals')
   revalidatePath('/dashboard')

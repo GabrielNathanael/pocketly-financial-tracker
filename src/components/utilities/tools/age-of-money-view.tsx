@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { differenceInCalendarDays, format, parseISO, subDays } from "date-fns";
+import { format, parseISO, subDays } from "date-fns";
 import {
   MetricTile,
   ToolSection,
@@ -19,24 +19,19 @@ import {
 } from "@/actions/utilities-tools";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
+  AGE_WINDOW_DAYS,
+  ageCutoffKey,
+  computeAgeOfMoney,
+  type AgeEvent,
+} from "@/lib/utilities/age-of-money";
+import {
   formatInstantInTimeZone,
   instantToDateStringInTimeZone,
   zonedTodayLocalNoon,
 } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 
-const WINDOW_DAYS = 180;
 const ROW_LIMIT = 5000;
-const RECENT_WINDOW_DAYS = 30;
-const EPSILON = 1e-9;
-
-interface AgeResult {
-  avgAgeDays: number | null;
-  matchedTotal: number;
-  coveragePercent: number | null;
-  /** Why avgAgeDays is null (display only): no recent spend vs no FIFO match. */
-  nullReason: "no-spend" | "no-match" | null;
-}
 
 function sortCurrencies(currencies: string[]): string[] {
   return [...currencies].sort((a, b) => {
@@ -46,30 +41,13 @@ function sortCurrencies(currencies: string[]): string[] {
   });
 }
 
-function dateKeyOf(date: Date): string {
-  return format(date, "yyyy-MM-dd");
-}
-
-/**
- * FIFO age of money per currency: income lots are queued oldest-first
- * and consumed by expenses (partial lots allowed). Income sorts before
- * expenses on the same day. Only expenses from the last 30 days count
- * toward the weighted average age, the matched total, and coverage.
- */
-function computeAge(
+/** Ledger rows of one currency -> FIFO events (valid, positive amounts only). */
+function buildAgeEvents(
   rows: UtilityAnalysisTransaction[],
   currency: string,
   timeZone: string,
-): AgeResult {
-  interface Event {
-    dateKey: string;
-    date: Date;
-    timeMs: number;
-    rank: number;
-    kind: "income" | "expense";
-    amount: number;
-  }
-  const events: Event[] = [];
+): AgeEvent[] {
+  const events: AgeEvent[] = [];
   for (const tx of rows) {
     if (tx.type !== "income" && tx.type !== "expense") continue;
     if ((tx.currency || "IDR") !== currency) continue;
@@ -77,78 +55,14 @@ function computeAge(
     if (!Number.isFinite(amount) || !(amount > 0)) continue;
     const parsed = parseISO(tx.transaction_date);
     if (Number.isNaN(parsed.getTime())) continue;
-    const dayKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
     events.push({
-      dateKey: dayKey,
-      date: parseISO(dayKey),
+      dateKey: instantToDateStringInTimeZone(tx.transaction_date, timeZone),
       timeMs: parsed.getTime(),
-      rank: tx.type === "income" ? 0 : 1,
       kind: tx.type,
       amount,
     });
   }
-  events.sort((a, b) => {
-    if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
-    if (a.rank !== b.rank) return a.rank - b.rank;
-    return a.timeMs - b.timeMs;
-  });
-
-  const cutoffKey = dateKeyOf(
-    subDays(zonedTodayLocalNoon(timeZone), RECENT_WINDOW_DAYS - 1),
-  );
-
-  interface Lot {
-    date: Date;
-    remaining: number;
-  }
-  const lots: Lot[] = [];
-  let head = 0;
-  let expenseTotal30 = 0;
-  let matchedTotal = 0;
-  let weightedAgeSum = 0;
-
-  for (const event of events) {
-    if (event.kind === "income") {
-      lots.push({ date: event.date, remaining: event.amount });
-      continue;
-    }
-    const inRecentWindow = event.dateKey >= cutoffKey;
-    if (inRecentWindow) expenseTotal30 += event.amount;
-    let left = event.amount;
-    while (left > EPSILON && head < lots.length) {
-      const lot = lots[head];
-      if (!(lot.remaining > EPSILON)) {
-        head += 1;
-        continue;
-      }
-      const take = Math.min(lot.remaining, left);
-      if (inRecentWindow) {
-        const ageDays = differenceInCalendarDays(event.date, lot.date);
-        matchedTotal += take;
-        weightedAgeSum += take * (Number.isFinite(ageDays) ? ageDays : 0);
-      }
-      lot.remaining -= take;
-      left -= take;
-      if (!(lot.remaining > EPSILON)) head += 1;
-    }
-  }
-
-  const avgAgeDays =
-    matchedTotal > EPSILON ? weightedAgeSum / matchedTotal : null;
-  return {
-    avgAgeDays,
-    matchedTotal,
-    coveragePercent:
-      expenseTotal30 > EPSILON
-        ? (matchedTotal / expenseTotal30) * 100
-        : null,
-    nullReason:
-      avgAgeDays !== null
-        ? null
-        : expenseTotal30 > EPSILON
-          ? "no-match"
-          : "no-spend",
-  };
+  return events;
 }
 
 export function AgeOfMoneyView() {
@@ -169,7 +83,7 @@ export function AgeOfMoneyView() {
     setLoadFailed(false);
     try {
       const now = zonedTodayLocalNoon(timeZone);
-      const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
+      const startDate = format(subDays(now, AGE_WINDOW_DAYS), "yyyy-MM-dd");
       const endDate = format(now, "yyyy-MM-dd");
       const fetched = await getUtilityAnalysisTransactions({
         startDate,
@@ -221,10 +135,14 @@ export function AgeOfMoneyView() {
       ? (currencies[0] ?? "IDR")
       : selectedCurrency;
 
-  const result = useMemo(
-    () => (rows ? computeAge(rows, effectiveCurrency, timeZone) : null),
-    [rows, effectiveCurrency, timeZone],
-  );
+  const result = useMemo(() => {
+    if (!rows) return null;
+    const todayKey = format(zonedTodayLocalNoon(timeZone), "yyyy-MM-dd");
+    return computeAgeOfMoney(
+      buildAgeEvents(rows, effectiveCurrency, timeZone),
+      ageCutoffKey(todayKey),
+    );
+  }, [rows, effectiveCurrency, timeZone]);
 
   const fmt = (value: number) =>
     formatMoney(Number.isFinite(value) ? value : 0, effectiveCurrency);
@@ -242,16 +160,16 @@ export function AgeOfMoneyView() {
   const avgAgeSublabel =
     avgAgeDays !== null
       ? undefined
-      : result?.nullReason === "no-spend"
+      : result?.status === "no_recent_spend"
         ? t.utilities.ageOfMoneyNoOutgoingSpend
-        : result?.nullReason === "no-match"
+        : result?.status === "no_income_match"
           ? t.utilities.ageOfMoneyNoIncomeMatch
           : undefined;
   const coverageBarPercent =
     result &&
-    result.coveragePercent !== null &&
-    Number.isFinite(result.coveragePercent)
-      ? Math.min(Math.max(result.coveragePercent, 0), 100)
+    result.coveragePct !== null &&
+    Number.isFinite(result.coveragePct)
+      ? Math.min(Math.max(result.coveragePct, 0), 100)
       : 0;
 
   return (
@@ -436,9 +354,9 @@ export function AgeOfMoneyView() {
                 label={t.utilities.ageOfMoneyCoverage}
                 info={t.utilities.ageOfMoneyCoverageInfo}
                 value={
-                  result.coveragePercent !== null &&
-                  Number.isFinite(result.coveragePercent)
-                    ? `${result.coveragePercent.toFixed(1)}%`
+                  result.coveragePct !== null &&
+                  Number.isFinite(result.coveragePct)
+                    ? `${result.coveragePct.toFixed(1)}%`
                     : "—"
                 }
               />

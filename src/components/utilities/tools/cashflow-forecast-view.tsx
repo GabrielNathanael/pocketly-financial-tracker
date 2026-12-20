@@ -39,20 +39,30 @@ import {
 import { getAccounts } from "@/actions/accounts";
 import { getRecurringForDueCenter } from "@/actions/recurring";
 import { getDebtsForList } from "@/actions/debts";
+import { getCreditCardStatements } from "@/actions/credit-cards";
 import { installmentRemaining } from "@/lib/debts/debt-schedule";
-import { calculateNextDueDate } from "@/lib/utils/recurring";
-import type { RecurringFrequency } from "@/types/database";
+import {
+  averageDailyBaseline,
+  buildCardStatementEvents,
+  buildRecurringEvents,
+  projectBalanceSeries,
+  type CardStatementDue,
+  type ForecastEvent,
+  type ForecastLedgerRow,
+  type ForecastRule,
+} from "@/lib/utilities/forecast";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   useTimeZone,
   useTodayDateStringInTimeZone,
 } from "@/lib/timezone/timezone-context";
-import { formatInstantInTimeZone } from "@/lib/utils/date";
+import {
+  formatInstantInTimeZone,
+  instantToDateStringInTimeZone,
+} from "@/lib/utils/date";
 
 const WINDOW_DAYS = 90;
-const HORIZON_DAYS = 90;
 const ROW_LIMIT = 5000;
-const MAX_STEPS = 200;
 const LIQUID_ACCOUNT_TYPES = new Set(["bank", "cash", "ewallet"]);
 
 type Accounts = Awaited<ReturnType<typeof getAccounts>>;
@@ -63,7 +73,8 @@ interface ForecastData {
   accounts: Accounts;
   recurring: RecurringItems;
   debts: Debts;
-  expenses: UtilityAnalysisTransaction[];
+  cards: CardStatementDue[];
+  transactions: UtilityAnalysisTransaction[];
 }
 
 interface SeriesPoint {
@@ -71,12 +82,7 @@ interface SeriesPoint {
   balance: number;
 }
 
-interface TimelineEvent {
-  dateKey: string;
-  label: string;
-  /** Signed amount: income in is positive, expenses/debt out is negative. */
-  amount: number;
-}
+type TimelineEvent = ForecastEvent;
 
 interface ForecastResult {
   endBalance: number;
@@ -84,7 +90,9 @@ interface ForecastResult {
   lowestDateKey: string;
   obligations: number;
   liquidStart: number;
-  avgDaily: number;
+  avgDailySpend: number;
+  avgDailyIncome: number;
+  hasCardObligations: boolean;
   series: SeriesPoint[];
   events: TimelineEvent[];
 }
@@ -120,25 +128,19 @@ function currenciesFromData(data: ForecastData): string[] {
   return sortCurrencies([...present]);
 }
 
-function stepDate(
-  date: Date,
-  frequency: string,
-  interval: number,
-  anchorDay?: number | null,
-): Date {
-  return parseISO(
-    calculateNextDueDate(
-      format(date, "yyyy-MM-dd"),
-      frequency as RecurringFrequency,
-      interval,
-      anchorDay,
-    ),
-  );
-}
-
-function computeForecast(data: ForecastData, currency: string, todayKey: string, horizonDays: number): ForecastResult {
+function computeForecast(
+  data: ForecastData,
+  currency: string,
+  todayKey: string,
+  timeZone: string,
+  horizonDays: number,
+): ForecastResult {
   const todayDate = parseISO(todayKey);
-  const horizonEndKey = format(addDays(todayDate, HORIZON_DAYS - 1), "yyyy-MM-dd");
+  const horizonEndKey = format(addDays(todayDate, horizonDays - 1), "yyyy-MM-dd");
+  const windowStartKey = format(
+    subDays(todayDate, WINDOW_DAYS - 1),
+    "yyyy-MM-dd",
+  );
 
   let liquidStart = 0;
   for (const account of data.accounts) {
@@ -148,99 +150,53 @@ function computeForecast(data: ForecastData, currency: string, todayKey: string,
     liquidStart += finiteNumber(account.current_balance);
   }
 
-  // Baseline daily spend excludes already-scheduled outflows (active
-  // recurring expenses and debt-payment ledger rows) — those are projected
-  // explicitly below, so counting them here would double-count them.
-  const normalizeText = (value: string | null | undefined) =>
-    (value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const scheduledNames = data.recurring
-    .filter((rec) => rec.is_active && rec.type === "expense")
-    .map((rec) => normalizeText(rec.name))
-    .filter(Boolean);
-  const isScheduledLikeExpense = (tx: UtilityAnalysisTransaction): boolean => {
-    const category = normalizeText(tx.category?.name);
-    if (/(loan|debt|utang|hutang|pinjaman)/.test(category)) return true;
-    const desc = normalizeText(tx.description);
-    if (!desc) return false;
-    return scheduledNames.some(
-      (name) => desc === name || (name.length >= 4 && desc.includes(name)),
-    );
-  };
+  const rules: ForecastRule[] = data.recurring
+    .filter((rec) => rec.is_active)
+    .map((rec) => ({
+    id: rec.id,
+    name: rec.name,
+    amount: finiteNumber(rec.amount),
+    currency: rec.currency || rec.account?.currency || "IDR",
+    type: rec.type,
+    nextDueDate: dateKeyOf(rec.next_due_date) ?? "",
+    endDate: dateKeyOf(rec.end_date),
+    frequency: rec.frequency,
+    intervalCount: finiteNumber(rec.interval_count),
+    anchorDay: rec.anchor_day ?? null,
+    startDate: dateKeyOf(rec.start_date),
+  }));
 
-  let total90d = 0;
-  for (const tx of data.expenses) {
-    if ((tx.currency || "IDR") !== currency) continue;
-    const amount = finiteNumber(tx.amount);
-    if (!(amount > 0)) continue;
-    if (isScheduledLikeExpense(tx)) continue;
-    total90d += amount;
-  }
-  const avgDaily = total90d / WINDOW_DAYS;
+  // UtilityAnalysisTransaction does not project recurring_id today; the
+  // baseline matcher falls back to amount + date occurrences (never names).
+  const rows: ForecastLedgerRow[] = data.transactions.map((tx) => ({
+    amount: finiteNumber(tx.amount),
+    currency: tx.currency || "IDR",
+    dateKey: instantToDateStringInTimeZone(tx.transaction_date, timeZone),
+    type: tx.type,
+    categoryName: tx.category?.name ?? null,
+    description: tx.description,
+    recurringId: null,
+  }));
 
-  const recurringNet = new Map<string, number>();
-  const events90: TimelineEvent[] = [];
-  for (const rec of data.recurring) {
-    if (!rec.is_active) continue;
-    const recCurrency = rec.currency || rec.account?.currency || "IDR";
-    if (recCurrency !== currency) continue;
-    const amount = finiteNumber(rec.amount);
-    if (!(amount > 0)) continue;
+  const baseline = averageDailyBaseline(
+    rows,
+    rules,
+    currency,
+    windowStartKey,
+    todayKey,
+    WINDOW_DAYS,
+  );
 
-    const nextKey = dateKeyOf(rec.next_due_date);
-    if (!nextKey) continue;
-    const endKey = dateKeyOf(rec.end_date);
-    if (endKey && endKey < todayKey) continue;
+  const recurring = buildRecurringEvents(
+    rules,
+    currency,
+    todayKey,
+    horizonEndKey,
+  );
+  const events: ForecastEvent[] = [...recurring.events];
 
-    const isIncome = rec.type === "income";
-    const delta = isIncome ? amount : -amount;
-    const addOccurrence = (key: string) => {
-      recurringNet.set(key, (recurringNet.get(key) ?? 0) + delta);
-      events90.push({ dateKey: key, label: rec.name, amount: delta });
-    };
-
-    const rawInterval = finiteNumber(rec.interval_count);
-    const interval =
-      Number.isFinite(rawInterval) && rawInterval >= 1
-        ? Math.trunc(rawInterval)
-        : 1;
-
-    let current = parseISO(nextKey);
-    if (Number.isNaN(current.getTime())) continue;
-    const anchorDay =
-      rec.anchor_day ??
-      (Number(String(rec.start_date ?? nextKey).substring(8, 10)) || undefined);
-    let steps = 0;
-
-    if (nextKey < todayKey) {
-      // Overdue: collapse all missed occurrences into a single hit today,
-      // then step forward from the original anchor past today.
-      addOccurrence(todayKey);
-      while (
-        steps < MAX_STEPS &&
-        format(current, "yyyy-MM-dd") < todayKey
-      ) {
-        current = stepDate(current, rec.frequency, interval, anchorDay);
-        steps += 1;
-      }
-    }
-
-    // Separate budget: stepping up from a far-past due date must not
-    // consume the horizon projection allowance.
-    let horizonSteps = 0;
-    while (horizonSteps < MAX_STEPS) {
-      const key = format(current, "yyyy-MM-dd");
-      if (key > horizonEndKey) break;
-      if (endKey && key > endKey) break;
-      addOccurrence(key);
-      current = stepDate(current, rec.frequency, interval, anchorDay);
-      horizonSteps += 1;
-    }
-  }
-
-  const debtDue = new Map<string, number>();
   const addDebtDue = (key: string, amount: number, label: string) => {
-    debtDue.set(key, (debtDue.get(key) ?? 0) + amount);
-    events90.push({ dateKey: key, label, amount: -amount });
+    events.push({ dateKey: key, label, amount: -amount, kind: "debt" });
   };
 
   for (const debt of data.debts) {
@@ -273,53 +229,43 @@ function computeForecast(data: ForecastData, currency: string, todayKey: string,
     }
   }
 
-  // Daily loop always runs the full 90-day window (occurrence maps above are
-  // built to 90d); the requested horizon only slices the results below.
-  let balance = liquidStart;
-  const series90: SeriesPoint[] = [];
-  for (let i = 0; i < HORIZON_DAYS; i += 1) {
-    const key = format(addDays(todayDate, i), "yyyy-MM-dd");
-    balance -= avgDaily;
-    balance += recurringNet.get(key) ?? 0;
-    balance -= debtDue.get(key) ?? 0;
-    if (!Number.isFinite(balance)) balance = 0;
-    series90.push({ dateKey: key, balance });
-  }
+  const cardEvents = buildCardStatementEvents(
+    data.cards,
+    currency,
+    todayKey,
+    horizonEndKey,
+  );
+  events.push(...cardEvents);
 
-  const sliceEndKey = format(addDays(todayDate, horizonDays - 1), "yyyy-MM-dd");
-  const series = series90.filter((point) => point.dateKey <= sliceEndKey);
-  const events = events90
-    .filter((event) => event.dateKey <= sliceEndKey)
-    .sort(
-      (a, b) =>
-        a.dateKey.localeCompare(b.dateKey) || a.label.localeCompare(b.label),
-    );
+  const projection = projectBalanceSeries({
+    startBalance: liquidStart,
+    todayKey,
+    horizonDays,
+    avgDailySpend: baseline.avgDailySpend,
+    avgDailyIncome: baseline.avgDailyIncome,
+    events,
+  });
 
-  let lowest = liquidStart;
-  let lowestDateKey = todayKey;
-  for (const point of series) {
-    if (point.balance < lowest) {
-      lowest = point.balance;
-      lowestDateKey = point.dateKey;
-    }
-  }
-
-  // Scheduled obligations within the horizon: magnitude of the negative
-  // (expense/debt) events, i.e. the same totals as before sliced by horizon.
+  const sortedEvents = [...events].sort(
+    (a, b) =>
+      a.dateKey.localeCompare(b.dateKey) || a.label.localeCompare(b.label),
+  );
   let obligations = 0;
-  for (const event of events) {
+  for (const event of sortedEvents) {
     if (event.amount < 0) obligations += -event.amount;
   }
 
   return {
-    endBalance: series[series.length - 1]?.balance ?? liquidStart,
-    lowest,
-    lowestDateKey,
+    endBalance: projection.endBalance,
+    lowest: projection.lowest,
+    lowestDateKey: projection.lowestDateKey,
     obligations,
     liquidStart,
-    avgDaily,
-    series,
-    events,
+    avgDailySpend: baseline.avgDailySpend,
+    avgDailyIncome: baseline.avgDailyIncome,
+    hasCardObligations: cardEvents.length > 0,
+    series: projection.series,
+    events: sortedEvents,
   };
 }
 
@@ -346,25 +292,55 @@ export function CashflowForecastView() {
     setLoadFailed(false);
     try {
       // WINDOW_DAYS inclusive days ending today (today-89..today), so the
-      // per-day average below divides by exactly the queried span.
+      // per-day average divides by exactly the queried span.
       const startDate = format(
         subDays(parseISO(todayKey), WINDOW_DAYS - 1),
         "yyyy-MM-dd",
       );
       const endDate = todayKey;
-      const [accounts, recurring, debts, expenses] = await Promise.all([
-        getAccounts(),
-        getRecurringForDueCenter(),
-        getDebtsForList(),
-        getUtilityAnalysisTransactions({
-          startDate,
-          endDate,
-          types: ["expense"],
-          limit: ROW_LIMIT,
-        }),
-      ]);
-      setScannedCount(expenses.length);
-      const fetched: ForecastData = { accounts, recurring, debts, expenses };
+      const accounts = await getAccounts();
+      // Every card's unpaid statements (not just the oldest one), so later
+      // minimum payments due inside the horizon are not missed.
+      const cardAccounts = accounts.filter(
+        (account) => account.is_active && account.type === "credit_card",
+      );
+      const [recurring, debts, transactions, cardHistories] =
+        await Promise.all([
+          getRecurringForDueCenter(),
+          getDebtsForList(),
+          getUtilityAnalysisTransactions({
+            startDate,
+            endDate,
+            // Income feeds the non-recurring income baseline.
+            types: ["expense", "income"],
+            limit: ROW_LIMIT,
+          }),
+          Promise.all(
+            cardAccounts.map((card) => getCreditCardStatements(card.id)),
+          ),
+        ]);
+      const cards: CardStatementDue[] = [];
+      cardAccounts.forEach((card, index) => {
+        for (const statement of cardHistories[index] ?? []) {
+          if (!(statement.remaining > 0)) continue;
+          cards.push({
+            statementId: statement.id,
+            accountName: card.name,
+            currency: card.currency || "IDR",
+            dueDate: statement.dueDate,
+            remaining: statement.remaining,
+            minPayment: statement.minPayment,
+          });
+        }
+      });
+      setScannedCount(transactions.length);
+      const fetched: ForecastData = {
+        accounts,
+        recurring,
+        debts,
+        cards,
+        transactions,
+      };
       setData(fetched);
 
       const currencies = currenciesFromData(fetched);
@@ -398,9 +374,15 @@ export function CashflowForecastView() {
   const forecast = useMemo(
     () =>
       data
-        ? computeForecast(data, effectiveCurrency, todayKey, horizonDays)
+        ? computeForecast(
+            data,
+            effectiveCurrency,
+            todayKey,
+            timeZone,
+            horizonDays,
+          )
         : null,
-    [data, effectiveCurrency, todayKey, horizonDays],
+    [data, effectiveCurrency, todayKey, timeZone, horizonDays],
   );
 
   const handleCurrencyChange = (value: string) => {
@@ -776,6 +758,30 @@ export function CashflowForecastView() {
                 </AreaChart>
                 </ResponsiveContainer>
               </div>
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  {t.utilities.cashflowForecastAssumptionsTitle}
+                </p>
+                <ul className="list-disc pl-4 flex flex-col gap-1 text-[11px] text-foreground-secondary">
+                  <li>
+                    {t.utilities.cashflowForecastAssumptionSpend.replace(
+                      "{amount}",
+                      formatMoney(forecast.avgDailySpend, effectiveCurrency),
+                    )}
+                  </li>
+                  <li>
+                    {t.utilities.cashflowForecastAssumptionIncome.replace(
+                      "{amount}",
+                      formatMoney(forecast.avgDailyIncome, effectiveCurrency),
+                    )}
+                  </li>
+                  <li>{t.utilities.cashflowForecastAssumptionScheduled}</li>
+                  {forecast.hasCardObligations ? (
+                    <li>{t.utilities.cashflowForecastAssumptionCardMinimum}</li>
+                  ) : null}
+                  <li>{t.utilities.cashflowForecastAssumptionTodaySpent}</li>
+                </ul>
+              </div>
             </div>
             {timelineGroups.length > 0 ? (
               <div className="border-t border-border pt-4 flex flex-col gap-4 min-w-0">
@@ -822,7 +828,12 @@ export function CashflowForecastView() {
                               >
                                 <div className="flex flex-col gap-0.5 min-w-0">
                                   <span className="text-xs font-semibold text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
-                                    {event.label}
+                                    {event.kind === "card"
+                                      ? t.utilities.cashflowForecastCardEvent.replace(
+                                          "{name}",
+                                          event.label,
+                                        )
+                                      : event.label}
                                   </span>
                                   <span className="text-[11px] text-foreground-secondary break-words">
                                     {formatDateKey(event.dateKey)}
@@ -867,9 +878,6 @@ export function CashflowForecastView() {
                 })}
               </div>
             ) : null}
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.cashflowForecastAssumptions}
-            </p>
             </div>
           </div>
         ) : (

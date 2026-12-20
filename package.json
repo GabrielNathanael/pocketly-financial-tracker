@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --experimental-strip-types --test",
+    "test:pocky-eval": "node --experimental-strip-types tests/pocky-eval.mjs",
     "test:description": "node --experimental-strip-types --test tests/description-tags.test.mjs",
     "test:audit-diff": "node --experimental-strip-types --test tests/audit-diff.test.mjs",
     "test:backup-import": "node --experimental-strip-types --test tests/backup-import.test.mjs"

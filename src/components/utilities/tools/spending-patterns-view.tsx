@@ -21,18 +21,22 @@ import {
 } from "@/actions/utilities-tools";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
+  PATTERNS_WINDOW_DAYS,
+  WEEKDAY_DISPLAY_ORDER,
+  aggregateSpendingPatterns,
+  busiestDisplayDay,
+  countWeekdayWeekendDays,
+} from "@/lib/utilities/spending-patterns";
+import {
   formatInstantInTimeZone,
   instantToDateStringInTimeZone,
   zonedTodayLocalNoon,
 } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 
-const WINDOW_DAYS = 180;
 const ROW_LIMIT = 5000;
 // 2024-01-01 was a Monday; used as the anchor for localized weekday names.
 const MONDAY_REFERENCE = new Date(2024, 0, 1);
-// Display order Mon..Sun mapped to Date#getDay() values (0 = Sunday).
-const DISPLAY_GET_DAY = [1, 2, 3, 4, 5, 6, 0];
 
 type MoneyFormatter = (value: number, currency: string) => string;
 
@@ -146,7 +150,7 @@ export function SpendingPatternsView() {
     setLoadFailed(false);
     try {
       const now = zonedTodayLocalNoon(timeZone);
-      const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
+      const startDate = format(subDays(now, PATTERNS_WINDOW_DAYS), "yyyy-MM-dd");
       const endDate = format(now, "yyyy-MM-dd");
       const fetched = await getUtilityAnalysisTransactions({
         startDate,
@@ -212,75 +216,42 @@ export function SpendingPatternsView() {
   );
 
   const derived = useMemo(() => {
-    const weekdayTotals = [0, 0, 0, 0, 0, 0, 0]; // indexed by getDay()
-    const weekdayCounts = [0, 0, 0, 0, 0, 0, 0];
-    let weekdayTotal = 0;
-    let weekdayCount = 0;
-    let weekendTotal = 0;
-    let weekendCount = 0;
-    let count = 0;
-
-    for (const tx of rows ?? []) {
-      if ((tx.currency || "IDR") !== effectiveCurrency) continue;
-      if (!Number.isFinite(tx.amount) || !(tx.amount > 0)) continue;
-      const parsed = parseISO(tx.transaction_date);
-      if (Number.isNaN(parsed.getTime())) continue;
-      const amount = tx.amount;
-      const day = parseISO(instantToDateStringInTimeZone(tx.transaction_date, timeZone)).getDay();
-      weekdayTotals[day] = (weekdayTotals[day] ?? 0) + amount;
-      weekdayCounts[day] = (weekdayCounts[day] ?? 0) + 1;
-      count += 1;
-
-      if (day === 0 || day === 6) {
-        weekendTotal += amount;
-        weekendCount += 1;
-      } else {
-        weekdayTotal += amount;
-        weekdayCount += 1;
-      }
-    }
-
-    const weekdayMax = Math.max(0, ...weekdayTotals);
-
-    let topDayIndex: number | null = null;
-    let topDayTotal = 0;
-    DISPLAY_GET_DAY.forEach((getDay, displayIndex) => {
-      const total = weekdayTotals[getDay] ?? 0;
-      if (total > topDayTotal) {
-        topDayTotal = total;
-        topDayIndex = displayIndex;
-      }
-    });
+    const aggregate = aggregateSpendingPatterns(
+      (rows ?? [])
+        .filter((tx) => (tx.currency || "IDR") === effectiveCurrency)
+        .map((tx) => ({
+          dateKey: Number.isNaN(parseISO(tx.transaction_date).getTime())
+            ? null
+            : instantToDateStringInTimeZone(tx.transaction_date, timeZone),
+          amount: tx.amount,
+        })),
+    );
 
     // Calendar weekday/weekend day counts over the analyzed window (the
     // same start/end used for fetching) for per-day averages; the
     // weekdayCount/weekendCount above are transaction counts, not days.
     const windowEnd = zonedTodayLocalNoon(timeZone);
-    const windowStart = subDays(windowEnd, WINDOW_DAYS);
-    let weekdayDayCount = 0;
-    let weekendDayCount = 0;
-    for (let i = 0; i <= WINDOW_DAYS; i += 1) {
-      const day = addDays(windowStart, i).getDay();
-      if (day === 0 || day === 6) {
-        weekendDayCount += 1;
-      } else {
-        weekdayDayCount += 1;
-      }
-    }
+    const windowStart = subDays(windowEnd, PATTERNS_WINDOW_DAYS);
+    const { weekdayDayCount, weekendDayCount } = countWeekdayWeekendDays(
+      format(windowStart, "yyyy-MM-dd"),
+      PATTERNS_WINDOW_DAYS,
+    );
+
+    const busiest = busiestDisplayDay(aggregate.dayTotals);
 
     return {
-      weekdayTotals,
-      weekdayCounts,
-      weekdayMax,
-      weekdayTotal,
-      weekdayCount,
-      weekendTotal,
-      weekendCount,
+      weekdayTotals: aggregate.dayTotals,
+      weekdayCounts: aggregate.dayCounts,
+      weekdayMax: Math.max(0, ...aggregate.dayTotals),
+      weekdayTotal: aggregate.weekdayTotal,
+      weekdayCount: aggregate.weekdayCount,
+      weekendTotal: aggregate.weekendTotal,
+      weekendCount: aggregate.weekendCount,
       weekdayDayCount,
       weekendDayCount,
-      count,
-      topDayIndex,
-      topDayTotal,
+      count: aggregate.txCount,
+      topDayIndex: busiest.displayIndex,
+      topDayTotal: busiest.amount,
     };
   }, [rows, effectiveCurrency, timeZone]);
 
@@ -560,7 +531,7 @@ export function SpendingPatternsView() {
                   <InfoPopover text={t.utilities.patternsByDayInfo} />
                 </div>
                 <div className="flex flex-col gap-3">
-                  {DISPLAY_GET_DAY.map((getDay, displayIndex) => {
+                  {WEEKDAY_DISPLAY_ORDER.map((getDay, displayIndex) => {
                     const dayCount = derived.weekdayCounts[getDay] ?? 0;
                     return (
                       <BarRow

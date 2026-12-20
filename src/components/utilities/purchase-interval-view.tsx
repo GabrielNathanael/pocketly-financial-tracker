@@ -30,6 +30,7 @@ import { formatCurrency } from "@/lib/utils/currency";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { getCleanDescription } from "@/lib/utils/description";
+import { computePurchaseCycle } from "@/lib/utilities/purchase-interval";
 import {
   getItemMyTotal,
   normalizeStoredItems,
@@ -104,15 +105,6 @@ function PaymentLegPills({ legs }: { legs: TxPaymentLegName[] }) {
       )}
     </span>
   );
-}
-
-function medianOf(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[mid - 1] + sorted[mid]) / 2
-    : sorted[mid];
 }
 
 function formatQty(value: number): string {
@@ -467,23 +459,13 @@ export function PurchaseIntervalView({
 
   const stats = useMemo(() => {
     // One entry per purchase day: two buys on the same day must not create
-    // a 0-day gap that skews median/avg/next date.
-    const days = [
-      ...new Set(analyzed.map((a) => dateKeyOf(a.tx, timeZone))),
-    ].sort();
-    const gaps = days
-      .slice(1)
-      .map((day, i) => differenceInCalendarDays(parseISO(day), parseISO(days[i])));
-    const med = medianOf(gaps);
-    const avg =
-      gaps.length > 0
-        ? gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length
-        : null;
-    const lastDay = days[days.length - 1] ?? null;
-    const nextDay =
-      lastDay && med != null
-        ? format(addDays(parseISO(lastDay), med), "yyyy-MM-dd")
-        : null;
+    // a 0-day gap that skews median/avg/next date. The cycle helper keeps
+    // gaps per input timeline; this view pools every currency into one
+    // timeline while the Pocky getPurchaseInterval tool calls it per
+    // currency (documented divergence, same helper).
+    const cycle = computePurchaseCycle(
+      analyzed.map((a) => dateKeyOf(a.tx, timeZone)),
+    );
     const byCurrency = new Map<string, { total: number; count: number }>();
     let qtyTotal: number | null = null;
     analyzed.forEach((a) => {
@@ -493,7 +475,7 @@ export function PurchaseIntervalView({
       byCurrency.set(a.tx.currency, entry);
       if (a.qty != null) qtyTotal = (qtyTotal ?? 0) + a.qty;
     });
-    return { days, gaps, medianGap: med, avgGap: avg, lastDay, nextDay, byCurrency, qtyTotal };
+    return { ...cycle, byCurrency, qtyTotal };
   }, [analyzed, timeZone]);
 
   const dismissTx = (id: string) => {
@@ -544,8 +526,8 @@ export function PurchaseIntervalView({
       ? Math.min(100, Math.max(0, (daysSinceLast / stats.medianGap) * 100))
       : null;
   const cycleStatus = (() => {
-    if (stats.nextDay == null) return "—";
-    const diff = differenceInCalendarDays(parseISO(stats.nextDay), today);
+    if (stats.nextExpected == null) return "—";
+    const diff = differenceInCalendarDays(parseISO(stats.nextExpected), today);
     return diff >= 0
       ? t.utilities.estInDays.replace("{days}", String(diff))
       : t.utilities.estOverdueDays.replace("{days}", String(-diff));
@@ -886,7 +868,7 @@ export function PurchaseIntervalView({
                 {t.utilities.lastPurchase}: {formatDay(stats.lastDay)}
               </span>
               <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                {t.utilities.nextEstimated}: {formatDay(stats.nextDay)}
+                {t.utilities.nextEstimated}: {formatDay(stats.nextExpected)}
               </span>
             </div>
           </section>
@@ -895,7 +877,7 @@ export function PurchaseIntervalView({
             <Metric label={t.utilities.medianGap} value={formatGap(stats.medianGap)} />
             <Metric label={t.utilities.avgGap} value={formatGap(stats.avgGap)} />
             <Metric label={t.utilities.lastPurchase} value={formatDay(stats.lastDay)} />
-            <Metric label={t.utilities.nextEstimated} value={formatDay(stats.nextDay)} />
+            <Metric label={t.utilities.nextEstimated} value={formatDay(stats.nextExpected)} />
           </div>
 
           <div className="px-4 py-3 flex flex-col">

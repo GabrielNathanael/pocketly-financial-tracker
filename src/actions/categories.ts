@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { Category, TransactionType } from "@/types/database";
 
-import { getCanonicalCategoryName } from "@/lib/utils/category-i18n";
+import { getCanonicalCategoryName, isProtectedSystemCategoryName } from "@/lib/utils/category-i18n";
 import {
   deduplicateCategoriesForUser,
   ensureUserCategoriesSeeded,
@@ -149,12 +149,7 @@ export async function updateCategory(
     .single();
 
   const canonicalName = getCanonicalCategoryName(existing?.name || "");
-  const isProtectedSystem =
-    canonicalName === "Discrepancy" ||
-    canonicalName === "Loan & Debt" ||
-    canonicalName === "Transfer Fee" ||
-    canonicalName === "Savings" ||
-    canonicalName === "Trading Fees";
+  const isProtectedSystem = isProtectedSystemCategoryName(existing?.name || "");
 
   // If system category, preserve its canonical name
   const finalName = isProtectedSystem ? canonicalName : formData.name.trim();
@@ -194,13 +189,7 @@ export async function deleteCategory(id: string) {
     .single();
 
   const canonicalName = getCanonicalCategoryName(existing?.name || "");
-  if (
-    canonicalName === "Discrepancy" ||
-    canonicalName === "Loan & Debt" ||
-    canonicalName === "Transfer Fee" ||
-    canonicalName === "Savings" ||
-    canonicalName === "Trading Fees"
-  ) {
+  if (isProtectedSystemCategoryName(existing?.name || "")) {
     return {
       error: `Kategori sistem (${canonicalName || existing?.name}) diperlukan untuk operasional otomatis modul dan tidak dapat dihapus.`,
     };

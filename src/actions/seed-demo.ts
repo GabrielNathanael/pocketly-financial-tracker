@@ -130,6 +130,13 @@ async function wipeDemoData(
   await del(supabase, "categories", "user_id", userId);
 
   await del(supabase, "net_worth_snapshots", "user_id", userId);
+  // Pocky AI chat (migration 066): messages cascade from conversations, but
+  // every table is anchored to auth.users (not accounts), so reset must wipe
+  // them explicitly. Messages first, then the parents.
+  await del(supabase, "pocky_messages", "user_id", userId);
+  await del(supabase, "pocky_conversations", "user_id", userId);
+  await del(supabase, "pocky_memories", "user_id", userId);
+  await del(supabase, "pocky_usage", "user_id", userId);
   await del(supabase, "audit_logs", "user_id", userId);
 }
 

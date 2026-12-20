@@ -612,6 +612,10 @@ export interface Database {
           old_values: Json | null;
           new_values: Json | null;
           changed_at: string;
+          /** 'pocky' when a confirmed Pocky action wrote the audited row (migration 071). */
+          source: string | null;
+          /** pocky_messages.id of the Pocky action card, when known. */
+          pocky_action_id: string | null;
         };
         Insert: {
           id?: string;
@@ -622,6 +626,8 @@ export interface Database {
           old_values?: Json | null;
           new_values?: Json | null;
           changed_at?: string;
+          source?: string | null;
+          pocky_action_id?: string | null;
         };
         Update: {
           id?: string;
@@ -632,6 +638,8 @@ export interface Database {
           old_values?: Json | null;
           new_values?: Json | null;
           changed_at?: string;
+          source?: string | null;
+          pocky_action_id?: string | null;
         };
       };
       exchange_rates: {
@@ -1590,6 +1598,8 @@ export interface Database {
           preferred_display_currency: IsoCurrencyCode;
           birth_date: string | null;
           language: string;
+          pocky_access_mode: string;
+          pocky_consent_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -1601,6 +1611,8 @@ export interface Database {
           preferred_display_currency?: IsoCurrencyCode;
           birth_date?: string | null;
           language?: string;
+          pocky_access_mode?: string;
+          pocky_consent_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1612,6 +1624,8 @@ export interface Database {
           preferred_display_currency?: IsoCurrencyCode;
           birth_date?: string | null;
           language?: string;
+          pocky_access_mode?: string;
+          pocky_consent_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1697,6 +1711,192 @@ export interface Database {
           created_at?: string;
         };
       };
+      pocky_conversations: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          title: string;
+          created_at: string;
+          updated_at: string;
+          archived_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          title?: string;
+          created_at?: string;
+          updated_at?: string;
+          archived_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          title?: string;
+          created_at?: string;
+          updated_at?: string;
+          archived_at?: string | null;
+        };
+      };
+      pocky_messages: {
+        Relationships: [];
+        Row: {
+          id: string;
+          conversation_id: string;
+          user_id: string;
+          role: "user" | "assistant" | "tool";
+          content: string;
+          tool_calls: Json | null;
+          tokens_in: number;
+          tokens_out: number;
+          source: string | null;
+          tool_name: string | null;
+          duration_ms: number | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          conversation_id: string;
+          user_id: string;
+          role: "user" | "assistant" | "tool";
+          content?: string;
+          tool_calls?: Json | null;
+          tokens_in?: number;
+          tokens_out?: number;
+          source?: string | null;
+          tool_name?: string | null;
+          duration_ms?: number | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          conversation_id?: string;
+          user_id?: string;
+          role?: "user" | "assistant" | "tool";
+          content?: string;
+          tool_calls?: Json | null;
+          tokens_in?: number;
+          tokens_out?: number;
+          source?: string | null;
+          tool_name?: string | null;
+          duration_ms?: number | null;
+          created_at?: string;
+        };
+      };
+      pocky_action_receipts: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          message_id: string;
+          kind: string;
+          entity_id: string | null;
+          entity_table: string | null;
+          undone_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          message_id: string;
+          kind: string;
+          entity_id?: string | null;
+          entity_table?: string | null;
+          undone_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          message_id?: string;
+          kind?: string;
+          entity_id?: string | null;
+          entity_table?: string | null;
+          undone_at?: string | null;
+          created_at?: string;
+        };
+      };
+      pocky_feedback: {
+        Relationships: [];
+        Row: {
+          id: string;
+          message_id: string;
+          user_id: string;
+          rating: number;
+          reason: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          message_id: string;
+          user_id: string;
+          rating: number;
+          reason?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          message_id?: string;
+          user_id?: string;
+          rating?: number;
+          reason?: string | null;
+          created_at?: string;
+        };
+      };
+      pocky_memories: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          key: string;
+          value: string;
+          source: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          key: string;
+          value: string;
+          source?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          key?: string;
+          value?: string;
+          source?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      pocky_usage: {
+        Relationships: [];
+        Row: {
+          user_id: string;
+          usage_date: string;
+          requests: number;
+          tokens_in: number;
+          tokens_out: number;
+        };
+        Insert: {
+          user_id: string;
+          usage_date?: string;
+          requests?: number;
+          tokens_in?: number;
+          tokens_out?: number;
+        };
+        Update: {
+          user_id?: string;
+          usage_date?: string;
+          requests?: number;
+          tokens_in?: number;
+          tokens_out?: number;
+        };
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -1767,6 +1967,9 @@ export type Enums<T extends keyof Database["public"]> = T extends T ? never : ne
 
 export type Account = Tables<"accounts">;
 export type CreditCardStatement = Tables<"credit_card_statements">;
+export type PockyConversation = Tables<"pocky_conversations">;
+export type PockyMessage = Tables<"pocky_messages">;
+export type PockyMemory = Tables<"pocky_memories">;
 export type Category = Tables<"categories">;
 export type Transaction = Tables<"transactions">;
 export type TransactionSplit = Tables<"transaction_splits">;

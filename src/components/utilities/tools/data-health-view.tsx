@@ -29,24 +29,16 @@ import { getCleanDescription } from "@/lib/utils/description";
 import {
   normalizeStoredItems,
   parseItemsFromDescription,
-  type TransactionItem,
 } from "@/lib/utils/transaction-items";
+import {
+  hasIncompleteItem,
+  summarizeDataHealth,
+  type DataHealthFlags,
+} from "@/lib/utilities/data-health";
 
 const WINDOW_DAYS = 180;
 const ROW_LIMIT = 5000;
 const INITIAL_VISIBLE_PER_GROUP = 5;
-
-/** An item is incomplete when its name is blank or price/quantity is not a positive finite number. */
-function hasIncompleteItem(items: TransactionItem[]): boolean {
-  return items.some((item) => {
-    if (!item.name || !item.name.trim()) return true;
-    const price = parseFloat(item.price);
-    if (!Number.isFinite(price) || price <= 0) return true;
-    const quantity = parseFloat(item.quantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) return true;
-    return false;
-  });
-}
 
 export function DataHealthView() {
   const { t, language } = useLanguage();
@@ -93,24 +85,33 @@ export function DataHealthView() {
     const noTags: UtilityAnalysisTransaction[] = [];
     const emptyDescription: UtilityAnalysisTransaction[] = [];
     const incompleteItems: UtilityAnalysisTransaction[] = [];
+    const flags: DataHealthFlags[] = [];
     if (!rows) {
-      return { noTags, emptyDescription, incompleteItems };
+      return {
+        noTags,
+        emptyDescription,
+        incompleteItems,
+        summary: summarizeDataHealth(flags),
+      };
     }
     for (const tx of rows) {
-      if ((tx.tags ?? []).length === 0) {
-        noTags.push(tx);
-      }
-      if (getCleanDescription(tx.description).trim() === "") {
-        emptyDescription.push(tx);
-      }
+      const isNoTags = (tx.tags ?? []).length === 0;
+      const isEmptyDescription = getCleanDescription(tx.description).trim() === "";
       const storedItems = normalizeStoredItems(tx.items);
       const items =
         storedItems.length > 0
           ? storedItems
           : parseItemsFromDescription(tx.description);
-      if (items.length > 0 && hasIncompleteItem(items)) {
-        incompleteItems.push(tx);
-      }
+      const hasIncomplete = items.length > 0 && hasIncompleteItem(items);
+      flags.push({
+        id: tx.id,
+        noTags: isNoTags,
+        emptyDescription: isEmptyDescription,
+        incompleteItems: hasIncomplete,
+      });
+      if (isNoTags) noTags.push(tx);
+      if (isEmptyDescription) emptyDescription.push(tx);
+      if (hasIncomplete) incompleteItems.push(tx);
     }
     // Display-only ordering: largest amounts first within each group.
     const byAmountDesc = (
@@ -122,23 +123,19 @@ export function DataHealthView() {
     noTags.sort(byAmountDesc);
     emptyDescription.sort(byAmountDesc);
     incompleteItems.sort(byAmountDesc);
-    return { noTags, emptyDescription, incompleteItems };
+    return {
+      noTags,
+      emptyDescription,
+      incompleteItems,
+      summary: summarizeDataHealth(flags),
+    };
   }, [rows]);
 
   const totalScanned = rows?.length ?? 0;
 
-  const uniqueBad = useMemo(() => {
-    const problematicIds = new Set<string>();
-    for (const tx of findings.incompleteItems) problematicIds.add(tx.id);
-    for (const tx of findings.emptyDescription) problematicIds.add(tx.id);
-    for (const tx of findings.noTags) problematicIds.add(tx.id);
-    return problematicIds.size;
-  }, [findings]);
-
-  const tidyPct =
-    totalScanned > 0
-      ? Math.round(((totalScanned - uniqueBad) / totalScanned) * 100)
-      : 100;
+  // Same summary the Pocky getDataHealth tool renders (shared module).
+  const uniqueBad = findings.summary.problemCount;
+  const tidyPct = findings.summary.tidyPct;
 
   const toggleGroupExpanded = (groupKey: string) => {
     setExpandedGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));

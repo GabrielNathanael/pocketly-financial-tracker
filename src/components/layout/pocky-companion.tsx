@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
+import { X } from "lucide-react";
+
 import { Mascot, type MascotMood } from "@/components/ui/mascot";
+import { PockyChatSheet } from "@/components/pocky/pocky-chat-sheet";
+import type { PockyPageContext } from "@/lib/pocky/ai/types";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 import {
@@ -85,6 +89,16 @@ function pockyIsNight(tz?: string): boolean {
   return hour >= 23 || hour < 5;
 }
 
+/** Time-of-day buckets the greeting copy names (pagi/siang/sore/malam). */
+type PockyGreetingBucket = "pagi" | "siang" | "sore" | "malam";
+
+function pockyGreetingBucket(hour: number): PockyGreetingBucket {
+  if (hour >= 5 && hour < 11) return "pagi";
+  if (hour >= 11 && hour < 15) return "siang";
+  if (hour >= 15 && hour < 19) return "sore";
+  return "malam";
+}
+
 const noopSubscribe = () => () => {};
 function subscribeSize(onChange: () => void) {
   window.addEventListener("pocky:size-change", onChange);
@@ -115,10 +129,10 @@ function subscribePeek(onChange: () => void) {
 const getServerPeekSide = (): PockyPeekSide | null => null;
 
 /**
- * Hard-off gate: when the companion is disabled in Settings, the
- * companion component is not mounted at all (its listeners, timers,
- * and Lottie instance never start) — the whole presence is killed,
- * not merely hidden.
+ * Companion gate: the "Floating Pocky" preference only hides the floating
+ * mascot (its listeners, timers, and Lottie instance never start while it is
+ * off). The chat sheet stays mounted on its own so toggling the mascot off
+ * mid-conversation never tears down an open chat.
  */
 export function PockyCompanionGate({
   birthDate,
@@ -130,8 +144,34 @@ export function PockyCompanionGate({
     getCompanionEnabled,
     getServerCompanionEnabled
   );
-  if (!enabled) return null;
-  return <PockyCompanion birthDate={birthDate} />;
+  // Sheet state starts closed so the server render and first client render
+  // agree (no hydration mismatch); the chat entry button flips it open.
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatContext, setChatContext] = useState<PockyChatLaunchContext | null>(
+    null
+  );
+  return (
+    <>
+      {enabled && (
+        <PockyCompanion
+          birthDate={birthDate}
+          onOpenChat={(context) => {
+            setChatContext(context ?? null);
+            setChatOpen(true);
+          }}
+        />
+      )}
+      <PockyChatSheet
+        isOpen={chatOpen}
+        onClose={() => {
+          setChatOpen(false);
+          setChatContext(null);
+        }}
+        initialPrompt={chatContext?.initialPrompt}
+        pageContext={chatContext?.pageContext}
+      />
+    </>
+  );
 }
 // Literal class strings (Tailwind must see them statically).
 const SIZE_CLASSES: Record<PockySize, string> = {
@@ -188,13 +228,33 @@ function loadStoredPos(): { x: number; y: number } | null {
   }
 }
 
-type BubbleState = { id: string; en: string } | null;
+/** What a signal bubble was about, so a tap can prefill a real question. */
+type BubbleAsk =
+  | { kind: "overdue"; count: number }
+  | { kind: "budgetOver"; name: string }
+  | { kind: "dueTomorrow"; count: number }
+  | { kind: "budgetNear"; name: string; pct: number }
+  | { kind: "goalHalf"; name: string }
+  | { kind: "goalDone"; name: string };
+
+type BubbleTip = { id: string; en: string; ask?: BubbleAsk };
+type BubbleState = BubbleTip | null;
 
 type PendingBubble = {
-  tip: { id: string; en: string };
+  tip: BubbleTip;
   key: string;
   mood?: MascotMood;
+  /** Calendar day the tip was composed for; dropped when delivered later. */
+  dayKey?: string;
+  /** Time-of-day bucket the greeting text names; dropped when it changed. */
+  bucket?: PockyGreetingBucket;
 };
+
+/** Context handed to the chat sheet when it opens from a signal bubble. */
+interface PockyChatLaunchContext {
+  initialPrompt?: string;
+  pageContext?: PockyPageContext;
+}
 
 /**
  * Highest-priority signal bubble whose per-key cooldown has expired.
@@ -211,6 +271,7 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
       tip: {
         id: `Ada ${sig.overdueCount} tagihan terlewat. Cek Pusat Tagihan ya.`,
         en: `You have ${sig.overdueCount} overdue bill${sig.overdueCount > 1 ? "s" : ""}. Check Due Center.`,
+        ask: { kind: "overdue", count: sig.overdueCount },
       },
       key: "signal-overdue",
       mood: "alarm",
@@ -222,6 +283,7 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
       tip: {
         id: `Budget ${over} sudah lewat batas. Pelan-pelan ya.`,
         en: `The ${over} budget is over. Easy now.`,
+        ask: { kind: "budgetOver", name: over },
       },
       key: `signal-over-${slug(over)}`,
       mood: "worried",
@@ -232,6 +294,7 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
       tip: {
         id: `Besok ada ${sig.dueTomorrowCount} tagihan.`,
         en: `${sig.dueTomorrowCount} bill${sig.dueTomorrowCount > 1 ? "s are" : " is"} due tomorrow.`,
+        ask: { kind: "dueTomorrow", count: sig.dueTomorrowCount },
       },
       key: "signal-due-tomorrow",
     });
@@ -242,6 +305,7 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
       tip: {
         id: `Budget ${near.name} sudah ${near.pct}% terpakai.`,
         en: `The ${near.name} budget is already ${near.pct}% used.`,
+        ask: { kind: "budgetNear", name: near.name, pct: near.pct },
       },
       key: `signal-near-${slug(near.name)}`,
     });
@@ -252,6 +316,7 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
       tip: {
         id: `Goal ${half} sudah setengah jalan!`,
         en: `The ${half} goal is halfway there!`,
+        ask: { kind: "goalHalf", name: half },
       },
       key: `signal-half-${slug(half)}`,
       mood: "proud",
@@ -263,6 +328,7 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
       tip: {
         id: `Goal ${done} tercapai! Keren!`,
         en: `The ${done} goal is reached! Amazing!`,
+        ask: { kind: "goalDone", name: done },
       },
       key: `signal-done-${slug(done)}`,
       mood: "celebrate",
@@ -290,13 +356,53 @@ function pickSignalBubble(sig: PockySignals): PendingBubble | null {
  */
 export function PockyCompanion({
   birthDate = null,
+  onOpenChat,
 }: {
   birthDate?: string | null;
+  /**
+   * Opens the Pocky AI chat sheet. A signal bubble passes a prefilled
+   * question + page context; the corner chat button passes nothing.
+   */
+  onOpenChat?: (context?: PockyChatLaunchContext) => void;
 }) {
   const pathname = usePathname();
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const timeZone = useTimeZone();
   const isId = language === "id";
+
+  // Signal bubble -> prefilled chat question (never auto-sent: quota is
+  // only spent when the user actually hits send).
+  const bubbleAskQuestion = (ask: BubbleAsk): string => {
+    switch (ask.kind) {
+      case "overdue":
+        return t.pocky.bubbleAskOverdue.replace("{count}", String(ask.count));
+      case "budgetOver":
+        return t.pocky.bubbleAskBudgetOver.replace("{name}", () => ask.name);
+      case "dueTomorrow":
+        return t.pocky.bubbleAskDueTomorrow.replace("{count}", String(ask.count));
+      case "budgetNear":
+        return t.pocky.bubbleAskBudgetNear
+          .replace("{name}", () => ask.name)
+          .replace("{pct}", String(ask.pct));
+      case "goalHalf":
+        return t.pocky.bubbleAskGoalHalf.replace("{name}", () => ask.name);
+      case "goalDone":
+        return t.pocky.bubbleAskGoalDone.replace("{name}", () => ask.name);
+    }
+  };
+  const bubbleAskLabel = (ask: BubbleAsk): string => {
+    switch (ask.kind) {
+      case "overdue":
+      case "dueTomorrow":
+        return t.pocky.bubbleLabelDue;
+      case "budgetOver":
+      case "budgetNear":
+        return `${t.pocky.bubbleLabelBudget}: ${ask.name}`;
+      case "goalHalf":
+      case "goalDone":
+        return `${t.pocky.bubbleLabelGoal}: ${ask.name}`;
+    }
+  };
 
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const pockySize = useSyncExternalStore(subscribeSize, getPockySize, getServerSize);
@@ -351,6 +457,8 @@ export function PockyCompanion({
   const lastWaveRef = useRef(0);
   /** Idle wave alternates happy hop <-> dance so the dance stays a treat. */
   const nextWaveIsDanceRef = useRef(false);
+  /** The long-idle sleepy override is already set for this idle stretch. */
+  const idleSleepyRef = useRef(false);
   // Session-scoped pending bubbles (bounded deferral): evaluated once at
   // mount, held in refs only (never persisted), delivered at the first
   // safe breakpoint. Session cap: greeting + one signal bubble; pet
@@ -378,6 +486,12 @@ export function PockyCompanion({
   const breakpointAfterGreetingRef = useRef(false);
   const lastAutoBubbleAtRef = useRef(0);
   const bubbleRef = useRef<BubbleState>(null);
+  // The rendered bubble element: only a pointerdown inside it counts as a
+  // bubble tap (a tap anywhere else keeps the old dismiss-only behavior).
+  const bubbleElRef = useRef<HTMLDivElement | null>(null);
+  // The bubble's explicit dismiss control: the only gesture that counts
+  // toward the santai cooldown doubling.
+  const bubbleDismissRef = useRef<HTMLButtonElement | null>(null);
   const suppressedRef = useRef(false);
   const hasInlineRef = useRef(false);
   const pathnameRef = useRef(pathname);
@@ -389,6 +503,17 @@ export function PockyCompanion({
   const isSensitiveRoute =
     pathname.startsWith("/settings") || pathname.startsWith("/audit-log");
   const suppressed = isSensitiveRoute || focusSuppressed || keyboardOpen;
+  // Coarse clock: isNight is recomputed on every render, so a minute tick
+  // lets the sleepy mood flip by itself at 23:00 / 05:00 instead of waiting
+  // for an unrelated interaction.
+  const [, setClockTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(
+      () => setClockTick((tick) => (tick + 1) % 1_000_000),
+      60_000
+    );
+    return () => clearInterval(timer);
+  }, []);
   const isNight = pockyIsNight(timeZone);
   const baseMood = buildPockyExplanation({
     signals,
@@ -552,6 +677,9 @@ export function PockyCompanion({
   useEffect(() => {
     pathnameRef.current = pathname;
     lastPathChangeRef.current = Date.now();
+    // The sleepy override is pathname-scoped: let the next idle tick set it
+    // again for the new route instead of keeping the stale "already set" flag.
+    idleSleepyRef.current = false;
   }, [pathname]);
 
   useEffect(() => {
@@ -577,9 +705,15 @@ export function PockyCompanion({
       // Alarm/worried own the expression: no sleepy takeover, no wave.
       if (PROTECTED_BASE_MOODS.has(baseMoodRef.current)) return;
       if (idleMs > 75000) {
-        setTransientOverride("sleepy", null, "idle-sleepy");
+        // Set the sleepy override once per idle stretch: re-setting a new
+        // override object every second re-rendered the companion forever.
+        if (!idleSleepyRef.current) {
+          idleSleepyRef.current = true;
+          setTransientOverride("sleepy", null, "idle-sleepy");
+        }
         return;
       }
+      idleSleepyRef.current = false;
       if (idleMs > 24000 && now - lastWaveRef.current > 24000) {
         lastWaveRef.current = now;
         const useDance = nextWaveIsDanceRef.current;
@@ -646,6 +780,7 @@ export function PockyCompanion({
         },
         key: `birthday:${ymd}`,
         mood: "celebrate",
+        dayKey: ymd,
       };
     } else if (holiday && days < 2) {
       // First contact on a holiday: greeting first, then the intro —
@@ -657,17 +792,11 @@ export function PockyCompanion({
         },
         key: "first-contact",
         mood: "celebrate",
+        dayKey: ymd,
       };
     } else if (days >= 2) {
       const hour = pockyHour(tz);
-      const bucket =
-        hour >= 5 && hour < 11
-          ? "pagi"
-          : hour >= 11 && hour < 15
-            ? "siang"
-            : hour >= 15 && hour < 19
-              ? "sore"
-              : "malam";
+      const bucket = pockyGreetingBucket(hour);
       const greetId =
         holiday?.id ??
         (hour >= 5 && hour < 11
@@ -706,6 +835,10 @@ export function PockyCompanion({
           ? `return-visit:holiday:${ymd}`
           : `return-visit:${bucket}:${ymd}`,
         mood: holiday ? "celebrate" : undefined,
+        // A parked greeting must not be delivered hours later with the
+        // wrong time-of-day text: validate both parts at delivery.
+        dayKey: ymd,
+        ...(holiday ? {} : { bucket }),
       };
     } else {
       pending = {
@@ -774,6 +907,19 @@ export function PockyCompanion({
 
       const greeting = pendingGreetingRef.current;
       if (greeting) {
+        // Parked greetings age: the day or the time-of-day bucket may have
+        // rolled over while it waited. Drop it instead of showing the wrong
+        // "good morning" at night (the next mount composes a fresh one).
+        const { ymd } = pockyYmd(timeZone);
+        const bucket = pockyGreetingBucket(pockyHour(timeZone));
+        if (
+          (greeting.dayKey !== undefined && greeting.dayKey !== ymd) ||
+          (greeting.bucket !== undefined && greeting.bucket !== bucket)
+        ) {
+          pendingGreetingRef.current = null;
+          greetingResolvedRef.current = true;
+          return;
+        }
         if (!canShowBubble(greeting.key)) {
           pendingGreetingRef.current = null;
           greetingResolvedRef.current = true;
@@ -824,7 +970,7 @@ export function PockyCompanion({
       void tick();
     }, 1000);
     return () => clearInterval(interval);
-  }, [displayBubble, refreshSignals, setTransientOverride]);
+  }, [displayBubble, refreshSignals, setTransientOverride, timeZone]);
 
   // suppress signals: inline mascot present / typing focus / keyboard open
   useEffect(() => {
@@ -1018,10 +1164,31 @@ export function PockyCompanion({
           restorePeek();
         }
       }}
-      onPointerDownCapture={() => {
-        if (bubbleRef.current) {
-          recordDismiss();
-          clearBubble();
+      onPointerDownCapture={(e) => {
+        const tip = bubbleRef.current;
+        if (!tip) return;
+        // The dismiss control handles its own click (and is the only path
+        // that records a dismissal), so leave this pointerdown alone.
+        if (
+          bubbleDismissRef.current !== null &&
+          e.target instanceof Node &&
+          bubbleDismissRef.current.contains(e.target)
+        ) {
+          return;
+        }
+        const tappedBubble =
+          bubbleElRef.current !== null &&
+          e.target instanceof Node &&
+          bubbleElRef.current.contains(e.target);
+        // A bubble tap opens chat with its context; a tap anywhere else only
+        // hides it. Neither is a dismissal: petting the mascot, tapping the
+        // chat pill or acting on a bubble must not double the santai cooldown.
+        clearBubble();
+        if (tappedBubble && tip.ask && onOpenChat) {
+          onOpenChat({
+            initialPrompt: bubbleAskQuestion(tip.ask),
+            pageContext: { path: pathname, label: bubbleAskLabel(tip.ask) },
+          });
         }
       }}
       onPointerDown={(e) => {
@@ -1178,6 +1345,7 @@ export function PockyCompanion({
       >
         {bubble && (
           <div
+            ref={bubbleElRef}
             className={cn(
               "absolute bottom-full z-10 mb-1 w-44",
               bubbleMode === "center"
@@ -1187,7 +1355,21 @@ export function PockyCompanion({
                   : "left-0 -translate-x-[12%]"
             )}
           >
-            <div className="glass-strong rounded-2xl px-3 py-2 text-center text-[11px] font-bold leading-snug text-foreground shadow-lg">
+            <div className="glass-strong relative rounded-2xl px-3 py-2 text-center text-[11px] font-bold leading-snug text-foreground shadow-lg">
+              <button
+                ref={bubbleDismissRef}
+                type="button"
+                aria-label={t.pocky.dismissBubble}
+                title={t.pocky.dismissBubble}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => {
+                  recordDismiss();
+                  clearBubble();
+                }}
+                className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface text-foreground-muted shadow-sm transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
               {isId ? bubble.id : bubble.en}
             </div>
             <div
@@ -1224,6 +1406,33 @@ export function PockyCompanion({
             className={SIZE_CLASSES[pockySize]}
           />
         </div>
+
+        {/* Chat entry: a small labelled speech pill. Pointer-down is
+            swallowed so the drag/tap/pet gestures on the mascot itself stay
+            untouched. */}
+        {onOpenChat && !activePeekSide && (
+          <button
+            type="button"
+            aria-label={t.pocky.openChat}
+            title={t.pocky.openChat}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenChat();
+            }}
+            className="absolute -right-2 -top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full transition-transform hover:scale-105"
+          >
+            {/* Custom chat icon asset (FigCraft SVG); next/image refuses
+                SVG without dangerouslyAllowSVG. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/mascot/pocky-chat-icon.svg"
+              alt=""
+              aria-hidden="true"
+              className="h-8 w-8 object-contain"
+            />
+          </button>
+        )}
       </div>
     </div>
   );

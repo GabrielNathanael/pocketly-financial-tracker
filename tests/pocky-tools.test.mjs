@@ -1,0 +1,160 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  POCKY_TOOLS,
+  findPockyTool,
+  toolsForDomain,
+} from "../src/lib/pocky/ai/tools.ts";
+
+test("searchTransactions clamps limit and coerces strings", () => {
+  const tool = findPockyTool("searchTransactions");
+  assert.ok(tool);
+  assert.equal(tool.schema.parse({}).limit, 5);
+  assert.equal(tool.schema.parse({ limit: "7" }).limit, 7);
+  assert.equal(tool.schema.parse({ limit: 50 }).limit, 20);
+  assert.throws(() => tool.schema.parse({ limit: 0 }));
+  assert.throws(() => tool.schema.parse({ limit: "abc" }));
+});
+
+test("searchTransactions validates dates and the from/to order", () => {
+  const tool = findPockyTool("searchTransactions");
+  assert.ok(tool);
+  assert.doesNotThrow(() =>
+    tool.schema.parse({ from: "2026-01-01", to: "2026-01-31" }),
+  );
+  assert.throws(() => tool.schema.parse({ from: "2026-02-01", to: "2026-01-31" }));
+  assert.throws(() => tool.schema.parse({ from: "2026-02-31" }));
+  assert.throws(() => tool.schema.parse({ from: "01-02-2026" }));
+});
+
+test("getDueItems clamps the horizon to 90 days and defaults to 30", () => {
+  const tool = findPockyTool("getDueItems");
+  assert.ok(tool);
+  assert.equal(tool.schema.parse({}).days, 30);
+  assert.equal(tool.schema.parse({ days: 14 }).days, 14);
+  assert.equal(tool.schema.parse({ days: 500 }).days, 90);
+  assert.throws(() => tool.schema.parse({ days: 0 }));
+});
+
+test("period tools reject unknown periods and default to this_month", () => {
+  for (const name of ["getSpendingSummary", "getTransfersSummary", "getReportInsights"]) {
+    const tool = findPockyTool(name);
+    assert.ok(tool, name);
+    assert.equal(tool.schema.parse({}).period, "this_month");
+    assert.equal(tool.schema.parse({ period: "last_month" }).period, "last_month");
+    assert.throws(() => tool.schema.parse({ period: "yesterday" }), name);
+  }
+});
+
+test("getSpendingSummary accepts a bounded custom range (e.g. last 3 months)", () => {
+  const tool = findPockyTool("getSpendingSummary");
+  assert.ok(tool);
+  const parsed = tool.schema.parse({ from: "2026-01-01", to: "2026-03-31" });
+  assert.equal(parsed.from, "2026-01-01");
+  assert.equal(parsed.to, "2026-03-31");
+  // Partial range, reversed order and more than 366 days are rejected.
+  assert.throws(() => tool.schema.parse({ from: "2026-01-01" }));
+  assert.throws(() => tool.schema.parse({ to: "2026-01-31" }));
+  assert.throws(() => tool.schema.parse({ from: "2026-03-01", to: "2026-01-01" }));
+  assert.throws(() => tool.schema.parse({ from: "2025-01-01", to: "2026-03-01" }));
+});
+
+test("getExchangeRates normalizes currency codes and rejects invalid ones", () => {
+  const tool = findPockyTool("getExchangeRates");
+  assert.ok(tool);
+  assert.deepEqual(tool.schema.parse({ currencies: [" idr ", "usd"] }).currencies, [
+    "IDR",
+    "USD",
+  ]);
+  assert.throws(() => tool.schema.parse({ currencies: ["RUPIAH"] }));
+  assert.throws(() => tool.schema.parse({ currencies: ["12"] }));
+  assert.throws(() => tool.schema.parse({ currencies: Array(11).fill("IDR") }));
+});
+
+test("utility insight tools accept no arguments", () => {
+  for (const name of [
+    "getSpendingPatterns",
+    "getMicroSpending",
+    "getBudgetRatio",
+    "getFixedCostRatio",
+    "getSafeToSpend",
+    "getAgeOfMoney",
+    "getDataHealth",
+  ]) {
+    const tool = findPockyTool(name);
+    assert.ok(tool, name);
+    assert.equal(tool.domain, "insight", name);
+    assert.deepEqual(tool.schema.parse({}), {}, name);
+    // Unknown keys are stripped, never forwarded to the query.
+    assert.deepEqual(tool.schema.parse({ unexpected: true }), {}, name);
+  }
+});
+
+test("getPurchaseInterval requires a trimmed 1-40 char keyword", () => {
+  const tool = findPockyTool("getPurchaseInterval");
+  assert.ok(tool);
+  assert.deepEqual(tool.schema.parse({ keyword: "  kopi  " }), { keyword: "kopi" });
+  assert.throws(() => tool.schema.parse({}));
+  assert.throws(() => tool.schema.parse({ keyword: "" }));
+  assert.throws(() => tool.schema.parse({ keyword: "   " }));
+  assert.throws(() => tool.schema.parse({ keyword: "x".repeat(41) }));
+  assert.doesNotThrow(() => tool.schema.parse({ keyword: "x".repeat(40) }));
+});
+
+test("unknown tool names resolve to undefined", () => {
+  assert.equal(findPockyTool("runSql"), undefined);
+  assert.equal(findPockyTool("deleteAccount"), undefined);
+  assert.equal(findPockyTool(""), undefined);
+  assert.equal(findPockyTool(" getAccountBalances ").name, "getAccountBalances");
+});
+
+test("each domain exposes its expected tools", () => {
+  const counts = {
+    general: 6,
+    ledger: 4,
+    planning: 6,
+    wealth: 3,
+    social: 1,
+    insight: 10,
+    help: 1,
+  };
+  for (const [domain, count] of Object.entries(counts)) {
+    assert.equal(toolsForDomain(domain).length, count, domain);
+  }
+  assert.equal(POCKY_TOOLS.length, 25);
+});
+
+test("general exposes exactly the six core tools", () => {
+  assert.deepEqual(
+    toolsForDomain("general").map((tool) => tool.name),
+    [
+      "getAccountBalances",
+      "getSpendingSummary",
+      "getBudgetStatus",
+      "getDueItems",
+      "getCreditCardStatus",
+      "getAppHelp",
+    ],
+  );
+});
+
+test("domain filtering never leaks another domain (except general)", () => {
+  for (const domain of ["ledger", "planning", "wealth", "social", "insight", "help"]) {
+    for (const tool of toolsForDomain(domain)) {
+      assert.equal(tool.domain, domain, `${tool.name} in ${domain}`);
+    }
+  }
+});
+
+test("tool registry entries are complete and uniquely named", () => {
+  const names = new Set();
+  for (const tool of POCKY_TOOLS) {
+    assert.ok(tool.name, "name");
+    assert.ok(!names.has(tool.name), `duplicate ${tool.name}`);
+    names.add(tool.name);
+    assert.ok(tool.description.length > 10, `${tool.name} description`);
+    assert.ok(Array.isArray(tool.params), `${tool.name} params`);
+    assert.ok(tool.schema, `${tool.name} schema`);
+    assert.equal(typeof tool.schema.safeParse, "function", `${tool.name} schema shape`);
+  }
+});

@@ -35,6 +35,8 @@ export const auditLog = {
         purchaseDismissals: "Interval Pembelian",
         splitBills: "Split Bill",
         splitBillContacts: "Kontak Split Bill",
+        pockyConversations: "Obrolan Pocky",
+        pockyMemories: "Memori Pocky",
       },
       actions: {
         all: "Semua Aksi",
@@ -48,6 +50,8 @@ export const auditLog = {
       loadingData: "Memuat data...",
       previousPage: "Sebelumnya",
       nextPage: "Berikutnya",
+      pockyBadge: "Pocky",
+      pockyBadgeHint: "Dijalankan oleh Pocky",
   },
   en: {
       title: "Global Activity History",
@@ -83,6 +87,8 @@ export const auditLog = {
         purchaseDismissals: "Purchase Intervals",
         splitBills: "Split Bill",
         splitBillContacts: "Split Bill Contacts",
+        pockyConversations: "Pocky Chat",
+        pockyMemories: "Pocky Memory",
       },
       actions: {
         all: "All Actions",
@@ -96,5 +102,7 @@ export const auditLog = {
       loadingData: "Loading...",
       previousPage: "Previous",
       nextPage: "Next",
+      pockyBadge: "Pocky",
+      pockyBadgeHint: "Executed by Pocky",
   },
 };

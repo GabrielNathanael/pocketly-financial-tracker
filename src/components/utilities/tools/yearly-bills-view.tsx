@@ -1,13 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  addDays,
-  differenceInCalendarDays,
-  format,
-  parseISO,
-  subDays,
-} from "date-fns";
+import { format, parseISO, subDays } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
 import {
   InfoPopover,
@@ -27,7 +21,16 @@ import {
 } from "@/actions/utilities-tools";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getCleanDescription } from "@/lib/utils/description";
-import { medianOf } from "@/lib/utilities/tool-math";
+import {
+  detectYearlyBillGroups,
+  YEARLY_BILL_HISTORY_DAYS,
+  YEARLY_BILL_MAX_MEDIAN_GAP_DAYS,
+  YEARLY_BILL_MIN_MEDIAN_GAP_DAYS,
+  YEARLY_BILL_MIN_PERIODIC_OCCURRENCES,
+  YEARLY_BILL_WINDOW_DAYS,
+  type YearlyBillGroup,
+  type YearlyBillInputRow,
+} from "@/lib/utilities/yearly-bills";
 import {
   diffDateStrings,
   formatInstantInTimeZone,
@@ -36,26 +39,8 @@ import {
 } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 
-const WINDOW_DAYS = 365;
 const ROW_LIMIT = 5000;
-const MIN_OCCURRENCES = 2;
-const MIN_MEDIAN_GAP_DAYS = 60;
-const MAX_MEDIAN_GAP_DAYS = 400;
 const MAX_ROWS = 20;
-
-interface YearlyBillCandidate {
-  key: string;
-  currency: string;
-  merchant: string;
-  category: string;
-  occurrences: number;
-  lastDateKey: string;
-  nextDateKey: string;
-  medianGapDays: number;
-  typicalAmount: number;
-  annualized: number;
-  setAsidePerMonth: number;
-}
 
 function sortCurrencies(currencies: string[]): string[] {
   return [...currencies].sort((a, b) => {
@@ -65,131 +50,27 @@ function sortCurrencies(currencies: string[]): string[] {
   });
 }
 
-function normalizeText(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-function mostFrequent(values: string[]): string {
-  const counts = new Map<string, number>();
-  for (const value of values) {
-    const trimmed = value.trim();
-    if (!trimmed) continue;
-    counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1);
-  }
-  let best = "";
-  let bestCount = 0;
-  for (const [value, count] of counts) {
-    if (count > bestCount) {
-      best = value;
-      bestCount = count;
-    }
-  }
-  return best;
-}
-
-function dateKeyOf(date: Date): string {
-  return format(date, "yyyy-MM-dd");
-}
-
-/**
- * Rare-bill candidates from 365 days of expenses: grouped by cleaned
- * merchant + category + currency (same-day payments merge into one day,
- * so `occurrences` counts distinct payment days). A candidate needs
- * >= 2 occurrences with a median gap of 60–400 days; the typical amount
- * is the median of its daily totals.
- */
-function detectCandidates(
+/** Project ledger rows into the pure helper's input shape. */
+function toBillRows(
   rows: UtilityAnalysisTransaction[],
   timeZone: string,
-): YearlyBillCandidate[] {
-  interface Group {
-    key: string;
-    currency: string;
-    merchantKey: string;
-    merchantNames: string[];
-    categoryNames: string[];
-    byDay: Map<string, { date: Date; amount: number }>;
-  }
-  const groups = new Map<string, Group>();
+): YearlyBillInputRow[] {
+  const out: YearlyBillInputRow[] = [];
   for (const tx of rows) {
     if (tx.type !== "expense") continue;
     const amount = Number(tx.amount);
     if (!Number.isFinite(amount) || !(amount > 0)) continue;
-    const parsed = parseISO(tx.transaction_date);
-    if (Number.isNaN(parsed.getTime())) continue;
-    const currency = tx.currency || "IDR";
-    const cleaned = getCleanDescription(tx.description).trim();
-    const merchantKey = normalizeText(cleaned);
-    const categoryName = tx.category?.name?.trim() || "-";
-    const key = `${currency}|${merchantKey}|${normalizeText(categoryName)}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = {
-        key,
-        currency,
-        merchantKey,
-        merchantNames: [],
-        categoryNames: [],
-        byDay: new Map(),
-      };
-      groups.set(key, group);
-    }
-    if (cleaned) group.merchantNames.push(cleaned);
-    group.categoryNames.push(categoryName);
-    const dayKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
-    const existing = group.byDay.get(dayKey);
-    if (existing) {
-      existing.amount += amount;
-    } else {
-      group.byDay.set(dayKey, { date: parseISO(dayKey), amount });
-    }
-  }
-
-  const candidates: YearlyBillCandidate[] = [];
-  for (const group of groups.values()) {
-    const days = [...group.byDay.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([dateKey, value]) => ({
-        dateKey,
-        date: value.date,
-        amount: value.amount,
-      }));
-    if (days.length < MIN_OCCURRENCES) continue;
-
-    const gaps: number[] = [];
-    for (let i = 1; i < days.length; i += 1) {
-      gaps.push(differenceInCalendarDays(days[i].date, days[i - 1].date));
-    }
-    const medianGapDays = medianOf(gaps);
-    if (
-      !Number.isFinite(medianGapDays) ||
-      medianGapDays < MIN_MEDIAN_GAP_DAYS ||
-      medianGapDays > MAX_MEDIAN_GAP_DAYS
-    ) {
-      continue;
-    }
-
-    const typicalAmount = medianOf(days.map((day) => day.amount));
-    if (!Number.isFinite(typicalAmount) || !(typicalAmount > 0)) continue;
-    const annualized = (typicalAmount * 365) / medianGapDays;
-    const last = days[days.length - 1];
-
-    candidates.push({
-      key: group.key,
-      currency: group.currency,
-      merchant:
-        mostFrequent(group.merchantNames) || group.merchantKey || "-",
-      category: mostFrequent(group.categoryNames) || "-",
-      occurrences: days.length,
-      lastDateKey: last.dateKey,
-      nextDateKey: dateKeyOf(addDays(last.date, Math.round(medianGapDays))),
-      medianGapDays,
-      typicalAmount,
-      annualized,
-      setAsidePerMonth: annualized / 12,
+    const dateKey = instantToDateStringInTimeZone(tx.transaction_date, timeZone);
+    if (!dateKey) continue;
+    out.push({
+      dateKey,
+      amount,
+      currency: tx.currency || "IDR",
+      merchant: getCleanDescription(tx.description).trim() || "-",
+      category: tx.category?.name?.trim() || "-",
     });
   }
-  return candidates;
+  return out;
 }
 
 export function YearlyBillsView() {
@@ -212,7 +93,9 @@ export function YearlyBillsView() {
     setLoadFailed(false);
     try {
       const now = zonedTodayLocalNoon(timeZone);
-      const startDate = format(subDays(now, WINDOW_DAYS), "yyyy-MM-dd");
+      // Multi-year history: a yearly cycle is only claimed when occurrences
+      // span >= 2 years, which a single 366-day window can never show.
+      const startDate = format(subDays(now, YEARLY_BILL_HISTORY_DAYS), "yyyy-MM-dd");
       const endDate = format(now, "yyyy-MM-dd");
       const fetched = await getUtilityAnalysisTransactions({
         startDate,
@@ -224,7 +107,11 @@ export function YearlyBillsView() {
       setRows(fetched);
 
       const candidateCurrencies = sortCurrencies([
-        ...new Set(detectCandidates(fetched, timeZone).map((c) => c.currency)),
+        ...new Set(
+          detectYearlyBillGroups(toBillRows(fetched, timeZone)).map(
+            (c) => c.currency,
+          ),
+        ),
       ]);
       setSelectedCurrency((prev) =>
         candidateCurrencies.includes(prev)
@@ -243,7 +130,7 @@ export function YearlyBillsView() {
   };
 
   const candidates = useMemo(
-    () => (rows ? detectCandidates(rows, timeZone) : []),
+    () => (rows ? detectYearlyBillGroups(toBillRows(rows, timeZone)) : []),
     [rows, timeZone],
   );
 
@@ -261,19 +148,30 @@ export function YearlyBillsView() {
     () =>
       candidates
         .filter((candidate) => candidate.currency === effectiveCurrency)
-        .sort((a, b) => a.nextDateKey.localeCompare(b.nextDateKey)),
+        .sort((a, b) => {
+          // Proven bills first (soonest projected date), then recurring
+          // merchants by most recent payment.
+          if (a.periodic !== b.periodic) return a.periodic ? -1 : 1;
+          if (a.periodic && b.periodic) {
+            return (a.nextDateKey ?? "").localeCompare(b.nextDateKey ?? "");
+          }
+          return b.lastDateKey.localeCompare(a.lastDateKey);
+        }),
     [candidates, effectiveCurrency],
   );
 
   const displayed = currencyCandidates.slice(0, MAX_ROWS);
 
-  // Sum every candidate for the currency, not only the sliced rows shown.
-  const totalSetAside = currencyCandidates.reduce(
-    (sum, candidate) => sum + candidate.setAsidePerMonth,
+  // Only proven periodic bills feed the sinking-fund totals: a recurring
+  // merchant has no annualized amount or set-aside by design. Sum every
+  // candidate for the currency, not only the sliced rows shown.
+  const periodicCandidates = currencyCandidates.filter((c) => c.periodic);
+  const totalSetAside = periodicCandidates.reduce(
+    (sum, candidate) => sum + (candidate.setAsidePerMonth ?? 0),
     0,
   );
-  const totalAnnualized = currencyCandidates.reduce(
-    (sum, candidate) => sum + candidate.annualized,
+  const totalAnnualized = periodicCandidates.reduce(
+    (sum, candidate) => sum + (candidate.annualized ?? 0),
     0,
   );
 
@@ -302,17 +200,26 @@ export function YearlyBillsView() {
   }, [analyzedAt, timeZone, language, t]);
 
   const scopeCaption = t.utilities.yearlyBillsScope
-    .replace("{windowDays}", String(WINDOW_DAYS))
-    .replace("{minOccurrences}", String(MIN_OCCURRENCES))
-    .replace("{minGap}", String(MIN_MEDIAN_GAP_DAYS))
-    .replace("{maxGap}", String(MAX_MEDIAN_GAP_DAYS));
+    .replace("{historyDays}", String(YEARLY_BILL_HISTORY_DAYS))
+    .replace("{windowDays}", String(YEARLY_BILL_WINDOW_DAYS))
+    .replace("{minOccurrences}", String(YEARLY_BILL_MIN_PERIODIC_OCCURRENCES))
+    .replace("{minGap}", String(YEARLY_BILL_MIN_MEDIAN_GAP_DAYS))
+    .replace("{maxGap}", String(YEARLY_BILL_MAX_MEDIAN_GAP_DAYS));
 
-  const urgencyBadge = (candidate: YearlyBillCandidate) => {
+  const urgencyBadge = (candidate: YearlyBillGroup) => {
+    if (!candidate.periodic || !candidate.nextDateKey) {
+      return {
+        label: t.utilities.yearlyBillsRecurringMerchant,
+        className: "border-border bg-surface-subtle text-foreground-secondary",
+      };
+    }
     const daysUntil = diffDateStrings(todayKey, candidate.nextDateKey);
     if (daysUntil < 0) {
+      // The next date is a projection, not a due date: a past projection
+      // only means no newer payment is recorded, never that a bill was missed.
       return {
-        label: t.utilities.yearlyBillsOverdue,
-        className: "border-destructive/20 bg-destructive-muted text-destructive",
+        label: t.utilities.yearlyBillsNotRecorded,
+        className: "border-border bg-surface-subtle text-foreground-secondary",
       };
     }
     if (daysUntil === 0) {
@@ -446,7 +353,10 @@ export function YearlyBillsView() {
               mascot="shrug"
               mascotSize="sm"
               title={t.utilities.toolResultLabel}
-              description={t.utilities.yearlyBillsNoExpenses}
+              description={t.utilities.yearlyBillsNoExpenses.replace(
+                "{historyDays}",
+                String(YEARLY_BILL_HISTORY_DAYS),
+              )}
             />
           ) : candidates.length === 0 ? (
             <EmptyState
@@ -457,24 +367,30 @@ export function YearlyBillsView() {
             />
           ) : displayed.length > 0 ? (
             <>
-              <div className="flex flex-col gap-3 min-w-0">
-                <h2 className="text-sm font-bold text-foreground">
-                  {t.utilities.yearlyBillsDetectedHeading}
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <MetricTile
-                    label={t.utilities.yearlyBillsTotalSetAside}
-                    info={t.utilities.yearlyBillsSetAsideInfo}
-                    value={fmt(totalSetAside)}
-                    size="hero"
-                  />
-                  <MetricTile
-                    label={t.utilities.yearlyBillsTotalAnnual}
-                    info={t.utilities.yearlyBillsAnnualInfo}
-                    value={fmt(totalAnnualized)}
-                  />
+              {periodicCandidates.length > 0 ? (
+                <div className="flex flex-col gap-3 min-w-0">
+                  <h2 className="text-sm font-bold text-foreground">
+                    {t.utilities.yearlyBillsDetectedHeading}
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <MetricTile
+                      label={t.utilities.yearlyBillsTotalSetAside}
+                      info={t.utilities.yearlyBillsSetAsideInfo}
+                      value={fmt(totalSetAside)}
+                      size="hero"
+                    />
+                    <MetricTile
+                      label={t.utilities.yearlyBillsTotalAnnual}
+                      info={t.utilities.yearlyBillsAnnualInfo}
+                      value={fmt(totalAnnualized)}
+                    />
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <p className="text-[11px] text-foreground-secondary break-words">
+                  {t.utilities.yearlyBillsRecurringOnly}
+                </p>
+              )}
               <div className="flex flex-col gap-3 border-t border-border pt-4 min-w-0">
                 <div className="flex items-center gap-1 min-w-0">
                   <h2 className="text-sm font-bold text-foreground">
@@ -519,12 +435,14 @@ export function YearlyBillsView() {
                           formatDateKey(candidate.lastDateKey),
                         )}
                       </span>
-                      <span className="text-[11px] text-foreground-secondary break-words">
-                        {t.utilities.yearlyBillsNext.replace(
-                          "{date}",
-                          formatDateKey(candidate.nextDateKey),
-                        )}
-                      </span>
+                      {candidate.nextDateKey ? (
+                        <span className="text-[11px] text-foreground-secondary break-words">
+                          {t.utilities.yearlyBillsNext.replace(
+                            "{date}",
+                            formatDateKey(candidate.nextDateKey),
+                          )}
+                        </span>
+                      ) : null}
                     </div>
                     <p className="text-[11px] text-foreground-secondary break-words">
                       {t.utilities.yearlyBillsMedianGap.replace(
@@ -537,20 +455,24 @@ export function YearlyBillsView() {
                         {t.utilities.yearlyBillsTypical}:{" "}
                         {fmt(candidate.typicalAmount)}
                       </span>
-                      <span className="text-[11px] text-foreground-secondary break-words">
-                        {t.utilities.yearlyBillsAnnualized}:{" "}
-                        {fmt(candidate.annualized)}
-                      </span>
+                      {candidate.annualized !== null ? (
+                        <span className="text-[11px] text-foreground-secondary break-words">
+                          {t.utilities.yearlyBillsAnnualized}:{" "}
+                          {fmt(candidate.annualized)}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
-                  <div className="flex flex-col items-start gap-0.5 min-w-0 text-left break-words sm:items-end sm:text-right sm:shrink-0">
-                    <p className="text-sm font-extrabold font-mono tnum text-foreground break-words [overflow-wrap:anywhere]">
-                      {formatMoney(candidate.setAsidePerMonth, candidate.currency)}
-                    </p>
-                    <p className="text-[11px] text-foreground-secondary break-words">
-                      {t.utilities.yearlyBillsSetAsidePerMonth}
-                    </p>
-                  </div>
+                  {candidate.setAsidePerMonth !== null ? (
+                    <div className="flex flex-col items-start gap-0.5 min-w-0 text-left break-words sm:items-end sm:text-right sm:shrink-0">
+                      <p className="text-sm font-extrabold font-mono tnum text-foreground break-words [overflow-wrap:anywhere]">
+                        {formatMoney(candidate.setAsidePerMonth, candidate.currency)}
+                      </p>
+                      <p className="text-[11px] text-foreground-secondary break-words">
+                        {t.utilities.yearlyBillsSetAsidePerMonth}
+                      </p>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

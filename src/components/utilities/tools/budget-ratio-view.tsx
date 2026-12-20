@@ -26,7 +26,6 @@ import { toast } from "sonner";
 import {
   getCategoryBuckets,
   setCategoryBucket,
-  type CategoryBucket,
 } from "@/actions/category-buckets";
 import {
   getUtilityAnalysisTransactions,
@@ -35,140 +34,29 @@ import {
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { zonedTodayLocalNoon } from "@/lib/utils/date";
+import {
+  BUDGET_BUCKETS,
+  BUDGET_MONTH_FACTOR as MONTH_FACTOR,
+  BUDGET_RATIO_TARGETS,
+  BUDGET_WINDOW_DAYS as WINDOW_DAYS,
+  fromStoredBudgetBucket as fromStoredBucket,
+  isBudgetBucket as isBucket,
+  isExcludedIncomeName,
+  monthlyFrom90DayWindow,
+  normalizeBudgetCategoryName as normalizeName,
+  percentOfAverageIncome,
+  resolveBudgetBucket,
+  toStoredBudgetBucket as toStoredBucket,
+  type BudgetBucket as Bucket,
+} from "@/lib/utilities/budget-ratio";
 
-const WINDOW_DAYS = 90;
 const ROW_LIMIT = 5000;
-// 30.4375 = average days per month (365.25 / 12); monthly = 90d total * 30.4375 / 90.
-const MONTH_FACTOR = 30.4375 / WINDOW_DAYS;
 const NO_CATEGORY_KEY = "__none__";
 // Radix Select cannot hold an empty-string value; "" = unclassified.
 const EMPTY_SELECT_VALUE = "__empty__";
 
-type Bucket = "needs" | "wants" | "savingsDebt" | "excluded";
-
-function normalizeName(name: string | null | undefined): string {
-  return (name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-function buildBucketMap(
-  bucket: Bucket,
-  names: string[],
-): Record<string, Bucket> {
-  const map: Record<string, Bucket> = {};
-  for (const name of names) map[normalizeName(name)] = bucket;
-  return map;
-}
-
-// Default buckets matched by category NAME (EN canonical names are what the
-// default categories store; ID aliases cover localized/user-created names).
-const DEFAULT_CATEGORY_BUCKETS: Record<string, Bucket> = {
-  ...buildBucketMap("needs", [
-    "Housing",
-    "Housing & Utilities",
-    "Tempat Tinggal",
-    "Rumah & Tagihan",
-    "Groceries",
-    "Belanja & Kebutuhan",
-    "Belanja Bulanan",
-    "Bills & Utilities",
-    "Tagihan & Utilitas",
-    "Tagihan",
-    "Transportation",
-    "Transportasi & Bensin",
-    "Transportasi",
-    "Health & Medical",
-    "Health & Wellness",
-    "Kesehatan & Medis",
-    "Kesehatan",
-    "Education",
-    "Pendidikan",
-    "Family & Kids",
-    "Keluarga & Anak",
-    "Keluarga",
-  ]),
-  ...buildBucketMap("wants", [
-    "Food & Drinks",
-    "Makanan & Minuman",
-    "Makanan",
-    "Entertainment",
-    "Hiburan & Rekreasi",
-    "Hiburan",
-    "Langganan & Digital",
-    "Game",
-    "Games",
-    "Gim",
-    "Shopping",
-    "Belanja",
-    "Travel",
-    "Liburan",
-    "Perjalanan",
-    "Personal Care",
-    "Perawatan Diri",
-    "Giving",
-    "Donasi & Amal",
-    "Donasi",
-  ]),
-  ...buildBucketMap("savingsDebt", [
-    "Savings",
-    "Tabungan",
-    "Investment",
-    "Investasi",
-    "Loan & Debt",
-    "Pinjaman & Utang",
-    "Pinjaman & Hutang",
-    "Pinjaman",
-    "Utang",
-    "Hutang",
-  ]),
-  ...buildBucketMap("excluded", [
-    "Discrepancy",
-    "Selisih",
-    "Transfer Fee",
-    "Biaya Transfer",
-    "Trading Fees",
-    "Trading Fee",
-    "Biaya Trading",
-  ]),
-};
-
-// Income categories that are not real income (borrowed funds, savings
-// withdrawals, adjustments) stay out of the denominator.
-const INCOME_EXCLUDED_NAMES = new Set([
-  "loan & debt",
-  "pinjaman & utang",
-  "pinjaman & hutang",
-  "pinjaman",
-  "utang",
-  "hutang",
-  "savings",
-  "tabungan",
-  "discrepancy",
-  "selisih",
-]);
-
-const BUCKET_VALUES: Bucket[] = ["needs", "wants", "savingsDebt", "excluded"];
-
-function isBucket(value: unknown): value is Bucket {
-  return (
-    value === "needs" ||
-    value === "wants" ||
-    value === "savingsDebt" ||
-    value === "excluded"
-  );
-}
-
 function finiteOrZero(value: number): number {
   return Number.isFinite(value) ? value : 0;
-}
-
-/** DB stores "savings"; this view's bucket is called "savingsDebt". */
-function fromStoredBucket(bucket: CategoryBucket): Bucket {
-  return bucket === "savings" ? "savingsDebt" : bucket;
-}
-
-function toStoredBucket(bucket: Bucket | null): CategoryBucket | null {
-  if (bucket === null) return null;
-  return bucket === "savingsDebt" ? "savings" : bucket;
 }
 
 function sortCurrencies(currencies: string[]): string[] {
@@ -260,7 +148,7 @@ function CategoryRow({
               <SelectItem value={EMPTY_SELECT_VALUE}>
                 {unclassifiedLabel}
               </SelectItem>
-              {BUCKET_VALUES.map((bucket) => (
+              {BUDGET_BUCKETS.map((bucket) => (
                 <SelectItem key={bucket} value={bucket}>
                   {bucketLabels[bucket]}
                 </SelectItem>
@@ -305,7 +193,9 @@ export function BudgetRatioView() {
         for (const row of bucketRows) {
           const normalized = normalizeName(row.name);
           if (!names[normalized]) names[normalized] = row.id;
-          if (row.bucket) byId[row.id] = fromStoredBucket(row.bucket);
+          if (!row.bucket) continue;
+          const stored = fromStoredBucket(row.bucket);
+          if (stored) byId[row.id] = stored;
         }
         setStoredBuckets(byId);
         setNameToId(names);
@@ -499,7 +389,7 @@ export function BudgetRatioView() {
       count += 1;
 
       if (tx.type === "income") {
-        if (!INCOME_EXCLUDED_NAMES.has(normalizeName(tx.category?.name))) {
+        if (!isExcludedIncomeName(tx.category?.name)) {
           incomeTotal90d += amount;
         }
         continue;
@@ -518,17 +408,18 @@ export function BudgetRatioView() {
         addGroup(unclassified, NO_CATEGORY_KEY, null, "-", null, false, amount);
         continue;
       }
-      const categoryId = tx.category_id ?? nameToId[normalized] ?? null;
-      const key = categoryId ?? `name:${normalized}`;
-      const sessionOverride = localOverrides[key];
-      const storedBucket = categoryId ? storedBuckets[categoryId] : undefined;
-      const defaultBucket = DEFAULT_CATEGORY_BUCKETS[normalized];
-      const assigned =
-        sessionOverride ?? storedBucket ?? defaultBucket ?? null;
-      const isDefault =
-        sessionOverride === undefined &&
-        storedBucket === undefined &&
-        defaultBucket !== undefined;
+      const {
+        bucket: assigned,
+        isDefault,
+        categoryId,
+        key,
+      } = resolveBudgetBucket({
+        normalizedName: normalized,
+        categoryId: tx.category_id ?? null,
+        storedBuckets,
+        nameToId,
+        sessionOverrides: localOverrides,
+      });
       const groupName = tx.category?.name?.trim() || normalized;
       if (assigned) {
         totals90d[assigned] += amount;
@@ -554,10 +445,10 @@ export function BudgetRatioView() {
       }
     }
 
-    const monthly = (bucket: Bucket) => totals90d[bucket] * MONTH_FACTOR;
-    const avgIncomeMonthly = incomeTotal90d * MONTH_FACTOR;
+    const monthly = (bucket: Bucket) => monthlyFrom90DayWindow(totals90d[bucket]);
+    const avgIncomeMonthly = monthlyFrom90DayWindow(incomeTotal90d);
     const percentOf = (monthlyAmount: number): number | null =>
-      avgIncomeMonthly > 0 ? (monthlyAmount / avgIncomeMonthly) * 100 : null;
+      percentOfAverageIncome(monthlyAmount, avgIncomeMonthly);
 
     const unclassifiedList = [...unclassified.values()].sort(
       (a, b) => b.total90d - a.total90d,
@@ -566,7 +457,7 @@ export function BudgetRatioView() {
       (a, b) => b.total90d - a.total90d,
     );
     const unclassifiedMonthly = unclassifiedList.reduce(
-      (sum, group) => sum + group.total90d * MONTH_FACTOR,
+      (sum, group) => sum + monthlyFrom90DayWindow(group.total90d),
       0,
     );
 
@@ -653,9 +544,9 @@ export function BudgetRatioView() {
     : null;
 
   const targetBars = [
-    { bucket: "needs" as Bucket, target: 50, fillClass: "bg-success" },
-    { bucket: "wants" as Bucket, target: 30, fillClass: "bg-info" },
-    { bucket: "savingsDebt" as Bucket, target: 20, fillClass: "bg-warning" },
+    { bucket: "needs" as Bucket, target: BUDGET_RATIO_TARGETS.needs, fillClass: "bg-success" },
+    { bucket: "wants" as Bucket, target: BUDGET_RATIO_TARGETS.wants, fillClass: "bg-info" },
+    { bucket: "savingsDebt" as Bucket, target: BUDGET_RATIO_TARGETS.savingsDebt, fillClass: "bg-warning" },
   ];
 
   return (

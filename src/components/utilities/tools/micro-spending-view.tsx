@@ -25,6 +25,11 @@ import {
 } from "@/lib/utils/date";
 import { getCurrencyMinorUnit, roundMoney } from "@/lib/utils/currency";
 import { getCleanDescription } from "@/lib/utils/description";
+import {
+  computeMicroSpending,
+  microThresholdForMinorUnit,
+  type MicroGroup,
+} from "@/lib/utilities/micro-spending";
 import { usePersistentState } from "../use-persistent-state";
 
 const WINDOW_DAYS = 90;
@@ -33,221 +38,11 @@ const MAX_ROWS = 10;
 const MULTIPLIER_OPTIONS: readonly number[] = [0.5, 1, 2, 4];
 
 function thresholdFor(currency: string): number {
-  return getCurrencyMinorUnit(currency) === 0 ? 25000 : 5;
+  return microThresholdForMinorUnit(getCurrencyMinorUnit(currency));
 }
 
 function effectiveThresholdFor(currency: string, multiplier: number): number {
   return roundMoney(thresholdFor(currency) * multiplier, currency);
-}
-
-function normalizeMerchant(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function mostFrequent(values: string[]): string {
-  const counts = new Map<string, number>();
-  for (const value of values) {
-    const trimmed = value.trim();
-    if (!trimmed) continue;
-    counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1);
-  }
-  let best = "";
-  let bestCount = 0;
-  for (const [value, count] of counts) {
-    if (count > bestCount) {
-      best = value;
-      bestCount = count;
-    }
-  }
-  return best;
-}
-
-interface Group {
-  key: string;
-  name: string;
-  currency: string;
-  total: number;
-  count: number;
-}
-
-interface CurrencySummary {
-  currency: string;
-  total: number;
-  count: number;
-  totalSpend: number;
-  totalCount: number;
-}
-
-interface MicroResult {
-  categories: Group[];
-  merchants: Group[];
-  summaries: CurrencySummary[];
-}
-
-function sortGroups(groups: Group[]): Group[] {
-  return groups.sort((a, b) => {
-    if (b.total !== a.total) return b.total - a.total;
-    if (b.count !== a.count) return b.count - a.count;
-    return a.name.localeCompare(b.name);
-  });
-}
-
-/**
- * Top-N within each currency (flattened by currency) — a pooled numeric
- * sort would let the largest-denomination currency fill every slot.
- */
-function takeTopPerCurrency(groups: Group[], perCurrency: number): Group[] {
-  const byCurrency = new Map<string, Group[]>();
-  for (const group of groups) {
-    const list = byCurrency.get(group.currency) ?? [];
-    list.push(group);
-    byCurrency.set(group.currency, list);
-  }
-  const ranked: Group[] = [];
-  for (const currency of [...byCurrency.keys()].sort()) {
-    ranked.push(
-      ...sortGroups(byCurrency.get(currency) ?? []).slice(0, perCurrency),
-    );
-  }
-  return ranked;
-}
-
-interface Denominator {
-  total: number;
-  count: number;
-}
-
-/**
- * Derives the result from already-fetched rows + multiplier (no refetch):
- * the denominator sums ALL fetched expenses per currency before threshold
- * filtering; grouping/count/annualized math below is unchanged.
- */
-function computeMicroResult(
-  rows: UtilityAnalysisTransaction[],
-  multiplier: number,
-): MicroResult {
-  interface CategoryGroup extends Group {
-    displayName: string;
-  }
-  interface MerchantGroup extends Group {
-    names: string[];
-    merchantKey: string;
-  }
-  interface MicroSummary {
-    currency: string;
-    total: number;
-    count: number;
-  }
-
-  const categoryMap = new Map<string, CategoryGroup>();
-  const merchantMap = new Map<string, MerchantGroup>();
-  const summaryMap = new Map<string, MicroSummary>();
-  const denominatorMap = new Map<string, Denominator>();
-
-  for (const tx of rows) {
-    const parsed = parseISO(tx.transaction_date);
-    if (Number.isNaN(parsed.getTime())) continue;
-    // Local date is validated via parseISO; grouping below is amount-based.
-
-    const amount = Number.isFinite(tx.amount) ? tx.amount : 0;
-    const currency = tx.currency || "IDR";
-    if (!(amount > 0)) continue;
-
-    let denominator = denominatorMap.get(currency);
-    if (!denominator) {
-      denominator = { total: 0, count: 0 };
-      denominatorMap.set(currency, denominator);
-    }
-    denominator.total += amount;
-    denominator.count += 1;
-
-    if (amount > effectiveThresholdFor(currency, multiplier)) continue;
-
-    let summary = summaryMap.get(currency);
-    if (!summary) {
-      summary = { currency, total: 0, count: 0 };
-      summaryMap.set(currency, summary);
-    }
-    summary.total += amount;
-    summary.count += 1;
-
-    const categoryName = tx.category?.name?.trim() || "-";
-    const categoryKey = `${currency}|${categoryName.toLowerCase()}`;
-    let category = categoryMap.get(categoryKey);
-    if (!category) {
-      category = {
-        key: categoryKey,
-        name: categoryName,
-        displayName: categoryName,
-        currency,
-        total: 0,
-        count: 0,
-      };
-      categoryMap.set(categoryKey, category);
-    }
-    category.total += amount;
-    category.count += 1;
-
-    const cleaned = getCleanDescription(tx.description);
-    const merchantKey = normalizeMerchant(cleaned);
-    const merchantMapKey = `${currency}|${merchantKey}`;
-    let merchant = merchantMap.get(merchantMapKey);
-    if (!merchant) {
-      merchant = {
-        key: merchantMapKey,
-        name: merchantKey || "-",
-        merchantKey,
-        names: [],
-        currency,
-        total: 0,
-        count: 0,
-      };
-      merchantMap.set(merchantMapKey, merchant);
-    }
-    if (cleaned.trim()) merchant.names.push(cleaned);
-    merchant.total += amount;
-    merchant.count += 1;
-  }
-
-  const categories: Group[] = takeTopPerCurrency(
-    [...categoryMap.values()].map((group) => ({
-      key: group.key,
-      name: group.displayName,
-      currency: group.currency,
-      total: group.total,
-      count: group.count,
-    })),
-    MAX_ROWS,
-  );
-
-  const merchants: Group[] = takeTopPerCurrency(
-    [...merchantMap.values()].map((group) => ({
-      key: group.key,
-      name: mostFrequent(group.names) || group.merchantKey || "-",
-      currency: group.currency,
-      total: group.total,
-      count: group.count,
-    })),
-    MAX_ROWS,
-  );
-
-  const summaries: CurrencySummary[] = [...summaryMap.values()]
-    .map((summary) => {
-      const denominator = denominatorMap.get(summary.currency);
-      return {
-        currency: summary.currency,
-        total: summary.total,
-        count: summary.count,
-        totalSpend: denominator?.total ?? 0,
-        totalCount: denominator?.count ?? 0,
-      };
-    })
-    .sort((a, b) => a.currency.localeCompare(b.currency));
-
-  return { categories, merchants, summaries };
 }
 
 type ListMode = "categories" | "merchants";
@@ -272,7 +67,25 @@ export function MicroSpendingView() {
     : 1;
 
   const result = useMemo(
-    () => (rows ? computeMicroResult(rows, multiplier) : null),
+    () =>
+      rows
+        ? computeMicroSpending(
+            rows.map((tx) => ({
+              dateKey: Number.isNaN(parseISO(tx.transaction_date).getTime())
+                ? null
+                : tx.transaction_date,
+              amount: tx.amount,
+              currency: tx.currency || "IDR",
+              categoryName: tx.category?.name ?? null,
+              merchantText: getCleanDescription(tx.description),
+            })),
+            {
+              multiplier,
+              minorUnitOf: getCurrencyMinorUnit,
+              perCurrencyLimit: MAX_ROWS,
+            },
+          )
+        : null,
     [rows, multiplier],
   );
 
@@ -325,7 +138,7 @@ export function MicroSpendingView() {
     ]),
   );
 
-  const renderGroup = (group: Group) => {
+  const renderGroup = (group: MicroGroup) => {
     const countLabel = t.utilities.microSpendingTransactions.replace(
       "{count}",
       String(group.count),
@@ -528,12 +341,8 @@ export function MicroSpendingView() {
                   </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {result.summaries.map((summary) => {
-                      const pct =
-                        summary.totalSpend > 0
-                          ? (summary.total / summary.totalSpend) * 100
-                          : 0;
                       const pctLine = t.utilities.microSpendingShareOfSpend
-                        .replace("{pct}", pct.toFixed(1))
+                        .replace("{pct}", (summary.shareOfSpendPct ?? 0).toFixed(1))
                         .replace(
                           "{totalSpend}",
                           formatMoney(summary.totalSpend, summary.currency),

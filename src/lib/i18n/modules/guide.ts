@@ -265,6 +265,22 @@ export const guide = {
           "Window tanggal mengikuti zona waktumu. Sebagian preferensi tersimpan otomatis (analisis kebutuhan, item yang disembunyikan, skenario, profil listrik, wishlist); kalkulator lain berjalan langsung di browser.",
         ],
       },
+      pockyAi: {
+        short: "Pocky AI",
+        title: "Tanya Pocky: Chat dengan Data Kamu",
+        subtitle:
+          "Jawaban dari buku kas sendiri, draft aksi yang perlu dikonfirmasi",
+        content:
+          "Pocky, teman finansialmu di Pocketly, sekarang bisa diajak chat. Buka dari tombol Pocky di layar, lalu tanya apa pun soal uangmu:",
+        steps: [
+          "Tanya soal saldo akun, pengeluaran bulan ini, sisa anggaran, tagihan jatuh tempo, target tabungan, utang, investasi, net worth, split bill, tag, laporan, sampai cara memakai sebuah fitur.",
+          "Pocky hanya membaca datamu saat kamu bertanya; setiap tool bersifat read-only, dibatasi ke akunmu sendiri, dan tidak pernah menjalankan SQL bebas.",
+          "Pertanyaan umum dijawab langsung dari buku kas tanpa memanggil AI (deterministik), jadi cepat dan hemat kuota; pertanyaan bebas baru diproses Gemini.",
+          "Nominal selalu ditampilkan per mata uang dan tidak pernah dijumlahkan lintas mata uang.",
+          "Pocky bisa menyiapkan draft transaksi, anggaran, atau target tabungan. Tidak ada yang tersimpan sebelum kamu menekan Konfirmasi; draft bisa diubah atau dibatalkan lebih dulu.",
+          "Chat memakai Google Gemini. Di free tier, pemakaian dibatasi (jeda singkat antar pesan dan batas harian) dan konten yang dikirim bisa dipakai Google untuk meningkatkan produknya; baca halaman /privacy sebelum mulai.",
+        ],
+      },
       auditTrail: {
         short: "Riwayat Aktivitas",
         title: "Riwayat Aktivitas (Audit Trail)",
@@ -572,6 +588,22 @@ export const guide = {
           "Data Health (3): Data Health, Tag Candidates, and Text Merge (unify text variants like 'deterjen' → 'detergen' across descriptions or item names).",
           "Analyses read your own transactions (max 5000 rows) grouped per currency; one currency is analyzed at a time with no implicit conversion.",
           "Date windows follow your timezone. Some preferences persist automatically (needs, dismissals, scenarios, electricity profile, wishlist); other calculators run purely in the browser.",
+        ],
+      },
+      pockyAi: {
+        short: "Pocky AI",
+        title: "Ask Pocky: Chat With Your Data",
+        subtitle:
+          "Answers from your own ledger, action drafts that need confirmation",
+        content:
+          "Pocky, your finance companion in Pocketly, can now chat with you. Open it from the Pocky button on screen, then ask anything about your money:",
+        steps: [
+          "Ask about account balances, this month's spending, remaining budgets, bills due, savings goals, debts, investments, net worth, split bills, tags, reports, or how a feature works.",
+          "Pocky reads your data only when you ask; every tool is read-only, scoped to your own account, and can never run free-form SQL.",
+          "Common questions are answered straight from your ledger without calling the AI model (deterministic), so they're fast and quota-friendly; only free-form questions go to Gemini.",
+          "Amounts are always shown per currency and never summed across currencies.",
+          "Pocky can prepare drafts for a transaction, budget, or savings goal. Nothing is saved until you press Confirm, and you can edit or cancel a draft first.",
+          "Chat runs on Google Gemini. On the free tier usage is rate-limited (a short cooldown between messages and a daily cap) and content sent may be used by Google to improve its products; read the /privacy page before you start.",
         ],
       },
       auditTrail: {

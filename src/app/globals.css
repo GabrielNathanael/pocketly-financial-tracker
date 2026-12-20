@@ -163,6 +163,33 @@
   -webkit-backdrop-filter: blur(var(--token-glass-blur));
 }
 
+/* glass-soft composited over its own opaque base: the same layer stack the
+   reply chip shows on top of the solid composer, but independent of whatever
+   sits behind it (e.g. a bottom sheet over the dimmed page scrim). */
+@utility glass-soft-solid {
+  background-color: var(--token-surface);
+  /* Iridescence first so it paints ON TOP of the fill, like the reply chip
+     (background-color: fill; background-image: iridescence). Reversed, the
+     translucent fill dims the iridescence and the sheet reads darker. */
+  background-image: var(--token-glass-iridescence), linear-gradient(var(--token-glass-fill), var(--token-glass-fill));
+  border: 1px solid var(--token-glass-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+}
+
+/* Pocky chat sheet: the reply chip's stack (opaque surface + fill +
+   iridescence) with the iridescence running horizontally. The chip is wide and
+   short, so its 135deg gradient reads as a left-to-right ramp; keeping that
+   same ramp on every row of the sheet makes the header/body match the chip
+   instead of showing one stretched diagonal. */
+@utility glass-soft-solid-x {
+  background-color: var(--token-surface);
+  background-image: var(--token-glass-iridescence-x), linear-gradient(var(--token-glass-fill), var(--token-glass-fill));
+  border: 1px solid var(--token-glass-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+}
+
 /* Card glass that looks the same on any backdrop: the glass fill composited
    over its own base (so the scrim behind a modal doesn't darken it) plus the
    sheen. Matches the split-bill per-item discount card surface. */
@@ -213,7 +240,14 @@
     --token-glass-fill-strong: rgba(255, 255, 255, 0.78);
     --token-glass-stroke: rgba(255, 255, 255, 0.72);
     --token-glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0) 46%);
-    --token-glass-iridescence: linear-gradient(135deg, rgba(199, 180, 240, 0.24) 0%, rgba(242, 187, 216, 0.20) 50%, rgba(169, 210, 244, 0.24) 100%);
+    --token-glass-iridescence-a: rgba(199, 180, 240, 0.24);
+    --token-glass-iridescence-b: rgba(242, 187, 216, 0.20);
+    --token-glass-iridescence-c: rgba(169, 210, 244, 0.24);
+    --token-glass-iridescence: linear-gradient(135deg, var(--token-glass-iridescence-a) 0%, var(--token-glass-iridescence-b) 50%, var(--token-glass-iridescence-c) 100%);
+    /* Horizontal twin: a 90deg gradient is height-invariant, so a tall sheet
+       keeps the reply chip's left-to-right ramp instead of stretching the
+       diagonal over its whole height (which made the header a different hue). */
+    --token-glass-iridescence-x: linear-gradient(90deg, var(--token-glass-iridescence-a) 0%, var(--token-glass-iridescence-b) 50%, var(--token-glass-iridescence-c) 100%);
     --token-glass-shadow: 0 8px 32px rgba(46, 36, 64, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.62);
     --token-glass-blur: 18px;
     /* Base under glass-card: reproduces the fill of a glass card stacked on a
@@ -394,7 +428,11 @@
     --token-glass-fill-strong: rgba(56, 42, 92, 0.82);
     --token-glass-stroke: rgba(214, 194, 255, 0.22);
     --token-glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 46%);
-    --token-glass-iridescence: linear-gradient(135deg, rgba(186, 155, 255, 0.32) 0%, rgba(255, 168, 216, 0.26) 50%, rgba(148, 198, 255, 0.32) 100%);
+    --token-glass-iridescence-a: rgba(186, 155, 255, 0.32);
+    --token-glass-iridescence-b: rgba(255, 168, 216, 0.26);
+    --token-glass-iridescence-c: rgba(148, 198, 255, 0.32);
+    --token-glass-iridescence: linear-gradient(135deg, var(--token-glass-iridescence-a) 0%, var(--token-glass-iridescence-b) 50%, var(--token-glass-iridescence-c) 100%);
+    --token-glass-iridescence-x: linear-gradient(90deg, var(--token-glass-iridescence-a) 0%, var(--token-glass-iridescence-b) 50%, var(--token-glass-iridescence-c) 100%);
     --token-glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
     --token-glass-blur: 18px;
     --token-glass-card-base: #241A3D;
@@ -844,6 +882,12 @@ svg:focus-visible,
 path:focus-visible {
   outline: 2px solid var(--token-ring) !important;
   outline-offset: 2px;
+}
+
+/* The Pocky composer card owns its focus treatment (a neutral border);
+   the global purple ring would draw a second, misaligned outline inside it. */
+.pocky-composer textarea:focus-visible {
+  outline: none !important;
 }
 
 /* Clean utility scrollbar */

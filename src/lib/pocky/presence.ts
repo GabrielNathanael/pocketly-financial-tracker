@@ -129,8 +129,9 @@ export function setPockySize(size: PockySize): void {
 
 /**
  * Hard on/off for the floating companion (separate from the presence
- * level): when disabled the companion is not mounted at all — no
- * listeners, timers, or animation. Inline mascots are unaffected.
+ * level): when disabled the floating mascot is not mounted at all — no
+ * listeners, timers, or animation. Inline mascots and the chat sheet are
+ * unaffected: the preference hides the mascot, never the chat.
  * Defaults to enabled (also on SSR/no storage).
  */
 export function getCompanionEnabled(): boolean {
@@ -363,7 +364,12 @@ export function markBubbleShown(triggerKey: string): void {
   writeStorage(`${BUBBLE_PREFIX}${triggerKey}`, String(Date.now()));
 }
 
-/** Increments the dismissal count and returns the new count. */
+/**
+ * Increments the dismissal count and returns the new count. Call this only
+ * from an explicit dismiss control/gesture on a bubble - never from generic
+ * pointer-down (petting the mascot or opening chat is not a dismissal and
+ * must not double the santai cooldown).
+ */
 export function recordDismiss(): number {
   return incrementCount(DISMISSALS_KEY);
 }

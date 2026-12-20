@@ -3224,6 +3224,203 @@ export function handleSplitBillContacts(
 
 
 // ==========================================
+// 9d. POCKY AI (chat conversations + long-term memories)
+// Audited by triggers in migration 066. Messages and usage are
+// intentionally not audited (cascade rows / telemetry).
+// ==========================================
+export function handlePockyConversations(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "pocky_conversations") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const moduleName = isId ? "Obrolan Pocky" : "Pocky Chat";
+  const titleOf = (v: Record<string, unknown>) =>
+    asStr(v.title) || (isId ? "(Tanpa Judul)" : "(Untitled)");
+  const statusLabel = (archivedAt: unknown) =>
+    archivedAt
+      ? isId
+        ? "Diarsipkan"
+        : "Archived"
+      : isId
+        ? "Aktif"
+        : "Active";
+  const title = titleOf(log.action === "DELETE" ? oldVal : newVal);
+
+  if (log.action === "INSERT") {
+    return {
+      moduleName,
+      title,
+      summary: isId
+        ? `Memulai percakapan baru dengan Pocky: "${title}"`
+        : `Started a new Pocky conversation: "${title}"`,
+      changes: [
+        { field: isId ? "Judul" : "Title", to: title },
+        ...(newVal.archived_at
+          ? [
+              {
+                field: isId ? "Status" : "Status",
+                to: statusLabel(newVal.archived_at),
+              },
+            ]
+          : []),
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+
+  if (log.action === "DELETE") {
+    return {
+      moduleName,
+      title,
+      summary: isId
+        ? `Menghapus percakapan Pocky "${title}"`
+        : `Deleted Pocky conversation "${title}"`,
+      changes: [
+        { field: isId ? "Judul" : "Title", from: title },
+        ...(oldVal.archived_at
+          ? [
+              {
+                field: isId ? "Status" : "Status",
+                from: statusLabel(oldVal.archived_at),
+              },
+            ]
+          : []),
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  // UPDATE conversation: title renames and archive/unarchive only.
+  // updated_at moves on every message and would read as noise here.
+  const changes: HumanizedAuditLog["changes"] = [];
+  if (asStr(oldVal.title) !== asStr(newVal.title)) {
+    changes.push({
+      field: isId ? "Judul" : "Title",
+      from: titleOf(oldVal),
+      to: titleOf(newVal),
+    });
+  }
+  if (Boolean(oldVal.archived_at) !== Boolean(newVal.archived_at)) {
+    changes.push({
+      field: isId ? "Status" : "Status",
+      from: statusLabel(oldVal.archived_at),
+      to: statusLabel(newVal.archived_at),
+    });
+  }
+  return {
+    moduleName,
+    title,
+    summary: isId
+      ? `Memperbarui percakapan Pocky "${title}"`
+      : `Updated Pocky conversation "${title}"`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
+export function handlePockyMemories(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "pocky_memories") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const moduleName = isId ? "Memori Pocky" : "Pocky Memory";
+  const emptyLabel = isId ? "(Kosong)" : "(Empty)";
+  const keyOf = (v: Record<string, unknown>) =>
+    asStr(v.key) || (isId ? "(Tanpa Kunci)" : "(No Key)");
+  const sourceLabel = (v: unknown) => {
+    const source = asStr(v);
+    if (!source) return "-";
+    if (source === "chat") return isId ? "Obrolan" : "Chat";
+    if (source === "manual") return "Manual";
+    return source;
+  };
+  const source = log.action === "DELETE" ? oldVal : newVal;
+  const key = keyOf(source);
+  const value = asStr(source.value);
+  const title = value ? `${key}: ${value}` : key;
+
+  if (log.action === "INSERT") {
+    return {
+      moduleName,
+      title,
+      summary: isId
+        ? `Menyimpan memori baru "${key}" untuk Pocky`
+        : `Saved a new Pocky memory "${key}"`,
+      changes: [
+        { field: isId ? "Kunci" : "Key", to: key },
+        { field: isId ? "Nilai" : "Value", to: value || emptyLabel },
+        ...(asStr(newVal.source)
+          ? [
+              {
+                field: isId ? "Sumber" : "Source",
+                to: sourceLabel(newVal.source),
+              },
+            ]
+          : []),
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+    };
+  }
+
+  if (log.action === "DELETE") {
+    return {
+      moduleName,
+      title,
+      summary: isId
+        ? `Menghapus memori Pocky "${key}"`
+        : `Deleted Pocky memory "${key}"`,
+      changes: [
+        { field: isId ? "Kunci Dihapus" : "Deleted Key", from: key },
+        {
+          field: isId ? "Nilai Dihapus" : "Deleted Value",
+          from: value || emptyLabel,
+        },
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  const changes: HumanizedAuditLog["changes"] = [];
+  if (asStr(oldVal.key) !== asStr(newVal.key)) {
+    changes.push({
+      field: isId ? "Kunci" : "Key",
+      from: keyOf(oldVal),
+      to: keyOf(newVal),
+    });
+  }
+  if (asStr(oldVal.value) !== asStr(newVal.value)) {
+    changes.push({
+      field: isId ? "Nilai" : "Value",
+      from: asStr(oldVal.value) || emptyLabel,
+      to: asStr(newVal.value) || emptyLabel,
+    });
+  }
+  if (asStr(oldVal.source) !== asStr(newVal.source)) {
+    changes.push({
+      field: isId ? "Sumber" : "Source",
+      from: sourceLabel(oldVal.source),
+      to: sourceLabel(newVal.source),
+    });
+  }
+  return {
+    moduleName,
+    title,
+    summary: isId
+      ? `Memperbarui memori Pocky "${key}"`
+      : `Updated Pocky memory "${key}"`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
+
+// ==========================================
 // 10. TRANSACTIONS (Default / Existing)
 // ==========================================
 export function handleGenericTransactions(
@@ -3681,6 +3878,8 @@ export const auditHumanizerHandlers: AuditHumanizerHandler[] = [
   handlePurchaseDismissals,
   handleSplitBills,
   handleSplitBillContacts,
+  handlePockyConversations,
+  handlePockyMemories,
   handleGenericTransactions,
   handleUnknownAuditLog,
 ];

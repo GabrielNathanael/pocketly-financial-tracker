@@ -46,6 +46,9 @@ export async function updateSession(request: NextRequest) {
 
   // Public paths
   const isLandingRoute = pathname === '/'
+  // Legal pages are linked from the public landing footer, so they must be
+  // reachable without a session.
+  const isLegalRoute = pathname.startsWith('/privacy') || pathname.startsWith('/terms')
   const isAuthRoute = pathname.startsWith('/login') || pathname.startsWith('/register')
   const isApiRoute = pathname.startsWith('/api')
   // Static assets only: known file extensions or Next.js internals.
@@ -62,7 +65,7 @@ export async function updateSession(request: NextRequest) {
     STATIC_FILE_EXTENSIONS.some((ext) => lowerPathname.endsWith(ext))
 
   // If unauthenticated user tries to access protected app routes
-  if (!user && !isLandingRoute && !isAuthRoute && !isApiRoute && !isStaticFile) {
+  if (!user && !isLandingRoute && !isLegalRoute && !isAuthRoute && !isApiRoute && !isStaticFile) {
     if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_URL !== 'https://placeholder.supabase.co') {
       const url = request.nextUrl.clone()
       url.pathname = '/login'

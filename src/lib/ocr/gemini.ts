@@ -30,6 +30,15 @@ export function getGeminiKey(): string {
   );
 }
 
+/**
+ * Model fallback chain (first = preferred) used by every Gemini helper.
+ * Returned as a copy so callers can append/dedupe without mutating the
+ * module-level default.
+ */
+export function getGeminiModelChain(): string[] {
+  return [...DEFAULT_MODELS];
+}
+
 /** Ambil objek JSON pertama dari respons teks (buang code fence dll). */
 export function extractJson(text: string): string {
   const trimmed = text.trim();

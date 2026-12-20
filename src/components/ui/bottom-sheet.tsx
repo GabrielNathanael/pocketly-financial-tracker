@@ -13,10 +13,18 @@ interface BottomSheetProps {
   title?: string;
   children: React.ReactNode;
   className?: string;
+  /**
+   * Surface treatment for the sheet panel itself. Defaults to the classic
+   * frosted `glass-strong`; features that want a lighter glass pass another
+   * glass utility (e.g. Pocky's `glass-soft`).
+   */
+  surfaceClassName?: string;
   wrapperClassName?: string;
   bodyClassName?: string;
   renderHeader?: (closeSheet: () => void) => React.ReactNode;
   dragFromBodyAtTop?: boolean;
+  /** Extra classes for the mobile drag-handle strip (e.g. to match the header surface). */
+  dragHandleClassName?: string;
   /**
    * Called before the sheet starts its closing animation (X, backdrop, swipe).
    * Return false to keep the sheet open (e.g. while an unsaved-changes dialog
@@ -31,10 +39,12 @@ export function BottomSheet({
   title,
   children,
   className,
+  surfaceClassName = "glass-strong",
   wrapperClassName,
   bodyClassName,
   renderHeader,
   dragFromBodyAtTop = false,
+  dragHandleClassName,
   onRequestClose,
 }: BottomSheetProps) {
   const { t } = useLanguage();
@@ -225,7 +235,8 @@ export function BottomSheet({
       {/* Sheet Container */}
       <div
         className={cn(
-          "relative w-full max-w-lg glass-strong rounded-t-2xl md:rounded-xl z-10 max-h-[88dvh] md:h-auto flex flex-col overflow-hidden will-change-transform",
+          "relative w-full max-w-lg rounded-t-2xl md:rounded-xl z-10 max-h-[88dvh] md:h-auto flex flex-col overflow-hidden will-change-transform",
+          surfaceClassName,
           !isDragging && !isEntering && "transition-transform duration-200 ease-out",
           isEntering && !isDragging && "bottom-sheet-enter",
           className,
@@ -244,7 +255,10 @@ export function BottomSheet({
       >
         {/* Mobile handle indicator with generous touch target */}
         <div
-          className="flex flex-col items-center pt-3 pb-2 md:hidden cursor-grab active:cursor-grabbing touch-none select-none"
+          className={cn(
+            "flex flex-col items-center pt-3 pb-2 md:hidden cursor-grab active:cursor-grabbing touch-none select-none",
+            dragHandleClassName,
+          )}
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}

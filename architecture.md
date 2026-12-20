@@ -28,7 +28,7 @@ Pocketly is a multi-currency personal finance application built with **Next.js (
 | Styling/UI | Tailwind CSS 4, Radix UI primitives, Lucide icons, `cmdk`, `sonner`, `recharts` |
 | Backend/data | Supabase PostgreSQL, Auth, RLS, triggers/functions, Storage (split-bill images), Edge Function (forex) |
 | Validation | Zod 4 schemas in `src/lib/validations/*` and domain validation in actions |
-| OCR/AI | Gemini-based receipt extraction (`src/lib/ocr/gemini.ts`, scan actions/clients), text-to-draft parsing (`src/actions/transaction-text-parse.ts` + deterministic resolver in `src/lib/text-transaction/`), scan error normalization, no local OCR fallback |
+| OCR/AI | Gemini-based receipt extraction (`src/lib/ocr/gemini.ts`, scan actions/clients), text-to-draft parsing (`src/actions/transaction-text-parse.ts` + deterministic resolver in `src/lib/text-transaction/`), Pocky AI chat (`src/lib/pocky/ai/*`, `src/actions/pocky-chat.ts`: deterministic-first routing, read-only tools, Gemini only for free-form turns), scan error normalization, no local OCR fallback |
 | Export/reporting | `jspdf`, `jspdf-autotable`, `html2canvas`, `jszip`, CSV export action |
 | Other | `date-fns`, DiceBear avatars, Vercel Analytics |
 
@@ -48,7 +48,7 @@ src/
   types/          # Database and domain types (e.g. split-bill)
   proxy.ts        # Request entry -> session/auth middleware helper
 supabase/
-  migrations/     # Ordered SQL migrations (001..065)
+  migrations/     # Ordered SQL migrations (001..066)
   functions/      # Edge Functions (e.g. fetch-exchange-rate)
 public/           # Static assets
 ```
@@ -67,7 +67,7 @@ public/           # Static assets
 ### 4.2 App-level auth enforcement
 - `src/app/(main)/layout.tsx` (server, `force-dynamic`) performs a server-side auth check and redirects unauthenticated users to `/login`.
 - Selected pages also enforce auth/ownership as defense-in-depth (e.g. investments, due-center, split-bill routes).
-- Public entry points include `/` (landing) and `(auth)` routes as applicable.
+- Public entry points include `/` (landing), `/privacy`, `/terms`, and `(auth)` routes as applicable.
 
 ### 4.3 Supabase client boundaries
 - `src/lib/supabase/client.ts`: browser client (`createBrowserClient<Database>`)
@@ -85,6 +85,7 @@ public/           # Static assets
 
 ### 5.2 Route groups and major routes
 - **`(auth)`**: `/login`, `/register` (redirects to login; registration disabled)
+- **Public policy pages:** `/privacy` and `/terms` (top-level routes, linked from the landing footer and the Pocky consent card)
 - **`(main)`** authenticated shell + feature routes:
   - `/dashboard`
   - `/transactions`, `/transactions/[id]`, `/transactions/[id]/history` (per-transaction change history)
@@ -160,6 +161,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | `transaction-text-parse.ts` | Free-form sentence(s) → Quick Add draft(s) (read-only; single + bulk variants, bulk segmentation via prompt cues with per-item `sourceText` fed to the shared resolver; Zod-validated model output resolved deterministically to the user's account/category IDs, currency from account/explicit textual evidence, per-field attention flags) |
 | `split-bill-scan.ts` | Gemini receipt scan → structured split-bill draft (items/charges/totals) |
 | `split-bills.ts` | Split-bill CRUD, contacts/images/storage, calculations, record/sync "my portion" transaction |
+| `pocky-chat.ts` | Pocky AI orchestrator: auth/consent/rate-limit guards, deterministic-first replies, at most 2 LLM calls (one tool round), conversation/memory persistence, conversation and memory management; `confirmPockyAction` writes a draft action only after explicit confirmation (safe creates may be auto-confirmed server-side by access mode), records undo receipts, and `undoPockyAction` reverses a confirmed create |
 | `seed-demo.ts` | Demo-account reset/seeding helpers used by Settings (guarded to `demo@pocketly.app`; wipes and reseeds demo data) |
 
 ### 6.2 Cross-cutting domain rules
@@ -254,6 +256,16 @@ A credit card is a liability account, not a wallet: `accounts.current_balance` m
 
 Card settings live on `accounts` (`credit_limit`, `statement_day`, `due_day`, `interest_rate_monthly`, `min_payment_pct`, `late_fee_pct`, `late_fee_cap`) and monthly statements in `credit_card_statements` (owner-scoped RLS, universal audit trigger, unique per `(account_id, period_end)`).
 
+### 8.9 Pocky AI companion
+
+Pocky is the in-app companion (presence/mood under `lib/pocky/*`) with a chat sheet (`components/pocky/pocky-chat-sheet.tsx`) backed by the `pockyChat` server action (`actions/pocky-chat.ts`).
+
+- **Pipeline:** `pocky/ai/router.ts` normalizes the message and picks a domain + intent from ID/EN keywords for free. `pocky/ai/prompt.ts` then assembles one prompt per message from the base persona, that domain's focus line, only the domain's tool subset, a context slice (`context.ts`), compact memories (`memory.ts`), and a short history window, ending with a strict JSON protocol (a plain answer or at most one tool call). `pocky/ai/tools.ts` defines the read-only, Zod-validated tools (implemented in `tools.server.ts` against the user's RLS client); `provider.ts` calls Gemini through the existing `callGeminiJson` helper.
+- **Budget:** at most 2 LLM calls per message (one tool round). Common intents answer deterministically with no LLM call, and quota/timeout/provider failures fall back to templated replies (`deterministic.ts`) and the rate-limit copy in `limits.ts` (50 messages/day, 8s cooldown, 1,000-character cap).
+- **Actions:** a draft is returned as an action card (create actions across the main modules plus update/delete drafts for modules whose receipt restores exactly); `confirmPockyAction` performs the real write only after the user confirms it, and an executed action gets an undo receipt (`pocky_action_receipts`, snapshot-backed since 073/074) that the chat can restore through the same domain action. `user_settings.pocky_access_mode` (`ask`/`full`, enforced in the chat route, never sent by the client) decides auto-confirmation: `full` runs safe creates, every destructive kind with an exact restore receipt, and price refresh (cache-only, no revert needed). A message with explicit sequential connectors can produce up to 3 drafts stored as separate assistant messages, each confirmed on its own.
+- **Tools are the only data access:** the model never sees raw SQL and cannot call arbitrary queries; every tool is user-scoped and multi-currency results stay grouped per currency (never summed).
+- **Data (migrations 066-074):** `pocky_conversations`, `pocky_messages` (067 adds `source`/`tool_name`/`duration_ms` telemetry), `pocky_memories`, `pocky_usage`, `pocky_feedback` (067), `pocky_action_receipts` (070; 073/074 add `action` + `snapshot` for update/delete restore) and `user_settings.pocky_access_mode` (069), all owner-scoped `auth.uid() = user_id` RLS. Conversations and memories are audited; messages, usage, feedback and receipts are intentionally not (high volume, cascade with the conversation/message), same rationale as split-bill child tables in 052. 068/072 add pg_trgm indexes (conversation search; account/category name lookup via `search_pocky_entity_names`), and 071 adds `audit_logs.source`/`pocky_action_id` filled by column defaults from per-request PostgREST headers, so Pocky-run writes are attributable without a session GUC.
+
 ## 9. Types and schema contracts (`src/types`, Supabase)
 
 - `src/types/database.ts`: typed Supabase schema contract for core/public tables, enums/unions, row aliases, and enriched join models (partial coverage relative to all migrations/features)
@@ -262,7 +274,7 @@ Card settings live on `accounts` (`credit_limit`, `statement_day`, `due_day`, `i
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`-`065` and represent the authoritative schema evolution. They are applied manually to Supabase; the repo has no migration runner.
+Migrations are ordered `001`-`078` and represent the authoritative schema evolution. They are applied manually to Supabase; the repo has no migration runner.
 
 ### 10.1 Evolution highlights
 - **001-005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
@@ -284,6 +296,8 @@ Migrations are ordered `001`-`065` and represent the authoritative schema evolut
 - **057-058:** audit legs are snapshotted into the single parent audit row (RPCs suppress the parent trigger and write one enriched row via a SECURITY DEFINER helper after legs settle; a BEFORE DELETE trigger captures legs before cascade; unchanged saves write no row) and diffed per account by the humanizer, with account/category names enriched at read time; the update RPC itself rejects managed rows (transfer fees, recurring, trades, goal/debt-linked, split-bill-recorded). `get_most_used_categories_by_account` is now versioned in-repo and leg-aware via `transaction_splits`
 - **059-063:** push subscriptions and weekly push report, `user_settings.birth_date`/`language`, and `user_mascot_stats` (per-user aggregate Pocky closeness counters `first_seen`/`pet_days`/`last_pet_day`/`pets`, owner-scoped RLS; written local-first from `lib/pocky/sync.ts` with monotonic merges, at most once per new petted day, level derived at render)
 - **065:** credit card accounts as real liabilities — card-only settings on `accounts` (`credit_limit`, `statement_day`, `due_day`, `interest_rate_monthly`, `min_payment_pct`, `late_fee_pct`, `late_fee_cap`) and the `credit_card_statements` table (closing snapshot, minimum, due date, paid/interest/fee tracking, status; owner-scoped RLS + audit trigger, unique per `(account_id, period_end)`). No non-negative CHECK is added (see 032): a card balance is debt and may be negative by design. The migration is written in-repo but must be applied manually to Supabase before the feature works live
+- **066:** Pocky AI chat tables (`pocky_conversations`, `pocky_messages`, `pocky_memories`, `pocky_usage`), each owner-scoped `auth.uid() = user_id` RLS. Conversations and memories carry the universal audit trigger; messages/usage are deliberately unaudited (high-volume child/telemetry rows, messages cascade with their conversation). Indexed by `(user_id, updated_at DESC)` and `(conversation_id, created_at ASC)`
+- **067-078:** Pocky follow-ups - 067 per-message telemetry (`source`/`tool_name`/`duration_ms`) + `pocky_feedback`; 068 pg_trgm conversation search; 069 `user_settings.pocky_access_mode` (`ask`/`auto`/`full`, narrowed to `ask`/`full` in 077); 070 `pocky_action_receipts` undo bookkeeping; 071 `audit_logs.source`/`pocky_action_id` filled by column defaults from per-request headers (no session GUC, no FK); 072 pg_trgm entity-name indexes + `search_pocky_entity_names` (SECURITY INVOKER, `auth.uid()`-scoped); 073/074 receipts gain `action` (create/update/delete) + `snapshot JSONB` so update and delete receipts restore through the domain action; 075/076 exact snapshot-restore RPCs for debt/payments and sell trades (SECURITY DEFINER, `auth.uid()`-checked, verify the derived numbers before committing); 077 drops the `auto` access mode (existing rows become `ask`, constraint narrowed to `ask`/`full`); 078 atomic Pocky action claim/release/cancel/card-edit RPCs (SECURITY INVOKER, user-scoped)
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)
@@ -294,7 +308,7 @@ Migrations are ordered `001`-`065` and represent the authoritative schema evolut
 
 - **Cron (Vercel/HTTP):** `/api/cron/daily` and `/api/cron/recurring` perform scheduled maintenance/processing (forex/prices/credit-card statements/snapshots/recurring) with bearer-secret protection expectations
 - **Supabase Edge Function:** `supabase/functions/fetch-exchange-rate/index.ts` fetches the provider bundle and upserts it into the latest-only `exchange_rates` cache (alternative/parallel FX refresh path)
-- **External data/services:** Supabase, Gemini Vision (OCR), exchange-rate providers, market/asset price sources used by net-worth/pricing utilities
+- **External data/services:** Supabase, Gemini (OCR + Pocky chat), exchange-rate providers, market/asset price sources used by net-worth/pricing utilities
 
 ## 12. Key architectural considerations
 

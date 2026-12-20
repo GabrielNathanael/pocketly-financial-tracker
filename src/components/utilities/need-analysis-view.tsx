@@ -1,14 +1,8 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import {
-  addDays,
-  differenceInCalendarDays,
-  format,
-  parseISO,
-  startOfMonth,
-} from "date-fns";
+import { addDays, format, parseISO, startOfMonth } from "date-fns";
 import { id as idLocale, enUS } from "date-fns/locale";
 import {
   ArrowLeft,
@@ -32,12 +26,6 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { useUnsavedChanges } from "@/lib/context/unsaved-changes-context";
 import { getCleanDescription } from "@/lib/utils/description";
-import {
-  getItemMyTotal,
-  normalizeStoredItems,
-  parseItemsFromDescription,
-  type TransactionItem,
-} from "@/lib/utils/transaction-items";
 import { cn } from "@/lib/utils/cn";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -56,7 +44,12 @@ import {
   type ManualTxMeta,
   type SpendingNeed,
 } from "@/actions/utilities-needs";
-import { getTodayDateStringInTimeZone, instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
+import {
+  analyzeSpendingNeed,
+  type NeedAnalysisResult,
+  type NeedAnalysisRow,
+} from "@/actions/need-analysis";
+import { instantToDateStringInTimeZone, zonedTodayLocalNoon } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 
 interface NeedAnalysisViewProps {
@@ -109,28 +102,20 @@ function dateKeyOf(tx: UtilityExpenseTransaction, timeZone: string): string {
   return instantToDateStringInTimeZone(tx.transaction_date, timeZone);
 }
 
-function linesOf(tx: UtilityExpenseTransaction): TransactionItem[] {
-  const stored = normalizeStoredItems(tx.items);
-  return stored.length > 0 ? stored : parseItemsFromDescription(tx.description);
-}
-
-function lineKey(index: number, item: TransactionItem): string {
-  return `${index}:${item.name}`;
-}
-
 type TxPaymentLegName = {
   account_id?: string;
   account?: { name: string } | null;
 };
 
 /**
- * Split-payment leg account names, read defensively: `payments` is only
- * present once getUtilityExpenseTransactions is wired with
- * includePayments (cross-agent follow-up), so this must tolerate its
- * absence on UtilityExpenseTransaction.
+ * Split-payment leg account names, read defensively: the need-analysis action
+ * embeds legs, but the manual-search rows only carry them when
+ * getUtilityExpenseTransactions is called with includePayments.
  */
-function paymentLegsOf(tx: UtilityExpenseTransaction): TxPaymentLegName[] | null {
-  const legs = (tx as unknown as { payments?: TxPaymentLegName[] }).payments;
+function paymentLegsOf(tx: {
+  payments?: TxPaymentLegName[];
+}): TxPaymentLegName[] | null {
+  const legs = tx.payments;
   return legs && legs.length > 1 ? legs : null;
 }
 
@@ -154,11 +139,144 @@ function PaymentLegPills({ legs }: { legs: TxPaymentLegName[] }) {
   );
 }
 
+function NeedRow({
+  row,
+  expanded,
+  onToggleExpanded,
+  onToggleItem,
+  action,
+}: {
+  row: NeedAnalysisRow;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  onToggleItem: (key: string, excluded: boolean) => void;
+  action: { title: string; onClick: () => void; icon: ReactNode };
+}) {
+  const { t, language } = useLanguage();
+  const isPrivate = usePrivacyMode();
+  const dateFnsLocale = language === "id" ? idLocale : enUS;
+  const fmt = (value: number, cur: string) =>
+    maskCurrency(formatCurrency(value, cur), isPrivate);
+  const { tx, lines, excludedKeys, effective: effectiveAmount } = row;
+  const fullAmount = Number(tx.amount) || 0;
+
+  return (
+    <div className="py-2.5">
+      <div
+        className="flex items-center justify-between gap-2 cursor-pointer"
+        onClick={() => lines.length > 0 && onToggleExpanded()}
+      >
+        <div className="flex-1 min-w-0">
+          <Link
+            href={`/transactions/${tx.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="block line-clamp-2 break-words text-xs font-bold text-foreground hover:text-primary"
+          >
+            {getCleanDescription(tx.description) ||
+              tx.category?.name ||
+              t.reports.uncategorized}
+          </Link>
+          <div className="text-[10px] font-mono text-foreground-secondary break-words">
+            {format(parseISO(row.dateKey), "d MMM yyyy", {
+              locale: dateFnsLocale,
+            })}
+            {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}
+          </div>
+          {(() => {
+            const legs = paymentLegsOf(tx);
+            return legs ? <PaymentLegPills legs={legs} /> : null;
+          })()}
+        </div>
+        <span className="flex items-center gap-1.5 min-w-0">
+          <span className="text-right min-w-0">
+            <span className="block min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground">
+              -{fmt(effectiveAmount, tx.currency)}
+            </span>
+            {effectiveAmount !== fullAmount && (
+              <span className="block min-w-0 break-words [overflow-wrap:anywhere] font-mono text-[9px] tnum text-foreground-secondary line-through">
+                -{fmt(fullAmount, tx.currency)}
+              </span>
+            )}
+          </span>
+          {lines.length > 0 && (
+            <ChevronDown
+              className={cn(
+                "w-4 h-4 text-foreground-secondary shrink-0 transition-transform",
+                expanded && "rotate-180",
+              )}
+            />
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              action.onClick();
+            }}
+            title={action.title}
+            aria-label={action.title}
+            className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-destructive cursor-pointer shrink-0"
+          >
+            {action.icon}
+          </button>
+        </span>
+      </div>
+
+      {expanded && lines.length > 0 && (
+        <div className="mt-2 pl-4 flex flex-col gap-1.5">
+          {lines.map((item) => {
+            const key = item.key;
+            const excluded = excludedKeys.includes(key);
+            return (
+              <div
+                key={key}
+                className={cn(
+                  "flex items-center justify-between gap-2 py-1",
+                  excluded && "opacity-50",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex-1 break-words text-[11px] font-bold text-foreground min-w-0",
+                    excluded && "line-through",
+                  )}
+                >
+                  {item.name}
+                </span>
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-[10px] tnum text-foreground-secondary">
+                    {fmt(item.myTotal, tx.currency)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onToggleItem(key, excluded)}
+                    title={
+                      excluded ? t.utilities.restoreItem : t.utilities.excludeItem
+                    }
+                    aria-label={
+                      excluded ? t.utilities.restoreItem : t.utilities.excludeItem
+                    }
+                    className="w-7 h-7 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
+                  >
+                    {excluded ? (
+                      <RotateCcw className="w-3 h-3" />
+                    ) : (
+                      <X className="w-3 h-3" />
+                    )}
+                  </button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface AnalysisSnapshot {
   def: NeedDefinition;
   range: { start: string; end: string };
-  txs: UtilityExpenseTransaction[];
-  elapsedDays: number;
+  result: NeedAnalysisResult;
 }
 
 type PeriodKey = "this_month" | "last30" | "last90" | "all" | "custom";
@@ -186,7 +304,7 @@ const labelClassName =
 const inputClassName =
   "glass-soft w-full px-4 py-2.5 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors";
 
-// Spending by Group — pocket cards first. Tapping a card opens its analysis
+// Spending by Group â€” pocket cards first. Tapping a card opens its analysis
 // detail directly; definitions are edited in a sheet/drawer (Save or
 // Save & Analyze in its sticky footer). Analyze itself never writes.
 export function NeedAnalysisView({
@@ -284,73 +402,53 @@ export function NeedAnalysisView({
     };
   }, [manualQuery]);
 
-  const analysisCacheRef = useRef<
-    Map<string, { txs: UtilityExpenseTransaction[]; elapsedDays: number }>
-  >(new Map());
+  const analysisCacheRef = useRef<Map<string, NeedAnalysisResult>>(new Map());
   const analysisRequestRef = useRef(0);
 
-  const analyzeWith = async (def: NeedDefinition, rangeToUse: { start: string; end: string }) => {
+  const analyzeWith = async (
+    def: NeedDefinition,
+    rangeToUse: { start: string; end: string },
+    opts?: { keepView?: boolean },
+  ) => {
     // Latest request wins: a slow older response must not overwrite a newer
     // analysis. Bumped before the cache check so a cache hit also
     // invalidates any in-flight request.
     const requestId = ++analysisRequestRef.current;
     const cacheKey = JSON.stringify({
-      c: [...def.categoryIds].sort(),
-      k: def.keywords.map((x) => x.toLowerCase()).sort(),
-      m: [...def.manualIds].sort(),
+      def,
       s: rangeToUse.start,
       e: rangeToUse.end,
     });
+    const showResult = (result: NeedAnalysisResult) => {
+      setApplied({ def: cloneDef(def), range: { ...rangeToUse }, result });
+      if (!opts?.keepView) {
+        setExpandedIds([]);
+        setDetailTab("included");
+        setScreen("detail");
+      }
+    };
     const cached = analysisCacheRef.current.get(cacheKey);
     if (cached) {
-      setApplied({
-        def: cloneDef(def),
-        range: { ...rangeToUse },
-        txs: cached.txs,
-        elapsedDays: cached.elapsedDays,
-      });
-      setExpandedIds([]);
-      setDetailTab("included");
-      setScreen("detail");
+      showResult(cached);
       setIsAnalyzing(false);
       return;
     }
     setIsAnalyzing(true);
     try {
-      // One slim union query (categories ∪ keywords ∪ manual ids)
-      // replaces the old per-branch fan-out of up-to-2000 enriched rows.
-      const txs = await getUtilityExpenseTransactions({
-        categories: def.categoryIds.length > 0 ? def.categoryIds : undefined,
-        searches: def.keywords.length > 0 ? def.keywords : undefined,
-        ids: def.manualIds.length > 0 ? def.manualIds : undefined,
+      // All matching, exclusion, charge reconciliation and averaging happen
+      // in the action; the view only renders its result.
+      const result = await analyzeSpendingNeed({
+        categoryIds: def.categoryIds,
+        keywords: def.keywords,
+        manualIds: def.manualIds,
+        excludedIds: def.excludedIds,
+        excludedItems: def.excludedItems,
         startDate: rangeToUse.start,
         endDate: rangeToUse.end,
-        sort: "date_desc",
-        limit: 5000,
-        includePayments: true,
       });
-      const todayKey = getTodayDateStringInTimeZone(timeZone);
-      const effectiveEnd = rangeToUse.end > todayKey ? todayKey : rangeToUse.end;
-      const txDates = txs.map((tx) => dateKeyOf(tx, timeZone)).sort();
-      const elapsedStart =
-        rangeToUse.start === "2000-01-01"
-          ? (txDates[0] ?? todayKey)
-          : rangeToUse.start;
-      const elapsedDays = Math.max(
-        1,
-        differenceInCalendarDays(parseISO(effectiveEnd), parseISO(elapsedStart)) + 1,
-      );
-      analysisCacheRef.current.set(cacheKey, { txs, elapsedDays });
+      analysisCacheRef.current.set(cacheKey, result);
       if (analysisRequestRef.current !== requestId) return;
-      setApplied({
-        def: cloneDef(def),
-        range: { ...rangeToUse },
-        txs,
-        elapsedDays,
-      });
-      setExpandedIds([]);
-      setDetailTab("included");
-      setScreen("detail");
+      showResult(result);
     } catch {
       if (analysisRequestRef.current !== requestId) return;
       toast.error(t.utilities.toolLoadFailed);
@@ -358,6 +456,12 @@ export function NeedAnalysisView({
     } finally {
       if (analysisRequestRef.current === requestId) setIsAnalyzing(false);
     }
+  };
+
+  /** Re-run the analysis for an edited definition, keeping the current view. */
+  const rerunWith = (def: NeedDefinition) => {
+    if (!applied) return;
+    void analyzeWith(def, applied.range, { keepView: true });
   };
 
   const openDetail = (need: SpendingNeed) => {
@@ -488,62 +592,11 @@ export function NeedAnalysisView({
     }
   };
 
-  const resultRows = useMemo(() => {
-    if (!applied) return [];
-    return applied.txs
-      .filter((tx) => tx.type === "expense" && !draft.excludedIds.includes(tx.id))
-      .map((tx) => {
-        const lines = linesOf(tx);
-        const excludedKeys = draft.excludedItems[tx.id] ?? [];
-        const excludedSum = lines.reduce((sum, item, i) => {
-          // Subtract only my portion: tx.amount is already my actual spend,
-          // so a shared line must come off at its portion, not the full
-          // receipt line.
-          return excludedKeys.includes(lineKey(i, item))
-            ? sum + getItemMyTotal(item, tx.currency)
-            : sum;
-        }, 0);
-        const effective = Math.max(0, (Number(tx.amount) || 0) - excludedSum);
-        return { tx, lines, excludedKeys, effective };
-      })
-      .sort((a, b) => b.tx.transaction_date.localeCompare(a.tx.transaction_date));
-  }, [applied, draft.excludedIds, draft.excludedItems]);
-
-  const statsByCurrency = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        total: number;
-        count: number;
-        dates: Set<string>;
-        byCategory: Map<string, number>;
-      }
-    >();
-    resultRows.forEach((row) => {
-      if (row.effective <= 0) return;
-      const entry =
-        map.get(row.tx.currency) ?? {
-          total: 0,
-          count: 0,
-          dates: new Set<string>(),
-          byCategory: new Map<string, number>(),
-        };
-      entry.total += row.effective;
-      entry.count += 1;
-      entry.dates.add(dateKeyOf(row.tx, timeZone));
-      const catName = row.tx.category?.name || t.reports.uncategorized;
-      entry.byCategory.set(catName, (entry.byCategory.get(catName) ?? 0) + row.effective);
-      map.set(row.tx.currency, entry);
-    });
-    return map;
-  }, [resultRows, t.reports.uncategorized, timeZone]);
-
-  const excludedTxs = useMemo(() => {
-    if (!applied) return [];
-    return applied.txs
-      .filter((tx) => draft.excludedIds.includes(tx.id))
-      .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date));
-  }, [applied, draft.excludedIds]);
+  // The action already matched, excluded, reconciled charges and averaged;
+  // these are plain reads of its result (no duplicated math here).
+  const resultRows = applied?.result.rows ?? [];
+  const statsByCurrency = applied?.result.stats ?? [];
+  const excludedTxs = applied?.result.excludedRows ?? [];
 
   const toggleCategory = (id: string) => {
     setDraft({
@@ -589,16 +642,41 @@ export function NeedAnalysisView({
     key: string,
     excluded: boolean,
   ) => {
-    const current = draft.excludedItems[txId] ?? [];
-    setDraft({
+    // Start from the keys the action resolved (stable ids, legacy keys
+    // migrated), so the saved list is normalized on the first toggle.
+    const row = applied
+      ? [...applied.result.rows, ...applied.result.excludedRows].find(
+          (r) => r.tx.id === txId,
+        )
+      : undefined;
+    const current = row?.excludedKeys ?? draft.excludedItems[txId] ?? [];
+    const nextKeys = excluded
+      ? current.filter((k) => k !== key)
+      : [...new Set([...current, key])];
+    const nextDef: NeedDefinition = {
       ...draft,
-      excludedItems: {
-        ...draft.excludedItems,
-        [txId]: excluded
-          ? current.filter((k) => k !== key)
-          : [...current, key],
-      },
-    });
+      excludedItems: { ...draft.excludedItems, [txId]: nextKeys },
+    };
+    setDraft(nextDef);
+    rerunWith(nextDef);
+  };
+
+  const excludeTransaction = (id: string) => {
+    const nextDef: NeedDefinition = {
+      ...draft,
+      excludedIds: [...new Set([...draft.excludedIds, id])],
+    };
+    setDraft(nextDef);
+    rerunWith(nextDef);
+  };
+
+  const restoreTransaction = (id: string) => {
+    const nextDef: NeedDefinition = {
+      ...draft,
+      excludedIds: draft.excludedIds.filter((x) => x !== id),
+    };
+    setDraft(nextDef);
+    rerunWith(nextDef);
   };
 
   const toggleExpanded = (id: string) =>
@@ -606,131 +684,6 @@ export function NeedAnalysisView({
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
 
-  const renderRow = (
-    tx: UtilityExpenseTransaction,
-    lines: TransactionItem[],
-    excludedKeys: string[],
-    effectiveAmount: number,
-    action: { title: string; onClick: () => void; icon: ReactNode },
-  ) => {
-    const expanded = expandedIds.includes(tx.id);
-    const fullAmount = Number(tx.amount) || 0;
-    return (
-      <div key={tx.id} className="py-2.5">
-        <div
-          className="flex items-center justify-between gap-2 cursor-pointer"
-          onClick={() => lines.length > 0 && toggleExpanded(tx.id)}
-        >
-          <div className="flex-1 min-w-0">
-            <Link
-              href={`/transactions/${tx.id}`}
-              onClick={(e) => e.stopPropagation()}
-              className="block line-clamp-2 break-words text-xs font-bold text-foreground hover:text-primary"
-            >
-              {getCleanDescription(tx.description) ||
-                tx.category?.name ||
-                t.reports.uncategorized}
-            </Link>
-            <div className="text-[10px] font-mono text-foreground-secondary break-words">
-              {format(parseISO(dateKeyOf(tx, timeZone)), "d MMM yyyy", {
-                locale: dateFnsLocale,
-              })}
-              {tx.category?.name ? <span className="ml-2">{tx.category.name}</span> : ""}
-            </div>
-            {(() => {
-              const legs = paymentLegsOf(tx);
-              return legs ? <PaymentLegPills legs={legs} /> : null;
-            })()}
-          </div>
-          <span className="flex items-center gap-1.5 min-w-0">
-            <span className="text-right min-w-0">
-              <span className="block min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground">
-                -{fmt(effectiveAmount, tx.currency)}
-              </span>
-              {effectiveAmount !== fullAmount && (
-                <span className="block min-w-0 break-words [overflow-wrap:anywhere] font-mono text-[9px] tnum text-foreground-secondary line-through">
-                  -{fmt(fullAmount, tx.currency)}
-                </span>
-              )}
-            </span>
-            {lines.length > 0 && (
-              <ChevronDown
-                className={cn(
-                  "w-4 h-4 text-foreground-secondary shrink-0 transition-transform",
-                  expanded && "rotate-180",
-                )}
-              />
-            )}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                action.onClick();
-              }}
-              title={action.title}
-              aria-label={action.title}
-              className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-destructive cursor-pointer shrink-0"
-            >
-              {action.icon}
-            </button>
-          </span>
-        </div>
-
-        {expanded && lines.length > 0 && (
-          <div className="mt-2 pl-4 flex flex-col gap-1.5">
-            {lines.map((item, i) => {
-              const key = lineKey(i, item);
-              const excluded = excludedKeys.includes(key);
-              return (
-                <div
-                  key={key}
-                  className={cn(
-                    "flex items-center justify-between gap-2 py-1",
-                    excluded && "opacity-50",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "flex-1 break-words text-[11px] font-bold text-foreground min-w-0",
-                      excluded && "line-through",
-                    )}
-                  >
-                    {item.name}
-                  </span>
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-[10px] tnum text-foreground-secondary">
-                      {fmt(getItemMyTotal(item, tx.currency), tx.currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => toggleItemExcluded(tx.id, key, excluded)}
-                      title={
-                        excluded
-                          ? t.utilities.restoreItem
-                          : t.utilities.excludeItem
-                      }
-                      aria-label={
-                        excluded
-                          ? t.utilities.restoreItem
-                          : t.utilities.excludeItem
-                      }
-                      className="w-7 h-7 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
-                    >
-                      {excluded ? (
-                        <RotateCcw className="w-3 h-3" />
-                      ) : (
-                        <X className="w-3 h-3" />
-                      )}
-                    </button>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  };
 
   const filteredCategories = useMemo(() => {
     const q = catQuery.trim().toLowerCase();
@@ -1196,11 +1149,11 @@ export function NeedAnalysisView({
                 "{count}",
                 String(resultRows.length),
               )}{" "}
-              {format(parseISO(applied.range.start), "d MMM yyyy", {
+              {format(parseISO(applied.result.windowStart), "d MMM yyyy", {
                 locale: dateFnsLocale,
               })}{" "}
-              –{" "}
-              {format(parseISO(applied.range.end), "d MMM yyyy", {
+              â€“{" "}
+              {format(parseISO(applied.result.windowEnd), "d MMM yyyy", {
                 locale: dateFnsLocale,
               })}
             </p>
@@ -1261,10 +1214,9 @@ export function NeedAnalysisView({
         ) : (
           <>
             <div className="flex flex-col">
-              {Array.from(statsByCurrency.entries()).map(([cur, s]) => {
-                const topCats = Array.from(s.byCategory.entries())
-                  .sort((a, b) => b[1] - a[1])
-                  .slice(0, 3);
+              {statsByCurrency.map((s) => {
+                const cur = s.currency;
+                const topCats = s.categories.slice(0, 3);
                 return (
                   <div key={cur} className="px-4 py-4 flex flex-col gap-3 min-w-0">
                     <div className="flex flex-col gap-3">
@@ -1282,7 +1234,7 @@ export function NeedAnalysisView({
                             {t.utilities.avgPerDayLabel}
                           </div>
                           <div className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground mt-0.5">
-                            -{fmt(s.total / applied.elapsedDays, cur)}
+                            -{fmt(s.avgPerDay, cur)}
                           </div>
                         </div>
                         <div className="min-w-0 px-1">
@@ -1290,7 +1242,7 @@ export function NeedAnalysisView({
                             {t.utilities.avgPerPurchaseDayLabel}
                           </div>
                           <div className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground mt-0.5">
-                            -{fmt(s.dates.size > 0 ? s.total / s.dates.size : 0, cur)}
+                            -{fmt(s.avgPerPurchaseDay, cur)}
                           </div>
                         </div>
                         <div className="min-w-0 px-1">
@@ -1306,7 +1258,7 @@ export function NeedAnalysisView({
                             {t.utilities.purchaseDaysLabel}
                           </div>
                           <div className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-bold tnum text-foreground mt-0.5">
-                            {s.dates.size}
+                            {s.purchaseDays}
                           </div>
                         </div>
                       </div>
@@ -1314,28 +1266,30 @@ export function NeedAnalysisView({
                     {topCats.length > 1 && (
                       <div className="flex flex-col gap-1.5">
                         <div className="flex h-2 rounded-full overflow-hidden bg-muted">
-                          {topCats.map(([cat, amount], i) => (
+                          {topCats.map((cat, i) => (
                             <div
-                              key={cat}
+                              key={cat.name ?? "uncategorized"}
                               className={breakdownColors[i % breakdownColors.length]}
                               style={{
-                                width: `${s.total > 0 ? Math.max(2, (amount / s.total) * 100) : 0}%`,
+                                width: `${s.total > 0 ? Math.max(2, (cat.amount / s.total) * 100) : 0}%`,
                               }}
                             />
                           ))}
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-foreground-secondary">
-                          {topCats.map(([cat, amount], i) => (
-                            <span key={cat} className="inline-flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                          {topCats.map((cat, i) => (
+                            <span key={cat.name ?? "uncategorized"} className="inline-flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                               <span
                                 className={cn(
                                   "w-2 h-2 rounded-full shrink-0",
                                   breakdownColors[i % breakdownColors.length],
                                 )}
                               />
-                              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{cat}</span>
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                                {cat.name ?? t.reports.uncategorized}
+                              </span>
                               <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono tnum">
-                                {fmt(amount, cur)}
+                                {fmt(cat.amount, cur)}
                               </span>
                             </span>
                           ))}
@@ -1384,36 +1338,38 @@ export function NeedAnalysisView({
 
             <div className="px-4 py-3 flex flex-col">
               {detailTab === "included"
-                ? resultRows.map((row) =>
-                    renderRow(row.tx, row.lines, row.excludedKeys, row.effective, {
-                      title: t.utilities.excludeTx,
-                      onClick: () =>
-                        setDraft({
-                          ...draft,
-                          excludedIds: [...draft.excludedIds, row.tx.id],
-                        }),
-                      icon: <X className="w-4 h-4" />,
-                    }),
-                  )
-                : excludedTxs.map((tx) =>
-                    renderRow(
-                      tx,
-                      linesOf(tx),
-                      draft.excludedItems[tx.id] ?? [],
-                      Number(tx.amount) || 0,
-                      {
+                ? resultRows.map((row) => (
+                    <NeedRow
+                      key={row.tx.id}
+                      row={row}
+                      expanded={expandedIds.includes(row.tx.id)}
+                      onToggleExpanded={() => toggleExpanded(row.tx.id)}
+                      onToggleItem={(key, excluded) =>
+                        toggleItemExcluded(row.tx.id, key, excluded)
+                      }
+                      action={{
+                        title: t.utilities.excludeTx,
+                        onClick: () => excludeTransaction(row.tx.id),
+                        icon: <X className="w-4 h-4" />,
+                      }}
+                    />
+                  ))
+                : excludedTxs.map((row) => (
+                    <NeedRow
+                      key={row.tx.id}
+                      row={row}
+                      expanded={expandedIds.includes(row.tx.id)}
+                      onToggleExpanded={() => toggleExpanded(row.tx.id)}
+                      onToggleItem={(key, excluded) =>
+                        toggleItemExcluded(row.tx.id, key, excluded)
+                      }
+                      action={{
                         title: t.utilities.restoreTx,
-                        onClick: () =>
-                          setDraft({
-                            ...draft,
-                            excludedIds: draft.excludedIds.filter(
-                              (x) => x !== tx.id,
-                            ),
-                          }),
+                        onClick: () => restoreTransaction(row.tx.id),
                         icon: <RotateCcw className="w-4 h-4" />,
-                      },
-                    ),
-                  )}
+                      }}
+                    />
+                  ))}
             </div>
           </>
         )}
@@ -1491,7 +1447,7 @@ export function NeedAnalysisView({
                 {format(parseISO(range.start), "d MMM yyyy", {
                   locale: dateFnsLocale,
                 })}{" "}
-                –{" "}
+                â€“{" "}
                 {format(parseISO(range.end), "d MMM yyyy", {
                   locale: dateFnsLocale,
                 })}
