@@ -1,0 +1,427 @@
+/**
+ * Pure policy and loop core of the bounded Pocky agent loop (agent plan phase 3).
+ *
+ * No IO, no Next.js/Supabase imports: the budget, the protocol choice, the
+ * function-response shaping, the native reply parsing, the tool-offering
+ * decision and the loop core (with injected model/tool calls) are unit-tested
+ * with `node --experimental-strip-types` (tests/pocky-agent-loop.test.mjs).
+ *
+ * Two protocols exist side by side:
+ * - native: Gemini function calling (tools declared by the API, zero or many
+ *   calls per response, results fed back as functionResponse parts);
+ * - json: the legacy text protocol (one `{"type":"tool"}` object per reply),
+ *   kept for models without native tool support (Gemma) and as the fallback.
+ */
+import { isActionIntent } from "./planner.ts";
+import { normalizePockyText, routePockyMessage } from "./router.ts";
+import type { PockyDomain, PockyToolResult } from "./types.ts";
+
+/** Access mode of one turn: server-owned, never sent by the client. */
+export type PockyAccessMode = "ask" | "full";
+
+/**
+ * Hard cap of model requests per user turn (agent plan phase 3): 3 in `ask`
+ * mode, 4 in `full`. One request is one HTTP call to the model API; a round may
+ * carry several parallel tool calls inside that single request.
+ */
+export const POCKY_AGENT_BUDGET = { ask: 3, full: 4 } as const;
+
+/** Budget of a turn; a missing mode is the safe `ask` default. */
+export function agentBudgetFor(mode: PockyAccessMode | null | undefined): number {
+  return mode === "full" ? POCKY_AGENT_BUDGET.full : POCKY_AGENT_BUDGET.ask;
+}
+
+/**
+ * Soft wall-clock deadline of one agent turn: no new round starts after it,
+ * so the loop returns its partial answer instead of being killed mid-write by
+ * the platform. It leaves headroom below the route's 60s maxDuration (and the
+ * plan's 90s target) for persisting the reply and the turn log.
+ */
+export const POCKY_AGENT_TURN_DEADLINE_MS = 50_000;
+
+export type PockyToolProtocol = "native" | "json";
+
+/**
+ * Which tool protocol a model id speaks: Gemini models use native function
+ * calling, everything else (Gemma) keeps the JSON protocol. This is the one
+ * shared decision used by the provider and the orchestrator, so they can never
+ * disagree about a model.
+ */
+export function pockyToolProtocolFor(model: string): PockyToolProtocol {
+  return /^gemini-/i.test(String(model ?? "").trim()) ? "native" : "json";
+}
+
+/**
+ * Currency mentions that make a message data-shaped even without a digit:
+ * "harga dollar", "saldo rupiah", "$" alone. The router already maps most
+ * currency words to a domain, so this is only the second net.
+ */
+const CURRENCY_MENTION_RE =
+  /\b(?:rp|idr|usd|sgd|eur|gbp|jpy|myr|aud|cad|chf|cny|hkd|inr|krw|nzd|php|sar|thb|vnd|rupiah|dollar|dolar)\b|[$€£¥₹]/i;
+
+/**
+ * Extra money/data/action words, kept deliberately short: the deterministic
+ * router already maps most finance vocabulary to a domain (and any non
+ * general/help route keeps tools), so this list only covers what it misses.
+ * A hit always keeps the full tool set - skipping tools is the exception.
+ */
+const MONEY_DATA_KEYWORDS = [
+  "ribu",
+  "juta",
+  "uang",
+  "money",
+  "duit",
+  "harga",
+  "price",
+  "biaya",
+  "fee",
+  "total",
+  "gaji",
+  "salary",
+  "untung",
+  "rugi",
+  "profit",
+  "loss",
+  "hemat",
+  "saving",
+  "savings",
+  "tabung",
+  "nabung",
+  "cicilan",
+  "installment",
+  "pinjam",
+  "loan",
+  "refund",
+  "pajak",
+  "tax",
+  "catat",
+  "record",
+  "transfer",
+  "topup",
+  "top up",
+  "bayar",
+  "pay",
+  "beli",
+  "buy",
+  "jual",
+  "sell",
+  "setor",
+  "deposit",
+  "pin",
+  "sematkan",
+  "simpan",
+  "save",
+  "hapus",
+  "delete",
+  "ubah",
+  "edit",
+  "update",
+  "buat",
+  "bikin",
+  "tambah",
+  "add",
+  "create",
+  "berapa",
+] as const;
+
+function mentionsKeyword(normalized: string, keyword: string): boolean {
+  return normalized.length > 0 && ` ${normalized} `.includes(` ${keyword} `);
+}
+
+/**
+ * Whether a native turn should offer the domain tools at all.
+ *
+ * Conservative by design: tools are only withheld when they are clearly
+ * unnecessary - a conversational chit-chat/help message with no digit, no
+ * currency mention, no money/data/action keyword and no action intent. Any
+ * doubt (a number, an amount word, a routed finance domain) keeps today's
+ * behavior and offers every domain tool. A skipped tool is a missed answer;
+ * an offered tool only costs the model a chance to call it.
+ */
+export function shouldOfferAgentTools(args: {
+  domain: PockyDomain;
+  message: string;
+  /** The orchestrator already decided the message asks for an action. */
+  actionIntent?: boolean;
+}): boolean {
+  // Only purely conversational domains may skip tools.
+  if (args.domain !== "general" && args.domain !== "help") return true;
+
+  const message = String(args.message ?? "");
+  // Digits cover amounts, dates, counts, ids and exchange rates.
+  if (/\d/.test(message)) return true;
+  if (CURRENCY_MENTION_RE.test(message)) return true;
+  if (args.actionIntent === true || isActionIntent(message)) return true;
+
+  const normalized = normalizePockyText(message);
+  if (MONEY_DATA_KEYWORDS.some((keyword) => mentionsKeyword(normalized, keyword))) {
+    return true;
+  }
+
+  // The shared router is the last net: anything it sends to a finance domain
+  // may need real data even when the message has no digit or listed keyword.
+  const route = routePockyMessage(message);
+  return route.domain !== "general" && route.domain !== "help";
+}
+
+/** One function call requested by the model (args already a plain object). */
+export interface PockyFunctionCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/** Gemini functionResponse part: the result handed back to the model. */
+export interface GeminiFunctionResponsePart {
+  functionResponse: {
+    name: string;
+    response: Record<string, unknown>;
+  };
+}
+
+/** Serialized result cap per function response, mirroring the prompt wrapper. */
+export const FUNCTION_RESPONSE_MAX_CHARS = 6_000;
+
+/**
+ * Shape one executed tool result as a Gemini functionResponse part. The
+ * response is always a JSON object (the API requires it) and is bounded: an
+ * oversized payload keeps its ok flag plus a preview instead of blowing the
+ * next request.
+ */
+export function shapeFunctionResponse(
+  call: PockyFunctionCall,
+  result: PockyToolResult,
+): GeminiFunctionResponsePart {
+  let response: Record<string, unknown>;
+  try {
+    const json = JSON.stringify(result ?? { ok: false, error: "empty tool result" });
+    const parsed: unknown = JSON.parse(json);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      response = parsed as Record<string, unknown>;
+    } else {
+      response = { ok: Boolean(result?.ok), data: parsed };
+    }
+    if (json.length > FUNCTION_RESPONSE_MAX_CHARS) {
+      response = {
+        ok: Boolean(result?.ok),
+        truncated: true,
+        preview: json.slice(0, FUNCTION_RESPONSE_MAX_CHARS - 80),
+      };
+    }
+  } catch {
+    response = { ok: false, error: "unreadable tool result" };
+  }
+  return { functionResponse: { name: call.name, response } };
+}
+
+/**
+ * Error result fed back for a call that named a tool that does not exist or
+ * was not offered this turn: the model can read it and repair, but nothing ran.
+ */
+export function shapeUnknownToolResponse(name: string): GeminiFunctionResponsePart {
+  const safeName = String(name ?? "").trim().slice(0, 64) || "unknown_tool";
+  return {
+    functionResponse: {
+      name: safeName,
+      response: {
+        ok: false,
+        error: "Unknown or unavailable tool: it was not offered this turn, so nothing ran.",
+      },
+    },
+  };
+}
+
+/** Whether a requested name is one of the tools actually offered this turn. */
+export function isToolOffered(name: string, offered: ReadonlySet<string>): boolean {
+  return offered.has(String(name ?? "").trim());
+}
+
+/**
+ * Accumulates function-call parts across streamed SSE chunks. Gemini normally
+ * sends a whole call in one part, but a chunk may repeat the same call with
+ * the arguments filled in later: an incomplete earlier entry (no args yet) is
+ * completed instead of being duplicated. Complete calls simply append, so a
+ * response may carry zero, one or many calls.
+ */
+export function appendFunctionCall(
+  calls: PockyFunctionCall[],
+  incoming: { name?: unknown; args?: unknown },
+): PockyFunctionCall[] {
+  const name = typeof incoming.name === "string" ? incoming.name.trim() : "";
+  if (!name) return calls;
+  const args =
+    incoming.args && typeof incoming.args === "object" && !Array.isArray(incoming.args)
+      ? (incoming.args as Record<string, unknown>)
+      : {};
+  const last = calls[calls.length - 1];
+  if (
+    last &&
+    last.name === name &&
+    Object.keys(last.args).length === 0 &&
+    Object.keys(args).length > 0
+  ) {
+    return [...calls.slice(0, -1), { name, args }];
+  }
+  return [...calls, { name, args }];
+}
+
+/**
+ * Final native reply -> display text. Native answers are plain text, but a
+ * model that still follows the legacy JSON contract is tolerated: an
+ * `answer`/`clarify` envelope is unwrapped (clarify keeps its flag), anything
+ * else stays exactly as written.
+ */
+export function parseNativeReply(text: string): { text: string; clarify: boolean } {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) return { text: "", clarify: false };
+  const fenced = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(trimmed);
+  const candidate = fenced?.[1]?.trim() ?? trimmed;
+  if (candidate.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(candidate) as Record<string, unknown>;
+      const type = parsed.type;
+      if (
+        (type === "answer" || type === "clarify") &&
+        typeof parsed.text === "string" &&
+        parsed.text.trim()
+      ) {
+        return { text: parsed.text.trim(), clarify: type === "clarify" };
+      }
+    } catch {
+      // Not JSON after all: keep the original text.
+    }
+  }
+  return { text: trimmed, clarify: false };
+}
+
+// ---------------------------------------------------------------------------
+// Native agent loop core (injected model/tool calls, no IO of its own)
+// ---------------------------------------------------------------------------
+
+/** One part of a native content turn (structurally the provider's part). */
+export interface PockyAgentPart {
+  text?: string;
+  functionCall?: { name: string; args?: Record<string, unknown> };
+  functionResponse?: { name: string; response?: Record<string, unknown> };
+  thoughtSignature?: string;
+}
+
+/** One turn of the native conversation (`model` = the assistant's own turn). */
+export interface PockyAgentContent {
+  role: "user" | "model";
+  parts: PockyAgentPart[];
+}
+
+/** One model response the loop can consume. */
+export interface PockyAgentModelResponse {
+  text: string;
+  functionCalls: PockyFunctionCall[];
+  /** Parts echoed as the model turn (calls + thought signatures). */
+  modelParts?: PockyAgentPart[];
+}
+
+/**
+ * Injected model call: `callPockyModelWithTools` in production, a plain fake
+ * in unit tests. One call is one model request, whatever it returns.
+ */
+export type PockyAgentModelCall = (args: {
+  contents: PockyAgentContent[];
+  onDelta?: (chunk: string) => void;
+}) => Promise<PockyAgentModelResponse>;
+
+export interface PockyAgentLoopArgs {
+  /** First user turn (the composed system prompt). */
+  prompt: string;
+  /** Hard cap of model requests for this turn. */
+  budget: number;
+  callModel: PockyAgentModelCall;
+  /** Runs one offered tool; the real executor is injected by the orchestrator. */
+  executeTool: (call: PockyFunctionCall) => Promise<PockyToolResult>;
+  /** Whether a name is one of the tools offered this turn (registry + domain). */
+  isToolOffered: (name: string) => boolean;
+  onDelta?: (chunk: string) => void;
+  signal?: AbortSignal;
+  /** Injectable clock for the turn deadline (tests). */
+  now?: () => number;
+  deadlineMs?: number;
+}
+
+export interface PockyAgentLoopOutcome {
+  /** Final answer text, or the best partial text when no answer was produced. */
+  text: string;
+  /** Every tool that ran or was rejected: name -> { args, ok }. */
+  executed: Record<string, unknown>;
+  /** True when the loop ended without a final text answer. */
+  exhausted: boolean;
+  /** True when the caller's signal aborted the turn. */
+  stopped?: boolean;
+}
+
+/**
+ * The loop condition is the model's own output, not a fixed number of rounds:
+ * a response with no function call IS the answer and ends the turn right away
+ * (exactly one request for a direct answer), while a tool round feeds its
+ * results back and asks again. `budget` is only the hard cap so an endless
+ * tool loop can never exceed it; a second failing round stops earlier because
+ * one repair attempt is enough.
+ */
+export async function runPockyAgentLoop(
+  args: PockyAgentLoopArgs,
+): Promise<PockyAgentLoopOutcome> {
+  const contents: PockyAgentContent[] = [{ role: "user", parts: [{ text: args.prompt }] }];
+  const executed: Record<string, unknown> = {};
+  const now = args.now ?? Date.now;
+  const deadline = now() + (args.deadlineMs ?? POCKY_AGENT_TURN_DEADLINE_MS);
+  let bestText = "";
+  let repairs = 0;
+
+  for (let request = 0; request < args.budget; request += 1) {
+    if (args.signal?.aborted) {
+      return { text: bestText, executed, exhausted: true, stopped: true };
+    }
+    // Wall-clock guard: a new round never starts past the deadline.
+    if (now() > deadline) {
+      return { text: bestText, executed, exhausted: true };
+    }
+
+    const response = await args.callModel({
+      contents,
+      ...(args.onDelta ? { onDelta: args.onDelta } : {}),
+    });
+
+    // No tool call: this round is the answer. Nothing else is requested.
+    if (response.functionCalls.length === 0) {
+      return { text: response.text, executed, exhausted: false };
+    }
+    if (response.text.trim()) bestText = response.text.trim();
+
+    // Echo the model turn (calls + signatures), then run every call of this
+    // round in parallel.
+    contents.push({
+      role: "model",
+      parts:
+        response.modelParts && response.modelParts.length > 0
+          ? response.modelParts
+          : response.functionCalls.map((call) => ({ functionCall: call })),
+    });
+    const outcomes = await Promise.all(
+      response.functionCalls.map(async (call) => {
+        const name = call.name.trim();
+        if (!args.isToolOffered(name)) {
+          executed[name || "unknown_tool"] = { args: call.args, ok: false, rejected: true };
+          return shapeUnknownToolResponse(name);
+        }
+        const result = await args.executeTool({ name, args: call.args });
+        executed[name] = { args: call.args, ok: result.ok };
+        return shapeFunctionResponse({ name, args: call.args }, result);
+      }),
+    );
+    contents.push({ role: "user", parts: outcomes });
+
+    if (outcomes.some((part) => part.functionResponse.response.ok !== true)) {
+      repairs += 1;
+      if (repairs > 1) return { text: bestText, executed, exhausted: true };
+    }
+  }
+
+  return { text: bestText, executed, exhausted: true };
+}

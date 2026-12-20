@@ -180,6 +180,45 @@ function looksRateLimited(error?: string): boolean {
   return !!error && RATE_LIMIT_RE.test(error);
 }
 
+/**
+ * Height (px) of the on-screen keyboard overlapping the sheet, tracked through
+ * the visual viewport. With `interactiveWidget: "resizes-content"` (viewport
+ * export in app/layout.tsx) Android already shrinks the layout viewport, so the
+ * inset stays 0; iOS Safari does not resize it, so the composer and the newest
+ * bubble need this manual lift. Clamped to >= 0: the visual viewport can also
+ * be offset (panned) while the keyboard is open.
+ */
+function useKeyboardInset(active: boolean): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    if (!active || typeof window === "undefined") return;
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const next = Math.max(
+        0,
+        Math.round(window.innerHeight - viewport.height - viewport.offsetTop)
+      );
+      setInset((prev) => (prev === next ? prev : next));
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    viewport.addEventListener("resize", schedule);
+    viewport.addEventListener("scroll", schedule);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", schedule);
+      viewport.removeEventListener("scroll", schedule);
+      setInset(0);
+    };
+  }, [active]);
+  return inset;
+}
+
 /** One extra card of a sequential multi-action done event. */
 interface PockyStreamExtraAction {
   messageId: string;
@@ -3841,6 +3880,10 @@ export function PockyChatSheet({
   );
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // Bubble just sent by the user: scrolled into view once it is painted.
+  const sentBubbleRef = useRef<string | null>(null);
+  // Keyboard overlap (iOS): pads the thread and lifts the composer.
+  const keyboardInset = useKeyboardInset(isOpen);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // The sheet mounts its body late (BottomSheet portal), so size the
   // textarea when the node appears - a prefilled long prompt then fits.
@@ -4041,6 +4084,17 @@ export function PockyChatSheet({
     scrollToLatest("auto");
   }, [isOpen, messages, pending, atBottom, scrollToLatest]);
 
+  // The bubble the user just sent is revealed with the minimum scroll
+  // (`block: "nearest"`): a reader scrolled up is never yanked past it.
+  useEffect(() => {
+    const id = sentBubbleRef.current;
+    if (!id) return;
+    sentBubbleRef.current = null;
+    document
+      .getElementById(`pocky-message-${id}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [messages]);
+
   // Entering the chat view always lands on the latest message.
   const previousViewRef = useRef(view);
   useEffect(() => {
@@ -4230,8 +4284,9 @@ export function PockyChatSheet({
       const seq = requestSeqRef.current + 1;
       requestSeqRef.current = seq;
       // The quote travels as a markdown blockquote inside the message itself,
-      // so the server needs no extra field (and history keeps it). Regenerate
-      // passes `raw` and must never re-attach an unrelated active quote.
+      // so the server needs no extra text field (and history keeps it). Its
+      // message id is sent alongside so an undo reply can target that action.
+      // Regenerate passes `raw` and must never re-attach an unrelated quote.
       // The quote must never eat the user's own question: cap it to the room
       // left in the 1000-char server limit ("> " + two newlines = 4 chars).
       const quoteBudget = POCKY_LIMITS.maxMessageLength - message.length - 4;
@@ -4251,12 +4306,13 @@ export function PockyChatSheet({
       stopVoice();
       setInput("");
       setPending(true);
-      // An explicit send jumps to the end even if the reader was scrolled up.
-      setAtBottom(true);
       // Keep focus in the composer: sending must not blur the next message.
       inputRef.current?.focus();
       // Kept so a guard refusal (nothing persisted) can take it back out.
       const outgoingId = nextLocalId();
+      // The new bubble is scrolled into view (nearest) once painted - a
+      // reader scrolled up is not yanked to the end.
+      sentBubbleRef.current = outgoingId;
       setMessages((prev) => [
         ...prev,
         {
@@ -4320,6 +4376,10 @@ export function PockyChatSheet({
         const requestBody: PockyChatInput = {
           message: outgoing,
           conversationId: conversationId ?? undefined,
+          // The structured target is sent whenever a quote is attached - even
+          // when its text was capped to zero - so the server can load that
+          // bubble for "yang ini" / "ubah nominalnya" demands.
+          ...(quote && raw === undefined ? { replyToMessageId: quote.messageId } : {}),
           pageContext: contextDismissed
             ? undefined
             : pageContext ?? (pathname ? { path: pathname } : undefined),
@@ -5916,6 +5976,11 @@ export function PockyChatSheet({
                   ref={scrollRef}
                   onScroll={handleThreadScroll}
                   aria-busy={threadLoading}
+                  style={
+                    keyboardInset > 0
+                      ? { paddingBottom: keyboardInset }
+                      : undefined
+                  }
                   className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 py-4"
                 >
                   {threadLoading && <ThreadSkeleton />}
@@ -6014,7 +6079,14 @@ export function PockyChatSheet({
                 )}
               </div>
 
-              <div className="shrink-0 pt-2 pb-[env(safe-area-inset-bottom)]">
+              <div
+                className="shrink-0 pt-2 pb-[env(safe-area-inset-bottom)]"
+                style={
+                  keyboardInset > 0
+                    ? { paddingBottom: keyboardInset }
+                    : undefined
+                }
+              >
                 {messages.length === 0 && !pending && (
                   <div className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto px-4 pb-0.5">
                     {chips.map((chip) => (

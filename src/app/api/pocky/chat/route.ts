@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getServerLanguage } from "@/lib/i18n/server-language";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
@@ -16,6 +17,8 @@ import {
   type PockyStreamExtraAction,
 } from "@/lib/pocky/stream";
 import { confirmPockyActionWithClient } from "@/actions/pocky-chat";
+import { liveActionReply } from "@/lib/pocky/ai/reply-consistency";
+import { pocky as pockyStrings } from "@/lib/i18n/modules/pocky";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -177,6 +180,11 @@ function parsePockyChatInput(value: unknown): PockyChatInput | null {
   if (typeof body.conversationId === "string" && body.conversationId.trim()) {
     input.conversationId = body.conversationId.trim();
   }
+  // Optional hint for undo commands: only a real UUID message id is kept.
+  if (typeof body.replyToMessageId === "string") {
+    const parsedReplyId = z.string().uuid().safeParse(body.replyToMessageId.trim());
+    if (parsedReplyId.success) input.replyToMessageId = parsedReplyId.data;
+  }
 
   const page = body.pageContext;
   if (page && typeof page === "object" && !Array.isArray(page)) {
@@ -263,8 +271,8 @@ async function autoConfirmAction(
 }
 
 /**
- * Streaming Pocky chat entry: POST { message, conversationId?, pageContext? }
- * and receive SSE frames (see src/lib/pocky/stream.ts) from
+ * Streaming Pocky chat entry: POST { message, conversationId?, replyToMessageId?,
+ * pageContext? } and receive SSE frames (see src/lib/pocky/stream.ts) from
  * orchestratePockyTurn, ending with `data: [DONE]`.
  *
  * The browser's Stop button aborts its fetch, which Next surfaces as
@@ -327,7 +335,7 @@ export async function POST(req: NextRequest) {
 
       try {
         const result = await orchestratePockyTurn(
-          { supabase, userId: user.id, language, timeZone },
+          { supabase, userId: user.id, language, timeZone, accessMode },
           input,
           {
             onDelta: (text) => send({ type: "delta", text }),
@@ -344,6 +352,10 @@ export async function POST(req: NextRequest) {
         // before the abort must never be auto-confirmed after the user gave
         // up on it. Checked before every attempt - aborted cards stay pending.
         const aborted = () => req.signal.aborted;
+        // Live text for a card the route just handled: a confirmed card must
+        // not keep telling the user to confirm. The stored message stays
+        // neutral - only this SSE reply (and each extra's) is swapped.
+        const confirmedNote = pockyStrings[language].autoConfirmedNote;
         const actionCard = result.actionCard ?? null;
         const mainOutcome =
           actionCard && !aborted()
@@ -387,7 +399,7 @@ export async function POST(req: NextRequest) {
           extraActions.push({
             messageId: extra.messageId,
             actionCard: extra.actionCard,
-            reply: extra.reply,
+            reply: liveActionReply(outcome.status, extra.reply, confirmedNote),
             actionStatus: outcome.status,
             ...(outcome.error ? { actionError: outcome.error } : {}),
             ...(outcome.receiptId ? { actionReceiptId: outcome.receiptId } : {}),
@@ -406,7 +418,9 @@ export async function POST(req: NextRequest) {
           ...(mainOutcome?.receiptId ? { actionReceiptId: mainOutcome.receiptId } : {}),
           ...(extraActions.length > 0 ? { extraActions } : {}),
           stopped: result.stopped,
-          reply: result.reply,
+          reply: actionCard
+            ? liveActionReply(mainOutcome?.status ?? "pending", result.reply, confirmedNote)
+            : result.reply,
           usage: result.usage,
         });
         finish();

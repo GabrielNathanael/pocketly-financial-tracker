@@ -346,3 +346,179 @@ export function toolsForDomain(domain: PockyDomain): PockyToolDefinitionWithSche
   }
   return POCKY_TOOLS.filter((tool) => tool.domain === domain);
 }
+
+// ---------------------------------------------------------------------------
+// Native function declarations (agent plan phase 3)
+// ---------------------------------------------------------------------------
+
+/**
+ * One function declaration as Gemini's native tool config expects it: a name,
+ * a description and (for tools that take arguments) an OBJECT parameter
+ * schema in the OpenAPI subset the API accepts.
+ */
+export interface GeminiFunctionDeclaration {
+  name: string;
+  description: string;
+  parameters?: Record<string, unknown>;
+}
+
+/**
+ * The subset of JSON Schema Gemini accepts in a function declaration.
+ * Anything else (`$schema`, `additionalProperties`, `pattern`, `format`,
+ * `default`, `minLength`...) makes the API reject the WHOLE request, so the
+ * converted Zod schema is filtered down to these keys.
+ */
+const GEMINI_SCHEMA_KEYS: ReadonlySet<string> = new Set([
+  "type",
+  "title",
+  "description",
+  "nullable",
+  "enum",
+  "maxItems",
+  "minItems",
+  "properties",
+  "required",
+  "items",
+  "minimum",
+  "maximum",
+  "anyOf",
+  "propertyOrdering",
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Recursively filter a converted JSON Schema down to Gemini's supported
+ * keys. A nullable `anyOf` branch collapses into `nullable: true`, unknown
+ * keys are dropped and children are sanitized the same way.
+ */
+function sanitizeGeminiSchema(value: unknown): Record<string, unknown> | null {
+  if (!isPlainObject(value)) return null;
+  const input = value;
+  const out: Record<string, unknown> = {};
+
+  if (Array.isArray(input.anyOf)) {
+    const branches = input.anyOf.filter(isPlainObject);
+    const hadNull = branches.some((branch) => branch.type === "null");
+    const sanitized = branches
+      .filter((branch) => branch.type !== "null")
+      .map((branch) => sanitizeGeminiSchema(branch))
+      .filter((branch): branch is Record<string, unknown> => Boolean(branch));
+    if (sanitized.length === 1) Object.assign(out, sanitized[0]);
+    else if (sanitized.length > 1) out.anyOf = sanitized;
+    if (hadNull) out.nullable = true;
+  }
+
+  for (const [key, entry] of Object.entries(input)) {
+    if (key === "anyOf" || !GEMINI_SCHEMA_KEYS.has(key)) continue;
+    if (key === "type" && Array.isArray(entry)) {
+      // JSON Schema allows a type union; Gemini wants one type + nullable.
+      const types = entry.filter((type): type is string => typeof type === "string");
+      const nonNull = types.filter((type) => type !== "null");
+      if (nonNull.length === 1) out.type = nonNull[0];
+      if (nonNull.length !== types.length) out.nullable = true;
+      continue;
+    }
+    if (key === "properties") {
+      if (!isPlainObject(entry)) continue;
+      const properties: Record<string, unknown> = {};
+      for (const [name, child] of Object.entries(entry)) {
+        properties[name] = sanitizeGeminiSchema(child) ?? {};
+      }
+      out.properties = properties;
+      continue;
+    }
+    if (key === "required") {
+      if (Array.isArray(entry)) {
+        out.required = entry.filter((name): name is string => typeof name === "string");
+      }
+      continue;
+    }
+    if (key === "items") {
+      const child = sanitizeGeminiSchema(entry);
+      if (child) out.items = child;
+      continue;
+    }
+    // The JSON-safe integer cap is not a real bound (the tool clamps at
+    // runtime); keeping it would only teach the model a meaningless number.
+    if (key === "maximum" && entry === Number.MAX_SAFE_INTEGER) continue;
+    out[key] = entry;
+  }
+
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
+ * Required names kept for the model: the Zod input schema marks coerced fields
+ * with defaults as required, but the prompt registry knows they are optional
+ * (`params` entries ending in `?`), so those are dropped from `required`.
+ */
+function declaredRequired(tool: PockyToolDefinition, schema: Record<string, unknown>): string[] {
+  const optional = new Set(
+    tool.params
+      .filter((param) => param.endsWith("?"))
+      .map((param) => param.replace(/\?$/, "")),
+  );
+  const required = Array.isArray(schema.required)
+    ? schema.required.filter((name): name is string => typeof name === "string")
+    : [];
+  return required.filter((name) => !optional.has(name));
+}
+
+/**
+ * Parameter schema of one tool, or undefined when it takes no arguments.
+ *
+ * The schema is derived from the tool's own Zod schema (the same one the
+ * executor validates with) through `z.toJSONSchema`, in its INPUT view so a
+ * coerced number is declared as a number and an array of currencies as an
+ * array of strings. Unrepresentable transforms degrade to "any" instead of
+ * throwing, then the result is filtered to Gemini's supported keys.
+ */
+function geminiParameters(
+  schema: z.ZodType,
+  tool: PockyToolDefinition,
+): Record<string, unknown> | undefined {
+  let json: unknown;
+  try {
+    json = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
+  } catch {
+    return undefined;
+  }
+  const sanitized = sanitizeGeminiSchema(json);
+  if (!sanitized) return undefined;
+
+  const required = declaredRequired(tool, sanitized);
+  const properties = isPlainObject(sanitized.properties) ? sanitized.properties : {};
+  const parameters: Record<string, unknown> = { ...sanitized, type: "object", properties };
+  if (required.length > 0) parameters.required = required;
+  else delete parameters.required;
+
+  // A no-arg object schema is omitted entirely: Gemini then declares a
+  // function the model calls with no arguments.
+  if (Object.keys(properties).length === 0 && required.length === 0) return undefined;
+  return parameters;
+}
+
+/**
+ * Convert the offered Pocky tools into Gemini `functionDeclarations` entries
+ * (agent plan phase 3). Pure: same catalog in, same declarations out - no
+ * tool is ever added that the registry does not define, and a tool from the
+ * catalog is always resolved by name when the passed definition carries no
+ * schema of its own.
+ */
+export function toGeminiFunctionDeclarations(
+  tools: PockyToolDefinition[],
+): GeminiFunctionDeclaration[] {
+  return tools.map((tool) => {
+    const schema =
+      (tool as Partial<PockyToolDefinitionWithSchema>).schema ?? findPockyTool(tool.name)?.schema;
+    const parameters = schema ? geminiParameters(schema, tool) : undefined;
+    return {
+      name: tool.name,
+      description: tool.description,
+      ...(parameters ? { parameters } : {}),
+    };
+  });
+}

@@ -1,0 +1,352 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  FUNCTION_RESPONSE_MAX_CHARS,
+  POCKY_AGENT_BUDGET,
+  POCKY_AGENT_TURN_DEADLINE_MS,
+  agentBudgetFor,
+  appendFunctionCall,
+  isToolOffered,
+  parseNativeReply,
+  pockyToolProtocolFor,
+  runPockyAgentLoop,
+  shapeFunctionResponse,
+  shapeUnknownToolResponse,
+  shouldOfferAgentTools,
+} from "../src/lib/pocky/ai/agent-loop.ts";
+
+test("agent budget is 3 requests for ask and 4 for full", () => {
+  assert.deepEqual(POCKY_AGENT_BUDGET, { ask: 3, full: 4 });
+  assert.equal(agentBudgetFor("ask"), 3);
+  assert.equal(agentBudgetFor("full"), 4);
+});
+
+test("a missing access mode defaults to the safe ask budget", () => {
+  assert.equal(agentBudgetFor(undefined), POCKY_AGENT_BUDGET.ask);
+  assert.equal(agentBudgetFor(null), POCKY_AGENT_BUDGET.ask);
+  assert.equal(agentBudgetFor("unknown"), POCKY_AGENT_BUDGET.ask);
+});
+
+test("the turn deadline stays under the plan's 90s target", () => {
+  assert.ok(POCKY_AGENT_TURN_DEADLINE_MS > 0);
+  assert.ok(POCKY_AGENT_TURN_DEADLINE_MS < 90_000);
+});
+
+test("protocol decision: gemini models are native, everything else is JSON", () => {
+  assert.equal(pockyToolProtocolFor("gemini-3.5-flash-lite"), "native");
+  assert.equal(pockyToolProtocolFor("  GEMINI-3.5-PRO  "), "native");
+  assert.equal(pockyToolProtocolFor("gemma-4-31b-it"), "json");
+  assert.equal(pockyToolProtocolFor(""), "json");
+  assert.equal(pockyToolProtocolFor(undefined), "json");
+});
+
+test("functionResponse mirrors a small tool result unchanged", () => {
+  const result = { ok: true, data: { IDR: 150000, USD: 10 } };
+  const part = shapeFunctionResponse({ name: "getAccountBalances", args: {} }, result);
+  assert.equal(part.functionResponse.name, "getAccountBalances");
+  assert.deepEqual(part.functionResponse.response, result);
+});
+
+test("functionResponse keeps an error result readable by the model", () => {
+  const part = shapeFunctionResponse(
+    { name: "searchTransactions", args: { limit: 5 } },
+    { ok: false, error: "from must be on or before to" },
+  );
+  assert.equal(part.functionResponse.response.ok, false);
+  assert.equal(part.functionResponse.response.error, "from must be on or before to");
+});
+
+test("functionResponse stays bounded for a huge tool result", () => {
+  const part = shapeFunctionResponse(
+    { name: "searchTransactions", args: {} },
+    { ok: true, data: "x".repeat(20_000) },
+  );
+  const response = part.functionResponse.response;
+  assert.equal(response.ok, true);
+  assert.equal(response.truncated, true);
+  assert.equal(typeof response.preview, "string");
+  assert.ok(JSON.stringify(response).length <= FUNCTION_RESPONSE_MAX_CHARS);
+});
+
+test("an unreadable tool result degrades to an error object", () => {
+  const circular = { ok: true };
+  circular.self = circular;
+  const part = shapeFunctionResponse({ name: "getAppHelp", args: {} }, circular);
+  assert.equal(part.functionResponse.response.ok, false);
+  assert.match(String(part.functionResponse.response.error), /unreadable/);
+});
+
+test("unknown tools get an error result and never claim execution", () => {
+  const part = shapeUnknownToolResponse("runSql");
+  assert.equal(part.functionResponse.name, "runSql");
+  assert.equal(part.functionResponse.response.ok, false);
+  assert.match(String(part.functionResponse.response.error), /not offered/i);
+
+  // Names are bounded and always usable as a function name.
+  const long = shapeUnknownToolResponse("x".repeat(500));
+  assert.equal(long.functionResponse.name.length, 64);
+  assert.equal(shapeUnknownToolResponse("").functionResponse.name, "unknown_tool");
+});
+
+test("only tools offered this turn are accepted", () => {
+  const offered = new Set(["getAccountBalances", "getDueItems"]);
+  assert.equal(isToolOffered("getAccountBalances", offered), true);
+  assert.equal(isToolOffered(" getDueItems ", offered), true);
+  assert.equal(isToolOffered("getNetWorthSummary", offered), false);
+  assert.equal(isToolOffered("", offered), false);
+});
+
+test("streamed function-call chunks accumulate without duplicates", () => {
+  let calls = [];
+  calls = appendFunctionCall(calls, { name: "getDueItems", args: {} });
+  calls = appendFunctionCall(calls, { name: "getAccountBalances", args: { a: 1 } });
+  assert.deepEqual(calls, [
+    { name: "getDueItems", args: {} },
+    { name: "getAccountBalances", args: { a: 1 } },
+  ]);
+
+  // A repeated argument-less call is completed in place, not duplicated.
+  calls = appendFunctionCall([{ name: "getDueItems", args: {} }], {
+    name: "getDueItems",
+    args: { days: 30 },
+  });
+  assert.deepEqual(calls, [{ name: "getDueItems", args: { days: 30 } }]);
+
+  // Two complete calls of the same tool are genuinely two calls.
+  calls = appendFunctionCall(
+    [{ name: "getDueItems", args: { days: 7 } }],
+    { name: "getDueItems", args: { days: 30 } },
+  );
+  assert.equal(calls.length, 2);
+
+  // A nameless part is ignored.
+  assert.equal(appendFunctionCall(calls, { args: { c: 3 } }).length, 2);
+});
+
+test("native replies are plain text, with the legacy envelope tolerated", () => {
+  assert.deepEqual(parseNativeReply("Saldo BCA Rp 1.000.000"), {
+    text: "Saldo BCA Rp 1.000.000",
+    clarify: false,
+  });
+  assert.deepEqual(parseNativeReply('{"type":"answer","text":"Halo"}'), {
+    text: "Halo",
+    clarify: false,
+  });
+  assert.deepEqual(parseNativeReply('{"type":"clarify","text":"Nominalnya berapa?"}'), {
+    text: "Nominalnya berapa?",
+    clarify: true,
+  });
+  assert.deepEqual(parseNativeReply('```json\n{"type":"answer","text":"Fenced"}\n```'), {
+    text: "Fenced",
+    clarify: false,
+  });
+  // Not an envelope: kept as written.
+  assert.deepEqual(parseNativeReply('{"foo":1}'), { text: '{"foo":1}', clarify: false });
+  assert.deepEqual(parseNativeReply("  "), { text: "", clarify: false });
+});
+
+// ---------------------------------------------------------------------------
+// shouldOfferAgentTools: conservative tool gating
+// ---------------------------------------------------------------------------
+
+test("chit-chat and help turns offer no tools", () => {
+  const cases = [
+    { domain: "general", message: "halo pocky" },
+    { domain: "general", message: "apa kabar?" },
+    { domain: "general", message: "makasih ya" },
+    { domain: "general", message: "you're funny" },
+    { domain: "help", message: "bisa apa aja?" },
+    { domain: "help", message: "gimana cara pakai pocketly?" },
+    { domain: "help", message: "what can you do" },
+  ];
+  for (const entry of cases) {
+    assert.equal(shouldOfferAgentTools(entry), false, JSON.stringify(entry));
+  }
+});
+
+test("money, data and action messages always offer tools", () => {
+  const cases = [
+    { domain: "ledger", message: "saldo gue berapa" },
+    { domain: "general", message: "catat kopi" },
+    { domain: "general", message: "transfer dari BCA ke Mandiri" },
+    { domain: "general", message: "harga kopi" },
+    { domain: "general", message: "buat budget makan" },
+    { domain: "general", message: "berapa uang gue" },
+    { domain: "general", message: "show me my money" },
+    { domain: "general", message: "pin transaksi kopi" },
+    // An explicit action intent keeps tools even in a help turn.
+    { domain: "help", message: "tolong lakukan sesuatu", actionIntent: true },
+    // The router already sent it to a finance domain.
+    { domain: "general", message: "net worth sekarang" },
+  ];
+  for (const entry of cases) {
+    assert.equal(shouldOfferAgentTools(entry), true, JSON.stringify(entry));
+  }
+});
+
+test("any digit or currency mention always offers tools", () => {
+  const cases = [
+    { domain: "general", message: "halo 123" },
+    { domain: "general", message: "apa itu 2fa" },
+    { domain: "help", message: "versi 3" },
+    { domain: "general", message: "harga $ aja" },
+    { domain: "general", message: "saldo rupiah" },
+    { domain: "general", message: "lima ribu" },
+  ];
+  for (const entry of cases) {
+    assert.equal(shouldOfferAgentTools(entry), true, JSON.stringify(entry));
+  }
+});
+
+// ---------------------------------------------------------------------------
+// runPockyAgentLoop: the loop condition is the model's own output
+// ---------------------------------------------------------------------------
+
+/** Fake caller: returns the queued responses and counts every model call. */
+function fakeCaller(responses) {
+  const calls = [];
+  const callModel = async (args) => {
+    calls.push(args);
+    const next = responses[Math.min(calls.length - 1, responses.length - 1)];
+    return typeof next === "function" ? next(calls.length, args) : next;
+  };
+  return { callModel, calls };
+}
+
+test("a direct text answer performs exactly one model call", async () => {
+  const { callModel, calls } = fakeCaller([
+    { text: "Halo! Ada yang bisa dibantu?", functionCalls: [] },
+  ]);
+  let toolRuns = 0;
+  const outcome = await runPockyAgentLoop({
+    prompt: "halo",
+    budget: 3,
+    callModel,
+    executeTool: async () => {
+      toolRuns += 1;
+      return { ok: true };
+    },
+    isToolOffered: () => true,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(toolRuns, 0);
+  assert.equal(outcome.text, "Halo! Ada yang bisa dibantu?");
+  assert.equal(outcome.exhausted, false);
+  assert.deepEqual(outcome.executed, {});
+});
+
+test("one tool round plus the final answer performs exactly two calls", async () => {
+  const { callModel, calls } = fakeCaller([
+    (round) =>
+      round === 1
+        ? {
+            text: "",
+            functionCalls: [{ name: "getAccountBalances", args: {} }],
+          }
+        : { text: "Saldo BCA Rp 100.000", functionCalls: [] },
+  ]);
+  const ranTools = [];
+  const outcome = await runPockyAgentLoop({
+    prompt: "saldo gue",
+    budget: 3,
+    callModel,
+    executeTool: async (call) => {
+      ranTools.push(call.name);
+      return { ok: true, data: { IDR: 100000 } };
+    },
+    isToolOffered: (name) => name === "getAccountBalances",
+  });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(ranTools, ["getAccountBalances"]);
+  assert.equal(outcome.text, "Saldo BCA Rp 100.000");
+  assert.equal(outcome.exhausted, false);
+  assert.deepEqual(outcome.executed, { getAccountBalances: { args: {}, ok: true } });
+  // The second request carries the whole conversation: prompt, call, result.
+  const second = calls[1].contents;
+  assert.equal(second.length, 3);
+  assert.equal(second[1].role, "model");
+  assert.equal(second[2].role, "user");
+  assert.equal(second[2].parts[0].functionResponse.name, "getAccountBalances");
+});
+
+test("an endless tool loop never exceeds the budget", async () => {
+  const { callModel, calls } = fakeCaller([
+    (round) => ({
+      text: `round ${round}`,
+      functionCalls: [{ name: "getAccountBalances", args: {} }],
+    }),
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "loop",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: true, data: {} }),
+    isToolOffered: () => true,
+  });
+  assert.equal(calls.length, 3); // exactly the budget, never a fourth call
+  assert.equal(outcome.exhausted, true);
+  assert.equal(outcome.text, "round 3");
+});
+
+test("a second failing tool round stops before the budget", async () => {
+  const { callModel, calls } = fakeCaller([
+    { text: "", functionCalls: [{ name: "notOffered", args: {} }] },
+  ]);
+  let toolRuns = 0;
+  const outcome = await runPockyAgentLoop({
+    prompt: "loop",
+    budget: 3,
+    callModel,
+    executeTool: async () => {
+      toolRuns += 1;
+      return { ok: true };
+    },
+    isToolOffered: () => false,
+  });
+  assert.equal(calls.length, 2); // one repair attempt, no third call
+  assert.ok(calls.length <= 3);
+  assert.equal(toolRuns, 0); // an unknown tool is never executed
+  assert.equal(outcome.exhausted, true);
+  assert.deepEqual(outcome.executed.notOffered, { args: {}, ok: false, rejected: true });
+});
+
+test("one failing round is repaid once, then the answer ends the turn", async () => {
+  const { callModel, calls } = fakeCaller([
+    (round) =>
+      round === 1
+        ? { text: "", functionCalls: [{ name: "getDueItems", args: { days: "x" } }] }
+        : { text: "Ini tagihanmu.", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: false, error: "days must be a number" }),
+    isToolOffered: () => true,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(outcome.text, "Ini tagihanmu.");
+  assert.equal(outcome.exhausted, false);
+  assert.deepEqual(outcome.executed, { getDueItems: { args: { days: "x" }, ok: false } });
+});
+
+test("an aborted turn starts no further call", async () => {
+  const controller = new AbortController();
+  const { callModel, calls } = fakeCaller([
+    () => {
+      controller.abort();
+      return { text: "", functionCalls: [{ name: "getDueItems", args: {} }] };
+    },
+    { text: "never asked", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 3,
+    signal: controller.signal,
+    callModel,
+    executeTool: async () => ({ ok: true, data: {} }),
+    isToolOffered: () => true,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(outcome.stopped, true);
+});

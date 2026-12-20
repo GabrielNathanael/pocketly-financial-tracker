@@ -9,17 +9,73 @@
  * Model dicoba berurutan (fallback) kalau satu gagal / rate-limited.
  */
 
+// Free-tier model chain, most capable first. gemini-2.5-flash was shut down
+// and gemini-2.5-flash-lite is legacy, so neither is worth a request anymore:
+// Lite is the high-quota workhorse and Gemma 4 the biggest-quota last resort.
 const DEFAULT_MODELS = [
   process.env.GEMINI_MODEL || "",
   "gemini-3.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
+  "gemma-4-31b-it",
 ].filter(
   (m): m is string =>
     Boolean(m) && !/gemini-(1\.|2\.0)/.test(m) && !/pro/i.test(m),
 );
 
 const MODEL_TIMEOUT_MS = 60_000;
+
+/**
+ * How long a model that answered 429 stays out of the chain. The free tier
+ * reports quota per model, so retrying an exhausted model on every request
+ * only burns the remaining budget: it is skipped for a minute instead.
+ * Process-local on purpose - it is a hint, not shared state.
+ */
+const MODEL_EXHAUSTED_MS = 60_000;
+const exhaustedModels = new Map<string, number>();
+
+/** Whether `model` got a 429 recently (and its cooldown has not elapsed). */
+export function isModelExhausted(model: string, now = Date.now()): boolean {
+  const until = exhaustedModels.get(model);
+  if (until === undefined) return false;
+  if (until <= now) {
+    exhaustedModels.delete(model);
+    return false;
+  }
+  return true;
+}
+
+/** Remember a 429 for `model` so later requests in this process skip it. */
+export function markModelExhausted(model: string, now = Date.now()): void {
+  exhaustedModels.set(model, now + MODEL_EXHAUSTED_MS);
+}
+
+/** A model answered: forget an earlier 429 so it is tried first again. */
+export function clearModelExhausted(model: string): void {
+  exhaustedModels.delete(model);
+}
+
+/**
+ * The models still worth trying, in order. When every model is cooling down
+ * the full list is returned: the last remaining model is never skipped.
+ */
+export function availableModels(models: string[]): string[] {
+  const fresh = models.filter((model) => !isModelExhausted(model));
+  return fresh.length > 0 ? fresh : [...models];
+}
+
+/**
+ * Exponential backoff with jitter for a retryable failure (429/5xx):
+ * 250ms * 2^attempt, capped at 2s, half fixed and half random so concurrent
+ * requests do not retry in lockstep.
+ */
+export function retryBackoffMs(attempt: number, random: () => number = Math.random): number {
+  const base = Math.min(250 * 2 ** Math.max(0, attempt), 2_000);
+  return Math.round(base * (0.5 + random() * 0.5));
+}
+
+/** Wait before the next model attempt; the per-attempt timeout is separate. */
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export function getGeminiKey(): string {
   return (
@@ -191,11 +247,14 @@ export async function callGeminiJson(opts: {
     throw new Error("GEMINI_API_KEY belum diatur di .env.local");
   }
   const models = Array.from(new Set(opts.models?.length ? opts.models : DEFAULT_MODELS));
+  // Models that got a 429 recently are skipped, unless none is left.
+  const candidates = availableModels(models);
   let lastError: Error | null = null;
+  let retryAttempt = 0;
 
-  console.info("[gemini] Trying models:", models.join(", "));
+  console.info("[gemini] Trying models:", candidates.join(", "));
 
-  for (const model of models) {
+  for (const model of candidates) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
     try {
@@ -240,7 +299,16 @@ export async function callGeminiJson(opts: {
         );
         lastError = err;
         console.warn(`[gemini] Model failed: ${model} (status ${res.status})`, txt.slice(0, 300));
-        if ([429, 500, 502, 503, 504, 404].includes(res.status)) continue;
+        if (res.status === 429) markModelExhausted(model);
+        if ([429, 500, 502, 503, 504, 404].includes(res.status)) {
+          // Quota/outage: wait a little before spending the next model, so a
+          // burst of requests does not hammer every model at once.
+          if (res.status === 429 || res.status >= 500) {
+            await sleep(retryBackoffMs(retryAttempt));
+            retryAttempt += 1;
+          }
+          continue;
+        }
         throw err;
       }
 
@@ -287,6 +355,7 @@ export async function callGeminiJson(opts: {
       }
 
       console.info(`[gemini] Model succeeded: ${model} (repaired=${repaired})`);
+      clearModelExhausted(model);
       return { data: parsed, rawText: text, model, repaired };
     } catch (err) {
       lastError = err as Error;

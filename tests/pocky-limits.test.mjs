@@ -15,19 +15,28 @@ test("no cooldown without a previous message", () => {
 
 test("cooldown blocks inside the window and releases when it elapses", () => {
   const last = 10_000;
-  assert.equal(isOnCooldown(last, last + 1), true);
-  assert.equal(cooldownRemainingMs(last, last + 1), POCKY_LIMITS.cooldownMs - 1);
+  // The product default is 0 (no inter-message cooldown); pin the helper
+  // itself with an explicit window.
+  const window = 8_000;
+  assert.equal(isOnCooldown(last, last + 1, window), true);
+  assert.equal(cooldownRemainingMs(last, last + 1, window), window - 1);
 
-  assert.equal(isOnCooldown(last, last + POCKY_LIMITS.cooldownMs - 1), true);
-  assert.equal(cooldownRemainingMs(last, last + POCKY_LIMITS.cooldownMs - 1), 1);
+  assert.equal(isOnCooldown(last, last + window - 1, window), true);
+  assert.equal(cooldownRemainingMs(last, last + window - 1, window), 1);
 
   // Exactly at the boundary the cooldown is over.
-  assert.equal(isOnCooldown(last, last + POCKY_LIMITS.cooldownMs), false);
-  assert.equal(cooldownRemainingMs(last, last + POCKY_LIMITS.cooldownMs), 0);
+  assert.equal(isOnCooldown(last, last + window, window), false);
+  assert.equal(cooldownRemainingMs(last, last + window, window), 0);
 
   // And it stays over afterwards.
-  assert.equal(isOnCooldown(last, last + 60_000), false);
-  assert.equal(cooldownRemainingMs(last, last + 60_000), 0);
+  assert.equal(isOnCooldown(last, last + 60_000, window), false);
+  assert.equal(cooldownRemainingMs(last, last + 60_000, window), 0);
+});
+
+test("the default cooldown is off", () => {
+  assert.equal(POCKY_LIMITS.cooldownMs, 0);
+  assert.equal(isOnCooldown(10_000, 10_001), false);
+  assert.equal(cooldownRemainingMs(10_000, 10_001), 0);
 });
 
 test("cooldown accepts a custom window", () => {
@@ -37,8 +46,9 @@ test("cooldown accepts a custom window", () => {
 });
 
 test("a future timestamp (clock skew) stays on cooldown", () => {
-  assert.equal(isOnCooldown(5_000, 4_000), true);
-  assert.equal(cooldownRemainingMs(5_000, 4_000), POCKY_LIMITS.cooldownMs + 1_000);
+  const window = 8_000;
+  assert.equal(isOnCooldown(5_000, 4_000, window), true);
+  assert.equal(cooldownRemainingMs(5_000, 4_000, window), window + 1_000);
 });
 
 test("daily limit is reached at the cap, not before", () => {

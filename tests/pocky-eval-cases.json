@@ -1,111 +1,535 @@
 [
   {
-    "id": "router-greeting",
-    "input": "halo pocky",
-    "expect": { "intent": "greeting", "language": null }
+    "id": "period-explicit-months",
+    "language": "id",
+    "turns": [
+      {
+        "message": "pengeluaran 3 bulan terakhir",
+        "expect": {
+          "domain": "ledger",
+          "intent": "spending",
+          "planTool": "getSpendingSummary",
+          "templateLanguage": "id"
+        }
+      },
+      {
+        "message": "transfer bulan lalu berapa",
+        "expect": {
+          "continuation": false,
+          "planTool": "getTransfersSummary",
+          "templateLanguage": "id"
+        }
+      },
+      {
+        "message": "what about spending last year?",
+        "expect": {
+          "domain": "ledger",
+          "intent": "spending",
+          "planTool": "getSpendingSummary",
+          "templateLanguage": "en"
+        }
+      }
+    ]
   },
   {
-    "id": "router-balance-id",
-    "input": "saldo gue berapa",
-    "expect": { "intent": "balances", "language": "id", "tool": "getAccountBalances" }
+    "id": "period-explicit-year",
+    "language": "id",
+    "turns": [
+      {
+        "message": "pengeluaran 2025",
+        "expect": { "intent": "spending", "planTool": "getSpendingSummary" }
+      },
+      {
+        "message": "dan pengeluaran tahun ini",
+        "expect": { "continuation": false, "planTool": "getSpendingSummary", "templateLanguage": "id" }
+      },
+      {
+        "message": "my spending in 2024",
+        "expect": { "planTool": "getSpendingSummary", "templateLanguage": "en" }
+      }
+    ]
   },
   {
-    "id": "router-balance-en",
-    "input": "what's my balance?",
-    "expect": { "intent": "balances", "language": "en", "tool": "getAccountBalances" }
+    "id": "period-relative-weeks",
+    "language": "id",
+    "turns": [
+      {
+        "message": "pengeluaran 2 minggu terakhir",
+        "expect": { "planTool": "getSpendingSummary", "templateLanguage": "id" }
+      },
+      {
+        "message": "spending last 7 days",
+        "expect": { "continuation": true, "planTool": "getSpendingSummary", "templateLanguage": "en" }
+      },
+      {
+        "message": "pengeluaran bulan lalu",
+        "expect": { "continuation": false, "planTool": "getSpendingSummary" }
+      }
+    ]
   },
   {
-    "id": "router-spending-id",
-    "input": "bulan ini habis berapa",
-    "expect": { "intent": "spending" }
+    "id": "ambiguous-range-words",
+    "language": "id",
+    "turns": [
+      {
+        "message": "pengeluaran minggu lalu",
+        "expect": { "domain": "ledger", "intent": "spending", "planTool": null }
+      },
+      {
+        "message": "pengeluaran kemarin",
+        "expect": { "continuation": true, "planTool": null }
+      },
+      {
+        "message": "pengeluaran sejak januari",
+        "expect": { "continuation": false, "planTool": null, "templateLanguage": "id" }
+      }
+    ]
   },
   {
-    "id": "tool-spending-patterns",
-    "input": "pola belanja gue",
-    "expect": { "tool": "getSpendingPatterns", "args": {} }
+    "id": "ambiguous-range-month-name",
+    "language": "id",
+    "turns": [
+      {
+        "message": "pengeluaran bulan mei",
+        "expect": { "intent": "spending", "planTool": null }
+      },
+      {
+        "message": "pengeluaran hari ini",
+        "expect": { "continuation": true, "planTool": null }
+      },
+      {
+        "message": "spending this week",
+        "expect": { "continuation": false, "planTool": null, "templateLanguage": "en" }
+      }
+    ]
   },
   {
-    "id": "tool-budget-status",
-    "input": "sisa budget makan",
-    "expect": { "tool": "getBudgetStatus" }
+    "id": "ambiguous-range-open-ended",
+    "language": "id",
+    "turns": [
+      {
+        "message": "pengeluaran dari januari sampai maret",
+        "expect": { "intent": "spending", "planTool": null }
+      },
+      {
+        "message": "pengeluaran 2027",
+        "expect": { "continuation": true, "planTool": null }
+      },
+      {
+        "message": "pengeluaran minggu ini",
+        "expect": { "continuation": false, "planTool": null }
+      }
+    ]
   },
   {
-    "id": "tool-due-items",
-    "input": "tagihan jatuh tempo",
-    "expect": { "tool": "getDueItems", "args": { "days": 30 } }
+    "id": "action-missing-amount",
+    "language": "id",
+    "turns": [
+      {
+        "message": "catat pengeluaran kopi",
+        "expect": { "clarify": true, "planTool": null, "templateLanguage": "id" }
+      },
+      {
+        "message": "25rb",
+        "expect": { "continuation": true }
+      },
+      {
+        "message": "dari BCA",
+        "expect": { "continuation": true, "templateLanguage": "id" }
+      }
+    ]
   },
   {
-    "id": "tool-net-worth",
-    "input": "net worth sekarang",
-    "expect": { "tool": "getNetWorthSummary" }
+    "id": "action-missing-account",
+    "language": "id",
+    "turns": [
+      {
+        "message": "bayar utang BCA",
+        "expect": { "domain": "planning", "intent": "debts", "clarify": true, "planTool": null }
+      },
+      {
+        "message": "100rb",
+        "expect": { "continuation": true, "clarify": true }
+      },
+      {
+        "message": "dari akun mandiri",
+        "expect": { "continuation": true, "clarify": true, "templateLanguage": "id" }
+      }
+    ]
   },
   {
-    "id": "tool-exchange-rates",
-    "input": "kurs usd ke sgd",
-    "expect": { "tool": "getExchangeRates", "args": { "currencies": ["USD", "SGD"] } }
+    "id": "action-fill-amount",
+    "language": "id",
+    "turns": [
+      {
+        "message": "buat budget makan",
+        "expect": { "domain": "planning", "intent": "budget", "clarify": true, "planTool": null }
+      },
+      {
+        "message": "500rb per bulan",
+        "expect": { "continuation": true, "clarify": true }
+      },
+      {
+        "message": "iya",
+        "expect": { "continuation": true, "templateLanguage": "id" }
+      }
+    ]
   },
   {
-    "id": "tool-goals",
-    "input": "progress goal motor",
-    "expect": { "tool": "getGoalsSummary" }
+    "id": "action-fill-account",
+    "language": "id",
+    "turns": [
+      {
+        "message": "transfer ke mandiri",
+        "expect": { "planTool": "getTransfersSummary" }
+      },
+      {
+        "message": "10rb dari BCA",
+        "expect": { "continuation": true, "clarify": true }
+      },
+      {
+        "message": "pakai akun BCA aja",
+        "expect": { "continuation": true, "templateLanguage": "id" }
+      }
+    ]
   },
   {
-    "id": "tool-debts",
-    "input": "utang gue berapa",
-    "expect": { "tool": "getDebtsSummary" }
+    "id": "continuation-transfer-four-steps",
+    "language": "id",
+    "turns": [
+      {
+        "message": "transfer ke mandiri",
+        "expect": { "continuation": false }
+      },
+      {
+        "message": "10rb",
+        "expect": { "continuation": true }
+      },
+      {
+        "message": "dari BCA",
+        "expect": { "continuation": true }
+      },
+      {
+        "message": "iya",
+        "expect": { "continuation": true }
+      }
+    ]
   },
   {
-    "id": "tool-investments",
-    "input": "portfolio saham gue",
-    "expect": { "tool": "getInvestmentSummary" }
+    "id": "continuation-sticky-short",
+    "language": "id",
+    "turns": [
+      {
+        "message": "buat budget makan",
+        "expect": { "clarify": true }
+      },
+      {
+        "message": "yang kedua",
+        "expect": { "continuation": true }
+      },
+      {
+        "message": "500rb",
+        "expect": { "continuation": true }
+      },
+      {
+        "message": "makasih",
+        "expect": { "continuation": false }
+      }
+    ]
   },
   {
-    "id": "tool-split-bills",
-    "input": "total split bill gue",
-    "expect": { "tool": "getSplitBillsSummary" }
+    "id": "continuation-merged-plan",
+    "language": "id",
+    "turns": [
+      {
+        "message": "pengeluaran bulan ini",
+        "expect": { "planTool": "getSpendingSummary" }
+      },
+      {
+        "message": "3 bulan terakhir",
+        "expect": { "continuation": true, "planTool": "getSpendingSummary" }
+      },
+      {
+        "message": "dan 2 minggu terakhir",
+        "expect": { "continuation": true, "planTool": "getSpendingSummary" }
+      }
+    ]
   },
   {
-    "id": "tool-transfers-period",
-    "input": "transfer gue bulan ini",
-    "expect": { "tool": "getTransfersSummary", "args": { "period": "this_month" } }
+    "id": "continuation-english",
+    "language": "en",
+    "turns": [
+      {
+        "message": "record coffee 25k",
+        "expect": { "continuation": false, "templateLanguage": "en" }
+      },
+      {
+        "message": "from my BCA account",
+        "expect": { "continuation": true, "templateLanguage": "en" }
+      },
+      {
+        "message": "thanks",
+        "expect": { "continuation": false, "templateLanguage": "en" }
+      }
+    ]
   },
   {
-    "id": "tool-purchase-interval",
-    "input": "interval beli kopi",
-    "expect": { "tool": "getPurchaseInterval", "args": { "keyword": "kopi" } }
+    "id": "switch-family-catat",
+    "language": "id",
+    "turns": [
+      {
+        "message": "transfer ke mandiri",
+        "expect": { "continuation": false }
+      },
+      {
+        "message": "catat kopi 25rb",
+        "expect": { "continuation": false }
+      },
+      {
+        "message": "10rb dari BCA",
+        "expect": { "continuation": true }
+      },
+      {
+        "message": "makasih",
+        "expect": { "continuation": false }
+      }
+    ]
   },
   {
-    "id": "planner-no-action",
-    "input": "buat split bill baru",
-    "expect": { "tool": null }
+    "id": "switch-family-budget",
+    "language": "id",
+    "turns": [
+      {
+        "message": "buat budget makan",
+        "expect": { "clarify": true }
+      },
+      {
+        "message": "bayar utang BCA",
+        "expect": { "continuation": false, "clarify": true }
+      },
+      {
+        "message": "50rb",
+        "expect": { "continuation": true }
+      }
+    ]
+  },
+  {
+    "id": "switch-family-readonly",
+    "language": "id",
+    "turns": [
+      {
+        "message": "buat goal motor",
+        "expect": { "continuation": false }
+      },
+      {
+        "message": "catat pengeluaran bensin",
+        "expect": { "continuation": false }
+      },
+      {
+        "message": "100rb",
+        "expect": { "continuation": true }
+      }
+    ]
+  },
+  {
+    "id": "undo-phrase-id",
+    "language": "id",
+    "turns": [
+      {
+        "message": "batalkan aksi tadi",
+        "expect": { "undoIntent": true, "templateLanguage": "id" }
+      },
+      {
+        "message": "undo",
+        "expect": { "undoIntent": true, "continuation": false }
+      }
+    ]
+  },
+  {
+    "id": "undo-phrase-en",
+    "language": "en",
+    "turns": [
+      {
+        "message": "undo that action",
+        "expect": { "undoIntent": true, "templateLanguage": "en" }
+      },
+      {
+        "message": "revert that",
+        "expect": { "undoIntent": true, "continuation": false }
+      }
+    ]
+  },
+  {
+    "id": "undo-vs-delete",
+    "language": "id",
+    "turns": [
+      {
+        "message": "hapus transaksi kopi kemarin",
+        "expect": { "domain": "ledger", "intent": "search", "clarify": true }
+      },
+      {
+        "message": "batalkan aksi tadi",
+        "expect": { "undoIntent": true }
+      },
+      {
+        "message": "hapus budget makan",
+        "expect": { "domain": "planning", "intent": "budget", "clarify": true }
+      }
+    ]
+  },
+  {
+    "id": "reply-undo",
+    "language": "id",
+    "turns": [
+      {
+        "message": "catat pengeluaran kopi 25rb",
+        "expect": { "clarify": true }
+      },
+      {
+        "message": "batalkan yang ini",
+        "replyTo": "previous",
+        "expect": { "undoIntent": true, "continuation": false, "templateLanguage": "id" }
+      }
+    ]
+  },
+  {
+    "id": "reply-update",
+    "language": "id",
+    "turns": [
+      {
+        "message": "buat budget makan 500rb",
+        "expect": { "clarify": true }
+      },
+      {
+        "message": "ubah nominalnya jadi 300rb",
+        "replyTo": "previous",
+        "expect": { "continuation": true, "templateLanguage": "id" }
+      }
+    ]
+  },
+  {
+    "id": "reply-reference",
+    "language": "id",
+    "turns": [
+      {
+        "message": "berapa saldo gue",
+        "expect": { "domain": "ledger", "intent": "balances", "planTool": "getAccountBalances" }
+      },
+      {
+        "message": "yang ini kenapa turun?",
+        "replyTo": "previous",
+        "expect": { "continuation": false, "templateLanguage": "id" }
+      }
+    ]
+  },
+  {
+    "id": "language-en-message-id-app",
+    "language": "id",
+    "turns": [
+      {
+        "message": "show my spending this month",
+        "expect": { "intent": "spending", "planTool": "getSpendingSummary", "templateLanguage": "en" }
+      },
+      {
+        "message": "berapa pengeluaran bulan ini",
+        "expect": { "continuation": false, "planTool": "getSpendingSummary", "templateLanguage": "id" }
+      }
+    ]
+  },
+  {
+    "id": "language-id-message-en-app",
+    "language": "en",
+    "turns": [
+      {
+        "message": "saldo gue berapa",
+        "expect": { "intent": "balances", "planTool": "getAccountBalances", "templateLanguage": "id" }
+      },
+      {
+        "message": "what's my balance in usd",
+        "expect": { "continuation": true, "planTool": "getAccountBalances", "templateLanguage": "en" }
+      }
+    ]
+  },
+  {
+    "id": "language-short-falls-back",
+    "language": "en",
+    "turns": [
+      {
+        "message": "iya",
+        "expect": { "continuation": false, "templateLanguage": "en" }
+      },
+      {
+        "message": "10rb",
+        "expect": { "continuation": true, "templateLanguage": "en" }
+      }
+    ]
   },
   {
     "id": "faq-split-bill",
-    "input": "gimana cara pakai split bill?",
-    "expect": { "faq": "splitBill" }
+    "language": "id",
+    "turns": [
+      {
+        "message": "gimana cara pakai split bill?",
+        "expect": { "domain": "social", "intent": "splitbills", "templateLanguage": "id" }
+      },
+      {
+        "message": "how do I create a budget?",
+        "expect": { "intent": "budget", "templateLanguage": "en" }
+      }
+    ]
   },
   {
-    "id": "faq-not-data-question",
-    "input": "berapa total split bill bulan ini?",
-    "expect": { "faq": null }
+    "id": "faq-help",
+    "language": "id",
+    "turns": [
+      {
+        "message": "help",
+        "expect": { "domain": "help", "intent": "guide" }
+      },
+      {
+        "message": "bisa apa aja?",
+        "expect": { "domain": "help", "intent": "guide", "templateLanguage": "id" }
+      },
+      {
+        "message": "how to use pocky?",
+        "expect": { "intent": "guide", "templateLanguage": "en" }
+      }
+    ]
   },
   {
-    "id": "faq-topic-alone",
-    "input": "split bill",
-    "expect": { "faq": null }
+    "id": "currency-rates",
+    "language": "id",
+    "turns": [
+      {
+        "message": "kurs usd ke sgd",
+        "expect": { "domain": "wealth", "intent": "rates", "planTool": "getExchangeRates" }
+      },
+      {
+        "message": "kalau idr ke usd?",
+        "expect": { "continuation": true, "planTool": "getExchangeRates", "templateLanguage": "id" }
+      },
+      {
+        "message": "which is stronger, usd or sgd?",
+        "expect": { "intent": "rates", "templateLanguage": "en" }
+      }
+    ]
   },
   {
-    "id": "grounding-ok",
-    "input": "Saldo kamu Rp 85.000 di BCA",
-    "expect": {
-      "grounding": { "toolData": { "balance": 85000, "account": "BCA" }, "ok": true }
-    }
-  },
-  {
-    "id": "grounding-hallucinated",
-    "input": "Saldo kamu Rp 99.000",
-    "expect": {
-      "grounding": { "toolData": { "balance": 85000 }, "ok": false, "ungrounded": [99000] }
-    }
+    "id": "currency-balance-continuation",
+    "language": "id",
+    "turns": [
+      {
+        "message": "saldo gue berapa",
+        "expect": { "domain": "ledger", "intent": "balances", "planTool": "getAccountBalances" }
+      },
+      {
+        "message": "yang usd berapa",
+        "expect": { "continuation": true, "templateLanguage": "id" }
+      },
+      {
+        "message": "and sgd?",
+        "expect": { "continuation": true, "templateLanguage": "en" }
+      }
+    ]
   }
 ]

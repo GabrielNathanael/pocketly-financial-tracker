@@ -49,9 +49,13 @@ export interface PockyToolResult {
   error?: string;
 }
 
-/** Structured decision the model must return (JSON protocol). */
+/**
+ * Structured decision the model must return (JSON protocol): a final answer,
+ * one tool call, or a clarification question whose missing slots are kept in
+ * pocky_turn_state so the next message can continue the task.
+ */
 export interface PockyLlmDecision {
-  type: "answer" | "tool";
+  type: "answer" | "tool" | "clarify";
   text?: string;
   tool?: PockyToolCall;
 }
@@ -252,6 +256,12 @@ export function sanitizeStoredActionCard(value: unknown): PockyActionCard | null
 export interface PockyChatInput {
   message: string;
   conversationId?: string;
+  /**
+   * Stored id of the message the user replied to (quote chip). Lets an undo
+   * command target that specific action; it is a MESSAGE id, never a receipt
+   * id, and is validated as a UUID before reaching the orchestrator.
+   */
+  replyToMessageId?: string;
   pageContext?: PockyPageContext;
 }
 
@@ -363,7 +373,10 @@ export interface PockyLimits {
 
 export const POCKY_LIMITS: PockyLimits = {
   maxPerDay: 50,
-  cooldownMs: 8_000,
+  // No inter-message cooldown: the user asked for a roomier chat. The daily
+  // cap still protects the free tier, and provider 429s are handled by the
+  // Gemini model fallback chain.
+  cooldownMs: 0,
   maxMessageLength: 1_000,
 };
 
