@@ -60,6 +60,7 @@ import {
 import { formatCurrency, roundMoney } from "@/lib/utils/currency";
 import { DEFAULT_CURRENCY, getCurrencyOptions } from "@/lib/constants/currencies";
 import { cn } from "@/lib/utils/cn";
+import { isMobileDevice } from "@/lib/utils/device";
 import { formatPockyReply } from "@/lib/pocky/format";
 import { decidePockyConsent } from "@/lib/pocky/consent";
 import { normalizeTag } from "@/lib/tags/tag-utils";
@@ -4018,6 +4019,16 @@ export function PockyChatSheet({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
   }, []);
+  // After a send on a phone the keyboard closes (Codex-style): the reply gets
+  // the full viewport instead of forcing a scroll back up to read its start.
+  // Desktop keeps the composer focused for the next message.
+  const settleComposerAfterSend = useCallback(() => {
+    if (isMobileDevice()) {
+      inputRef.current?.blur();
+      return;
+    }
+    inputRef.current?.focus();
+  }, []);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   // In-flight request generation: Stop bumps it so a late result is ignored.
   const requestSeqRef = useRef(0);
@@ -4542,7 +4553,7 @@ export function PockyChatSheet({
         setInput("");
         setQuote(null);
         stopVoice();
-        inputRef.current?.focus();
+        settleComposerAfterSend();
         return true;
       }
 
@@ -4561,8 +4572,9 @@ export function PockyChatSheet({
       stopVoice();
       setInput("");
       setPending(true);
-      // Keep focus in the composer: sending must not blur the next message.
-      inputRef.current?.focus();
+      // Desktop keeps focus in the composer; on a phone the keyboard closes
+      // so the reply is readable without scrolling back up.
+      settleComposerAfterSend();
       // Kept so a guard refusal (nothing persisted) can take it back out.
       const outgoingId = nextLocalId();
       // The new bubble is scrolled into view (nearest) once painted - a
@@ -5030,7 +5042,8 @@ export function PockyChatSheet({
         if (seq === requestSeqRef.current) {
           streamingIdRef.current = null;
           setPending(false);
-          inputRef.current?.focus();
+          // Never re-open the phone keyboard when a turn ends.
+          if (!isMobileDevice()) inputRef.current?.focus();
         }
       }
       return accepted;
@@ -5050,6 +5063,7 @@ export function PockyChatSheet({
       timeZone,
       describeError,
       stopVoice,
+      settleComposerAfterSend,
       patchMessage,
       steerTrayText,
       queueTrayText,
@@ -5194,7 +5208,7 @@ export function PockyChatSheet({
       ]);
     }
     setPending(false);
-    inputRef.current?.focus();
+    if (!isMobileDevice()) inputRef.current?.focus();
   }, [pending, patchMessage, t]);
 
   // ---------------------------------------------------------------------

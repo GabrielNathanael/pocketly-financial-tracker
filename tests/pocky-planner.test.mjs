@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PLANNER_RULES, planToolCall } from "../src/lib/pocky/ai/planner.ts";
+import { isActionIntent, PLANNER_RULES, planToolCall } from "../src/lib/pocky/ai/planner.ts";
 
 const TODAY = "2026-12-18";
 
@@ -254,4 +254,20 @@ test("rules are exported, ordered and uniquely identified", () => {
   }
   // Most specific first: "split bill" is handled before the generic "bill".
   assert.ok(ids.indexOf("split-bills") < ids.indexOf("due-items"));
+});
+
+test("action intent: spend verbs with an amount, with or without a lead-in", () => {
+  // The regression: "beli ketoprak pakai krom 18rb" was not an action intent,
+  // so no proposal tools were offered and Pocky refused.
+  assert.equal(isActionIntent("beli ketoprak pakai krom 18rb"), true);
+  assert.equal(isActionIntent("tadi beli ketoprak 18rb"), true);
+  assert.equal(isActionIntent("kemarin jajan kopi 10rb"), true);
+  assert.equal(isActionIntent("bayar parkir 5rb"), true);
+  assert.equal(isActionIntent("catat kopi 10rb"), true);
+  // No amount: a question, not an action.
+  assert.equal(isActionIntent("bisa beli ga"), false);
+  assert.equal(isActionIntent("harga bitcoin sekarang"), false);
+  assert.equal(isActionIntent("berapa saldo ku"), false);
+  // Module words still work on their own.
+  assert.equal(isActionIntent("buat goal liburan"), true);
 });

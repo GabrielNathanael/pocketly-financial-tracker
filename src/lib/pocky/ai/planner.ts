@@ -218,6 +218,14 @@ const ACTION_LEAD_INS = [
   "can you",
   "could you",
   "help me",
+  // Temporal/filler openers: "tadi beli ketoprak 18rb" is still an action.
+  "tadi malam",
+  "tadi",
+  "kemarin",
+  "barusan",
+  "sekarang",
+  "eh",
+  "jadi",
 ];
 
 const ACTION_VERBS = [
@@ -236,6 +244,11 @@ const ACTION_VERBS = [
   "update",
   "bayar",
   "beli",
+  "belanja",
+  "jajan",
+  "makan",
+  "minum",
+  "pesan",
   "jual",
   "pin",
   "sematkan",
@@ -317,6 +330,34 @@ const ACTION_MODULE_WORDS = [
 ];
 
 /**
+ * Verbs that, with an amount, are actions even without a module noun:
+ * "beli ketoprak 18rb", "bayar parkir 5rb". The amount is what separates an
+ * action from a question ("bisa beli ga" has no amount).
+ */
+const AMOUNT_ACTION_VERBS = new Set([
+  "beli",
+  "buy",
+  "jajan",
+  "makan",
+  "minum",
+  "pesan",
+  "catat",
+  "record",
+  "bayar",
+  "pay",
+  "pinjam",
+  "kirim",
+  "topup",
+  "top up",
+  "isi",
+  "setor",
+  "deposit",
+  "nabung",
+  "menabung",
+  "tabung",
+]);
+
+/**
  * True when the message clearly asks for an action but may be missing a
  * detail. Conservative: a leading action verb (after an optional lead-in) AND
  * a module word - or a transfer with an amount. A plain data question
@@ -340,7 +381,11 @@ export function isActionIntent(text: string): boolean {
   if (moduleWord) return true;
   // "transfer 500rb dari BCA ke Mandiri": the verb is the module, but an
   // amount makes it an action, not a summary request.
-  return verb === "transfer" && /\d/.test(stripped);
+  if (verb === "transfer" && /\d/.test(stripped)) return true;
+  // A spend/pay verb with an amount is an action even without a module word
+  // ("beli ketoprak 18rb", "jajan kopi 10rb"): the draft builders or the
+  // proposal tools must handle it, never a data summary.
+  return /\d/.test(stripped) && AMOUNT_ACTION_VERBS.has(verb);
 }
 
 /**

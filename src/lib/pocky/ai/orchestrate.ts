@@ -2551,7 +2551,20 @@ function faqReply(topic: FaqTopic, language: PockyLanguage): string {
  * draft. Budget/goal verbs are matched after these: a "catat ..." message is
  * always a transaction first, and only then are the other builders tried.
  */
-const TRANSACTION_VERBS = ["catat", "catatkan", "record", "tambah transaksi"] as const;
+// Spending verbs are safe here because trades/transfer/goal builders run
+// earlier; "bayar" is deliberately absent (debt payment is resolved last).
+const TRANSACTION_VERBS = [
+  "catat",
+  "catatkan",
+  "record",
+  "tambah transaksi",
+  "beli",
+  "belanja",
+  "jajan",
+  "makan",
+  "minum",
+  "pesan",
+] as const;
 
 /**
  * Deleting a recorded transaction: the words after the verb identify exactly
@@ -2806,6 +2819,8 @@ async function buildTransactionDraft(
   textParseBudget: TextParseBudget,
 ): Promise<PockyActionCard | null> {
   if (!startsWithVerb(normalizePockyText(message), TRANSACTION_VERBS)) return null;
+  // No amount, no draft: a bare "beli kopi" must not spend the one AI parse.
+  if (!/\d/.test(message) && !/(rp|idr|usd|sgd|\$|€|£|¥)/i.test(message)) return null;
   // The AI text parser is capped per user message (see TextParseBudget).
   if (textParseBudget.used >= textParseBudget.max) return null;
   textParseBudget.used += 1;
