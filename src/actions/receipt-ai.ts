@@ -4,6 +4,9 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupportedAppCurrencyCode, normalizeCurrencyCodeStrict } from "@/lib/constants/currencies";
 import type { ParsedReceipt } from "@/lib/ocr/receipt-types";
 import { callGeminiJson } from "@/lib/ocr/gemini";
+import { reconcileScanCharges } from "@/lib/ocr/reconcile-scan";
+import { computeChargeAmounts } from "@/lib/utils/split-bill";
+import { getCurrencyMinorUnit } from "@/lib/utils/currency";
 
 export async function scanReceiptWithGemini(
   formData: FormData,
@@ -53,6 +56,8 @@ Aturan:
 - item_discount_mode = "percent" jika diskon baris tertulis sebagai persen (mis. "10%") TANPA nominal rupiahnya, "fixed" jika nominal/angka uangnya tercetak. Jika tidak ada diskon, pakai "fixed" dengan item_discount 0.
 - Jika item tidak terbaca, kosongkan array items.
 - charges = pajak / service charge / diskon global / biaya lain yang tercetak sebagai baris terpisah di bagian bawah struk (sebelum total bayar). Baris yang sudah tercermin langsung di subtotal item (diskon per baris) JANGAN ikut dimasukkan lagi ke charges.
+- Baris RINGKASAN/rekap diskon dalam bahasa apa pun (mis. "Total Diskon", "Total Discount", "Anda hemat", "You saved", "Savings") BUKAN charge: itu rekap dari diskon item, jangan dimasukkan ke charges.
+- Diskon global asli hanya potongan yang TIDAK berasal dari item (mis. voucher, promo member, potongan pembayaran). Kalau struk punya diskon per item DAN potongan tambahan seperti itu, keduanya boleh muncul: diskon item di items, potongan tambahan di charges.
 - name = label biaya KHUSUS untuk kind "other" (mis. "Parkir", "Tips"); untuk tax/service/discount isi string kosong karena labelnya ditentukan aplikasi dari kind.
 - kind = salah satu dari: "tax" (pajak), "service" (biaya layanan/restaurant), "discount" (potongan/diskon global), "other".
 - amount_mode = "fixed" kalau nominal rupiah baris tersebut tercetak di struk, walaupun labelnya mengandung persen (mis. "Service Charge 5%" dengan nominal 8.288 menjadi fixed 8288; "Diskon 10%" dengan nominal −29.250 menjadi fixed 29250). Pakai "percent" HANYA kalau hanya persen yang tercetak dan nominal barisnya tidak tercetak/tidak terbaca.
@@ -90,6 +95,8 @@ Aturan:
     }[];
   };
 
+  let itemsNetTotal = 0;
+  let itemDiscountsTotal = 0;
   const items = Array.isArray(parsed.items)
     ? parsed.items
         .filter((it) => it && typeof it.name === "string" && Number(it.price) > 0)
@@ -112,6 +119,8 @@ Aturan:
               ? (line * Math.min(Math.max(rawDiscount, 0), 100)) / 100
               : Math.min(Math.max(rawDiscount, 0), line);
           const netLine = Math.max(0, line - discountAmount);
+          itemsNetTotal += netLine;
+          itemDiscountsTotal += discountAmount;
           const hasSubtotal = printedSubtotal != null || discountAmount > 0;
           // Mode diskon per item ikut dikembalikan supaya form bisa menampilkan
           // panel diskon dalam mode yang sama dengan struk (persen vs nominal).
@@ -160,6 +169,19 @@ Aturan:
     .filter((c) => c.amount_value > 0);
 
   const total = Number(parsed.total) || 0;
+
+  // Baris ringkasan ("Total Diskon") sering kebaca sebagai charge diskon
+  // global. Bandingkan dua bacaan dengan total struk; hanya buang charge
+  // diskon fixed kalau nilainya sama dengan jumlah diskon item dan bacaan
+  // tanpa charge itu cocok dengan total yang tercetak.
+  const reconciled = reconcileScanCharges({
+    charges,
+    itemsNet: itemsNetTotal,
+    itemDiscounts: itemDiscountsTotal,
+    chargesNet: computeChargeAmounts(itemsNetTotal, charges).net,
+    printedTotal: total,
+    tolerance: 1 / 10 ** getCurrencyMinorUnit(currencyCode),
+  });
   const date =
     parsed.date && /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.date))
       ? String(parsed.date)
@@ -187,7 +209,7 @@ Aturan:
     date,
     currency: detectedCurrency,
     items,
-    charges,
+    charges: reconciled.charges,
     rawText,
   };
 }
