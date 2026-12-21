@@ -6,6 +6,9 @@
  *
  * One event per `data: ` line, terminated by `data: [DONE]`:
  *   { type: "delta", text }                 incremental model text
+ *   { type: "tool", name, status, args? }    live tool activity (no model call)
+ *   { type: "steer", id, messageId?, content } a steering message was injected
+ *                                           into the running turn
  *   { type: "done", ... }                  final persisted turn
  *   { type: "error", reply, error? }       safe failure message
  *
@@ -16,6 +19,7 @@ import type {
   PockyActionCard,
   PockyActionStatus,
   PockyReplySource,
+  PockyToolActivity,
   PockyUsageInfo,
 } from "./ai/types";
 
@@ -40,6 +44,20 @@ export interface PockyStreamExtraAction {
 
 export type PockyStreamEvent =
   | { type: "delta"; text: string }
+  /**
+   * Live tool activity: `started` right before a tool runs, `ok`/`error`
+   * right after. It spends no model request; the final `done` event replaces
+   * the live row with the persisted activity row.
+   */
+  | ({ type: "tool" } & PockyToolActivity)
+  /**
+   * A steering message was claimed by a round of the RUNNING turn.
+   * `id` is the pocky_steering row, `messageId` the user message stored for it
+   * at delivery time and `content` its text (so the client can render the
+   * delivered bubble even when the message id is unknown). The event spends no
+   * model request and adds no round.
+   */
+  | { type: "steer"; id: string; messageId?: string; content: string; consumed: true }
   | {
       type: "done";
       conversationId: string;

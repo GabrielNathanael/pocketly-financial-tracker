@@ -11,10 +11,14 @@
  *   calls per response, results fed back as functionResponse parts);
  * - json: the legacy text protocol (one `{"type":"tool"}` object per reply),
  *   kept for models without native tool support (Gemma) and as the fallback.
+ *
+ * Proposal tools (pending action drafts) exist only on the native protocol:
+ * a successful proposal ends the loop immediately with its card - the card is
+ * the answer, so no further model request is spent and nothing is written.
  */
 import { isActionIntent } from "./planner.ts";
 import { normalizePockyText, routePockyMessage } from "./router.ts";
-import type { PockyDomain, PockyToolResult } from "./types.ts";
+import type { PockyActionCard, PockyDomain, PockyToolResult } from "./types.ts";
 
 /** Access mode of one turn: server-owned, never sent by the client. */
 export type PockyAccessMode = "ask" | "full";
@@ -236,6 +240,37 @@ export function isToolOffered(name: string, offered: ReadonlySet<string>): boole
 }
 
 /**
+ * What the model would read next to a proposal functionResponse. A proposal
+ * only builds a pending card: the reply says so explicitly so a model can
+ * never mistake it for an executed action.
+ */
+export const PROPOSAL_DRAFT_MESSAGE =
+  "Draft card shown to the user; it runs only after they confirm.";
+
+/**
+ * functionResponse part of a successful proposal tool call. It announces a
+ * pending draft (never an executed write) and carries no ids or amounts back.
+ * A successful proposal ends the loop, so this part is normally discarded;
+ * keeping the exact shape makes the contract explicit and testable.
+ */
+export function shapeProposalFunctionResponse(
+  call: PockyFunctionCall,
+  kind: string,
+): GeminiFunctionResponsePart {
+  return {
+    functionResponse: {
+      name: String(call.name ?? "").trim() || "propose_action",
+      response: {
+        ok: true,
+        draft: true,
+        kind,
+        message: PROPOSAL_DRAFT_MESSAGE,
+      },
+    },
+  };
+}
+
+/**
  * Accumulates function-call parts across streamed SSE chunks. Gemini normally
  * sends a whole call in one part, but a chunk may repeat the same call with
  * the arguments filled in later: an incomplete earlier entry (no args yet) is
@@ -338,8 +373,22 @@ export interface PockyAgentLoopArgs {
   executeTool: (call: PockyFunctionCall) => Promise<PockyToolResult>;
   /** Whether a name is one of the tools offered this turn (registry + domain). */
   isToolOffered: (name: string) => boolean;
+  /**
+   * Whether a name is a proposal tool: it only builds a pending action card.
+   * A successful proposal ends the loop with that card (one deterministic
+   * intro, no further model request); a failed one is a normal repair round.
+   */
+  isProposalTool?: (name: string) => boolean;
   onDelta?: (chunk: string) => void;
   signal?: AbortSignal;
+  /**
+   * Steering pickup between rounds (migration 083): called right before a
+   * model request that follows at least one earlier round - never before the
+   * first, and never once the budget is spent. It returns user text parts
+   * (stored rows are claimed by the orchestrator); they extend the next round's
+   * user turn and never add a round by themselves.
+   */
+  pickupSteering?: () => Promise<PockyAgentPart[]>;
   /** Injectable clock for the turn deadline (tests). */
   now?: () => number;
   deadlineMs?: number;
@@ -354,6 +403,11 @@ export interface PockyAgentLoopOutcome {
   exhausted: boolean;
   /** True when the caller's signal aborted the turn. */
   stopped?: boolean;
+  /**
+   * Set when a proposal tool successfully built a pending action card. It is
+   * the turn's answer: the card runs only after the user confirms it.
+   */
+  actionCard?: PockyActionCard;
 }
 
 /**
@@ -383,6 +437,26 @@ export async function runPockyAgentLoop(
       return { text: bestText, executed, exhausted: true };
     }
 
+    // Steering is injected between rounds only: request > 0 means a previous
+    // round already ran, and this iteration is a round that still remains.
+    // With no callback (or nothing queued) the round is unchanged.
+    if (request > 0 && args.pickupSteering) {
+      const steeringParts = await args.pickupSteering();
+      if (steeringParts.length > 0) {
+        const last = contents[contents.length - 1];
+        if (last?.role === "user") {
+          // Keep one user turn after the model turn (function responses and
+          // steering text together) instead of stacking two user turns.
+          contents[contents.length - 1] = {
+            role: "user",
+            parts: [...last.parts, ...steeringParts],
+          };
+        } else {
+          contents.push({ role: "user", parts: steeringParts });
+        }
+      }
+    }
+
     const response = await args.callModel({
       contents,
       ...(args.onDelta ? { onDelta: args.onDelta } : {}),
@@ -408,16 +482,34 @@ export async function runPockyAgentLoop(
         const name = call.name.trim();
         if (!args.isToolOffered(name)) {
           executed[name || "unknown_tool"] = { args: call.args, ok: false, rejected: true };
-          return shapeUnknownToolResponse(name);
+          return { part: shapeUnknownToolResponse(name), ok: false, actionCard: undefined };
         }
         const result = await args.executeTool({ name, args: call.args });
         executed[name] = { args: call.args, ok: result.ok };
-        return shapeFunctionResponse({ name, args: call.args }, result);
+        const isProposal = args.isProposalTool?.(name) === true;
+        const part =
+          isProposal && result.ok && result.actionCard
+            ? shapeProposalFunctionResponse({ name, args: call.args }, result.actionCard.kind)
+            : shapeFunctionResponse({ name, args: call.args }, result);
+        return {
+          part,
+          ok: result.ok,
+          actionCard: isProposal ? result.actionCard : undefined,
+        };
       }),
     );
-    contents.push({ role: "user", parts: outcomes });
 
-    if (outcomes.some((part) => part.functionResponse.response.ok !== true)) {
+    // A successful proposal IS the answer: the card is returned with a
+    // deterministic intro, and no further model request is spent. Nothing was
+    // written - the card stays pending until the user confirms it.
+    const proposal = outcomes.find((outcome) => outcome.actionCard)?.actionCard;
+    if (proposal) {
+      return { text: "", executed, exhausted: false, actionCard: proposal };
+    }
+
+    contents.push({ role: "user", parts: outcomes.map((outcome) => outcome.part) });
+
+    if (outcomes.some((outcome) => !outcome.ok)) {
       repairs += 1;
       if (repairs > 1) return { text: bestText, executed, exhausted: true };
     }

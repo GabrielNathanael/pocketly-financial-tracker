@@ -32,16 +32,151 @@ export interface PockyReplyTarget {
   cardStatus: PockyActionStatus | null;
   /** Sanitized stored card (payload included) for server-side mapping only. */
   actionCard: PockyActionCard | null;
+  /**
+   * Tools the quoted assistant message executed, digested for the prompt:
+   * name, ok flag, and a bounded secret-free preview of args/error/result.
+   * Never the raw tool payload.
+   */
+  toolDigest: PockyReplyToolDigest[];
+}
+
+/** One executed tool of the quoted message, bounded and sanitized. */
+export interface PockyReplyToolDigest {
+  name: string;
+  ok: boolean;
+  /** Compact args preview (secrets redacted, capped). */
+  args?: string;
+  /** Compact failure text when the tool reported one. */
+  error?: string;
+  /** Compact result preview, only when the stored row carries result data. */
+  result?: string;
 }
 
 /** Text cap for the reply target kept in the prompt/state. */
 export const REPLY_TARGET_TEXT_MAX = 1_200;
+
+/** Tools kept from one quoted message (the rest are dropped). */
+export const REPLY_TARGET_TOOL_MAX = 4;
+/** Characters per args/result digest. */
+export const REPLY_TARGET_DIGEST_MAX = 160;
+/** Characters per error line. */
+export const REPLY_TARGET_ERROR_MAX = 120;
+/** Card details kept in the prompt data. */
+export const REPLY_TARGET_DETAILS_MAX = 6;
+/** Payload keys kept in the prompt data. */
+export const REPLY_TARGET_PAYLOAD_KEYS_MAX = 8;
+/** Characters per detail/payload value. */
+export const REPLY_TARGET_VALUE_MAX = 80;
+/** Cap of the whole reply-target JSON injected into the prompt. */
+export const REPLY_TARGET_PROMPT_MAX = 1_200;
+
+/**
+ * Keys whose value is never shown: a stored card or tool row could carry
+ * credentials by accident, and the prompt has no use for them.
+ */
+const SECRET_KEY_RE =
+  /(?:secret|token|password|passwd|api[_-]?key|authorization|credential|cookie|session)/i;
+
+function truncateText(value: string, max: number): string {
+  const chars = Array.from(value);
+  return chars.length <= max ? value : chars.slice(0, max).join("");
+}
+
+/**
+ * Deep, bounded copy of an untrusted JSON value: secret-looking keys become
+ * "[redacted]", long strings are cut, arrays/objects lose their tail. Returns
+ * something JSON.stringify can always handle.
+ */
+function sanitizeJsonValue(value: unknown, depth = 0): unknown {
+  if (depth > 3) return "…";
+  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "string") return truncateText(value, REPLY_TARGET_VALUE_MAX);
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, 6)
+      .map((entry) => sanitizeJsonValue(entry, depth + 1));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    let count = 0;
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (count >= REPLY_TARGET_PAYLOAD_KEYS_MAX) break;
+      const safeKey = truncateText(key, 40);
+      out[safeKey] = SECRET_KEY_RE.test(key)
+        ? "[redacted]"
+        : sanitizeJsonValue(child, depth + 1);
+      count += 1;
+    }
+    return out;
+  }
+  return truncateText(String(value), REPLY_TARGET_VALUE_MAX);
+}
+
+/** Masks credential-looking fragments inside free text (error lines). */
+function redactSecretsInText(value: string): string {
+  return value
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, "[redacted]")
+    .replace(/\bBearer\s+[A-Za-z0-9._-]{8,}/gi, "Bearer [redacted]")
+    .replace(
+      /\b(api[_-]?key|token|secret|password)\s*[=:]\s*\S+/gi,
+      (_match, key: string) => `${key}=[redacted]`,
+    );
+}
+
+/** Compact JSON preview of an untrusted value, capped ("" when unreadable). */
+function digestJson(value: unknown, max: number): string {
+  try {
+    const json = JSON.stringify(sanitizeJsonValue(value));
+    return json ? truncateText(json, max) : "";
+  } catch {
+    return "";
+  }
+}
 
 const ACTION_STATUSES = new Set<PockyActionStatus>([
   "pending",
   "confirmed",
   "cancelled",
 ]);
+
+/**
+ * `tool_calls` JSON -> bounded tool digest. The stored shape is normally
+ * `{ toolName: { args, ok } }`; a tampered or future shape is read
+ * defensively (non-object entries become an empty record, unknown fields are
+ * ignored) and never trusted raw.
+ */
+function parseToolDigest(value: unknown): PockyReplyToolDigest[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const digest: PockyReplyToolDigest[] = [];
+  for (const [rawName, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (digest.length >= REPLY_TARGET_TOOL_MAX) break;
+    const name = rawName.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 64);
+    if (!name) continue;
+    const record =
+      entry && typeof entry === "object" && !Array.isArray(entry)
+        ? (entry as Record<string, unknown>)
+        : {};
+    const ok = record.ok === true;
+    const args = record.args !== undefined ? digestJson(record.args, REPLY_TARGET_DIGEST_MAX) : "";
+    const error =
+      typeof record.error === "string"
+        ? truncateText(redactSecretsInText(record.error), REPLY_TARGET_ERROR_MAX)
+        : "";
+    // Result digests only exist if a row kept one (older/future shape): never
+    // invent data, and never echo a raw payload.
+    const rawResult = record.result ?? record.data ?? record.digest;
+    const result =
+      rawResult !== undefined ? digestJson(rawResult, REPLY_TARGET_DIGEST_MAX) : "";
+    digest.push({
+      name,
+      ok,
+      ...(args ? { args } : {}),
+      ...(error ? { error } : {}),
+      ...(result ? { result } : {}),
+    });
+  }
+  return digest;
+}
 
 /**
  * One stored pocky_messages row -> reply target, or null when the row is not a
@@ -71,6 +206,7 @@ export function parseReplyTarget(
 
   let actionCard: PockyActionCard | null = null;
   let cardStatus: PockyActionStatus | null = null;
+  let toolDigest: PockyReplyToolDigest[] = [];
   const stored = row.tool_calls;
   if (stored && typeof stored === "object" && !Array.isArray(stored)) {
     const record = stored as Record<string, unknown>;
@@ -82,6 +218,8 @@ export function parseReplyTarget(
         : actionCard
           ? "pending"
           : null;
+    // A card row has no executed tools; a data answer stores them instead.
+    if (!actionCard) toolDigest = parseToolDigest(record);
   }
 
   return {
@@ -91,19 +229,63 @@ export function parseReplyTarget(
     cardKind: actionCard?.kind ?? null,
     cardStatus,
     actionCard,
+    toolDigest,
   };
 }
 
-/** The bounded data object the prompt shows for a reply target. */
+/**
+ * The bounded data object the prompt shows for a reply target: identity,
+ * text, card lifecycle plus details/payload summary, and the digested tools.
+ * `deictic` adds the one subject line for "yang ini berapa?" questions; the
+ * whole object stays inside the caller's untrusted wrapper.
+ */
 export function replyTargetPromptData(
   target: PockyReplyTarget,
+  options?: { deictic?: boolean },
 ): Record<string, unknown> {
+  const details = (target.actionCard?.details ?? [])
+    .slice(0, REPLY_TARGET_DETAILS_MAX)
+    .map((detail) => ({
+      label: truncateText(detail.label, 60),
+      value: truncateText(detail.value, REPLY_TARGET_VALUE_MAX),
+    }))
+    .filter((detail) => detail.label && detail.value);
+
+  const payload: Record<string, string> = {};
+  let payloadKeys = 0;
+  for (const [key, value] of Object.entries(target.actionCard?.payload ?? {})) {
+    if (payloadKeys >= REPLY_TARGET_PAYLOAD_KEYS_MAX) break;
+    if (SECRET_KEY_RE.test(key)) {
+      payload[truncateText(key, 40)] = "[redacted]";
+      payloadKeys += 1;
+      continue;
+    }
+    const summary =
+      typeof value === "string"
+        ? truncateText(value, REPLY_TARGET_VALUE_MAX)
+        : typeof value === "number" || typeof value === "boolean"
+          ? String(value)
+          : value === null || value === undefined
+            ? ""
+            : digestJson(value, REPLY_TARGET_VALUE_MAX);
+    if (summary) payload[truncateText(key, 40)] = summary;
+    payloadKeys += 1;
+  }
+
   return {
     messageId: target.messageId,
     role: target.role,
     text: target.text,
     ...(target.cardKind ? { cardKind: target.cardKind } : {}),
     ...(target.cardStatus ? { cardStatus: target.cardStatus } : {}),
+    ...(details.length > 0 ? { cardDetails: details } : {}),
+    ...(Object.keys(payload).length > 0 ? { cardPayload: payload } : {}),
+    ...(target.toolDigest.length > 0 ? { tools: target.toolDigest } : {}),
+    ...(options?.deictic
+      ? {
+          note: "The user replied to this message; treat it as the subject of the question.",
+        }
+      : {}),
   };
 }
 
@@ -119,6 +301,19 @@ export type PockyReplyDemand = "undo" | "update" | "delete" | "reference";
 
 const REFERENCE_RE =
   /\b(yang ini|yang itu|ini|itu|tadi|tersebut|this one|that one|this|that)\b/;
+/**
+ * References strong enough to point at the quoted bubble on their own
+ * ("yang ini", "this one", "that"). A bare "ini/itu" is often just a
+ * determiner ("bulan ini"), so it only counts in a short question.
+ */
+const STRONG_DEICTIC_RE =
+  /\b(?:yang (?:ini|itu|tadi|tersebut)|tersebut|this one|that one|this|that)\b/;
+const WEAK_DEICTIC_RE = /\b(?:ini|itu)\b/;
+/** Words that make a reference a data question instead of a pure pointer. */
+const DATA_QUESTION_RE =
+  /\b(berapa|harga|jumlah|total|nominal|saldo|sisa|kapan|tanggal|apa|what|how much|how many|when|which|where|mana|kenapa|why|detail|rincian|status)\b/;
+/** A weak reference only counts in a short question (not "bulan ini ... detail"). */
+const WEAK_DEICTIC_MAX_WORDS = 6;
 const UNDO_RE =
   /\b(batalkan|batalin|undo|cancel|kembalikan|balikin|revert|rollback)\b/;
 const UPDATE_VERB_RE = /\b(ubah|ganti|edit|update|change|perbarui)\b/;
@@ -160,6 +355,29 @@ export function replyUpdateValuesText(message: string): string {
     .replace(/^\s*(?:ubah|ganti|edit|update|change|perbarui)\s+/i, "")
     .replace(/^\s*(?:yang\s+(?:ini|itu)|ini|itu|tadi|this|that)\s*/i, "")
     .trim();
+}
+
+/**
+ * Whether a message points at the quoted bubble AND asks about its data
+ * ("yang ini berapa?", "ini berapa", "yang tadi", "how much was that"). A bare
+ * reference (<= 4 words) counts too: it switches the subject without naming a
+ * field. Long messages need an explicit question word.
+ */
+export function isDeicticDataQuestion(message: string): boolean {
+  const text = String(message ?? "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text) return false;
+  const words = text.split(" ").length;
+  const question = DATA_QUESTION_RE.test(text);
+  if (STRONG_DEICTIC_RE.test(text)) {
+    // "yang tadi", "this one": a bare strong reference is a subject switch.
+    return question || words <= 4;
+  }
+  if (!WEAK_DEICTIC_RE.test(text)) return false;
+  // "ini berapa" counts; "semua transaksi bulan ini secara detail" does not.
+  return question ? words <= WEAK_DEICTIC_MAX_WORDS : words <= 4;
 }
 
 /** At most this many words can still be a targeted follow-up. */

@@ -39,7 +39,11 @@ const daysSchema = z.coerce
   .transform((value) => Math.min(value, 90))
   .default(30);
 
-const dateStringSchema = z
+/**
+ * Calendar date as YYYY-MM-DD. Shared with the proposal tools so a model-sent
+ * date is validated by the same rule everywhere.
+ */
+export const dateStringSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
   .refine((value) => {
@@ -53,7 +57,7 @@ const dateStringSchema = z
   }, "Invalid calendar date");
 
 /** ISO 4217-ish code: trimmed, uppercased and exactly three letters. */
-const currencyCodeSchema = z
+export const currencyCodeSchema = z
   .string()
   .transform((value) => value.trim().toUpperCase())
   .refine((value) => /^[A-Z]{3}$/.test(value), "Use a 3-letter currency code");

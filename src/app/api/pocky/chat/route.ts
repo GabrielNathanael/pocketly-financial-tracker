@@ -1,9 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getServerLanguage } from "@/lib/i18n/server-language";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
 import { orchestratePockyTurn } from "@/lib/pocky/ai/orchestrate";
+import { callPockyLiteJson } from "@/lib/pocky/ai/lite-model";
+import { maybeExtractAutoMemories } from "@/lib/pocky/ai/memory";
 import type {
   PockyActionCard,
   PockyActionStatus,
@@ -339,9 +341,43 @@ export async function POST(req: NextRequest) {
           input,
           {
             onDelta: (text) => send({ type: "delta", text }),
+            // Live tool activity: forwarded as-is, spends no model request.
+            onTool: (activity) => send({ type: "tool", ...activity }),
+            // A steering message was injected between rounds: the client
+            // drops its tray item and shows the delivered user bubble.
+            // No model request is spent.
+            onSteer: (event) =>
+              send({
+                type: "steer",
+                id: event.id,
+                ...(event.messageId ? { messageId: event.messageId } : {}),
+                content: event.content,
+                consumed: true,
+              }),
             signal: req.signal,
           },
         );
+
+        // Context upkeep after a completed turn (best-effort, never blocks
+        // the reply): automatic memory extraction at its own cadence, with no
+        // review step and no UI. after() runs it once the response is done;
+        // outside a request scope it falls back to fire-and-forget.
+        if (result.conversationId && !result.stopped) {
+          const extraction = () =>
+            maybeExtractAutoMemories({
+              supabase,
+              userId: user.id,
+              conversationId: result.conversationId,
+              callModel: (prompt) => callPockyLiteJson({ prompt }),
+            }).catch((error) => {
+              console.warn("[api/pocky/chat] auto memory extraction failed", error);
+            });
+          try {
+            after(extraction);
+          } catch {
+            void extraction();
+          }
+        }
 
         // Access mode is enforced here, server-side. "full" runs the returned
         // draft through the same claim + execute path the sheet uses (see

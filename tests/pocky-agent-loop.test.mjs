@@ -4,6 +4,7 @@ import {
   FUNCTION_RESPONSE_MAX_CHARS,
   POCKY_AGENT_BUDGET,
   POCKY_AGENT_TURN_DEADLINE_MS,
+  PROPOSAL_DRAFT_MESSAGE,
   agentBudgetFor,
   appendFunctionCall,
   isToolOffered,
@@ -11,6 +12,7 @@ import {
   pockyToolProtocolFor,
   runPockyAgentLoop,
   shapeFunctionResponse,
+  shapeProposalFunctionResponse,
   shapeUnknownToolResponse,
   shouldOfferAgentTools,
 } from "../src/lib/pocky/ai/agent-loop.ts";
@@ -349,4 +351,118 @@ test("an aborted turn starts no further call", async () => {
   });
   assert.equal(calls.length, 1);
   assert.equal(outcome.stopped, true);
+});
+
+// ---------------------------------------------------------------------------
+// Proposals: a successful draft ends the turn on the spot
+// ---------------------------------------------------------------------------
+
+const PROPOSED_CARD = {
+  kind: "transaction",
+  title: "Catat transaksi",
+  description: "Pengeluaran IDR 45000 - kopi",
+  details: [{ label: "Akun", value: "BCA Utama" }],
+  payload: {
+    accountId: "11111111-1111-4111-8111-111111111111",
+    categoryId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    type: "expense",
+    amount: 45000,
+    currency: "IDR",
+    description: "kopi",
+    transactionDate: "2026-03-15",
+  },
+};
+
+test("a successful proposal terminates the loop after exactly one model call", async () => {
+  const { callModel, calls } = fakeCaller([
+    { text: "", functionCalls: [{ name: "proposeTransaction", args: { accountName: "BCA" } }] },
+    { text: "never asked", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "catat kopi 45rb dari BCA",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: true, actionCard: PROPOSED_CARD }),
+    isToolOffered: () => true,
+    isProposalTool: (name) => name === "proposeTransaction",
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(outcome.actionCard, PROPOSED_CARD);
+  assert.equal(outcome.exhausted, false);
+  assert.deepEqual(outcome.executed.proposeTransaction, {
+    args: { accountName: "BCA" },
+    ok: true,
+  });
+});
+
+test("a failed proposal is a repair round: the model may follow up once", async () => {
+  const { callModel, calls } = fakeCaller([
+    { text: "", functionCalls: [{ name: "proposeTransaction", args: { accountName: "Nope" } }] },
+    { text: "Akun yang mana ya?", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "catat kopi",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: false, error: "No single account matches" }),
+    isToolOffered: () => true,
+    isProposalTool: (name) => name === "proposeTransaction",
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(outcome.actionCard, undefined);
+  assert.equal(outcome.text, "Akun yang mana ya?");
+  // The failure is fed back to the model as a readable error, never as a card.
+  const second = calls[1].contents;
+  const response = second[second.length - 1].parts[0].functionResponse;
+  assert.equal(response.response.ok, false);
+  assert.match(response.response.error, /No single account/);
+});
+
+test("a proposal that keeps failing stops after one repair attempt", async () => {
+  const { callModel, calls } = fakeCaller([
+    { text: "", functionCalls: [{ name: "proposeTransfer", args: {} }] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "transfer",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: false, error: "No single account matches" }),
+    isToolOffered: () => true,
+    isProposalTool: (name) => name === "proposeTransfer",
+  });
+  assert.equal(calls.length, 2); // one repair round, never a third call
+  assert.equal(outcome.exhausted, true);
+  assert.equal(outcome.actionCard, undefined);
+});
+
+test("a card from a non-proposal tool never terminates the loop", async () => {
+  const { callModel, calls } = fakeCaller([
+    { text: "", functionCalls: [{ name: "getAccountBalances", args: {} }] },
+    { text: "Saldo aman.", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "saldo gue",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: true, actionCard: PROPOSED_CARD }),
+    isToolOffered: () => true,
+    // No isProposalTool: a read tool can never end the loop with a card.
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(outcome.actionCard, undefined);
+  assert.equal(outcome.text, "Saldo aman.");
+});
+
+test("a proposal functionResponse announces a draft, never an executed write", () => {
+  const part = shapeProposalFunctionResponse({ name: "proposeTransfer", args: {} }, "transfer");
+  assert.deepEqual(part.functionResponse, {
+    name: "proposeTransfer",
+    response: {
+      ok: true,
+      draft: true,
+      kind: "transfer",
+      message: PROPOSAL_DRAFT_MESSAGE,
+    },
+  });
+  assert.match(PROPOSAL_DRAFT_MESSAGE, /only after they confirm/);
 });

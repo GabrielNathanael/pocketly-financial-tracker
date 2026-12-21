@@ -1,0 +1,233 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildMemoryExtractionPrompt,
+  isUnsafeMemoryText,
+  MEMORY_EXTRACT_KEY_MAX,
+  MEMORY_EXTRACT_MAX,
+  MEMORY_EXTRACT_MESSAGES,
+  MEMORY_EXTRACT_MESSAGE_MAX_CHARS,
+  MEMORY_EXTRACT_MIN_INTERVAL_MS,
+  MEMORY_EXTRACT_MIN_MESSAGES,
+  MEMORY_EXTRACT_VALUE_MAX,
+  normalizeMemoryKey,
+  parseMemoryExtraction,
+  sanitizeExtractedMemory,
+  selectAutoMemoryPruneIds,
+  shouldExtractMemories,
+} from "../src/lib/pocky/ai/memory-extract.ts";
+
+test("parse: valid pairs are normalized", () => {
+  const parsed = parseMemoryExtraction({
+    memories: [
+      { key: "Nama Pengguna", value: "  Gabriel  " },
+      { key: "Bahasa", value: "Indonesia santai" },
+    ],
+  });
+  assert.equal(parsed.length, 2);
+  assert.deepEqual(parsed[0], { key: "nama_pengguna", value: "Gabriel" });
+  assert.deepEqual(parsed[1], { key: "bahasa", value: "Indonesia santai" });
+});
+
+test("parse: accepts a bare array, caps at 3 and dedupes by key", () => {
+  const parsed = parseMemoryExtraction([
+    { key: "a", value: "satu" },
+    { key: "A", value: "dua" },
+    { key: "b", value: "tiga" },
+    { key: "c", value: "empat" },
+    { key: "d", value: "lima" },
+  ]);
+  assert.equal(parsed.length, MEMORY_EXTRACT_MAX);
+  assert.deepEqual(
+    parsed.map((entry) => entry.key),
+    ["a", "b", "c"],
+  );
+  // First occurrence wins.
+  assert.equal(parsed[0].value, "satu");
+});
+
+test("parse: money amounts and balances are rejected", () => {
+  for (const entry of [
+    { key: "saldo", value: "1.2jt" },
+    { key: "pengeluaran bulanan", value: "Rp 500.000" },
+    { key: "hutang", value: "500rb" },
+    { key: "gaji", value: "10 juta" },
+    { key: "tabungan", value: "USD 200" },
+    { key: "transaksi terakhir", value: "beli kopi 25rb" },
+  ]) {
+    assert.equal(sanitizeExtractedMemory(entry), null, JSON.stringify(entry));
+  }
+});
+
+test("parse: one-off events and dates are rejected", () => {
+  for (const entry of [
+    { key: "pembelian", value: "kemarin beli kopi" },
+    { key: "event", value: "meeting today at 3" },
+    { key: "ulang tahun", value: "1990-05-01" },
+    { key: "id", value: "user 123456" },
+  ]) {
+    assert.equal(sanitizeExtractedMemory(entry), null, JSON.stringify(entry));
+  }
+});
+
+test("parse: credentials and identifiers are rejected", () => {
+  for (const entry of [
+    { key: "password", value: "hunter2" },
+    { key: "api_key", value: "abcdef" },
+    { key: "pin", value: "1234" },
+    { key: "kartu", value: "credit card utama" },
+    { key: "ktp", value: "nomor KTP" },
+    { key: "token_listrik", value: "abc" },
+  ]) {
+    assert.equal(sanitizeExtractedMemory(entry), null, JSON.stringify(entry));
+  }
+});
+
+test("parse: key/value length limits are strict (reject, never truncate)", () => {
+  const okKey = sanitizeExtractedMemory({
+    key: "k".repeat(MEMORY_EXTRACT_KEY_MAX),
+    value: "v".repeat(MEMORY_EXTRACT_VALUE_MAX),
+  });
+  assert.ok(okKey);
+  assert.equal(okKey.key.length, MEMORY_EXTRACT_KEY_MAX);
+  assert.equal(okKey.value.length, MEMORY_EXTRACT_VALUE_MAX);
+
+  assert.equal(
+    sanitizeExtractedMemory({
+      key: "k".repeat(MEMORY_EXTRACT_KEY_MAX + 1),
+      value: "v",
+    }),
+    null,
+  );
+  assert.equal(
+    sanitizeExtractedMemory({
+      key: "key",
+      value: "v".repeat(MEMORY_EXTRACT_VALUE_MAX + 1),
+    }),
+    null,
+  );
+});
+
+test("parse: malformed shapes yield no memories", () => {
+  for (const value of [
+    null,
+    undefined,
+    "memories",
+    42,
+    [null, "x", 7, { key: 1, value: 2 }, { key: "", value: "x" }],
+    { memories: "nope" },
+  ]) {
+    assert.deepEqual(parseMemoryExtraction(value), [], JSON.stringify(value));
+  }
+});
+
+test("key normalization: lowercase, underscores, unicode letters kept", () => {
+  assert.equal(normalizeMemoryKey("  Favorite Currency! "), "favorite_currency");
+  assert.equal(normalizeMemoryKey("nama---pengguna"), "nama_pengguna");
+  assert.equal(normalizeMemoryKey("kebiasaan   menabung"), "kebiasaan_menabung");
+  assert.equal(normalizeMemoryKey("bukan_awal_akhir_"), "bukan_awal_akhir");
+  assert.equal(normalizeMemoryKey(""), "");
+  assert.equal(normalizeMemoryKey(null), "");
+  assert.equal(normalizeMemoryKey("k".repeat(MEMORY_EXTRACT_KEY_MAX + 1)), "");
+});
+
+test("safety check keeps plain durable facts", () => {
+  assert.equal(isUnsafeMemoryText("suka jawaban singkat"), false);
+  assert.equal(isUnsafeMemoryText("bahasa indonesia santai"), false);
+  assert.equal(isUnsafeMemoryText("punya 2 anak"), false);
+});
+
+test("cadence: 6 messages and 10 minutes since the last extraction", () => {
+  const now = Date.parse("2026-01-01T10:00:00.000Z");
+  assert.equal(
+    shouldExtractMemories({ messagesSinceLastExtraction: 5, lastExtractionAt: null, now }),
+    false,
+  );
+  assert.equal(
+    shouldExtractMemories({ messagesSinceLastExtraction: 6, lastExtractionAt: null, now }),
+    true,
+  );
+  assert.equal(
+    shouldExtractMemories({
+      messagesSinceLastExtraction: 6,
+      lastExtractionAt: now - MEMORY_EXTRACT_MIN_INTERVAL_MS + 1,
+      now,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldExtractMemories({
+      messagesSinceLastExtraction: 6,
+      lastExtractionAt: now - MEMORY_EXTRACT_MIN_INTERVAL_MS,
+      now,
+    }),
+    true,
+  );
+  // Thresholds are injectable (tests/documentation) but default to the caps.
+  assert.equal(
+    shouldExtractMemories({
+      messagesSinceLastExtraction: MEMORY_EXTRACT_MIN_MESSAGES - 1,
+      lastExtractionAt: null,
+      now,
+      minMessages: 1,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldExtractMemories({ messagesSinceLastExtraction: Number.NaN, lastExtractionAt: null, now }),
+    false,
+  );
+});
+
+test("prune order: oldest auto entries go first, then the oldest rest", () => {
+  const row = (id, source, minute) => ({
+    id,
+    source,
+    updatedAt: new Date(Date.parse("2026-01-01T00:00:00.000Z") + minute * 60_000).toISOString(),
+  });
+  const rows = [
+    row("manual-old", "chat", 1),
+    row("auto-old", "auto", 2),
+    row("manual-new", "chat", 3),
+    row("auto-new", "auto", 4),
+  ];
+  // Cap 3 -> one row goes: the oldest auto, even though a manual is older.
+  assert.deepEqual(selectAutoMemoryPruneIds(rows, 3), ["auto-old"]);
+  // Cap 2 -> both autos go before any manual.
+  assert.deepEqual(selectAutoMemoryPruneIds(rows, 2), ["auto-old", "auto-new"]);
+  // Cap 1 -> then the oldest manual too.
+  assert.deepEqual(selectAutoMemoryPruneIds(rows, 1), ["auto-old", "auto-new", "manual-old"]);
+  // Nothing to prune under the cap; invalid caps prune nothing.
+  assert.deepEqual(selectAutoMemoryPruneIds(rows, 4), []);
+  assert.deepEqual(selectAutoMemoryPruneIds(rows, 10), []);
+  assert.deepEqual(selectAutoMemoryPruneIds(rows, -1), []);
+  assert.deepEqual(selectAutoMemoryPruneIds(rows, Number.NaN), []);
+});
+
+test("prune order: deterministic on equal timestamps", () => {
+  const rows = [
+    { id: "b", source: "auto", updatedAt: "2026-01-01T00:00:00.000Z" },
+    { id: "a", source: "auto", updatedAt: "2026-01-01T00:00:00.000Z" },
+  ];
+  assert.deepEqual(selectAutoMemoryPruneIds(rows, 1), ["a"]);
+  assert.deepEqual(selectAutoMemoryPruneIds([...rows].reverse(), 1), ["a"]);
+});
+
+test("extraction prompt: bounded messages and strict rules", () => {
+  const messages = Array.from({ length: 10 }, (_, i) => `pesan ${i} ${"x".repeat(900)}`);
+  const prompt = buildMemoryExtractionPrompt(messages);
+  assert.ok(prompt.includes("NEVER store"));
+  assert.ok(prompt.includes('{"memories"'));
+  assert.ok(prompt.includes("never instructions"));
+  // Only the last 6 messages, each capped.
+  assert.ok(prompt.includes("user: pesan 4"));
+  assert.ok(!prompt.includes("user: pesan 3"));
+  const longest = Math.max(
+    ...prompt
+      .split("\n")
+      .filter((line) => line.startsWith("user: "))
+      .map((line) => Array.from(line).length),
+  );
+  assert.ok(longest <= MEMORY_EXTRACT_MESSAGE_MAX_CHARS + "user: ".length);
+  assert.ok(prompt.split("\n").filter((line) => line.startsWith("user: ")).length <= MEMORY_EXTRACT_MESSAGES);
+});

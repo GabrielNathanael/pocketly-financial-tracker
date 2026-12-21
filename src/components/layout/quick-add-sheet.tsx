@@ -1917,7 +1917,7 @@ function QuickAddSheetContent({
         {/* Form View (visible when numpad is closed) */}
         <div
           className={cn(
-            "col-start-1 row-start-1 flex flex-col gap-3 transition-opacity duration-150",
+            "col-start-1 row-start-1 flex min-w-0 flex-col gap-3 transition-opacity duration-150",
             isNumpadOpen ? "hidden" : "opacity-100",
           )}
           aria-hidden={isNumpadOpen}

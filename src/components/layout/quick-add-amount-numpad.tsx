@@ -373,7 +373,7 @@ export function QuickAddNumpadView({
   return (
     <div
       className={cn(
-        "col-start-1 row-start-1 flex flex-col gap-2 transition-opacity duration-150",
+        "col-start-1 row-start-1 flex min-w-0 flex-col gap-2 transition-opacity duration-150",
         isNumpadOpen ? "opacity-100" : "opacity-0 pointer-events-none",
       )}
       aria-hidden={!isNumpadOpen}

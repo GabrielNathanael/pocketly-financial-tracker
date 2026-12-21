@@ -9,6 +9,8 @@
  * Model dicoba berurutan (fallback) kalau satu gagal / rate-limited.
  */
 
+import { modelLimitReason, rateLimitRetryMs } from "../pocky/ai/model-limits.ts";
+
 // Free-tier model chain, most capable first. gemini-2.5-flash was shut down
 // and gemini-2.5-flash-lite is legacy, so neither is worth a request anymore:
 // Lite is the high-quota workhorse and Gemma 4 the biggest-quota last resort.
@@ -24,13 +26,40 @@ const DEFAULT_MODELS = [
 const MODEL_TIMEOUT_MS = 60_000;
 
 /**
- * How long a model that answered 429 stays out of the chain. The free tier
- * reports quota per model, so retrying an exhausted model on every request
- * only burns the remaining budget: it is skipped for a minute instead.
- * Process-local on purpose - it is a hint, not shared state.
+ * Fast-path cooldown of a model that answered 429. The free tier reports
+ * quota per model, so retrying an exhausted model on every request only burns
+ * the remaining budget. This map is the in-process cache; the same hint is
+ * persisted per user in pocky_model_limits (migration 082) because a
+ * serverless invocation starts with an empty map. The TTL comes from
+ * rateLimitRetryMs (retryDelay / daily reset / 60s default, clamped 15s..24h),
+ * so a model is never blocked for good - availableModels always keeps the last
+ * candidate.
  */
-const MODEL_EXHAUSTED_MS = 60_000;
 const exhaustedModels = new Map<string, number>();
+
+/**
+ * What happened to model availability since the last drain, for the caller to
+ * persist: a 429 with its computed TTL, or a success that clears the hint.
+ * The list is process-global and deduped per model (last event wins).
+ */
+export type ModelLimitEvent =
+  | { model: string; status: "limited"; until: number; reason: string | null }
+  | { model: string; status: "ok" };
+
+const modelLimitEvents: ModelLimitEvent[] = [];
+const MODEL_LIMIT_EVENTS_MAX = 50;
+
+function recordModelLimitEvent(event: ModelLimitEvent): void {
+  // Keep only the latest event per model: a model that failed then answered
+  // must not be persisted as limited, and vice versa.
+  for (let index = modelLimitEvents.length - 1; index >= 0; index -= 1) {
+    if (modelLimitEvents[index].model === event.model) modelLimitEvents.splice(index, 1);
+  }
+  modelLimitEvents.push(event);
+  if (modelLimitEvents.length > MODEL_LIMIT_EVENTS_MAX) {
+    modelLimitEvents.splice(0, modelLimitEvents.length - MODEL_LIMIT_EVENTS_MAX);
+  }
+}
 
 /** Whether `model` got a 429 recently (and its cooldown has not elapsed). */
 export function isModelExhausted(model: string, now = Date.now()): boolean {
@@ -43,14 +72,51 @@ export function isModelExhausted(model: string, now = Date.now()): boolean {
   return true;
 }
 
-/** Remember a 429 for `model` so later requests in this process skip it. */
-export function markModelExhausted(model: string, now = Date.now()): void {
-  exhaustedModels.set(model, now + MODEL_EXHAUSTED_MS);
+/**
+ * Remember a 429 for `model` so later requests in this process skip it. The
+ * TTL is derived from the provider error text when given.
+ */
+export function markModelExhausted(
+  model: string,
+  now = Date.now(),
+  errorText = "",
+): void {
+  const until = now + rateLimitRetryMs(errorText, now);
+  exhaustedModels.set(model, until);
+  recordModelLimitEvent({
+    model,
+    status: "limited",
+    until,
+    reason: modelLimitReason(errorText),
+  });
 }
 
 /** A model answered: forget an earlier 429 so it is tried first again. */
 export function clearModelExhausted(model: string): void {
   exhaustedModels.delete(model);
+  recordModelLimitEvent({ model, status: "ok" });
+}
+
+/**
+ * Merge persisted cooldown hints (pocky_model_limits rows) into the map. A
+ * hint only ever extends a cooldown: a longer local TTL is kept.
+ */
+export function applyModelLimitHints(
+  rows: ReadonlyArray<{ model: string; until: number }>,
+): void {
+  for (const row of rows) {
+    if (!row || typeof row.model !== "string" || !row.model) continue;
+    if (typeof row.until !== "number" || !Number.isFinite(row.until)) continue;
+    const current = exhaustedModels.get(row.model);
+    if (current === undefined || row.until > current) {
+      exhaustedModels.set(row.model, row.until);
+    }
+  }
+}
+
+/** Take (and clear) the model-limit events since the last drain. */
+export function drainModelLimitEvents(): ModelLimitEvent[] {
+  return modelLimitEvents.splice(0, modelLimitEvents.length);
 }
 
 /**
@@ -299,7 +365,7 @@ export async function callGeminiJson(opts: {
         );
         lastError = err;
         console.warn(`[gemini] Model failed: ${model} (status ${res.status})`, txt.slice(0, 300));
-        if (res.status === 429) markModelExhausted(model);
+        if (res.status === 429) markModelExhausted(model, Date.now(), txt);
         if ([429, 500, 502, 503, 504, 404].includes(res.status)) {
           // Quota/outage: wait a little before spending the next model, so a
           // burst of requests does not hammer every model at once.

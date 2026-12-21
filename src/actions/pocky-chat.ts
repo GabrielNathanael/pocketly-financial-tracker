@@ -39,7 +39,13 @@ import type {
   PockyStoredMessage,
 } from "@/lib/pocky/ai/types";
 import { sanitizeStoredActionCard } from "@/lib/pocky/ai/types";
-import { orchestratePockyTurn } from "@/lib/pocky/ai/orchestrate";
+import { orchestratePockyTurn, recordPockyCheckpointEvent } from "@/lib/pocky/ai/orchestrate";
+import { normalizeSteeringContent } from "@/lib/pocky/ai/steering";
+import {
+  deleteSteeringRow,
+  insertSteeringRow,
+  updateSteeringContent,
+} from "@/lib/pocky/ai/steering-store";
 import { COPY, copy } from "@/lib/pocky/copy";
 import { actionReceipts, resultEntityId, undoPockyActionWithClient } from "@/lib/pocky/undo";
 import { buildTransactionSnapshot } from "@/lib/pocky/ai/transaction-update";
@@ -165,6 +171,111 @@ function guardError(reply: string, language: PockyLanguage): string {
   }
   if (reply === copy(COPY.empty, language)) return "invalid_input";
   return "storage_error";
+}
+
+// ---------------------------------------------------------------------------
+// Steering a running turn (migration 083)
+// ---------------------------------------------------------------------------
+
+/**
+ * Queue one steering message for the running Pocky turn of a conversation.
+ *
+ * Only the pocky_steering row is stored: the text stays in the client tray
+ * until a round of the running turn actually injects it - then the orchestrator
+ * stores the user message, links it to this row and emits the `steer` event.
+ * If the turn has no round left the row stays unconsumed and the client flushes
+ * the text as the next turn instead. Steering is not a new request: nothing
+ * here touches pocky_usage, and the orchestrator never adds a round for it.
+ *
+ * The conversation is verified as the caller's own before anything is written;
+ * the length bound is the same 1.000-character cap as a chat message.
+ */
+export async function steerPockyMessage(
+  conversationId: string,
+  content: string,
+): Promise<{ success: true; steeringId: string } | { success: false; error: string }> {
+  const language = await getServerLanguage();
+  const { supabase, user } = await getCachedAuthClient();
+  if (!user) return { success: false, error: copy(COPY.unauthorized, language) };
+
+  const parsedConversationId = z.string().uuid().safeParse(conversationId);
+  const text = normalizeSteeringContent(content);
+  if (!parsedConversationId.success || !text) {
+    return { success: false, error: copy(COPY.empty, language) };
+  }
+
+  const { data: conversation, error: conversationError } = await supabase
+    .from("pocky_conversations")
+    .select("id")
+    .eq("id", parsedConversationId.data)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (conversationError || !conversation) {
+    return { success: false, error: copy(COPY.storage, language) };
+  }
+
+  const steering = await insertSteeringRow(supabase, {
+    userId: user.id,
+    conversationId: conversation.id,
+    content: text,
+  });
+  if (!steering) return { success: false, error: copy(COPY.storage, language) };
+
+  return { success: true, steeringId: steering.id };
+}
+
+/**
+ * Edit the text of a tray item that is still waiting: only rows the caller
+ * owns and no round has consumed yet can be rewritten (the consumed_at filter
+ * lives in the query). Same 1.000-character cap as any message.
+ */
+export async function updatePockySteering(input: {
+  id: string;
+  content: string;
+}): Promise<{ success: true } | { success: false; error: string }> {
+  const language = await getServerLanguage();
+  const { supabase, user } = await getCachedAuthClient();
+  if (!user) return { success: false, error: copy(COPY.unauthorized, language) };
+
+  const parsedId = z.string().uuid().safeParse(input?.id);
+  const text = normalizeSteeringContent(input?.content);
+  if (!parsedId.success || !text) {
+    return { success: false, error: copy(COPY.empty, language) };
+  }
+
+  const outcome = await updateSteeringContent(supabase, user.id, parsedId.data, text);
+  if (outcome === "missing") {
+    // A round already injected it: the tray item is stale, not editable.
+    return { success: false, error: copy(COPY.entityMissing, language) };
+  }
+  if (outcome === "error") {
+    return { success: false, error: copy(COPY.storage, language) };
+  }
+  return { success: true };
+}
+
+/**
+ * Drop a waiting tray item from the steering queue (explicit delete or
+ * "send now"). Idempotent: a row a round already consumed is simply gone, which
+ * is a success for the caller - it must never be injected twice.
+ */
+export async function deletePockySteering(
+  id: string,
+): Promise<{ success: true } | { success: false; error: string }> {
+  const language = await getServerLanguage();
+  const { supabase, user } = await getCachedAuthClient();
+  if (!user) return { success: false, error: copy(COPY.unauthorized, language) };
+
+  const parsedId = z.string().uuid().safeParse(id);
+  if (!parsedId.success) {
+    return { success: false, error: copy(COPY.invalidPayload, language) };
+  }
+
+  const outcome = await deleteSteeringRow(supabase, user.id, parsedId.data);
+  if (outcome === "error") {
+    return { success: false, error: copy(COPY.storage, language) };
+  }
+  return { success: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -2820,6 +2931,9 @@ export async function confirmPockyActionWithClient(input: {
     : !receipt.id && result.undoUnavailable
       ? copy(COPY.undoUnavailable, language)
       : undefined;
+  // The draft is done: advance (or clear) the conversation's resume
+  // checkpoint. Best-effort - it never fails the action that already ran.
+  await recordPockyCheckpointEvent(supabase, userId, claim.messageId, "confirmed");
   return {
     success: true,
     claimed: true,
@@ -2917,7 +3031,11 @@ export async function cancelPockyAction(
     console.error("[pocky-chat] failed to cancel the action message", error);
     return { error: copy(COPY.storage, language) };
   }
-  if (data) return { success: true };
+  if (data) {
+    // The task is abandoned: drop its resume checkpoint (best-effort).
+    await recordPockyCheckpointEvent(supabase, user.id, parsed.data, "cancelled");
+    return { success: true };
+  }
 
   // Nothing matched: already cancelled is still the desired end state.
   const { data: message } = await supabase

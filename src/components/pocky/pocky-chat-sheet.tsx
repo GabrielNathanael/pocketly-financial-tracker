@@ -87,6 +87,7 @@ import {
   confirmPockyAction,
   deletePockyConversation,
   deletePockyMemory,
+  deletePockySteering,
   getPockyAccessMode,
   getPockyConsent,
   getPockyConversationMessages,
@@ -96,12 +97,26 @@ import {
   listPockyConversations,
   renamePockyConversation,
   searchPockyConversations,
+  steerPockyMessage,
   submitPockyFeedback,
   undoPockyAction,
   updatePockyAccessMode,
   updatePockyActionCard,
   updatePockyMemory,
+  updatePockySteering,
 } from "@/actions/pocky-chat";
+import {
+  addTrayItem,
+  attachTrayIds,
+  beginTrayFlush,
+  consumeTrayEvent,
+  editTrayItem,
+  finishTrayFlush,
+  removeTrayItem,
+  trayItem,
+  type PockyTrayItem,
+  type PockyTrayMode,
+} from "@/lib/pocky/ai/steering";
 
 /**
  * localStorage mirror of the AI consent: a fast cache so the chat does not
@@ -237,6 +252,21 @@ interface PockyStreamExtraAction {
 type PockyStreamEvent =
   | { type: "delta"; text: string }
   | {
+      type: "tool";
+      name: string;
+      status: PockyLiveToolStatus;
+      args?: Record<string, unknown>;
+    }
+  | {
+      /** A steering message was injected into the running turn. */
+      type: "steer";
+      id: string;
+      messageId?: string;
+      /** Delivered text, so the bubble can render without a stored id. */
+      content: string;
+      consumed: true;
+    }
+  | {
       type: "done";
       conversationId?: string;
       messageId?: string;
@@ -276,6 +306,36 @@ function parsePockyStreamEvent(payload: string): PockyStreamEvent | null {
     case "delta":
       return typeof record.text === "string" && record.text.length > 0
         ? { type: "delta", text: record.text }
+        : null;
+    case "tool":
+      return typeof record.name === "string" && record.name
+        ? {
+            type: "tool",
+            name: record.name.slice(0, 64),
+            status:
+              record.status === "ok"
+                ? "ok"
+                : record.status === "error"
+                  ? "error"
+                  : "started",
+            args:
+              record.args &&
+              typeof record.args === "object" &&
+              !Array.isArray(record.args)
+                ? (record.args as Record<string, unknown>)
+                : undefined,
+          }
+        : null;
+    case "steer":
+      return typeof record.id === "string" && record.id
+        ? {
+            type: "steer",
+            id: record.id.slice(0, 64),
+            messageId:
+              typeof record.messageId === "string" ? record.messageId : undefined,
+            content: typeof record.content === "string" ? record.content : "",
+            consumed: true,
+          }
         : null;
     case "done":
       return {
@@ -689,6 +749,14 @@ function PockyAvatar({
 
 type ActionStatus = "pending" | "confirmed" | "cancelled";
 
+/** Live tool row forwarded by the route while a reply streams (no model call). */
+type PockyLiveToolStatus = "started" | "ok" | "error";
+
+interface PockyLiveTool {
+  name: string;
+  status: PockyLiveToolStatus;
+}
+
 /** History is bucketed by the user's calendar day, newest bucket first. */
 type HistoryGroup = "today" | "yesterday" | "earlier";
 const HISTORY_GROUP_ORDER: HistoryGroup[] = ["today", "yesterday", "earlier"];
@@ -713,6 +781,8 @@ interface ChatMessage {
   createdAt?: string;
   /** Local-only: the bubble is still receiving stream deltas. */
   streaming?: boolean;
+  /** Local-only: live tool activity of the streaming bubble (bounded to 8). */
+  liveTools?: PockyLiveTool[];
   /** Local-only: the generation was stopped, so the reply is incomplete. */
   stopped?: boolean;
 }
@@ -3036,6 +3106,9 @@ function DraftEditor({
 /** Arguments JSON longer than this is clipped in the activity details. */
 const ACTIVITY_ARGS_MAX = 320;
 
+/** Live tool entries kept on one streaming bubble (the oldest are dropped). */
+const LIVE_TOOLS_MAX = 8;
+
 function safeJson(value: unknown): string {
   try {
     return JSON.stringify(value, null, 1) ?? "";
@@ -3121,6 +3194,51 @@ function ActivityRow({ toolCalls }: { toolCalls: Record<string, unknown> }) {
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * Compact live tool row above a streaming reply: a spinner while a tool runs
+ * ("menjalankan <name>..."), a check on success, a warning on failure. It is
+ * replaced by the final ActivityRow when the done event arrives.
+ */
+function LiveToolRow({ tools }: { tools: PockyLiveTool[] }) {
+  const { t } = useLanguage();
+  if (tools.length === 0) return null;
+  return (
+    <div className="mb-1 flex flex-col gap-0.5 px-1">
+      {tools.map((tool, index) => (
+        <div
+          key={`${tool.name}-${index}`}
+          className="flex min-w-0 items-center gap-1.5 text-[11px] text-foreground-muted"
+        >
+          {tool.status === "started" ? (
+            <Loader2 aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin" />
+          ) : tool.status === "ok" ? (
+            <Check aria-hidden="true" className="h-3 w-3 shrink-0 text-success" />
+          ) : (
+            <X aria-hidden="true" className="h-3 w-3 shrink-0 text-destructive" />
+          )}
+          <span className="min-w-0 truncate font-mono text-[10px] font-medium text-foreground-secondary">
+            {tool.status === "started"
+              ? t.pocky.activityLiveRunning.replace("{name}", tool.name)
+              : tool.name}
+          </span>
+          {tool.status !== "started" && (
+            <span
+              className={cn(
+                "shrink-0 text-[10px]",
+                tool.status === "ok" ? "text-success" : "text-destructive"
+              )}
+            >
+              {tool.status === "ok"
+                ? t.pocky.activitySucceeded
+                : t.pocky.activityFailed}
+            </span>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
@@ -3529,6 +3647,9 @@ function MessageBubble({
           Pocky
         </span>
       </div>
+      {message.streaming && message.liveTools && message.liveTools.length > 0 && (
+        <LiveToolRow tools={message.liveTools} />
+      )}
       {message.toolCalls && Object.keys(message.toolCalls).length > 0 && (
         <ActivityRow toolCalls={message.toolCalls} />
       )}
@@ -3901,6 +4022,38 @@ export function PockyChatSheet({
   const abortControllerRef = useRef<AbortController | null>(null);
   // Local id of the reply bubble currently receiving stream deltas.
   const streamingIdRef = useRef<string | null>(null);
+  // Message tray above the composer (migration 083): text typed while a turn
+  // runs, or left over after it. Steer items try to join the running turn at
+  // its next safe boundary; queue items wait for it to end. Nothing here is a
+  // chat bubble - the bubble appears only once the text is delivered.
+  const [tray, setTray] = useState<PockyTrayItem[]>([]);
+  // Ref mirror for the async stream handlers and the flush effect: they must
+  // read the tray synchronously, never a stale render closure.
+  const trayRef = useRef<PockyTrayItem[]>([]);
+  // True while a flush / "send now" owns the tray: a concurrent flush must
+  // never send the same text twice.
+  const trayFlushingRef = useRef(false);
+  // Inline edit of one tray item (only one at a time).
+  const [trayEditingId, setTrayEditingId] = useState<string | null>(null);
+  const [trayEditValue, setTrayEditValue] = useState("");
+
+  // Every tray mutation goes through here so state and ref never drift.
+  const applyTray = useCallback(
+    (update: (items: PockyTrayItem[]) => PockyTrayItem[]) => {
+      const next = update(trayRef.current);
+      trayRef.current = next;
+      setTray(next);
+      return next;
+    },
+    []
+  );
+
+  const resetTray = useCallback(() => {
+    trayRef.current = [];
+    setTray([]);
+    setTrayEditingId(null);
+    setTrayEditValue("");
+  }, []);
 
   // Unmounting must not leave a stream writing into dead state. Closing the
   // sheet is fine: the stream keeps running and lands in the thread.
@@ -4188,6 +4341,8 @@ export function PockyChatSheet({
   const startNewChat = useCallback(() => {
     // A stopped request may still be in flight: never let it land here.
     requestSeqRef.current += 1;
+    // Pending tray items belong to the old conversation.
+    resetTray();
     setMessages([]);
     setConversationId(null);
     setInput("");
@@ -4198,7 +4353,7 @@ export function PockyChatSheet({
     setAtBottom(true);
     setAnnouncement("");
     setDismissedContextKey(null);
-  }, []);
+  }, [resetTray]);
 
   // Reopening the sheet always lands in the chat, not on a stale history view.
   const handleClose = useCallback(() => {
@@ -4235,6 +4390,56 @@ export function PockyChatSheet({
     []
   );
 
+  /** Adds text to the tray as a "wait for the turn to end" item. */
+  const queueTrayText = useCallback(
+    (content: string) => {
+      applyTray((items) =>
+        addTrayItem(
+          items,
+          trayItem({ localId: nextLocalId(), content, mode: "queue" })
+        )
+      );
+    },
+    [applyTray]
+  );
+
+  /**
+   * Adds text to the tray as a steering item and stores its pocky_steering row.
+   * Without a conversation id (the very first turn) there is nothing to steer,
+   * so it becomes a queue item instead. A failed row keeps the text in the tray
+   * (downgraded to queue): it is flushed as the next turn, never lost.
+   */
+  const steerTrayText = useCallback(
+    async (content: string) => {
+      if (!conversationId) {
+        queueTrayText(content);
+        return;
+      }
+      const localId = nextLocalId();
+      applyTray((items) =>
+        addTrayItem(items, trayItem({ localId, content, mode: "steer" }))
+      );
+      try {
+        const result = await steerPockyMessage(conversationId, content);
+        if (result.success) {
+          applyTray((items) =>
+            attachTrayIds(items, localId, { steeringId: result.steeringId })
+          );
+          return;
+        }
+        toast.error(result.error);
+      } catch {
+        // Downgraded below: the flush sends it after this turn instead.
+      }
+      applyTray((items) =>
+        items.map((item) =>
+          item.localId === localId ? { ...item, mode: "queue" } : item
+        )
+      );
+    },
+    [applyTray, conversationId, queueTrayText]
+  );
+
   // The context chip is keyed by the page context it describes: navigating to
   // another page (new key) shows it again, dismissing hides it until then.
   const contextKey = pageContext
@@ -4244,17 +4449,21 @@ export function PockyChatSheet({
     contextKey !== null && dismissedContextKey === contextKey;
 
   const handleSend = useCallback(
-    async (raw?: string) => {
-      if (!consented || pending) return;
+    async (
+      raw?: string,
+      options?: { force?: boolean; trayMode?: PockyTrayMode }
+    ): Promise<boolean> => {
+      if (!consented) return false;
       // Pre-check the limits already shown above the composer: refusing here
       // keeps the typed text intact instead of clearing it for a request the
-      // server would only reject (it still enforces the same limits).
-      if (raw === undefined) {
+      // server would only reject (it still enforces the same limits). Limits
+      // only gate a NEW turn: steering into the running one is not a request.
+      if (!pending && raw === undefined) {
         if (cooldownSeconds > 0) {
           toast.error(
             t.pocky.quotaCooldown.replace("{seconds}", String(cooldownSeconds))
           );
-          return;
+          return false;
         }
         // Only a same-day hint may block: the counter resets at the user's
         // local midnight and the hint is not refreshed on its own.
@@ -4264,7 +4473,7 @@ export function PockyChatSheet({
             instantToDateStringInTimeZone(new Date(quotaAt), timeZone);
         if (quota && quota.remaining <= 0 && quotaFresh) {
           toast.error(t.pocky.rateLimited);
-          return;
+          return false;
         }
       }
       const expanded = expandSlashCommand(
@@ -4274,15 +4483,11 @@ export function PockyChatSheet({
       if (!expanded) {
         // An incomplete /catat keeps the text so the user can finish it.
         inputRef.current?.focus();
-        return;
+        return false;
       }
       const message = expanded;
-      if (!message) return;
+      if (!message) return false;
 
-      // One generation per send: Stop bumps the sequence so anything the
-      // aborted stream still delivers is ignored.
-      const seq = requestSeqRef.current + 1;
-      requestSeqRef.current = seq;
       // The quote travels as a markdown blockquote inside the message itself,
       // so the server needs no extra text field (and history keeps it). Its
       // message id is sent alongside so an undo reply can target that action.
@@ -4295,6 +4500,29 @@ export function PockyChatSheet({
           ? quote.text.slice(0, quoteBudget)
           : "";
       const outgoing = quoteText ? `> ${quoteText}\n\n${message}` : message;
+
+      if (pending && !options?.force) {
+        // The composer stays usable while a turn runs: the text joins the TRAY
+        // above it instead of opening a second stream. Steer injects it into
+        // that turn at its next safe boundary; Queue waits for it to end.
+        // Neither adds a chat bubble - the bubble appears on delivery.
+        const mode = options?.trayMode ?? (conversationId ? "steer" : "queue");
+        if (mode === "steer" && conversationId) {
+          await steerTrayText(outgoing);
+        } else {
+          queueTrayText(outgoing);
+        }
+        setInput("");
+        setQuote(null);
+        stopVoice();
+        inputRef.current?.focus();
+        return true;
+      }
+
+      // One generation per send: Stop bumps the sequence so anything the
+      // aborted stream still delivers is ignored.
+      const seq = requestSeqRef.current + 1;
+      requestSeqRef.current = seq;
 
       // Sending is an explicit "I'm done reading": finish any reveal now,
       // and stop the mic so the transcript can't fight the send.
@@ -4332,16 +4560,11 @@ export function PockyChatSheet({
       // typewriter here: the stream itself is the reveal.
       let assistantText = "";
 
-      const appendDelta = (text: string) => {
+      // One streaming bubble per reply: created by the first delta OR the
+      // first live tool event (a tool round can run before any text arrives).
+      const ensureStreamingId = (): string => {
         const existing = streamingIdRef.current;
-        if (existing) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === existing ? { ...m, content: m.content + text } : m
-            )
-          );
-          return;
-        }
+        if (existing) return existing;
         const id = nextLocalId();
         streamingIdRef.current = id;
         setMessages((prev) => [
@@ -4349,11 +4572,50 @@ export function PockyChatSheet({
           {
             id,
             role: "assistant",
-            content: text,
+            content: "",
             streaming: true,
             createdAt: new Date().toISOString(),
           },
         ]);
+        return id;
+      };
+
+      const appendDelta = (text: string) => {
+        const id = ensureStreamingId();
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === id ? { ...m, content: m.content + text } : m
+          )
+        );
+      };
+
+      // Live tool activity: "started" appends a row, ok/error closes the
+      // newest matching running row. Bounded so a long tool loop cannot grow
+      // the bubble without limit; done/stop/error clears it.
+      const appendToolActivity = (name: string, status: PockyLiveToolStatus) => {
+        const id = ensureStreamingId();
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== id) return m;
+            const live = [...(m.liveTools ?? [])];
+            if (status === "started") {
+              live.push({ name, status });
+            } else {
+              let updated = false;
+              for (let index = live.length - 1; index >= 0; index -= 1) {
+                if (live[index].name === name && live[index].status === "started") {
+                  live[index] = { name, status };
+                  updated = true;
+                  break;
+                }
+              }
+              // The running row may already have been dropped by the cap:
+              // still show the outcome instead of losing it.
+              if (!updated) live.push({ name, status });
+            }
+            return { ...m, liveTools: live.slice(-LIVE_TOOLS_MAX) };
+          })
+        );
       };
 
       const appendFailure = (reply?: string, error?: string) => {
@@ -4371,6 +4633,13 @@ export function PockyChatSheet({
         // Failures end the turn, so they are announced like a final reply.
         setAnnouncement(text);
       };
+
+      // Whether the server answered at all: a flush that never got a response
+      // can safely put its item back in the tray.
+      let responded = false;
+      // Whether this send became a real turn (persisted or answered): the
+      // post-turn flush only drops its tray item on true.
+      let accepted = false;
 
       try {
         const requestBody: PockyChatInput = {
@@ -4393,6 +4662,7 @@ export function PockyChatSheet({
           body: JSON.stringify(requestBody),
           signal: controller.signal,
         });
+        responded = true;
 
         const body = response.body;
         if (!response.ok || !body) {
@@ -4425,9 +4695,14 @@ export function PockyChatSheet({
                 ? failureError
                 : undefined;
           if (seq === requestSeqRef.current) {
+            // A flushed send that never persisted leaves no phantom bubble:
+            // its text returns to the tray as a failed item.
+            if (options?.force) {
+              setMessages((prev) => prev.filter((m) => m.id !== outgoingId));
+            }
             appendFailure(failureReply, limitError);
           }
-          return;
+          return false;
         }
 
         const reader = body.getReader();
@@ -4452,11 +4727,58 @@ export function PockyChatSheet({
             return false;
           }
 
+          if (event.type === "tool") {
+            // Live activity only: the final done event carries the persisted
+            // tool row, so this never decides anything.
+            appendToolActivity(event.name, event.status);
+            return false;
+          }
+
+          if (event.type === "steer") {
+            // A round of THIS turn delivered the text: it leaves the tray and
+            // becomes a normal user bubble. The event content is the source of
+            // truth for the bubble - the stored id may be missing if the
+            // message insert failed after the claim.
+            const applied = consumeTrayEvent(trayRef.current, {
+              id: event.id,
+              ...(event.messageId ? { messageId: event.messageId } : {}),
+            });
+            if (applied.delivered) {
+              trayRef.current = applied.tray;
+              setTray(applied.tray);
+            }
+            // A stale stream (another generation, another conversation) still
+            // clears its tray item but never paints into the thread.
+            if (seq !== requestSeqRef.current) return false;
+            const delivered = event.content || applied.delivered?.content || "";
+            if (delivered) {
+              const bubbleId = event.messageId || nextLocalId();
+              setMessages((prev) =>
+                prev.some((m) => m.id === bubbleId)
+                  ? prev
+                  : [
+                      ...prev,
+                      {
+                        id: bubbleId,
+                        role: "user",
+                        content: delivered,
+                        createdAt: new Date().toISOString(),
+                      },
+                    ]
+              );
+            }
+            return false;
+          }
+
           if (event.type === "error") {
             const streamingId = streamingIdRef.current;
             streamingIdRef.current = null;
-            if (streamingId) patchMessage(streamingId, { streaming: false });
+            if (streamingId)
+              patchMessage(streamingId, { streaming: false, liveTools: undefined });
             appendFailure(event.reply, event.error);
+            // The server answered: the text reached it, so a flushed item is
+            // never sent a second time.
+            accepted = true;
             return true;
           }
 
@@ -4484,10 +4806,16 @@ export function PockyChatSheet({
               // The optimistic user bubble was never stored: drop it so the
               // thread matches the restored composer.
               setMessages((prev) => prev.filter((m) => m.id !== outgoingId));
+            } else if (options?.force) {
+              // Flushed text that the server refused before persisting:
+              // the tray keeps it as a failed item, the bubble is a phantom.
+              setMessages((prev) => prev.filter((m) => m.id !== outgoingId));
             }
             toast.error(event.reply ?? t.pocky.rateLimited);
             return true;
           }
+          // Persisted turn: the flush may drop its tray item.
+          accepted = true;
           const streamingId = streamingIdRef.current;
           streamingIdRef.current = null;
           if (streamingId) {
@@ -4512,6 +4840,7 @@ export function PockyChatSheet({
                 : {}),
               toolCalls: event.toolCalls,
               streaming: false,
+              liveTools: undefined,
               ...(event.stopped ? { stopped: true } : {}),
             });
           } else if (event.stopped) {
@@ -4602,12 +4931,12 @@ export function PockyChatSheet({
             }
             break;
           }
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted) return responded;
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split("\n");
           buffer = lines.pop() ?? "";
           for (const line of lines) {
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted) return responded;
             if (processLine(line)) {
               finished = true;
               break;
@@ -4621,9 +4950,11 @@ export function PockyChatSheet({
           seq === requestSeqRef.current &&
           !controller.signal.aborted
         ) {
+          // The request reached the server; never resend it from the tray.
+          accepted = true;
           const streamingId = streamingIdRef.current;
           streamingIdRef.current = null;
-          if (streamingId) patchMessage(streamingId, { streaming: false });
+          if (streamingId) patchMessage(streamingId, { streaming: false, liveTools: undefined });
           if (assistantText) {
             const text = t.pocky.streamingFailed;
             setMessages((prev) => [
@@ -4652,17 +4983,17 @@ export function PockyChatSheet({
             const streamingId = streamingIdRef.current;
             streamingIdRef.current = null;
             if (streamingId) {
-              patchMessage(streamingId, { streaming: false, stopped: true });
+              patchMessage(streamingId, { streaming: false, stopped: true, liveTools: undefined });
             }
             setPending(false);
           }
-          return;
+          return responded;
         }
-        if (seq !== requestSeqRef.current) return;
+        if (seq !== requestSeqRef.current) return responded;
         // Keep whatever already streamed; the failure gets its own bubble.
         const streamingId = streamingIdRef.current;
         streamingIdRef.current = null;
-        if (streamingId) patchMessage(streamingId, { streaming: false });
+        if (streamingId) patchMessage(streamingId, { streaming: false, liveTools: undefined });
         appendFailure();
       } finally {
         if (abortControllerRef.current === controller) {
@@ -4675,6 +5006,7 @@ export function PockyChatSheet({
           inputRef.current?.focus();
         }
       }
+      return accepted;
     },
     [
       consented,
@@ -4692,10 +5024,53 @@ export function PockyChatSheet({
       describeError,
       stopVoice,
       patchMessage,
+      steerTrayText,
+      queueTrayText,
       language,
       t,
     ]
   );
+
+  /**
+   * Post-turn flush of the tray: once a turn ends (done, error or Stop) the
+   * waiting items are sent as normal next turns, oldest first. A persisted
+   * steering row is deleted first so an overlapping turn can never inject it
+   * too. Stop aborts the turn but never clears the tray.
+   *
+   * The head is marked `sending` through the ref before the network call, so a
+   * double effect invocation (or a late steer event) can never send it twice;
+   * a failed send returns it to the tray instead of losing its text.
+   */
+  useEffect(() => {
+    if (!consented || pending || trayFlushingRef.current) return;
+    if (abortControllerRef.current) return;
+    const { next, tray: marked } = beginTrayFlush(trayRef.current);
+    if (!next) return;
+    trayFlushingRef.current = true;
+    trayRef.current = marked;
+    setTray(marked);
+    void (async () => {
+      try {
+        if (next.steeringId) {
+          try {
+            await deletePockySteering(next.steeringId);
+          } catch {
+            // The row may already be consumed; the turn's `since` window
+            // keeps an old leftover out either way.
+          }
+        }
+        const sent = await handleSend(next.content, { force: true });
+        applyTray((items) =>
+          finishTrayFlush(items, next.localId, sent ? "sent" : "failed")
+        );
+      } finally {
+        trayFlushingRef.current = false;
+        // Nudge the effect so the next waiting item can start right away
+        // (finishTrayFlush always returns a fresh array).
+        setTray((items) => [...items]);
+      }
+    })();
+  }, [consented, pending, tray, applyTray, handleSend]);
 
   /**
    * Regenerate = resend the last user message through the normal send path,
@@ -4739,7 +5114,7 @@ export function PockyChatSheet({
     const streamingId = streamingIdRef.current;
     streamingIdRef.current = null;
     if (streamingId) {
-      patchMessage(streamingId, { streaming: false, stopped: true });
+      patchMessage(streamingId, { streaming: false, stopped: true, liveTools: undefined });
     } else {
       setMessages((prev) => [
         ...prev,
@@ -4755,6 +5130,104 @@ export function PockyChatSheet({
     setPending(false);
     inputRef.current?.focus();
   }, [pending, patchMessage, t]);
+
+  // ---------------------------------------------------------------------
+  // Tray item actions (edit / delete / send now)
+  // ---------------------------------------------------------------------
+
+  /** Inline edit of one tray item: the row is updated first when persisted. */
+  const startTrayEdit = useCallback((item: PockyTrayItem) => {
+    setTrayEditingId(item.localId);
+    setTrayEditValue(item.content);
+  }, []);
+
+  const cancelTrayEdit = useCallback(() => {
+    setTrayEditingId(null);
+    setTrayEditValue("");
+  }, []);
+
+  const handleSaveTrayEdit = useCallback(async () => {
+    const localId = trayEditingId;
+    const item = trayRef.current.find((entry) => entry.localId === localId);
+    if (!item) return;
+    const text = trayEditValue.trim().slice(0, POCKY_LIMITS.maxMessageLength);
+    if (!text) return;
+    if (item.steeringId) {
+      try {
+        const result = await updatePockySteering({
+          id: item.steeringId,
+          content: text,
+        });
+        if (!result.success) {
+          toast.error(result.error);
+          return;
+        }
+      } catch {
+        toast.error(t.pocky.error);
+        return;
+      }
+    }
+    applyTray((items) => editTrayItem(items, item.localId, text));
+    cancelTrayEdit();
+  }, [trayEditingId, trayEditValue, applyTray, cancelTrayEdit, t]);
+
+  /** Explicit tray delete: the persisted row goes first, when there is one. */
+  const handleTrayDelete = useCallback(
+    async (item: PockyTrayItem) => {
+      if (item.steeringId) {
+        try {
+          const result = await deletePockySteering(item.steeringId);
+          if (!result.success) {
+            toast.error(result.error);
+            return;
+          }
+        } catch {
+          toast.error(t.pocky.error);
+          return;
+        }
+      }
+      applyTray((items) => removeTrayItem(items, item.localId));
+      if (trayEditingId === item.localId) cancelTrayEdit();
+    },
+    [applyTray, cancelTrayEdit, trayEditingId, t]
+  );
+
+  /**
+   * Send now = interrupt: abort the running stream, drop the pending steer row
+   * (so it can never be injected later) and send the text as a normal turn.
+   * The abort is client-driven; the item leaves the tray before it, so the
+   * flush can never pick it up in between.
+   */
+  const handleTraySendNow = useCallback(
+    async (item: PockyTrayItem) => {
+      if (trayFlushingRef.current) return;
+      trayFlushingRef.current = true;
+      try {
+        applyTray((items) => removeTrayItem(items, item.localId));
+        if (pending) handleStop();
+        if (item.steeringId) {
+          try {
+            await deletePockySteering(item.steeringId);
+          } catch {
+            // The next turn's `since` window keeps an old leftover out.
+          }
+        }
+        const sent = await handleSend(item.content, { force: true });
+        if (!sent) {
+          // The tray survives a failed send: the text is never lost.
+          applyTray((items) => [
+            { ...item, status: "failed", steeringId: null, messageId: null },
+            ...items,
+          ]);
+        }
+      } finally {
+        trayFlushingRef.current = false;
+        // Nudge the flush effect for anything still waiting behind this item.
+        setTray((items) => [...items]);
+      }
+    },
+    [applyTray, pending, handleStop, handleSend]
+  );
 
   // Escape anywhere in the open sheet stops the pending generation.
   useEffect(() => {
@@ -5111,6 +5584,8 @@ export function PockyChatSheet({
       // Enter the thread right away: the message area shows its skeleton while
       // the server returns the rows (no spinner left behind in the history row).
       setConversationId(id);
+      // The tray belongs to one thread.
+      resetTray();
       setMessages([]);
       setInput("");
       setQuote(null);
@@ -5149,7 +5624,7 @@ export function PockyChatSheet({
         setThreadLoading(false);
       }
     },
-    [openingId, t]
+    [openingId, resetTray, t]
   );
 
   const handleDeleteConversation = useCallback(async () => {
@@ -5169,6 +5644,7 @@ export function PockyChatSheet({
       );
       if (conversationId === deleteTarget.id) {
         requestSeqRef.current += 1;
+        resetTray();
         setMessages([]);
         setConversationId(null);
         setInput("");
@@ -5180,7 +5656,7 @@ export function PockyChatSheet({
     } finally {
       setDeleting(false);
     }
-  }, [deleteTarget, deleting, conversationId, t]);
+  }, [deleteTarget, deleting, conversationId, resetTray, t]);
 
   const startRename = useCallback((conversation: PockyConversationSummary) => {
     setRenamingId(conversation.id);
@@ -6156,6 +6632,115 @@ export function PockyChatSheet({
                     )}
                   </div>
                 )}
+                {tray.length > 0 && (
+                  <div
+                    role="list"
+                    aria-label={t.pocky.trayLabel}
+                    className="mx-4 mb-2 flex max-h-40 flex-col gap-1.5 overflow-y-auto"
+                  >
+                    {tray.map((item) => (
+                      <div
+                        key={item.localId}
+                        role="listitem"
+                        className="rounded-xl border border-border bg-surface px-2.5 py-2 shadow-sm"
+                      >
+                        {trayEditingId === item.localId ? (
+                          <div className="flex flex-col gap-1.5">
+                            <textarea
+                              value={trayEditValue}
+                              onChange={(e) => setTrayEditValue(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (
+                                  e.key === "Enter" &&
+                                  !e.shiftKey &&
+                                  !e.nativeEvent.isComposing
+                                ) {
+                                  e.preventDefault();
+                                  void handleSaveTrayEdit();
+                                }
+                                if (e.key === "Escape") cancelTrayEdit();
+                              }}
+                              rows={1}
+                              maxLength={POCKY_LIMITS.maxMessageLength}
+                              aria-label={t.pocky.edit}
+                              className="max-h-24 min-h-8 w-full resize-none rounded-lg bg-transparent px-1 py-1 text-xs leading-5 text-foreground focus:outline-none"
+                            />
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={cancelTrayEdit}
+                                className="rounded-md px-2 py-0.5 text-[10px] font-semibold text-foreground-muted transition-colors hover:bg-surface-muted hover:text-foreground"
+                              >
+                                {t.pocky.cancel}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveTrayEdit()}
+                                className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+                              >
+                                {t.pocky.save}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="break-words px-1 text-xs leading-relaxed text-foreground">
+                              {item.content}
+                            </p>
+                            <div className="mt-1 flex items-center gap-1.5 px-1">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9px] font-semibold",
+                                  item.mode === "steer"
+                                    ? "border-primary/40 text-primary"
+                                    : "border-border text-foreground-muted"
+                                )}
+                              >
+                                {item.mode === "steer"
+                                  ? t.pocky.traySteering
+                                  : t.pocky.trayQueued}
+                              </span>
+                              {item.status === "failed" && (
+                                <span className="text-[9px] font-semibold text-destructive">
+                                  {t.pocky.trayFailed}
+                                </span>
+                              )}
+                              <div className="ml-auto flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => startTrayEdit(item)}
+                                  aria-label={t.pocky.edit}
+                                  title={t.pocky.edit}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <Pencil className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleTrayDelete(item)}
+                                  aria-label={t.pocky.delete}
+                                  title={t.pocky.delete}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-muted hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleTraySendNow(item)}
+                                  aria-label={t.pocky.traySendNow}
+                                  title={t.pocky.traySendNow}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <Send className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="pocky-composer mx-4 mb-3 rounded-2xl border border-border bg-surface shadow-sm transition-colors focus-within:border-foreground/20">
                   {quote && (
                     <div
@@ -6353,6 +6938,47 @@ export function PockyChatSheet({
                         </button>
                       )}
                       {pending ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSend(undefined, { trayMode: "steer" })
+                            }
+                            disabled={!input.trim() || !conversationId}
+                            aria-label={t.pocky.steerLabel}
+                            title={t.pocky.steerHint}
+                            className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2.5 text-[11px] font-semibold text-foreground-secondary transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                          >
+                            <CornerUpLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="hidden sm:inline">{t.pocky.steerLabel}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSend(undefined, { trayMode: "queue" })
+                            }
+                            disabled={!input.trim()}
+                            aria-label={t.pocky.queueLabel}
+                            title={t.pocky.queueHint}
+                            className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2.5 text-[11px] font-semibold text-foreground-secondary transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="hidden sm:inline">{t.pocky.queueLabel}</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleSend()}
+                          disabled={!input.trim()}
+                          aria-label={t.pocky.send}
+                          title={t.pocky.send}
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                        >
+                          <Send className="h-4 w-4" />
+                        </button>
+                      )}
+                      {pending && (
                         <button
                           type="button"
                           onClick={handleStop}
@@ -6364,17 +6990,6 @@ export function PockyChatSheet({
                             className="h-3.5 w-3.5 fill-current"
                             aria-hidden="true"
                           />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleSend()}
-                          disabled={!input.trim()}
-                          aria-label={t.pocky.send}
-                          title={t.pocky.send}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-40"
-                        >
-                          <Send className="h-4 w-4" />
                         </button>
                       )}
                     </div>

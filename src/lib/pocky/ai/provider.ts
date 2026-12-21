@@ -280,7 +280,7 @@ export async function callPockyModelStream(
       if (!res.ok) {
         const detail = (await res.text().catch(() => "")).slice(0, 300);
         lastError = new Error(`Gemini stream error ${res.status} (${model}): ${detail}`);
-        if (res.status === 429) markModelExhausted(model);
+        if (res.status === 429) markModelExhausted(model, Date.now(), detail);
         if (RETRYABLE_STATUSES.has(res.status)) {
           // Quota/outage: back off briefly before spending the next model.
           if (res.status === 429 || res.status >= 500) {
@@ -572,7 +572,7 @@ async function requestNativeCompletion(args: {
     );
     if (!res.ok) {
       const detail = (await res.text().catch(() => "")).slice(0, 300);
-      if (res.status === 429) markModelExhausted(args.model);
+      if (res.status === 429) markModelExhausted(args.model, Date.now(), detail);
       throw new Error(`Gemini error ${res.status} (${args.model}): ${detail}`);
     }
     const json = (await res.json()) as GeminiNativeChunk;
@@ -605,7 +605,7 @@ async function streamNativeCompletion(args: {
     );
     if (!res.ok) {
       const detail = (await res.text().catch(() => "")).slice(0, 300);
-      if (res.status === 429) markModelExhausted(args.model);
+      if (res.status === 429) markModelExhausted(args.model, Date.now(), detail);
       throw new Error(`Gemini stream error ${res.status} (${args.model}): ${detail}`);
     }
     if (!res.body) throw new Error(`Gemini stream (${args.model}) returned no body`);

@@ -210,3 +210,81 @@ test("a native turn without tools gets one short no-tools line", () => {
   assert.ok(prompt.includes("Answer in plain text; never wrap the reply in a JSON envelope."));
 });
 
+test("the proposal note appears only when proposal tools are offered", () => {
+  const note = "Action drafts: the propose functions only prepare a pending draft card";
+  const nativeTools = [
+    { name: "getAccountBalances", domain: "ledger", description: "List account balances.", params: [] },
+  ];
+  const withProposals = composePockyPrompt({
+    ...BASE,
+    tools: nativeTools,
+    context: {},
+    nativeTools: true,
+    proposalTools: true,
+  });
+  assert.ok(withProposals.includes(note));
+  assert.ok(withProposals.includes("stays pending until the user confirms"));
+  assert.ok(withProposals.includes("Never claim an action already ran"));
+
+  // Native without proposals: no line.
+  const native = composePockyPrompt({ ...BASE, tools: nativeTools, context: {}, nativeTools: true });
+  assert.ok(!native.includes(note));
+
+  // The JSON protocol never gets proposal tools, so never the line either.
+  const json = composePockyPrompt({ ...BASE, tools: nativeTools, context: {}, proposalTools: true });
+  assert.ok(!json.includes(note));
+
+  // A no-tools native turn stays the short no-tools note.
+  const noTools = composePockyPrompt({
+    ...BASE,
+    tools: [],
+    context: {},
+    nativeTools: true,
+    proposalTools: true,
+  });
+  assert.ok(!noTools.includes(note));
+});
+
+test("the conversation summary is a bounded untrusted block before the history", () => {
+  const prompt = composePockyPrompt({
+    ...BASE,
+    context: {},
+    history: [{ role: "user", content: "halo lagi" }],
+    contextSummary: `user membahas budget ${"x".repeat(2_000)}`,
+  });
+  assert.ok(prompt.includes('name="context_summary"'));
+  assert.ok(prompt.includes("Earlier in this conversation"));
+  // Bounded (800 code points + wrapper + label), and before the recent window.
+  assert.ok(prompt.indexOf("Earlier in this conversation") < prompt.indexOf("Recent conversation"));
+  const summaryBlock = prompt.slice(
+    prompt.indexOf('name="context_summary"'),
+    prompt.indexOf("</tool_result>", prompt.indexOf('name="context_summary"')),
+  );
+  assert.ok(summaryBlock.length <= 800 + 60);
+
+  // No summary: no block at all.
+  const without = composePockyPrompt({ ...BASE, context: {} });
+  assert.ok(!without.includes("context_summary"));
+});
+
+test("the resume hint is a short untrusted block, only when present", () => {
+  const prompt = composePockyPrompt({
+    ...BASE,
+    context: {},
+    resumeHint: "Resuming unfinished task: step 1/3 - buat budget makan 1jt",
+  });
+  assert.ok(prompt.includes('name="resume_hint"'));
+  assert.ok(prompt.includes("Resuming an unfinished task"));
+  assert.ok(prompt.indexOf("resume_hint") < prompt.indexOf("Recent conversation"));
+
+  const long = composePockyPrompt({
+    ...BASE,
+    context: {},
+    resumeHint: "x".repeat(1_000),
+  });
+  const start = long.indexOf('name="resume_hint"');
+  const end = long.indexOf("</tool_result>", start);
+  assert.ok(end - start <= 300 + 60);
+  assert.ok(!composePockyPrompt({ ...BASE, context: {} }).includes("resume_hint"));
+});
+

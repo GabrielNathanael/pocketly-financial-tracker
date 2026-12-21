@@ -167,7 +167,7 @@ export function SwipeToDelete({
 
   return (
     <div
-      className={cn("relative touch-pan-y overflow-hidden", className)}
+      className={cn("relative shrink-0 touch-pan-y overflow-hidden", className)}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={() => finishGesture()}

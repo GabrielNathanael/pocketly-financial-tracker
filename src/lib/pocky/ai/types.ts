@@ -43,10 +43,43 @@ export interface PockyToolCall {
   args: Record<string, unknown>;
 }
 
+/**
+ * Live tool activity forwarded to the chat while a turn runs (SSE `tool`
+ * event). It is display-only: the client never re-executes anything from it.
+ */
+export type PockyToolActivityStatus = "started" | "ok" | "error";
+
+export interface PockyToolActivity {
+  name: string;
+  status: PockyToolActivityStatus;
+  /** Arguments of the call, shown in the live row (same data as the final row). */
+  args?: Record<string, unknown>;
+}
+
+/**
+ * One steering message consumed into the running turn (SSE `steer` event,
+ * migration 083). `id` is the pocky_steering row, `messageId` the user message
+ * stored for it at delivery time and `content` its text. Display only: the
+ * client drops the tray item and shows the delivered user bubble.
+ */
+export interface PockySteeringEvent {
+  id: string;
+  messageId?: string;
+  content: string;
+  consumed: true;
+}
+
 export interface PockyToolResult {
   ok: boolean;
   data?: unknown;
   error?: string;
+  /**
+   * A proposal tool built a pending action card. This is never a write: the
+   * card only runs after the user confirms it (or the server-owned access
+   * mode does), through the same claim + execute path as every other draft.
+   * The native agent loop ends the turn as soon as one is returned.
+   */
+  actionCard?: PockyActionCard;
 }
 
 /**

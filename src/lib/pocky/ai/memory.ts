@@ -1,10 +1,23 @@
 /**
  * Long-term Pocky memories (migration 066): short, user-editable facts such as
  * "prefers Indonesian date format". Every read/write is scoped to the owner.
+ *
+ * Also the automatic extraction (migration 081): after a turn, at most once
+ * per few messages and 10 minutes, one Lite call extracts 0-3 durable facts and
+ * stores them with source 'auto' - no review step, no UI. It reuses the same
+ * table, so the prompt and the memory panel see them like any other memory.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PockyMemoryItem } from "@/lib/pocky/ai/types";
 import { codePointLength, sliceCodePoints } from "./text.ts";
+import {
+  MEMORY_EXTRACT_MESSAGES,
+  MEMORY_EXTRACT_SOURCE,
+  buildMemoryExtractionPrompt,
+  parseMemoryExtraction,
+  selectAutoMemoryPruneIds,
+  shouldExtractMemories,
+} from "./memory-extract.ts";
 import type { Database } from "@/types/database";
 
 type PockySupabase = SupabaseClient<Database>;
@@ -197,4 +210,211 @@ export async function deletePockyMemory(
     return { error: "Could not delete that memory right now." };
   }
   return { success: true };
+}
+
+// ---------------------------------------------------------------------------
+// Automatic extraction (migration 081): no review step, no UI
+// ---------------------------------------------------------------------------
+
+/**
+ * Narrow view of the pocky_conversations column migration 081 adds for the
+ * extraction cadence (the generated Database type does not know it yet). Every
+ * query carries the user_id filter.
+ */
+interface ConversationExtractionTable {
+  select: (columns: string) => {
+    eq: (column: string, value: string) => {
+      eq: (column: string, value: string) => {
+        maybeSingle: () => PromiseLike<{
+          data: Record<string, unknown> | null;
+          error: unknown;
+        }>;
+      };
+    };
+  };
+  update: (value: Record<string, unknown>) => {
+    eq: (column: string, value: string) => {
+      eq: (column: string, value: string) => PromiseLike<{ error: unknown }>;
+    };
+  };
+}
+
+export interface AutoMemoryExtractionResult {
+  /** A Lite call actually ran this time. */
+  ran: boolean;
+  /** Facts stored (0 when the model found nothing durable). */
+  saved: number;
+  model?: string | null;
+  /** Why nothing ran, for logs only. */
+  skipped?: "cadence" | "no_conversation" | "failed";
+}
+
+/**
+ * Prunes pocky_memories to the 20-row cap, dropping the oldest `auto` entries
+ * first so automatically extracted facts can never push out the user's own
+ * memories while there is an auto one to drop. Best-effort: 0 on failure.
+ */
+async function prunePockyMemoriesPreferringAuto(
+  supabase: PockySupabase,
+  userId: string,
+  max: number = MAX_MEMORIES,
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("pocky_memories")
+    .select("id, source, updated_at")
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false })
+    .limit(200);
+  if (error) {
+    console.error("[pocky-memory] auto prune read failed:", error.message);
+    return 0;
+  }
+  const staleIds = selectAutoMemoryPruneIds(
+    (data ?? []).map((row) => ({
+      id: row.id,
+      source: row.source,
+      updatedAt: row.updated_at,
+    })),
+    max,
+  );
+  if (staleIds.length === 0) return 0;
+  // Batched so a long id list never overflows the PostgREST URL.
+  let removed = 0;
+  for (let i = 0; i < staleIds.length; i += 100) {
+    const batch = staleIds.slice(i, i + 100);
+    const { error: deleteError } = await supabase
+      .from("pocky_memories")
+      .delete()
+      .eq("user_id", userId)
+      .in("id", batch);
+    if (deleteError) {
+      console.error("[pocky-memory] auto prune delete failed:", deleteError.message);
+      return removed;
+    }
+    removed += batch.length;
+  }
+  return removed;
+}
+
+/**
+ * Best-effort automatic memory extraction after a completed turn.
+ *
+ * Runs at most once per MEMORY_EXTRACT_MIN_MESSAGES new user messages since the
+ * last extraction AND at most once per MEMORY_EXTRACT_MIN_INTERVAL_MS, decided
+ * from pocky_conversations.memory_extraction_at. ONE Lite call extracts 0-3
+ * durable profile/preference facts (never amounts, balances, one-off events or
+ * credentials); they are validated, upserted with source 'auto' (same key
+ * overwrites itself) and pruned to the cap. The call is logged in
+ * pocky_turn_log. A failure only logs: the chat reply is already delivered.
+ */
+export async function maybeExtractAutoMemories(args: {
+  supabase: PockySupabase;
+  userId: string;
+  conversationId: string;
+  /** The one Lite call (injected so this module stays testable). */
+  callModel: (
+    prompt: string,
+  ) => Promise<{ data: Record<string, unknown>; model: string }>;
+  now?: number;
+}): Promise<AutoMemoryExtractionResult> {
+  const now = args.now ?? Date.now();
+  try {
+    const conversations = (
+      args.supabase as unknown as {
+        from: (table: string) => ConversationExtractionTable;
+      }
+    ).from("pocky_conversations");
+    const { data: conversation, error: conversationError } = await conversations
+      .select("memory_extraction_at")
+      .eq("id", args.conversationId)
+      .eq("user_id", args.userId)
+      .maybeSingle();
+    if (conversationError || !conversation) {
+      return { ran: false, saved: 0, skipped: "no_conversation" };
+    }
+    const lastAt = Date.parse(String(conversation.memory_extraction_at ?? ""));
+    const lastExtractionAt = Number.isFinite(lastAt) ? lastAt : null;
+
+    // The last few user messages: enough to count the ones since the last
+    // extraction for the cadence gate and to feed the prompt.
+    const { data: recentUsers, error: messagesError } = await args.supabase
+      .from("pocky_messages")
+      .select("content, created_at")
+      .eq("conversation_id", args.conversationId)
+      .eq("user_id", args.userId)
+      .eq("role", "user")
+      .order("created_at", { ascending: false })
+      .limit(MEMORY_EXTRACT_MESSAGES);
+    if (messagesError || !recentUsers || recentUsers.length === 0) {
+      return { ran: false, saved: 0, skipped: "cadence" };
+    }
+    const sinceLast =
+      lastExtractionAt === null
+        ? recentUsers.length
+        : recentUsers.filter((row) => {
+            const at = Date.parse(row.created_at);
+            return !Number.isFinite(at) || at > lastExtractionAt;
+          }).length;
+    if (
+      !shouldExtractMemories({
+        messagesSinceLastExtraction: sinceLast,
+        lastExtractionAt,
+        now,
+      })
+    ) {
+      return { ran: false, saved: 0, skipped: "cadence" };
+    }
+
+    const startedAt = Date.now();
+    const prompt = buildMemoryExtractionPrompt(
+      recentUsers.map((row) => row.content).reverse(),
+    );
+    const response = await args.callModel(prompt);
+    const memories = parseMemoryExtraction(response.data);
+
+    let saved = 0;
+    for (const memory of memories) {
+      const result = await upsertPockyMemory(
+        args.supabase,
+        args.userId,
+        memory.key,
+        memory.value,
+        MEMORY_EXTRACT_SOURCE,
+      );
+      if (result.success) saved += 1;
+      else console.warn("[pocky-memory] auto memory upsert failed:", result.error);
+    }
+    await prunePockyMemoriesPreferringAuto(args.supabase, args.userId);
+
+    // Cadence anchor: even a call that found nothing waits its turn again.
+    const { error: updateError } = await conversations
+      .update({ memory_extraction_at: new Date(now).toISOString() })
+      .eq("id", args.conversationId)
+      .eq("user_id", args.userId);
+    if (updateError) {
+      console.warn("[pocky-memory] failed to store the extraction anchor", updateError);
+    }
+
+    // The background call counts in the turn log like any other model request.
+    const log = args.supabase as unknown as {
+      from: (table: string) => {
+        insert: (row: Record<string, unknown>) => PromiseLike<{ error: unknown }>;
+      };
+    };
+    const { error: logError } = await log.from("pocky_turn_log").insert({
+      user_id: args.userId,
+      message_id: null,
+      models: [response.model],
+      request_count: 1,
+      tool_names: [],
+      outcome: "memory",
+      duration_ms: Date.now() - startedAt,
+    });
+    if (logError) console.warn("[pocky-memory] failed to log the extraction", logError);
+
+    return { ran: true, saved, model: response.model };
+  } catch (error) {
+    console.warn("[pocky-memory] auto extraction failed", error);
+    return { ran: false, saved: 0, skipped: "failed" };
+  }
 }
