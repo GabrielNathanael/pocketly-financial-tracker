@@ -1420,7 +1420,7 @@ export function PockyCompanion({
               e.stopPropagation();
               onOpenChat();
             }}
-            className="absolute -right-2 -top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full transition-transform hover:scale-105"
+            className="absolute -right-3 -top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full transition-transform hover:scale-105"
           >
             {/* Custom chat icon asset (FigCraft SVG); next/image refuses
                 SVG without dangerouslyAllowSVG. */}
