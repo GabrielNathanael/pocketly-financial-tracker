@@ -21,6 +21,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { ItemsTotalsSummary } from "@/components/transactions/items-totals-summary";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+import { SwipeToDelete } from "@/components/ui/swipe-to-delete";
 import type { TransactionChargeRow } from "@/lib/utils/transaction-charges";
 
 export interface ItemRow {
@@ -266,10 +267,12 @@ export function QuickAddItemsEditList({
   return (
     <div className="flex flex-col max-h-36 overflow-y-auto pr-0.5">
       {items.map((item, idx) => (
-        <div
+        <SwipeToDelete
           key={idx}
-          className="flex flex-col gap-1 py-2 border-b border-border last:border-b-0"
+          onDelete={() => onRemoveItem(idx)}
+          className="border-b border-border last:border-b-0"
         >
+        <div className="flex flex-col gap-1 py-2">
           {/* Row 1: Name + Total */}
           <div className="flex items-center justify-between gap-2">
             <input
@@ -546,6 +549,7 @@ export function QuickAddItemsEditList({
             </div>
           </div>
         </div>
+        </SwipeToDelete>
       ))}
     </div>
   );

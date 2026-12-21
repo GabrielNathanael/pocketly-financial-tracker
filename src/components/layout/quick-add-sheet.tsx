@@ -11,6 +11,7 @@ import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
 import {
   getShareAmount,
   formatItemsSummary,
+  isEmptyItemRow,
   rescaleMySubtotalForNewTotal,
 } from "@/lib/utils/transaction-items";
 import {
@@ -1151,6 +1152,27 @@ function QuickAddSheetContent({
     setItems((prev) => prev.filter((_, i) => i !== index));
   };
 
+  // Buang baris rincian yang benar-benar kosong (nama, harga, subtotal,
+  // diskon, porsi manual semuanya kosong; qty & jumlah orang masih default).
+  // Dipanggil saat meninggalkan drawer rincian, menutupnya, atau pindah ke
+  // preview - bukan saat pindah antar-field di dalam drawer.
+  const purgeEmptyItems = () => {
+    const next = items.filter((item) => !isEmptyItemRow(item));
+    if (next.length === items.length) return;
+    setItems(next);
+    setOpenDiscountIndex(null);
+    setDiscountValue("");
+  };
+
+  const handleItemsDrawerBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget;
+    // relatedTarget null (mis. tap area non-interaktif di mobile) sengaja
+    // dilewati supaya baris tidak hilang di tengah interaksi.
+    if (!(next instanceof Node)) return;
+    if (event.currentTarget.contains(next)) return;
+    purgeEmptyItems();
+  };
+
   const handleApplyTemplate = (tpl: PinnedTemplate) => {
     clearAllTextParseMarks();
     setType(tpl.type);
@@ -1180,7 +1202,7 @@ function QuickAddSheetContent({
       date: txDate,
       tags: finalTags,
       memo: showFreeMemo ? freeTextMemo : "",
-      items: showItemsBreakdown ? items : [],
+      items: showItemsBreakdown ? items.filter((i) => !isEmptyItemRow(i)) : [],
       charges: showItemsBreakdown ? charges : [],
     };
   };
@@ -1939,7 +1961,16 @@ function QuickAddSheetContent({
             fileInputRef={fileInputRef}
             onReceiptUpload={handleReceiptUpload}
             showItemsBreakdown={showItemsBreakdown}
-            onToggleItemsBreakdown={() => setShowItemsBreakdown(!showItemsBreakdown)}
+            onToggleItemsBreakdown={() => {
+              const next = !showItemsBreakdown;
+              setShowItemsBreakdown(next);
+              if (next) {
+                // Buka rincian kosong -> langsung siapkan satu baris.
+                if (items.length === 0) handleAddItem();
+              } else {
+                purgeEmptyItems();
+              }
+            }}
             itemsCount={items.length}
             showFreeMemo={showFreeMemo}
             onToggleFreeMemo={() => setShowFreeMemo(!showFreeMemo)}
@@ -1950,7 +1981,10 @@ function QuickAddSheetContent({
 
           {/* 7. Expandable Sub-items Breakdown Drawer */}
           {showItemsBreakdown && (
-            <div className="p-3 rounded-xl glass flex flex-col gap-2">
+            <div
+              className="p-3 rounded-xl glass flex flex-col gap-2"
+              onBlur={handleItemsDrawerBlur}
+            >
               <QuickAddItemsDrawerHeader
                 isItemsPreview={isItemsPreview}
                 itemsCount={items.length}
@@ -1958,15 +1992,21 @@ function QuickAddSheetContent({
                 onEditItems={() => setItemsViewMode("edit")}
                 onAddItem={handleAddItem}
                 onPreviewItems={() => {
+                  purgeEmptyItems();
                   setOpenDiscountIndex(null);
                   setItemsViewMode("preview");
                 }}
               />
 
               {items.length === 0 ? (
-                <div className="text-center py-3 text-xs text-foreground-secondary">
+                <button
+                  type="button"
+                  onClick={handleAddItem}
+                  className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-border py-3 text-xs text-foreground-secondary transition-colors hover:text-foreground hover:glass-soft cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
                   {t.quickAdd.emptyItems}
-                </div>
+                </button>
               ) : isItemsPreview ? (
                 <QuickAddItemsPreview
                   items={previewItems}

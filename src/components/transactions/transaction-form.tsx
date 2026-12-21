@@ -29,6 +29,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { NumberInput } from "@/components/ui/number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+import { SwipeToDelete } from "@/components/ui/swipe-to-delete";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { formatCurrency, getCurrencyMinorUnit } from "@/lib/utils/currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
@@ -41,6 +42,7 @@ import {
   getItemTotal,
   getShareAmount,
   hasItemDiscount as hasSharedItemDiscount,
+  isEmptyItemRow,
   isPortionTransaction,
   normalizeStoredItems,
   rescaleMySubtotalForNewTotal,
@@ -1003,6 +1005,27 @@ export function TransactionForm({
     setItems((prev) => prev.filter((_, i) => i !== index));
   };
 
+  // Buang baris rincian yang benar-benar kosong (nama, harga, subtotal,
+  // diskon, porsi manual semuanya kosong; qty & jumlah orang masih default).
+  // Dipanggil saat meninggalkan drawer rincian, menutupnya, atau pindah ke
+  // preview - bukan saat pindah antar-field di dalam drawer.
+  const purgeEmptyItems = () => {
+    const next = items.filter((item) => !isEmptyItemRow(item));
+    if (next.length === items.length) return;
+    setItems(next);
+    setOpenDiscountIndex(null);
+    setDiscountValue("");
+  };
+
+  const handleItemsDrawerBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget;
+    // relatedTarget null (mis. tap area non-interaktif di mobile) sengaja
+    // dilewati supaya baris tidak hilang di tengah interaksi.
+    if (!(next instanceof Node)) return;
+    if (event.currentTarget.contains(next)) return;
+    purgeEmptyItems();
+  };
+
   const chargeLabelFor = (kind: TransactionChargeKind, name: string) =>
     kind === "tax"
       ? t.quickAdd.chargeTax
@@ -1115,8 +1138,11 @@ export function TransactionForm({
     let finalDesc =
       description.trim() || activeCategory?.name || defaultTypeLabel;
 
-    if (showItemsBreakdown && items.length > 0) {
-      const itemsSummary = formatItemsSummary(items, currentCurrency);
+    // Baris rincian yang benar-benar kosong tidak ikut disimpan.
+    const savedItems = items.filter((item) => !isEmptyItemRow(item));
+
+    if (showItemsBreakdown && savedItems.length > 0) {
+      const itemsSummary = formatItemsSummary(savedItems, currentCurrency);
       if (itemsSummary) {
         finalDesc += ` [Items: ${itemsSummary}]`;
       }
@@ -1155,8 +1181,8 @@ export function TransactionForm({
         tags: finalTags.length > 0 ? finalTags : undefined,
         // Rincian item disimpan juga di kolom JSONB `transactions.items`
         items:
-          showItemsBreakdown && items.length > 0
-            ? items.map((it) => ({
+          showItemsBreakdown && savedItems.length > 0
+            ? savedItems.map((it) => ({
                 name: it.name,
                 quantity: it.quantity || "1",
                 price: it.price || "",
@@ -1450,7 +1476,16 @@ export function TransactionForm({
           {/* Breakdown Items Button */}
           <button
             type="button"
-            onClick={() => setShowItemsBreakdown(!showItemsBreakdown)}
+            onClick={() => {
+              const next = !showItemsBreakdown;
+              setShowItemsBreakdown(next);
+              if (next) {
+                // Buka rincian kosong -> langsung siapkan satu baris.
+                if (items.length === 0) handleAddItem();
+              } else {
+                purgeEmptyItems();
+              }
+            }}
             className={cn(
               "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
               showItemsBreakdown
@@ -1506,7 +1541,10 @@ export function TransactionForm({
 
       {/* 7. Expandable Sub-items Breakdown Drawer */}
       {showItemsBreakdown && (
-        <div className="p-3 rounded-xl glass-soft flex flex-col gap-2">
+        <div
+          className="p-3 rounded-xl glass-soft flex flex-col gap-2"
+          onBlur={handleItemsDrawerBlur}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               <span className="truncate">
@@ -1545,6 +1583,7 @@ export function TransactionForm({
                     title={t.quickAdd.checkItems}
                     aria-label={t.quickAdd.checkItems}
                     onClick={() => {
+                      purgeEmptyItems();
                       setOpenDiscountIndex(null);
                       setItemsViewMode("preview");
                     }}
@@ -1558,9 +1597,14 @@ export function TransactionForm({
           </div>
 
           {items.length === 0 ? (
-            <div className="text-center py-3 text-xs text-foreground-secondary">
+            <button
+              type="button"
+              onClick={handleAddItem}
+              className="flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-border py-3 text-xs text-foreground-secondary transition-colors hover:text-foreground hover:glass-soft cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
               {t.quickAdd.emptyItems}
-            </div>
+            </button>
           ) : isItemsPreview ? (
             <div className="flex flex-col gap-2">
               <div className="flex flex-col gap-1.5 max-h-44 overflow-y-auto pr-0.5">
@@ -1647,10 +1691,12 @@ export function TransactionForm({
           ) : (
             <div className="flex flex-col max-h-36 overflow-y-auto pr-0.5">
               {items.map((item, idx) => (
-                <div
+                <SwipeToDelete
                   key={idx}
-                  className="flex flex-col gap-1 py-2 border-b border-border last:border-b-0"
+                  onDelete={() => handleRemoveItem(idx)}
+                  className="border-b border-border last:border-b-0"
                 >
+                <div className="flex flex-col gap-1 py-2">
                   {/* Row 1: Name + Total */}
                   <div className="flex items-center justify-between gap-2">
                     <input
@@ -1931,6 +1977,7 @@ export function TransactionForm({
                     </div>
                   </div>
                 </div>
+                </SwipeToDelete>
               ))}
             </div>
           )}

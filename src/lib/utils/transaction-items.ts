@@ -182,6 +182,29 @@ export function getItemMyTotal(
 }
 
 /**
+ * True when a draft item row carries no real content: name, price, stored
+ * subtotal and manual portion are all blank, and quantity / share count are
+ * still at their defaults. Rows of a recorded Split Bill portion (`portion`)
+ * always count as content. Used to auto-remove empty rows from the item
+ * editors and to keep them out of saved payloads.
+ */
+export function isEmptyItemRow(item: TransactionItem): boolean {
+  if (
+    item.name.trim() ||
+    item.price.trim() ||
+    item.subtotal?.trim() ||
+    item.mySubtotal?.trim()
+  ) {
+    return false;
+  }
+  const quantity = parseFloat(item.quantity);
+  if (Number.isFinite(quantity) && quantity > 0 && quantity !== 1) return false;
+  const shares = parseFloat(item.shareCount ?? "");
+  if (Number.isFinite(shares) && shares > 1) return false;
+  return !item.portion;
+}
+
+/**
  * Rescale an explicit `mySubtotal` after the line total changes (per-item
  * discount applied/cleared, subtotal edited, qty/price edited). Without
  * this the stored portion stays at the old gross share and blocks saving
