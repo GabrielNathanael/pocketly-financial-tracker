@@ -74,6 +74,7 @@ const COINGECKO_IDS: Record<string, string> = {
  *  CoinGecko's full coins list for any symbol outside the map. */
 async function resolveCoinGeckoIds(
   symbols: string[],
+  signal?: AbortSignal,
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   const missing: string[] = [];
@@ -87,6 +88,7 @@ async function resolveCoinGeckoIds(
   try {
     const res = await fetch("https://api.coingecko.com/api/v3/coins/list", {
       cache: "no-store",
+      signal,
     });
     if (!res.ok) return map;
     const list = (await res.json()) as Array<{ id: string; symbol: string }>;
@@ -107,15 +109,16 @@ async function resolveCoinGeckoIds(
 
 async function fetchCryptoPrices(
   symbols: string[],
+  signal?: AbortSignal,
 ): Promise<Array<{ symbol: string; price: number; currency: string }>> {
-  const idMap = await resolveCoinGeckoIds(symbols);
+  const idMap = await resolveCoinGeckoIds(symbols, signal);
   const ids = symbols
     .map((s) => idMap.get(s.toUpperCase()))
     .filter(Boolean) as string[];
   if (ids.length === 0) return [];
   const res = await fetch(
     `https://api.coingecko.com/api/v3/simple/price?ids=${ids.join(",")}&vs_currencies=idr,usd`,
-    { cache: "no-store" },
+    { cache: "no-store", signal },
   );
   if (!res.ok) throw new Error(`CoinGecko HTTP ${res.status}`);
   const data = (await res.json()) as Record<string, { idr?: number; usd?: number }>;
@@ -138,6 +141,7 @@ async function fetchCryptoPrices(
 
 async function fetchYahooPrice(
   yahooSymbol: string,
+  signal?: AbortSignal,
 ): Promise<{ price: number; currency: string } | null> {
   const res = await fetch(
     `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
@@ -145,6 +149,7 @@ async function fetchYahooPrice(
     )}?range=1d&interval=1d`,
     {
       cache: "no-store",
+      signal,
       headers: {
         // Yahoo rejects requests without a browser-like UA.
         "User-Agent":
@@ -464,4 +469,116 @@ export async function getAssetPrices(
     });
   }
   return map;
+}
+
+// ---------------------------------------------------------------------------
+// On-demand single-asset lookup (public market data, no user involved)
+// ---------------------------------------------------------------------------
+
+/** One lookup is bounded: a slow provider must not stall a chat turn. */
+const ASSET_PRICE_TIMEOUT_MS = 8_000;
+
+export interface AssetPriceLookup {
+  symbol: string;
+  kind: "stock" | "etf" | "crypto";
+  price: number;
+  currency: string;
+  source: "coingecko" | "yahoo";
+  asOf: string;
+}
+
+/**
+ * Normalize one raw provider quote into the public lookup result (pure).
+ *
+ * Returns null when the symbol is empty or the price is not a positive finite
+ * number, so a provider glitch can never surface as a price of 0/NaN. The
+ * currency falls back to IDR for `.JK` symbols (IDX) and USD otherwise (US
+ * stocks/ETFs, CoinGecko's USD quote). `asOf` is the fetch time - the fields
+ * read from both providers carry no timestamp - and is passed in explicitly
+ * so this helper stays deterministic in tests.
+ */
+export function shapeAssetPriceLookup(
+  kind: "stock" | "etf" | "crypto",
+  symbol: string,
+  quote: { price?: number | null; currency?: string | null } | null | undefined,
+  asOf: string,
+): AssetPriceLookup | null {
+  const normalizedSymbol = String(symbol ?? "").trim().toUpperCase();
+  if (!normalizedSymbol) return null;
+  const price = Number(quote?.price);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const rawCurrency = String(quote?.currency ?? "").trim().toUpperCase();
+  const currency = /^[A-Z]{3}$/.test(rawCurrency)
+    ? rawCurrency
+    : normalizedSymbol.endsWith(".JK")
+      ? "IDR"
+      : "USD";
+  return {
+    symbol: normalizedSymbol,
+    kind,
+    price,
+    currency,
+    source: kind === "crypto" ? "coingecko" : "yahoo",
+    asOf,
+  };
+}
+
+/**
+ * Look up one asset price on demand, reusing the same provider internals as
+ * refreshAssetPrices: CoinGecko for crypto, Yahoo Finance for stock/ETF.
+ *
+ * IDX stocks are commonly written without their exchange suffix, so a stock
+ * symbol with no dot is tried as-is first and retried once as `<symbol>.JK`
+ * when that first lookup is empty (never for ETFs or crypto). The whole
+ * lookup shares one 8s abort timeout, and a missing symbol, a provider error
+ * or the timeout all resolve to null - this function never throws.
+ */
+export async function fetchAssetPrice(
+  kind: "stock" | "etf" | "crypto",
+  symbol: string,
+): Promise<AssetPriceLookup | null> {
+  const normalized = String(symbol ?? "").trim().toUpperCase();
+  if (!normalized) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ASSET_PRICE_TIMEOUT_MS);
+  try {
+    if (kind === "crypto") {
+      const rows = await fetchCryptoPrices([normalized], controller.signal);
+      return shapeAssetPriceLookup(
+        kind,
+        normalized,
+        rows[0],
+        new Date().toISOString(),
+      );
+    }
+
+    const candidates =
+      kind === "stock" && !normalized.includes(".")
+        ? [normalized, `${normalized}.JK`]
+        : [normalized];
+    for (const candidate of candidates) {
+      try {
+        const quote = await fetchYahooPrice(candidate, controller.signal);
+        const shaped = shapeAssetPriceLookup(
+          kind,
+          normalized,
+          quote,
+          new Date().toISOString(),
+        );
+        if (shaped) return shaped;
+      } catch (error) {
+        // A missing symbol (HTTP 404) or a provider hiccup must not stop the
+        // `.JK` retry, but an aborted lookup has no time left for another try.
+        if (controller.signal.aborted) break;
+        console.warn(`[prices] Yahoo lookup failed for ${candidate}:`, error);
+      }
+    }
+    return null;
+  } catch (error) {
+    console.error("[prices] asset price lookup failed:", error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -101,6 +101,23 @@ test("getPurchaseInterval requires a trimmed 1-40 char keyword", () => {
   assert.doesNotThrow(() => tool.schema.parse({ keyword: "x".repeat(40) }));
 });
 
+test("lookupAssetPrice requires a 1-20 char symbol and an optional known kind", () => {
+  const tool = findPockyTool("lookupAssetPrice");
+  assert.ok(tool);
+  assert.equal(tool.domain, "wealth");
+  assert.deepEqual(tool.schema.parse({ symbol: "  bbca.jk " }), { symbol: "BBCA.JK" });
+  assert.deepEqual(tool.schema.parse({ symbol: "btc", kind: "crypto" }), {
+    symbol: "BTC",
+    kind: "crypto",
+  });
+  assert.throws(() => tool.schema.parse({}));
+  assert.throws(() => tool.schema.parse({ symbol: "" }));
+  assert.throws(() => tool.schema.parse({ symbol: "   " }));
+  assert.throws(() => tool.schema.parse({ symbol: "x".repeat(21) }));
+  assert.doesNotThrow(() => tool.schema.parse({ symbol: "x".repeat(20) }));
+  assert.throws(() => tool.schema.parse({ symbol: "BTC", kind: "commodity" }));
+});
+
 test("webSearch requires a trimmed 1-120 char query", () => {
   const tool = findPockyTool("webSearch");
   assert.ok(tool);
@@ -125,7 +142,7 @@ test("each domain exposes its expected tools", () => {
     general: 7,
     ledger: 4,
     planning: 6,
-    wealth: 3,
+    wealth: 4,
     social: 1,
     insight: 11,
     help: 1,
@@ -133,7 +150,7 @@ test("each domain exposes its expected tools", () => {
   for (const [domain, count] of Object.entries(counts)) {
     assert.equal(toolsForDomain(domain).length, count, domain);
   }
-  assert.equal(POCKY_TOOLS.length, 26);
+  assert.equal(POCKY_TOOLS.length, 27);
 });
 
 test("general exposes the core tools plus web search", () => {

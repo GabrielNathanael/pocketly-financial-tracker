@@ -123,7 +123,23 @@ const webSearchSchema = z.object({
 });
 
 /**
- * Every tool is read-only and user-scoped. Names stay stable because they are
+ * On-demand quote for one asset: a bounded ticker (uppercased so " bbca.jk "
+ * and "BBCA.JK" hit the same provider lookup) and an optional known kind.
+ */
+const lookupAssetPriceSchema = z.object({
+  symbol: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .transform((value) => value.toUpperCase()),
+  kind: z.enum(["stock", "etf", "crypto"]).optional(),
+});
+
+/**
+ * Every tool is read-only and scoped to the caller's own data (RLS +
+ * explicit user_id), except the public-market lookups (webSearch, asset
+ * prices) which carry no user data. Names stay stable because they are
  * persisted in `pocky_messages.tool_calls` and referenced by the prompt
  * registry.
  */
@@ -232,6 +248,14 @@ export const POCKY_TOOLS: PockyToolDefinitionWithSchema[] = [
     description: "Latest USD-based exchange rates, optionally for specific currencies.",
     params: ["currencies?"],
     schema: z.object({ currencies: currenciesSchema }),
+  },
+  {
+    name: "lookupAssetPrice",
+    domain: "wealth",
+    description:
+      "Current market price of one specific asset by symbol (stock, ETF or crypto). Use when the user asks the price of a specific asset they may not hold; IDX stocks use the .JK suffix (e.g. BBCA.JK).",
+    params: ["symbol", "kind?"],
+    schema: lookupAssetPriceSchema,
   },
 
   // ---------------------------------------------------------------- social

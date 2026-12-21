@@ -124,6 +124,20 @@ const PATTERNS: readonly PockyRoutePattern[] = [
       "kripto",
       "etf",
       "investment",
+      // Common asset names/phrasings so "harga bitcoin" reaches the wealth
+      // tools (lookupAssetPrice) instead of the general set.
+      "bitcoin",
+      "btc",
+      "ethereum",
+      "eth",
+      "koin",
+      "coin",
+      "ticker",
+      "harga saham",
+      "ihsg",
+      "reksadana",
+      "obligasi",
+      "bond",
     ],
   },
   {

@@ -22,7 +22,11 @@ import {
 } from "@/lib/debts/debt-schedule";
 import { computeNetWorthFromRows, fetchNetWorthRows } from "@/lib/net-worth/compute";
 import { getLatestForexRatesAdminWithMeta } from "@/lib/net-worth/forex";
-import { getAssetPrices, type AssetPrice } from "@/lib/net-worth/prices";
+import {
+  fetchAssetPrice,
+  getAssetPrices,
+  type AssetPrice,
+} from "@/lib/net-worth/prices";
 import { findPockyTool, type PockyPeriod } from "@/lib/pocky/ai/tools";
 import type { PockyToolCall, PockyToolResult } from "@/lib/pocky/ai/types";
 import { previousCalendarRange } from "./range.ts";
@@ -1720,6 +1724,24 @@ async function runExchangeRates(
   return { baseCurrency: "USD", asOf, rates };
 }
 
+/**
+ * lookupAssetPrice: one on-demand public quote. User-independent - no
+ * user_id, no DB read or write - so it only touches the market provider.
+ * A failed or unknown symbol is reported as unavailable, never as a fake
+ * price.
+ */
+async function runLookupAssetPrice(args: Record<string, unknown>): Promise<PockyToolResult> {
+  const symbol = typeof args.symbol === "string" ? args.symbol.trim() : "";
+  if (!symbol) return { ok: false, error: "price lookup needs a symbol" };
+  const kind =
+    args.kind === "etf" || args.kind === "crypto" || args.kind === "stock"
+      ? args.kind
+      : "stock";
+  const quote = await fetchAssetPrice(kind, symbol);
+  if (!quote) return { ok: false, error: "price lookup is unavailable right now" };
+  return { ok: true, data: quote };
+}
+
 // ---------------------------------------------------------------------------
 // Social tool
 // ---------------------------------------------------------------------------
@@ -3404,6 +3426,8 @@ export async function executePockyTool(
         return { ok: true, data: await runNetWorthSummary(supabase, userId) };
       case "getExchangeRates":
         return { ok: true, data: await runExchangeRates(supabase, args) };
+      case "lookupAssetPrice":
+        return await runLookupAssetPrice(args);
       case "getSplitBillsSummary":
         return { ok: true, data: await runSplitBillsSummary(supabase, userId) };
       case "getReportInsights":

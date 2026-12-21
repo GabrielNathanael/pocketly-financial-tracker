@@ -107,6 +107,13 @@ test("required names follow the prompt registry, not the coercion internals", ()
   assert.equal(byName.get("getDueItems").parameters.required, undefined);
   // The keyword is genuinely required.
   assert.deepEqual(byName.get("getPurchaseInterval").parameters.required, ["keyword"]);
+  // The lookup symbol is required; kind stays optional.
+  assert.deepEqual(byName.get("lookupAssetPrice").parameters.required, ["symbol"]);
+  assert.deepEqual(byName.get("lookupAssetPrice").parameters.properties.kind.enum, [
+    "stock",
+    "etf",
+    "crypto",
+  ]);
 });
 
 test("a plain definition resolves its schema from the catalog by name", () => {
@@ -137,5 +144,5 @@ test("declarations are pure: same input, same output, catalog untouched", () => 
   const first = JSON.stringify(toGeminiFunctionDeclarations(POCKY_TOOLS));
   const second = JSON.stringify(toGeminiFunctionDeclarations(POCKY_TOOLS));
   assert.equal(first, second);
-  assert.equal(POCKY_TOOLS.length, 26);
+  assert.equal(POCKY_TOOLS.length, 27);
 });
