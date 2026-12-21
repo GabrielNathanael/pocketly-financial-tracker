@@ -14,7 +14,7 @@ process.env.GEMINI_API_KEY = "test-key";
 process.env.GEMINI_MODEL = "gemini-test-first";
 delete process.env.POCKY_AI_MODEL;
 
-const { callPockyModelWithTools } = await import("../src/lib/pocky/ai/provider.ts");
+const { callPockyModel, callPockyModelWithTools } = await import("../src/lib/pocky/ai/provider.ts");
 const { clearModelExhausted, isModelExhausted } = await import(
   "../src/lib/ocr/gemini.ts"
 );
@@ -210,6 +210,40 @@ test("a 429 keeps the full body: a late retryDelay still sets the cooldown", asy
     // 120s, not the 60s default the sliced body would have produced.
     assert.equal(isModelExhausted(limited, Date.now() + 90_000), true);
     clearModelExhausted(limited);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("an envelope that fails the decision schema unwraps text/answer, never the raw JSON", async () => {
+  const cases = [
+    { payload: { type: "unknown", answer: "Halo dari answer" }, expected: "Halo dari answer" },
+    { payload: { foo: 1, text: "Halo dari text" }, expected: "Halo dari text" },
+  ];
+  for (const entry of cases) {
+    mockFetch(() => jsonResponse(nativeText(JSON.stringify(entry.payload))));
+    try {
+      const response = await callPockyModel("halo");
+      assert.equal(response.decision.type, "answer");
+      assert.equal(response.decision.text, entry.expected);
+      // The raw envelope stays available for the log, never as the reply.
+      assert.match(response.rawText, /^\{/);
+    } finally {
+      restoreFetch();
+    }
+  }
+});
+
+test("an unusable envelope becomes the safe retry copy, never the raw JSON", async () => {
+  const payload = { foo: "bar", baz: [1, 2] };
+  mockFetch(() => jsonResponse(nativeText(JSON.stringify(payload))));
+  try {
+    const response = await callPockyModel("halo");
+    assert.equal(response.decision.type, "answer");
+    // Neither the envelope nor its fields leak into the user-visible answer.
+    assert.doesNotMatch(response.decision.text, /[{}]/);
+    assert.doesNotMatch(response.decision.text, /foo|bar|baz/);
+    assert.match(response.decision.text, /try again/i);
   } finally {
     restoreFetch();
   }

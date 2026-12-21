@@ -97,6 +97,45 @@ test("period enum and bounded fields survive the conversion", () => {
   assert.equal(search.parameters.properties.limit.maximum, undefined);
 });
 
+test("every declared parameter keeps its description through the conversion", () => {
+  const missing = [];
+  for (const declaration of toGeminiFunctionDeclarations(POCKY_TOOLS)) {
+    for (const [name, property] of Object.entries(declaration.parameters?.properties ?? {})) {
+      if (!property.description || property.description.length < 8) {
+        missing.push(`${declaration.name}.${name}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test("enum, default and range docs reach the model in the declarations", () => {
+  const byName = new Map(
+    toGeminiFunctionDeclarations(POCKY_TOOLS).map((entry) => [entry.name, entry]),
+  );
+
+  const period = byName.get("getSpendingSummary").parameters.properties.period;
+  assert.match(period.description, /this_month/);
+  assert.match(period.description, /last_month/);
+  assert.match(period.description, /this_year/);
+
+  const limit = byName.get("searchTransactions").parameters.properties.limit;
+  assert.match(limit.description, /default 5/);
+  assert.match(limit.description, /20/);
+
+  const days = byName.get("getDueItems").parameters.properties.days;
+  assert.match(days.description, /default 30/);
+  assert.match(days.description, /90/);
+
+  const currencies = byName.get("getExchangeRates").parameters.properties.currencies;
+  assert.match(currencies.description, /ISO/);
+  assert.match(currencies.items.description, /ISO/);
+
+  const kind = byName.get("lookupAssetPrice").parameters.properties.kind;
+  assert.match(kind.description, /crypto/);
+  assert.match(kind.description, /etf/);
+});
+
 test("required names follow the prompt registry, not the coercion internals", () => {
   const declarations = toGeminiFunctionDeclarations(POCKY_TOOLS);
   const byName = new Map(declarations.map((entry) => [entry.name, entry]));

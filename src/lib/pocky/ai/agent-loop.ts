@@ -282,14 +282,6 @@ export const PROPOSAL_DRAFT_MESSAGE =
   "Draft card shown to the user; it runs only after they confirm.";
 
 /**
- * Appended when one response proposed more than one draft: only the first card
- * is returned, so the model's own text plus this note tells the user the rest
- * are not lost, just sequential.
- */
-export const MULTI_PROPOSAL_NOTE =
-  "I can only show one draft at a time: confirm this one first, then ask me for the next.";
-
-/**
  * functionResponse part of a successful proposal tool call. It announces a
  * pending draft (never an executed write) and carries no ids or amounts back.
  * A successful proposal ends the loop, so this part is normally discarded;
@@ -450,6 +442,13 @@ export interface PockyAgentLoopArgs {
    * intro, no further model request); a failed one is a normal repair round.
    */
   isProposalTool?: (name: string) => boolean;
+  /**
+   * Appended when one response proposed more than one draft: only the first
+   * card is returned, so the model's own text plus this note tells the user
+   * the rest are not lost, just sequential. The caller passes the localized
+   * copy (i18n module): the loop itself stays language-free. Absent: no note.
+   */
+  multiProposalNote?: string;
   onDelta?: (chunk: string) => void;
   signal?: AbortSignal;
   /**
@@ -786,7 +785,7 @@ export async function runPockyAgentLoop(
     if (proposals.length > 0) {
       const text = [
         response.text.trim(),
-        proposals.length > 1 ? MULTI_PROPOSAL_NOTE : "",
+        proposals.length > 1 ? (args.multiProposalNote ?? "") : "",
       ]
         .filter((part) => part.length > 0)
         .join("\n\n");

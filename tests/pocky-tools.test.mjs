@@ -188,3 +188,58 @@ test("tool registry entries are complete and uniquely named", () => {
     assert.equal(typeof tool.schema.safeParse, "function", `${tool.name} schema shape`);
   }
 });
+
+test("every parameter documents itself with a describe()", () => {
+  const missing = [];
+  for (const tool of POCKY_TOOLS) {
+    for (const [name, field] of Object.entries(tool.schema.shape ?? {})) {
+      const description = field.description;
+      if (!description || description.length < 8) missing.push(`${tool.name}.${name}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test("bounded parameters document their enums, defaults and ranges", () => {
+  const search = findPockyTool("searchTransactions").schema.shape;
+  assert.match(search.limit.description, /default 5/);
+  assert.match(search.limit.description, /20/);
+
+  const due = findPockyTool("getDueItems").schema.shape;
+  assert.match(due.days.description, /default 30/);
+  assert.match(due.days.description, /90/);
+
+  const summary = findPockyTool("getSpendingSummary").schema.shape;
+  for (const period of ["this_month", "last_month", "this_year"]) {
+    assert.match(summary.period.description, new RegExp(period));
+  }
+  assert.match(summary.from.description, /requires to/);
+  assert.match(summary.to.description, /requires from/);
+
+  const rates = findPockyTool("getExchangeRates").schema.shape;
+  assert.match(rates.currencies.description, /ISO/);
+  assert.match(rates.currencies.description, /10/);
+
+  const lookup = findPockyTool("lookupAssetPrice").schema.shape;
+  assert.match(lookup.symbol.description, /Ticker/);
+  assert.match(lookup.kind.description, /crypto/);
+  assert.match(lookup.kind.description, /etf/);
+});
+
+test("read tool descriptions state their boundaries", () => {
+  const description = (name) => findPockyTool(name).description;
+  assert.match(description("getAccountBalances"), /credit-card/i);
+  assert.match(description("searchTransactions"), /raw matching rows/);
+  assert.match(description("searchTransactions"), /getSpendingSummary/);
+  assert.match(description("getSpendingSummary"), /arbitrary from\/to/);
+  assert.match(description("getReportInsights"), /no from\/to/);
+  assert.match(description("getInvestmentSummary"), /at cost/);
+  assert.match(description("getNetWorthSummary"), /missingRateCurrencies/);
+  assert.match(description("getExchangeRates"), /perUsd/);
+  assert.match(description("getExchangeRates"), /asOf/);
+  assert.match(description("getExchangeRates"), /lookupAssetPrice/);
+  assert.match(description("lookupAssetPrice"), /getInvestmentSummary/);
+  assert.match(description("lookupAssetPrice"), /getExchangeRates/);
+  assert.match(description("webSearch"), /getExchangeRates/);
+  assert.match(description("webSearch"), /lookupAssetPrice/);
+});

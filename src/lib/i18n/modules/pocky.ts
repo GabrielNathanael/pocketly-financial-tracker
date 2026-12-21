@@ -179,6 +179,8 @@ export const pocky = {
     investmentCashTransferDraftIntro: "Ini draft top up saldo investasinya. Cek dulu, lalu konfirmasi kalau sudah benar ya.",
     goalDepositDraftIntro: "Ini draft setoran goal-nya. Cek dulu, lalu konfirmasi kalau sudah benar ya.",
     multiActionStep: "Langkah {step}/{total}",
+    multiProposalNote:
+      "Aku cuma bisa menampilkan satu draft dalam satu waktu: konfirmasi ini dulu, lalu minta yang berikutnya ya.",
     taskCancelled: "Oke, tugas itu gue batalkan.",
     taskCancelledNext: "Oke, tugas itu gue batalkan. Lanjut ke tugas berikutnya: {text}",
     taskQueueFull: "Antrian tugas penuh (maksimal 3), jadi tugas baru ini tidak gue antrikan.",
@@ -607,6 +609,8 @@ export const pocky = {
     investmentCashTransferDraftIntro: "Here's the investment cash top-up draft. Check it, then confirm if it looks right.",
     goalDepositDraftIntro: "Here's the goal deposit draft. Check it, then confirm if it looks right.",
     multiActionStep: "Step {step}/{total}",
+    multiProposalNote:
+      "I can only show one draft at a time: confirm this one first, then ask me for the next.",
     taskCancelled: "Okay, I cancelled that task.",
     taskCancelledNext: "Okay, I cancelled that task. Next task: {text}",
     taskQueueFull: "The task queue is full (max 3), so this new task wasn't queued.",

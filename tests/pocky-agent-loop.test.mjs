@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   FUNCTION_RESPONSE_MAX_CHARS,
-  MULTI_PROPOSAL_NOTE,
   POCKY_AGENT_BUDGET,
   POCKY_AGENT_TURN_DEADLINE_MS,
   POCKY_AGENT_TURN_MARGIN_MS,
@@ -20,6 +19,7 @@ import {
   shapeUnknownToolResponse,
   shouldOfferAgentTools,
 } from "../src/lib/pocky/ai/agent-loop.ts";
+import { pocky } from "../src/lib/i18n/modules/pocky.ts";
 
 test("agent budget is 3 requests for ask and 4 for full", () => {
   assert.deepEqual(POCKY_AGENT_BUDGET, { ask: 3, full: 4 });
@@ -636,13 +636,14 @@ test("a proposal keeps the model text and notes a second card instead of droppin
         : { ok: true, actionCard: PROPOSED_CARD },
     isToolOffered: () => true,
     isProposalTool: (name) => name === "proposeTransaction" || name === "proposeBudget",
+    multiProposalNote: pocky.en.multiProposalNote,
   });
   assert.equal(calls.length, 1);
   // The first card is kept and the model text survives.
   assert.deepEqual(outcome.actionCard, PROPOSED_CARD);
   assert.ok(outcome.text.includes("Siap, ini draftnya."));
   // The second proposal is not silently dropped: a note explains it.
-  assert.ok(outcome.text.includes(MULTI_PROPOSAL_NOTE));
+  assert.ok(outcome.text.includes(pocky.en.multiProposalNote));
   assert.match(outcome.text, /one draft at a time/i);
 
   // A single proposal keeps its text unchanged (no note).
@@ -658,6 +659,34 @@ test("a proposal keeps the model text and notes a second card instead of droppin
   });
   assert.equal(single.text, "Ini draftnya.");
   assert.deepEqual(single.actionCard, PROPOSED_CARD);
+});
+
+test("the multi-proposal note is caller-provided: the loop carries no copy of its own", async () => {
+  const twoProposals = () => ({
+    text: "",
+    functionCalls: [
+      { name: "proposeTransaction", args: {} },
+      { name: "proposeBudget", args: {} },
+    ],
+  });
+  const run = (note) =>
+    runPockyAgentLoop({
+      prompt: "catat kopi dan budget",
+      budget: 3,
+      callModel: fakeCaller([twoProposals()]).callModel,
+      executeTool: async () => ({ ok: true, actionCard: PROPOSED_CARD }),
+      isToolOffered: () => true,
+      isProposalTool: () => true,
+      ...(note ? { multiProposalNote: note } : {}),
+    });
+
+  // The Indonesian copy flows through unchanged (no English hardcoded).
+  const localized = await run(pocky.id.multiProposalNote);
+  assert.ok(localized.text.includes(pocky.id.multiProposalNote));
+  // No note injected, no note appended: the loop never invents copy.
+  const bare = await run(undefined);
+  assert.equal(bare.text, "");
+  assert.deepEqual(bare.actionCard, PROPOSED_CARD);
 });
 
 test("a proposal functionResponse announces a draft, never an executed write", () => {

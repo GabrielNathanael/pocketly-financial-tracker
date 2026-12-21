@@ -68,10 +68,26 @@ function expectCard(result, kind) {
   return result.card;
 }
 
-function expectError(result, pattern) {
+/**
+ * A refusal is either factual JSON (a subset of fields must match) or the
+ * prose of a Zod validation error (matched as a regex).
+ */
+function expectError(result, expected) {
   assert.ok("error" in result, "expected the proposal to be refused");
-  assert.match(result.error, pattern);
-  return result.error;
+  if (expected instanceof RegExp) {
+    assert.match(result.error, expected);
+    return result.error;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(result.error);
+  } catch {
+    assert.fail(`refusal is not factual JSON: ${result.error}`);
+  }
+  for (const [key, value] of Object.entries(expected)) {
+    assert.deepEqual(parsed[key], value, `${key} in ${result.error}`);
+  }
+  return parsed;
 }
 
 /** The payload key sets confirmPockyAction's per-kind schemas accept. */
@@ -218,6 +234,7 @@ test("every proposal declares its arguments as Gemini function parameters", () =
     "amount",
     "accountName",
     "categoryName",
+    "date",
     "newAmount",
     "newDescription",
     "newCategoryName",
@@ -240,6 +257,34 @@ test("every proposal declares its arguments as Gemini function parameters", () =
   );
   assert.ok(byName.proposeDebtPayment.parameters.properties.accountName);
   assert.ok(byName.proposeDebtPayment.parameters.properties.date);
+});
+
+test("every proposal parameter and tool carries a description", () => {
+  const missing = [];
+  for (const declaration of toGeminiFunctionDeclarations(POCKY_PROPOSAL_TOOLS)) {
+    assert.ok(declaration.description.length > 20, declaration.name);
+    for (const [name, property] of Object.entries(declaration.parameters?.properties ?? {})) {
+      if (!property.description || property.description.length < 8) {
+        missing.push(`${declaration.name}.${name}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test("proposal descriptions state when NOT to use each tool", () => {
+  const byName = new Map(POCKY_PROPOSAL_TOOLS.map((tool) => [tool.name, tool.description]));
+  assert.match(byName.get("proposeTransaction"), /proposeTransfer/);
+  assert.match(byName.get("proposeTransaction"), /proposeDebtPayment/);
+  assert.match(byName.get("proposeTransaction"), /proposeGoalDeposit/);
+  assert.match(byName.get("proposeTransfer"), /OWN accounts/);
+  for (const name of ["proposeTransactionDelete", "proposeBudgetDelete"]) {
+    assert.match(byName.get(name), /explicitly asked to delete/, name);
+  }
+  assert.match(byName.get("proposeTransactionUpdate"), /never to create/);
+  assert.match(byName.get("proposeGoalDeposit"), /proposeDebtPayment/);
+  assert.match(byName.get("proposeRecurringPause"), /never to create or delete/);
+  assert.match(byName.get("proposeDebtPayment"), /proposeTransfer/);
 });
 
 // ---------------------------------------------------------------------------
@@ -327,7 +372,7 @@ test("proposeTransaction refuses ambiguous names, unknown categories, bad curren
       { accountName: "BCA", categoryName: "Makan", type: "expense", amount: 1000 },
       ambiguous,
     ),
-    /No single account/,
+    { error: "ambiguous", kind: "account", name: "BCA" },
   );
   expectError(
     propose("proposeTransaction", {
@@ -336,7 +381,7 @@ test("proposeTransaction refuses ambiguous names, unknown categories, bad curren
       type: "expense",
       amount: 1000,
     }),
-    /No single category/,
+    { error: "ambiguous", kind: "category", name: "Nope" },
   );
   expectError(
     propose("proposeTransaction", {
@@ -346,7 +391,12 @@ test("proposeTransaction refuses ambiguous names, unknown categories, bad curren
       amount: 1000,
       currency: "USD",
     }),
-    /USD.*IDR/,
+    {
+      error: "currency_mismatch",
+      account: "BCA Utama",
+      accountCurrency: "IDR",
+      requestedCurrency: "USD",
+    },
   );
   for (const amount of [0, -5, "abc"]) {
     expectError(
@@ -404,7 +454,13 @@ test("proposeTransfer refuses cross-currency, same-account and mismatched amount
       toAccountName: "DBS",
       amount: 100000,
     }),
-    /cross-currency/,
+    {
+      error: "cross_currency_transfer",
+      from: "BCA Utama",
+      fromCurrency: "IDR",
+      to: "DBS",
+      toCurrency: "SGD",
+    },
   );
   expectError(
     propose("proposeTransfer", {
@@ -412,7 +468,7 @@ test("proposeTransfer refuses cross-currency, same-account and mismatched amount
       toAccountName: "BCA Utama",
       amount: 100000,
     }),
-    /same/,
+    { error: "same_account", account: "BCA Utama" },
   );
   expectError(
     propose("proposeTransfer", {
@@ -421,7 +477,12 @@ test("proposeTransfer refuses cross-currency, same-account and mismatched amount
       amount: 100000,
       currency: "SGD",
     }),
-    /SGD.*IDR/,
+    {
+      error: "currency_mismatch",
+      account: "BCA Utama",
+      accountCurrency: "IDR",
+      requestedCurrency: "SGD",
+    },
   );
 });
 
@@ -463,7 +524,7 @@ test("proposeTransactionDelete resolves exactly one recent row", () => {
 test("proposeTransactionDelete refuses zero, several or unavailable rows", () => {
   expectError(
     propose("proposeTransactionDelete", { query: "nasi" }, recentEntities([KOPI_ROW])),
-    /No recent transaction matches/,
+    { error: "no_match", kind: "transaction" },
   );
   expectError(
     propose(
@@ -471,9 +532,12 @@ test("proposeTransactionDelete refuses zero, several or unavailable rows", () =>
       { query: "kopi" },
       recentEntities([KOPI_ROW, { ...KOPI_ROW, id: TX_KOPI_2, transaction_date: "2026-03-11" }]),
     ),
-    /2 recent transactions match/,
+    { error: "ambiguous", kind: "transaction", matches: 2 },
   );
-  expectError(propose("proposeTransactionDelete", { query: "kopi" }), /not available this turn/);
+  expectError(propose("proposeTransactionDelete", { query: "kopi" }), {
+    error: "not_available",
+    resource: "transactions",
+  });
   // An amount narrows the two rows back to one.
   const card = expectCard(
     propose(
@@ -524,23 +588,25 @@ test("proposeBudgetDelete refuses ambiguous or unknown rows", () => {
       { categoryName: "Makan" },
       budgetEntities([BUDGET_ROW, { ...BUDGET_ROW, id: BUDGET_2, period_start_date: "2026-02-01" }]),
     ),
-    /2 budgets match/,
+    { error: "ambiguous", kind: "budget", matches: 2 },
   );
   expectError(
     propose("proposeBudgetDelete", { categoryName: "Nope" }, budgetEntities([BUDGET_ROW])),
-    /No single category/,
+    { error: "ambiguous", kind: "category", name: "Nope" },
   );
-  expectError(propose("proposeBudgetDelete", { categoryName: "Makan" }), /not available this turn/);
-  // The period narrows two rows back to one.
-  const card = expectCard(
-    propose(
-      "proposeBudgetDelete",
-      { categoryName: "Makan", period: "2026-02" },
-      budgetEntities([BUDGET_ROW, { ...BUDGET_ROW, id: BUDGET_2, period_start_date: "2026-02-01" }]),
-    ),
-    "budgetDelete",
-  );
-  assert.equal(card.payload.targetId, BUDGET_2);
+  expectError(propose("proposeBudgetDelete", { categoryName: "Makan" }), {
+    error: "not_available",
+    resource: "budgets",
+  });
+  // The period narrows two rows back to one; YYYY-MM-DD works too.
+  const rows = [BUDGET_ROW, { ...BUDGET_ROW, id: BUDGET_2, period_start_date: "2026-02-01" }];
+  for (const period of ["2026-02", "2026-02-01"]) {
+    const card = expectCard(
+      propose("proposeBudgetDelete", { categoryName: "Makan", period }, budgetEntities(rows)),
+      "budgetDelete",
+    );
+    assert.equal(card.payload.targetId, BUDGET_2);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -623,12 +689,25 @@ test("proposeTransactionUpdate resolves names and carries category/date changes"
   assertPayloadMatchesConfirmSchema(card, ["transactionId", "categoryId"]);
 });
 
+test("proposeTransactionUpdate passes a target date to the resolver", () => {
+  const { entities, calls } = updateEntities();
+  const card = expectCard(
+    propose("proposeTransactionUpdate", { date: "2026-03-10", newAmount: 30000 }, entities),
+    "transactionUpdate",
+  );
+  assert.deepEqual(calls, [{ text: "", date: "2026-03-10" }]);
+  assert.equal(card.payload.amount, 30000);
+});
+
 test("proposeTransactionUpdate refuses unresolved targets and bad values", () => {
   const { entities } = updateEntities();
-  expectError(propose("proposeTransactionUpdate", { newAmount: 1000 }), /not available this turn/);
+  expectError(propose("proposeTransactionUpdate", { newAmount: 1000 }), {
+    error: "not_available",
+    resource: "transactions",
+  });
   expectError(
     propose("proposeTransactionUpdate", { newAmount: 1000 }, entities),
-    /Say which transaction/,
+    { error: "missing_target", tool: "proposeTransactionUpdate" },
   );
   expectError(
     propose(
@@ -636,19 +715,19 @@ test("proposeTransactionUpdate refuses unresolved targets and bad values", () =>
       { query: "kopi", newAmount: 1000 },
       updateEntities({ target: null }).entities,
     ),
-    /No single recent transaction/,
+    { error: "no_unique_match", kind: "transaction" },
   );
   expectError(
     propose("proposeTransactionUpdate", { accountName: "Nope", newAmount: 1000 }, entities),
-    /No single account/,
+    { error: "ambiguous", kind: "account", name: "Nope" },
   );
   expectError(
     propose("proposeTransactionUpdate", { categoryName: "Nope", newAmount: 1000 }, entities),
-    /No single category/,
+    { error: "ambiguous", kind: "category", name: "Nope" },
   );
   expectError(
     propose("proposeTransactionUpdate", { query: "kopi", newCategoryName: "Nope" }, entities),
-    /No single category/,
+    { error: "ambiguous", kind: "category", name: "Nope" },
   );
   expectError(propose("proposeTransactionUpdate", { query: "kopi" }, entities), /At least one new value/);
   for (const newAmount of [0, -5, "abc"]) {
@@ -705,14 +784,17 @@ test("proposeGoalDeposit builds the deterministic deposit card", () => {
 });
 
 test("proposeGoalDeposit refuses closed, ambiguous or unavailable goals and currency mismatches", () => {
-  expectError(propose("proposeGoalDeposit", { goalName: "Motor", amount: 1000 }), /not available this turn/);
+  expectError(propose("proposeGoalDeposit", { goalName: "Motor", amount: 1000 }), {
+    error: "not_available",
+    resource: "goals",
+  });
   expectError(
     propose(
       "proposeGoalDeposit",
       { goalName: "Liburan", amount: 1000 },
       baseEntities({ goals: [GOAL_DONE_ROW] }),
     ),
-    /not open for deposits/,
+    { error: "not_open", kind: "goal", name: "Liburan", status: "completed" },
   );
   expectError(
     propose(
@@ -720,7 +802,12 @@ test("proposeGoalDeposit refuses closed, ambiguous or unavailable goals and curr
       { goalName: "Motor", amount: 1000, accountName: "DBS" },
       baseEntities({ goals: [GOAL_MOTOR_ROW] }),
     ),
-    /SGD.*IDR/,
+    {
+      error: "currency_mismatch",
+      account: "DBS",
+      accountCurrency: "SGD",
+      requestedCurrency: "IDR",
+    },
   );
   expectError(
     propose("proposeGoalDeposit", { goalName: "Motor", amount: 0 }, baseEntities({ goals: [GOAL_MOTOR_ROW] })),
@@ -733,7 +820,7 @@ test("proposeGoalDeposit refuses closed, ambiguous or unavailable goals and curr
       { goalName: "Motor", amount: 1000 },
       baseEntities({ goals: [GOAL_MOTOR_ROW, { ...GOAL_MOTOR_ROW, id: GOAL_LIBURAN }] }),
     ),
-    /No single goal/,
+    { error: "ambiguous", kind: "goal", name: "Motor" },
   );
   // No account in the goal currency.
   expectError(
@@ -745,7 +832,7 @@ test("proposeGoalDeposit refuses closed, ambiguous or unavailable goals and curr
         accounts: [{ id: DBS, name: "DBS", currency: "SGD", isDefault: true }],
       }),
     ),
-    /No single IDR account/,
+    { error: "no_funding_account", currency: "IDR" },
   );
 });
 
@@ -803,14 +890,23 @@ test("proposeRecurringPause pauses (or resumes) exactly one schedule", () => {
 });
 
 test("proposeRecurringPause refuses unavailable, unmatched or already-matching schedules", () => {
-  expectError(propose("proposeRecurringPause", { recurringName: "Netflix" }), /not available this turn/);
+  expectError(propose("proposeRecurringPause", { recurringName: "Netflix" }), {
+    error: "not_available",
+    resource: "recurring",
+  });
   expectError(
     propose("proposeRecurringPause", { recurringName: "Nope" }, baseEntities({ recurring: [REC_NETFLIX_ROW] })),
-    /No single recurring schedule/,
+    { error: "ambiguous", kind: "recurring schedule", name: "Nope" },
   );
   expectError(
     propose("proposeRecurringPause", { recurringName: "Spotify" }, baseEntities({ recurring: [REC_SPOTIFY_ROW] })),
-    /already paused/,
+    {
+      error: "state_mismatch",
+      kind: "recurring",
+      name: "Spotify",
+      isActive: false,
+      requestedActive: false,
+    },
   );
   expectError(
     propose(
@@ -818,7 +914,13 @@ test("proposeRecurringPause refuses unavailable, unmatched or already-matching s
       { recurringName: "Netflix", action: "resume" },
       baseEntities({ recurring: [REC_NETFLIX_ROW] }),
     ),
-    /already active/,
+    {
+      error: "state_mismatch",
+      kind: "recurring",
+      name: "Netflix",
+      isActive: true,
+      requestedActive: true,
+    },
   );
   expectError(
     propose(
@@ -834,7 +936,7 @@ test("proposeRecurringPause refuses unavailable, unmatched or already-matching s
       { recurringName: "Netflix" },
       baseEntities({ recurring: [REC_NETFLIX_ROW, { ...REC_NETFLIX_ROW, id: REC_SPOTIFY }] }),
     ),
-    /No single recurring schedule/,
+    { error: "ambiguous", kind: "recurring schedule", name: "Netflix" },
   );
 });
 
@@ -884,14 +986,17 @@ test("proposeDebtPayment builds the deterministic payment card", () => {
 });
 
 test("proposeDebtPayment refuses settled, ambiguous and mismatched targets", () => {
-  expectError(propose("proposeDebtPayment", { debtName: "Kartu Kredit", amount: 1000 }), /not available this turn/);
+  expectError(propose("proposeDebtPayment", { debtName: "Kartu Kredit", amount: 1000 }), {
+    error: "not_available",
+    resource: "debts",
+  });
   expectError(
     propose(
       "proposeDebtPayment",
       { debtName: "Piutang Budi", amount: 1000 },
       baseEntities({ debts: [DEBT_LUNAS_ROW] }),
     ),
-    /not active/,
+    { error: "not_active", kind: "debt", name: "Piutang Budi", status: "paid" },
   );
   expectError(
     propose(
@@ -899,7 +1004,12 @@ test("proposeDebtPayment refuses settled, ambiguous and mismatched targets", () 
       { debtName: "Kartu Kredit", amount: 1000, accountName: "DBS" },
       baseEntities({ debts: [DEBT_KARTU_ROW] }),
     ),
-    /SGD.*IDR/,
+    {
+      error: "currency_mismatch",
+      account: "DBS",
+      accountCurrency: "SGD",
+      requestedCurrency: "IDR",
+    },
   );
   expectError(
     propose(
@@ -915,6 +1025,6 @@ test("proposeDebtPayment refuses settled, ambiguous and mismatched targets", () 
       { debtName: "Kartu Kredit", amount: 1000 },
       baseEntities({ debts: [DEBT_KARTU_ROW, { ...DEBT_KARTU_ROW, id: DEBT_PIUTANG }] }),
     ),
-    /No single debt/,
+    { error: "ambiguous", kind: "debt", name: "Kartu Kredit" },
   );
 });

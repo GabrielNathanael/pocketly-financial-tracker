@@ -4,6 +4,7 @@ import {
   CORE_TOOL_PRIORITY,
   TOOL_SEARCH_MAX_RESULTS,
   TOOL_SEARCH_MAX_TOTAL,
+  TOOL_SEARCH_MIN_OFFERED,
   TOOL_SEARCH_TOOL_NAME,
   mergeDiscoveredTools,
   searchTools,
@@ -76,6 +77,16 @@ test("Indonesian words match through synonyms and domain keywords", () => {
   assert.equal(searchTools("kurs", POCKY_TOOLS)[0].name, "getExchangeRates");
   // laporan -> report: an insight tool leads.
   assert.equal(searchTools("laporan", POCKY_TOOLS)[0].domain, "insight");
+});
+
+test("price words can load the asset quote tool on a general turn", () => {
+  for (const query of ["harga bitcoin", "price btc", "koin kripto", "ticker saham"]) {
+    const hits = searchTools(query, POCKY_TOOLS);
+    assert.ok(
+      hits.some((hit) => hit.name === "lookupAssetPrice"),
+      `${query} -> ${hits.map((hit) => hit.name).join(", ")}`,
+    );
+  }
 });
 
 test("no overlap means no hits", () => {
@@ -161,10 +172,12 @@ test("the insight core keeps the four everyday analysis tools", () => {
 });
 
 test("tool search is enabled only for big domains with something to discover", () => {
+  // One threshold: a small domain has at most 6 tools, so 7 offered is enough.
+  assert.equal(TOOL_SEARCH_MIN_OFFERED, 7);
   assert.equal(shouldEnableToolSearch(10, 15), true);
   assert.equal(shouldEnableToolSearch(8, 1), true);
-  assert.equal(shouldEnableToolSearch(7, 5), true); // above the small-domain size
-  assert.equal(shouldEnableToolSearch(6, 5), false);
+  assert.equal(shouldEnableToolSearch(TOOL_SEARCH_MIN_OFFERED, 5), true);
+  assert.equal(shouldEnableToolSearch(TOOL_SEARCH_MIN_OFFERED - 1, 5), false);
   assert.equal(shouldEnableToolSearch(4, 5), false);
   assert.equal(shouldEnableToolSearch(10, 0), false); // nothing to discover
   assert.equal(shouldEnableToolSearch(0, 25), false); // no core set at all
@@ -207,6 +220,11 @@ test("real declarations merged with discoveries stay within the cap", () => {
 
 test("the search_tools meta-tool validates its query and is not an executor", () => {
   assert.equal(POCKY_SEARCH_TOOLS_TOOL.name, "search_tools");
+  // The description explains the follow-up contract: declare, don't run.
+  assert.match(POCKY_SEARCH_TOOLS_TOOL.description, /up to 5 more tools/);
+  assert.match(POCKY_SEARCH_TOOLS_TOOL.description, /once per round/);
+  assert.match(POCKY_SEARCH_TOOLS_TOOL.description, /executes nothing itself/);
+  assert.match(POCKY_SEARCH_TOOLS_TOOL.description, /NEXT round/);
   assert.equal(searchToolsSchema.safeParse({ query: "saldo" }).success, true);
   assert.equal(searchToolsSchema.safeParse({ query: "x".repeat(120) }).success, true);
   assert.equal(searchToolsSchema.safeParse({ query: "x".repeat(121) }).success, false);
@@ -218,6 +236,8 @@ test("the search_tools meta-tool validates its query and is not an executor", ()
   const declaration = toGeminiFunctionDeclarations([POCKY_SEARCH_TOOLS_TOOL])[0];
   assert.deepEqual(declaration.parameters.required, ["query"]);
   assert.equal(declaration.parameters.properties.query.type, "string");
+  assert.match(declaration.parameters.properties.query.description, /keywords/i);
+  assert.match(declaration.parameters.properties.query.description, /not a sentence/i);
 });
 
 // ---------------------------------------------------------------------------
@@ -242,7 +262,7 @@ function responsesOf(call) {
 
 test("a searched tool becomes callable from the next round and runs", async () => {
   const responses = [
-    { text: "", functionCalls: [{ name: "search_tools", args: { query: "investment" } }] },
+    { text: "", functionCalls: [{ name: "search_tools", args: { query: "holdings" } }] },
     { text: "", functionCalls: [{ name: "getInvestmentSummary", args: {} }] },
     { text: "Investasi kamu aman.", functionCalls: [] },
   ];
@@ -267,11 +287,15 @@ test("a searched tool becomes callable from the next round and runs", async () =
   });
 
   assert.equal(calls.length, 3);
-  assert.deepEqual(loaded, ["getInvestmentSummary"]);
+  // "holdings" also hits lookupAssetPrice through its cross-reference.
+  assert.deepEqual(loaded, ["getInvestmentSummary", "lookupAssetPrice"]);
   assert.equal(outcome.text, "Investasi kamu aman.");
   assert.equal(outcome.exhausted, false);
   assert.deepEqual(outcome.executed.getInvestmentSummary, { args: {}, ok: true });
-  assert.deepEqual(outcome.executed.search_tools.loaded, ["getInvestmentSummary"]);
+  assert.deepEqual(outcome.executed.search_tools.loaded, [
+    "getInvestmentSummary",
+    "lookupAssetPrice",
+  ]);
 
   // The functionResponse lists name + one-line description + domain.
   const searchResponse = responsesOf(calls[1]).find(

@@ -227,11 +227,21 @@ function noUnique(
   kind: "account" | "category" | "goal" | "recurring schedule" | "debt",
   name: string,
 ): string {
-  return `No single ${kind} matches "${name}". Ask the user which ${kind} they mean.`;
+  return refusal({ error: "ambiguous", kind, name });
+}
+
+/**
+ * Factual refusal payload: JSON describing what failed, never imperative
+ * guidance. How the model should recover ("ask the user which account") lives
+ * in the tool description, so it is read once instead of being repeated in
+ * every tool output.
+ */
+function refusal(details: Record<string, unknown>): string {
+  return JSON.stringify(details);
 }
 
 function tooSmall(currency: string): string {
-  return `The amount rounds to zero in ${currency}. Ask for a larger amount.`;
+  return refusal({ error: "amount_too_small", currency });
 }
 
 /**
@@ -250,9 +260,12 @@ function resolveFundingAccount(args: {
     const namedCurrency = normalizeCurrencyCodeStrict(named.currency);
     if (namedCurrency !== args.currency) {
       return {
-        error: `Account "${named.name}" is ${
-          namedCurrency ?? "in an unknown currency"
-        } but the amount is ${args.currency}. Ask the user which account to use.`,
+        error: refusal({
+          error: "currency_mismatch",
+          account: named.name,
+          accountCurrency: namedCurrency,
+          requestedCurrency: args.currency,
+        }),
       };
     }
     return { account: named };
@@ -265,7 +278,7 @@ function resolveFundingAccount(args: {
     (sameCurrency.length === 1 ? sameCurrency[0] : null);
   if (!account) {
     return {
-      error: `No single ${args.currency} account to use. Ask the user which account to use.`,
+      error: refusal({ error: "no_funding_account", currency: args.currency }),
     };
   }
   return { account };
@@ -284,13 +297,22 @@ function matchUniqueNamedEntity<T extends NamedCandidate>(text: string, rows: T[
 
 /** Toggle proposals target rows too: an already-matching state is refused. */
 function recurringStateError(row: ProposalRecurringRow, desiredActive: boolean): string {
-  return `Recurring schedule "${row.name}" is already ${
-    desiredActive ? "active" : "paused"
-  }. Ask the user what they want instead.`;
+  return refusal({
+    error: "state_mismatch",
+    kind: "recurring",
+    name: row.name,
+    isActive: row.is_active,
+    requestedActive: desiredActive,
+  });
 }
 
 function currencyMismatch(actual: string, accountName: string, expected: string): string {
-  return `The amount is in ${actual} but account "${accountName}" uses ${expected}. Ask the user which currency is right.`;
+  return refusal({
+    error: "currency_mismatch",
+    account: accountName,
+    accountCurrency: expected,
+    requestedCurrency: actual,
+  });
 }
 
 function noDescription(language: "id" | "en"): string {
@@ -305,13 +327,38 @@ const TRANSACTION_ACTION_TITLE = { id: "Catat transaksi", en: "Record transactio
 // ---------------------------------------------------------------------------
 
 const transactionSchema = z.object({
-  accountName: z.string().trim().min(1).max(120),
-  categoryName: z.string().trim().min(1).max(120),
-  type: z.enum(["expense", "income"]),
-  amount: z.coerce.number().finite().positive(),
-  currency: currencyCodeSchema.optional(),
-  description: z.string().trim().max(500).optional(),
-  date: dateStringSchema.optional(),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe('Exact account name from the user\'s accounts, e.g. "BCA Utama".'),
+  categoryName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe('Exact category name, e.g. "Makan".'),
+  type: z
+    .enum(["expense", "income"])
+    .describe('Transaction type: "expense" or "income".'),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive amount in the account's currency."),
+  currency: currencyCodeSchema
+    .optional()
+    .describe("Optional ISO currency code; must match the account's currency."),
+  description: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe("Optional short note stored with the transaction."),
+  date: dateStringSchema
+    .optional()
+    .describe("Optional transaction date YYYY-MM-DD; defaults to today."),
 });
 
 function buildTransactionCard(
@@ -325,7 +372,9 @@ function buildTransactionCard(
 
   const currency = normalizeCurrencyCodeStrict(account.currency) ?? args.currency;
   if (!currency) {
-    return { error: `Account "${account.name}" has no currency. Ask the user which currency to use.` };
+    return {
+      error: refusal({ error: "account_without_currency", account: account.name }),
+    };
   }
   if (args.currency && args.currency !== currency) {
     return { error: currencyMismatch(args.currency, account.name, currency) };
@@ -363,12 +412,35 @@ function buildTransactionCard(
 }
 
 const transferSchema = z.object({
-  fromAccountName: z.string().trim().min(1).max(120),
-  toAccountName: z.string().trim().min(1).max(120),
-  amount: z.coerce.number().finite().positive(),
-  currency: currencyCodeSchema.optional(),
-  description: z.string().trim().max(255).optional(),
-  date: dateStringSchema.optional(),
+  fromAccountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact name of the source account."),
+  toAccountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact name of the destination account; it must use the same currency."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive amount in the shared account currency."),
+  currency: currencyCodeSchema
+    .optional()
+    .describe("Optional ISO currency code; must match both accounts."),
+  description: z
+    .string()
+    .trim()
+    .max(255)
+    .optional()
+    .describe("Optional note stored with the transfer."),
+  date: dateStringSchema
+    .optional()
+    .describe("Optional transfer date YYYY-MM-DD; defaults to today."),
 });
 
 function buildTransferCard(
@@ -380,19 +452,25 @@ function buildTransferCard(
   const destination = matchUniqueAccount(args.toAccountName, entities.accounts);
   if (!destination) return { error: noUnique("account", args.toAccountName) };
   if (source.id === destination.id) {
-    return { error: "The source and destination accounts are the same. Ask which two accounts to use." };
+    return { error: refusal({ error: "same_account", account: source.name }) };
   }
 
   const currency = normalizeCurrencyCodeStrict(source.currency);
   if (!currency) {
-    return { error: `Account "${source.name}" has no currency. Ask the user which currency to use.` };
+    return {
+      error: refusal({ error: "account_without_currency", account: source.name }),
+    };
   }
   const destinationCurrency = normalizeCurrencyCodeStrict(destination.currency);
   if (destinationCurrency !== currency) {
     return {
-      error: `"${source.name}" is ${currency} but "${destination.name}" is ${
-        destinationCurrency ?? "another currency"
-      }: a cross-currency transfer is not drafted. Ask which account to use.`,
+      error: refusal({
+        error: "cross_currency_transfer",
+        from: source.name,
+        fromCurrency: currency,
+        to: destination.name,
+        toCurrency: destinationCurrency,
+      }),
     };
   }
   if (args.currency && args.currency !== currency) {
@@ -428,12 +506,35 @@ function buildTransferCard(
 }
 
 const transactionDeleteSchema = z.object({
-  /** Words of the transaction description to match. */
-  query: z.string().trim().max(120).optional(),
-  amount: z.coerce.number().finite().positive().optional(),
-  accountName: z.string().trim().min(1).max(120).optional(),
-  categoryName: z.string().trim().min(1).max(120).optional(),
-  date: dateStringSchema.optional(),
+  query: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .describe("Words from the transaction description to match."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact stored amount, to narrow the match."),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Exact account name, to narrow the match."),
+  categoryName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Exact category name, to narrow the match."),
+  date: dateStringSchema
+    .optional()
+    .describe("Exact transaction date YYYY-MM-DD, to narrow the match."),
 });
 
 function buildTransactionDeleteCard(
@@ -442,7 +543,7 @@ function buildTransactionDeleteCard(
 ): ProposalBuildResult {
   const rows = entities.recentTransactions;
   if (!rows) {
-    return { error: "Recent transactions are not available this turn. Ask the user to try again." };
+    return { error: refusal({ error: "not_available", resource: "transactions" }) };
   }
 
   let account: ProposalAccount | null = null;
@@ -469,8 +570,8 @@ function buildTransactionDeleteCard(
     return {
       error:
         matches.length === 0
-          ? "No recent transaction matches. Ask the user for the description, amount, account or date."
-          : `${matches.length} recent transactions match. Ask the user for the amount, account or date to narrow it down.`,
+          ? refusal({ error: "no_match", kind: "transaction" })
+          : refusal({ error: "ambiguous", kind: "transaction", matches: matches.length }),
     };
   }
 
@@ -508,16 +609,35 @@ function buildTransactionDeleteCard(
 }
 
 const budgetDeleteSchema = z.object({
-  categoryName: z.string().trim().min(1).max(120),
-  amount: z.coerce.number().finite().positive().optional(),
-  /** YYYY-MM or YYYY-MM-DD start of the budget period. */
+  categoryName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact budget category name."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact budget amount, to narrow the match."),
   period: z
     .string()
     .trim()
     .regex(/^\d{4}-\d{2}(?:-\d{2})?$/, "Use YYYY-MM or YYYY-MM-DD")
-    .optional(),
-  /** Narrows the currency like the deterministic builder's account mention. */
-  accountName: z.string().trim().min(1).max(120).optional(),
+    .optional()
+    .describe(
+      'Budget period as YYYY-MM or YYYY-MM-DD; only the YYYY-MM part is compared.',
+    ),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe(
+      "Account name whose currency narrows the match; it does not select a per-account budget.",
+    ),
 });
 
 function buildBudgetDeleteCard(
@@ -526,7 +646,7 @@ function buildBudgetDeleteCard(
 ): ProposalBuildResult {
   const rows = entities.budgets;
   if (!rows) {
-    return { error: "Budgets are not available this turn. Ask the user to try again." };
+    return { error: refusal({ error: "not_available", resource: "budgets" }) };
   }
   const category = resolveCategoryByName(args.categoryName, entities.categories);
   if (!category) return { error: noUnique("category", args.categoryName) };
@@ -550,8 +670,8 @@ function buildBudgetDeleteCard(
     return {
       error:
         matches.length === 0
-          ? "No budget matches. Ask the user for the category, amount or period."
-          : `${matches.length} budgets match. Ask the user for the amount, account or period to narrow it down.`,
+          ? refusal({ error: "no_match", kind: "budget" })
+          : refusal({ error: "ambiguous", kind: "budget", matches: matches.length }),
     };
   }
 
@@ -581,16 +701,55 @@ function buildBudgetDeleteCard(
 
 const transactionUpdateSchema = z
   .object({
-    /** Words of the CURRENT transaction description. */
-    query: z.string().trim().max(120).optional(),
-    /** The CURRENT amount, to narrow the match. */
-    amount: z.coerce.number().finite().positive().optional(),
-    accountName: z.string().trim().min(1).max(120).optional(),
-    categoryName: z.string().trim().min(1).max(120).optional(),
-    newAmount: z.coerce.number().finite().positive().optional(),
-    newDescription: z.string().trim().max(500).optional(),
-    newCategoryName: z.string().trim().min(1).max(120).optional(),
-    newDate: dateStringSchema.optional(),
+    query: z
+      .string()
+      .trim()
+      .max(120)
+      .optional()
+      .describe("Words from the CURRENT transaction description."),
+    amount: z.coerce
+      .number()
+      .finite()
+      .positive()
+      .optional()
+      .describe("The CURRENT amount, to narrow the match."),
+    accountName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe("Exact account name of the CURRENT transaction."),
+    categoryName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe("Exact category name of the CURRENT transaction."),
+    date: dateStringSchema
+      .optional()
+      .describe("Exact date YYYY-MM-DD of the CURRENT transaction."),
+    newAmount: z.coerce
+      .number()
+      .finite()
+      .positive()
+      .optional()
+      .describe("New positive amount."),
+    newDescription: z
+      .string()
+      .trim()
+      .max(500)
+      .optional()
+      .describe("New description; an empty string clears it."),
+    newCategoryName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe("New category name."),
+    newDate: dateStringSchema.optional().describe("New date YYYY-MM-DD."),
   })
   .refine(
     (data) =>
@@ -607,16 +766,18 @@ function buildTransactionUpdateCard(
 ): ProposalBuildResult {
   const resolveTarget = entities.resolveTransactionTarget;
   if (!resolveTarget) {
-    return {
-      error: "Recent transactions are not available this turn. Ask the user to try again.",
-    };
+    return { error: refusal({ error: "not_available", resource: "transactions" }) };
   }
   // The target half must identify something: an empty query would match the
   // only recent row by accident.
-  if (!args.query && args.amount === undefined && !args.accountName && !args.categoryName) {
-    return {
-      error: "Say which transaction to change: description words, amount, account or category.",
-    };
+  if (
+    !args.query &&
+    args.amount === undefined &&
+    !args.accountName &&
+    !args.categoryName &&
+    !args.date
+  ) {
+    return { error: refusal({ error: "missing_target", tool: "proposeTransactionUpdate" }) };
   }
 
   let account: ProposalAccount | null = null;
@@ -640,11 +801,11 @@ function buildTransactionUpdateCard(
       .filter((part) => part.trim())
       .join(" "),
     ...(args.amount !== undefined ? { amount: args.amount } : {}),
+    ...(args.date ? { date: args.date } : {}),
   });
   if (!target) {
     return {
-      error:
-        "No single recent transaction matches. Ask the user for the description, amount, account, category or date.",
+      error: refusal({ error: "no_unique_match", kind: "transaction" }),
     };
   }
 
@@ -715,10 +876,27 @@ function buildTransactionUpdateCard(
 }
 
 const goalDepositSchema = z.object({
-  goalName: z.string().trim().min(1).max(120),
-  amount: z.coerce.number().finite().positive(),
-  accountName: z.string().trim().min(1).max(120).optional(),
-  date: dateStringSchema.optional(),
+  goalName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact name of an open savings goal."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive deposit amount in the goal's currency."),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Optional funding account name; it must use the goal's currency."),
+  date: dateStringSchema
+    .optional()
+    .describe("Optional deposit date YYYY-MM-DD; defaults to today."),
 });
 
 function buildGoalDepositCard(
@@ -727,7 +905,7 @@ function buildGoalDepositCard(
 ): ProposalBuildResult {
   const goals = entities.goals;
   if (!goals) {
-    return { error: "Goals are not available this turn. Ask the user to try again." };
+    return { error: refusal({ error: "not_available", resource: "goals" }) };
   }
   // Only open goals accept deposits (same filter as the deterministic builder);
   // a settled duplicate then cannot make an otherwise unique match ambiguous.
@@ -737,9 +915,12 @@ function buildGoalDepositCard(
     const closed = matchUniqueNamedEntity(args.goalName, goals);
     if (closed) {
       return {
-        error: `Goal "${closed.name}" is not open for deposits (status: ${
-          closed.status ?? "unknown"
-        }). Ask the user to pick an active goal.`,
+        error: refusal({
+          error: "not_open",
+          kind: "goal",
+          name: closed.name,
+          status: closed.status ?? null,
+        }),
       };
     }
     return { error: noUnique("goal", args.goalName) };
@@ -747,7 +928,7 @@ function buildGoalDepositCard(
 
   const currency = normalizeCurrencyCodeStrict(goal.currency);
   if (!currency) {
-    return { error: `Goal "${goal.name}" has no currency. Ask the user which currency to use.` };
+    return { error: refusal({ error: "goal_without_currency", goal: goal.name }) };
   }
   const amount = entities.money.round(args.amount, currency);
   if (!(amount > 0)) return { error: tooSmall(currency) };
@@ -786,9 +967,16 @@ function buildGoalDepositCard(
 }
 
 const recurringPauseSchema = z.object({
-  recurringName: z.string().trim().min(1).max(120),
-  /** Defaults to pausing; resume flips isActive back on. */
-  action: z.enum(["pause", "resume"]).optional(),
+  recurringName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact recurring schedule name."),
+  action: z
+    .enum(["pause", "resume"])
+    .optional()
+    .describe('"pause" (default) or "resume".'),
 });
 
 function buildRecurringPauseCard(
@@ -797,9 +985,7 @@ function buildRecurringPauseCard(
 ): ProposalBuildResult {
   const rows = entities.recurring;
   if (!rows) {
-    return {
-      error: "Recurring schedules are not available this turn. Ask the user to try again.",
-    };
+    return { error: refusal({ error: "not_available", resource: "recurring" }) };
   }
   const row = matchUniqueNamedEntity(args.recurringName, rows);
   if (!row) return { error: noUnique("recurring schedule", args.recurringName) };
@@ -836,10 +1022,27 @@ function buildRecurringPauseCard(
 }
 
 const debtPaymentSchema = z.object({
-  debtName: z.string().trim().min(1).max(120),
-  amount: z.coerce.number().finite().positive(),
-  accountName: z.string().trim().min(1).max(120).optional(),
-  date: dateStringSchema.optional(),
+  debtName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact name of an active debt or receivable."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive payment amount in the debt's currency."),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Optional funding account name; it must use the debt's currency."),
+  date: dateStringSchema
+    .optional()
+    .describe("Optional payment date YYYY-MM-DD; defaults to today."),
 });
 
 function buildDebtPaymentCard(
@@ -848,7 +1051,7 @@ function buildDebtPaymentCard(
 ): ProposalBuildResult {
   const debts = entities.debts;
   if (!debts) {
-    return { error: "Debts are not available this turn. Ask the user to try again." };
+    return { error: refusal({ error: "not_available", resource: "debts" }) };
   }
   // Settled/cancelled debts cannot receive a payment (same filter as the
   // deterministic builder).
@@ -858,9 +1061,12 @@ function buildDebtPaymentCard(
     const settled = matchUniqueNamedEntity(args.debtName, debts);
     if (settled) {
       return {
-        error: `Debt "${settled.name}" is not active (status: ${
-          settled.status ?? "unknown"
-        }). Ask the user to pick an active debt.`,
+        error: refusal({
+          error: "not_active",
+          kind: "debt",
+          name: settled.name,
+          status: settled.status ?? null,
+        }),
       };
     }
     return { error: noUnique("debt", args.debtName) };
@@ -868,7 +1074,7 @@ function buildDebtPaymentCard(
 
   const currency = normalizeCurrencyCodeStrict(debt.currency);
   if (!currency) {
-    return { error: `Debt "${debt.name}" has no currency. Ask the user which currency to use.` };
+    return { error: refusal({ error: "debt_without_currency", debt: debt.name }) };
   }
   const amount = entities.money.round(args.amount, currency);
   if (!(amount > 0)) return { error: tooSmall(currency) };
@@ -959,7 +1165,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     domain: "ledger",
     kind: "transaction",
     description:
-      "Prepare a pending draft card for a new transaction (expense or income). Pass the account and category by NAME, the amount and optional date/description. Nothing is saved until the user confirms.",
+      "Prepare a pending draft card for a new transaction (expense or income). Pass the account and category by NAME, the amount and optional date/description. Nothing is saved until the user confirms. Not for transfers between the user's own accounts (proposeTransfer), debt/receivable payments (proposeDebtPayment) or savings-goal deposits (proposeGoalDeposit). If a name matches no single account or category, ask the user which one they mean instead of guessing.",
     params: ["accountName", "categoryName", "type", "amount", "currency?", "description?", "date?"],
     schema: transactionSchema,
     build: buildTransactionCard,
@@ -969,7 +1175,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     domain: "ledger",
     kind: "transfer",
     description:
-      "Prepare a pending draft card for a transfer between two accounts of the same currency. Pass both accounts by NAME and the amount. Nothing is saved until the user confirms.",
+      "Prepare a pending draft card for a transfer between two of the user's OWN accounts, in the same currency. Pass both accounts by NAME and the amount. Nothing is saved until the user confirms. Only for moving money between own accounts: not for paying other people or merchants, debt payments (proposeDebtPayment), goal deposits (proposeGoalDeposit) or ordinary expenses (proposeTransaction). If an account name is ambiguous, ask the user which one they mean.",
     params: ["fromAccountName", "toAccountName", "amount", "currency?", "description?", "date?"],
     schema: transferSchema,
     build: buildTransferCard,
@@ -980,7 +1186,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     kind: "transactionDelete",
     needs: ["transactions"],
     description:
-      "Prepare a pending draft card to delete ONE recent transaction. Match it by description words, amount, account/category NAME or date; an ambiguous match is refused. Nothing is deleted until the user confirms.",
+      "Prepare a pending draft card to delete ONE recent transaction. Match it by description words, amount, account/category NAME or date; an ambiguous match is refused. Nothing is deleted until the user confirms. Only when the user explicitly asked to delete: never to create or edit (proposeTransaction, proposeTransactionUpdate). If several rows match, ask the user for the amount, account or date to narrow it down.",
     params: ["query?", "amount?", "accountName?", "categoryName?", "date?"],
     schema: transactionDeleteSchema,
     build: buildTransactionDeleteCard,
@@ -991,7 +1197,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     kind: "budgetDelete",
     needs: ["budgets"],
     description:
-      "Prepare a pending draft card to delete ONE budget row. Pass the category by NAME, optionally the amount, period (YYYY-MM) or account. An ambiguous match is refused. Nothing is deleted until the user confirms.",
+      "Prepare a pending draft card to delete ONE budget row. Pass the category by NAME, optionally the amount, period (YYYY-MM or YYYY-MM-DD) or account. accountName only narrows by that account's currency; it does not select a per-account budget. An ambiguous match is refused. Nothing is deleted until the user confirms. Only when the user explicitly asked to delete a budget: never to create or change one. If several rows match, ask the user for the amount or period.",
     params: ["categoryName", "amount?", "period?", "accountName?"],
     schema: budgetDeleteSchema,
     build: buildBudgetDeleteCard,
@@ -1002,12 +1208,13 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     kind: "transactionUpdate",
     needs: ["transactions"],
     description:
-      "Prepare a pending draft card that changes ONE recent transaction. Match it by description words, current amount, account/category NAME; pass newAmount, newDescription, newCategoryName or newDate for the change. An ambiguous match is refused. Nothing is saved until the user confirms.",
+      "Prepare a pending draft card that changes ONE recent transaction. Match it by description words, current amount, account/category NAME or current date; pass newAmount, newDescription, newCategoryName or newDate for the change. An ambiguous match is refused. Nothing is saved until the user confirms. Only when the user asked to change an existing transaction: never to create (proposeTransaction) or delete (proposeTransactionDelete) one. If no single transaction matches, ask the user for the description, amount, account, category or date.",
     params: [
       "query?",
       "amount?",
       "accountName?",
       "categoryName?",
+      "date?",
       "newAmount?",
       "newDescription?",
       "newCategoryName?",
@@ -1022,7 +1229,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     kind: "goalDeposit",
     needs: ["goals"],
     description:
-      "Prepare a pending draft card to deposit money into ONE open savings goal. Pass the goal by NAME, the amount, and optionally the funding account NAME and date. Nothing is saved until the user confirms.",
+      "Prepare a pending draft card to deposit money into ONE open savings goal. Pass the goal by NAME, the amount, and optionally the funding account NAME and date. Nothing is saved until the user confirms. Not for ordinary expenses (proposeTransaction), transfers (proposeTransfer) or debt payments (proposeDebtPayment). If the goal name is ambiguous or the goal is closed, tell the user and ask for an active goal.",
     params: ["goalName", "amount", "accountName?", "date?"],
     schema: goalDepositSchema,
     build: buildGoalDepositCard,
@@ -1033,7 +1240,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     kind: "recurringPause",
     needs: ["recurring"],
     description:
-      "Prepare a pending draft card to pause (or resume with action=resume) ONE recurring schedule. Pass the schedule by NAME. An ambiguous match is refused. Nothing is saved until the user confirms.",
+      "Prepare a pending draft card to pause (or resume with action=resume) ONE recurring schedule. Pass the schedule by NAME. An ambiguous match is refused. Nothing is saved until the user confirms. Only for an existing schedule: never to create or delete one. If it is already in the requested state, ask the user what they want instead.",
     params: ["recurringName", "action?"],
     schema: recurringPauseSchema,
     build: buildRecurringPauseCard,
@@ -1043,7 +1250,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     domain: "planning",
     kind: "debtPayment",
     description:
-      "Prepare a pending draft card to pay ONE active debt or receivable. Pass the debt by NAME, the amount, and optionally the account NAME and date. Nothing is saved until the user confirms.",
+      "Prepare a pending draft card to pay ONE active debt or receivable. Pass the debt by NAME, the amount, and optionally the account NAME and date. Nothing is saved until the user confirms. Only for debt/receivable payments: not for transfers between own accounts (proposeTransfer), goal deposits (proposeGoalDeposit) or ordinary expenses (proposeTransaction). If the debt name is ambiguous or inactive, ask the user which active debt they mean.",
     params: ["debtName", "amount", "accountName?", "date?"],
     schema: debtPaymentSchema,
     build: buildDebtPaymentCard,

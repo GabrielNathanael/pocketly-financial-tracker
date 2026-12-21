@@ -58,14 +58,23 @@ export const decisionSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-function fallbackDecision(
-  data: Record<string, unknown>,
-  rawText: string,
-): PockyLlmDecision {
-  const candidate = typeof data.text === "string" ? data.text.trim() : "";
-  const text = (candidate || rawText.trim()).slice(0, MAX_ANSWER_CHARS);
-  if (!text) throw new Error(SAFE_ERROR);
-  return { type: "answer", text };
+/**
+ * Last-resort decision for an envelope that failed the decision schema:
+ * unwrap a `text`/`answer` field when present, otherwise use the safe retry
+ * copy. The raw JSON envelope is never returned as the reply - the whole
+ * `{"type":...}` blob would otherwise be shown to the user.
+ */
+function fallbackDecision(data: Record<string, unknown>): PockyLlmDecision {
+  const candidate =
+    typeof data.text === "string"
+      ? data.text.trim()
+      : typeof data.answer === "string"
+        ? data.answer.trim()
+        : "";
+  return {
+    type: "answer",
+    text: (candidate || SAFE_ERROR).slice(0, MAX_ANSWER_CHARS),
+  };
 }
 
 async function requestCompletion(prompt: string) {
@@ -103,7 +112,7 @@ export async function callPockyModel(prompt: string): Promise<{
 
   try {
     const response = await requestCompletion(trimmedPrompt);
-    const decision = normalizeDecision(response.data, response.rawText);
+    const decision = normalizeDecision(response.data);
     return { decision, rawText: response.rawText, model: response.model };
   } catch (error) {
     console.error("[pocky-provider] model call failed:", error);
@@ -213,9 +222,9 @@ async function readGeminiSse(
 }
 
 /** Same normalization callPockyModel applies: validated decision or fallback. */
-function normalizeDecision(data: Record<string, unknown>, rawText: string): PockyLlmDecision {
+function normalizeDecision(data: Record<string, unknown>): PockyLlmDecision {
   const parsed = decisionSchema.safeParse(data);
-  if (!parsed.success) return fallbackDecision(data, rawText);
+  if (!parsed.success) return fallbackDecision(data);
   if (parsed.data.type === "tool") {
     return { type: "tool", tool: parsed.data.tool };
   }
@@ -354,7 +363,7 @@ export async function callPockyModelStream(
         throw incompleteStreamError("stream JSON was incomplete");
       }
       clearModelExhausted(model);
-      return { decision: normalizeDecision(data, rawText), rawText, model };
+      return { decision: normalizeDecision(data), rawText, model };
     } catch (error) {
       // A user abort is not a provider failure: rethrow untouched.
       if (options.signal?.aborted || isAbortError(error)) throw error;

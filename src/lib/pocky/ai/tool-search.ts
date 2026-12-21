@@ -28,18 +28,20 @@ export const TOOL_SEARCH_MAX_RESULTS = 5;
  */
 export const TOOL_SEARCH_MAX_TOTAL = 12;
 
-/** Offered-tool count from which progressive disclosure kicks in. */
-export const TOOL_SEARCH_MIN_OFFERED = 8;
-
-/** A domain with more tools than this is always a search candidate. */
-export const TOOL_SEARCH_DOMAIN_MAX = 6;
+/** Offered-tool count from which progressive disclosure kicks in (a small domain has at most 6). */
+export const TOOL_SEARCH_MIN_OFFERED = 7;
 
 /** Most tools kept as core for the routed domain; the rest is discoverable. */
 export const TOOL_SEARCH_CORE_MAX = 4;
 
 /** Args of the search_tools meta-tool: one short keyword query. */
 export const searchToolsSchema = z.object({
-  query: z.string().trim().min(1).max(120),
+  query: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe('Short keywords, not a sentence (e.g. "investment", "saldo akun").'),
 });
 
 /**
@@ -105,6 +107,14 @@ export const TOOL_DOMAIN_KEYWORDS: Record<PockyDomain, readonly string[]> = {
     "kripto",
     "crypto",
     "etf",
+    "bitcoin",
+    "btc",
+    "coin",
+    "koin",
+    "ticker",
+    "quote",
+    "harga",
+    "price",
     "kekayaan",
     "net",
     "worth",
@@ -179,13 +189,12 @@ export const CORE_TOOL_PRIORITY: Record<PockyDomain, readonly string[]> = {
 /**
  * Whether progressive disclosure is worth it for a turn:
  * - there must be something left to discover;
- * - and the offered set must be big enough that trimming it pays for the
- *   extra search round: at least TOOL_SEARCH_MIN_OFFERED tools, or simply
- *   more than the TOOL_SEARCH_DOMAIN_MAX small-domain size.
+ * - and the offered set must reach TOOL_SEARCH_MIN_OFFERED tools (one more
+ *   than a small domain): below that, one meta-tool round would cost more
+ *   than the declarations it saves.
  *
  * Small domains (balances-sized sets, split bill, help...) keep their full set
- * unchanged: one meta-tool round would cost more than the two declarations it
- * saves.
+ * unchanged.
  */
 export function shouldEnableToolSearch(
   domainToolsCount: number,
@@ -194,7 +203,7 @@ export function shouldEnableToolSearch(
   const offered = Math.max(0, Math.floor(Number(domainToolsCount) || 0));
   const discoverable = Math.max(0, Math.floor(Number(discoverableCount) || 0));
   if (discoverable === 0) return false;
-  return offered >= TOOL_SEARCH_MIN_OFFERED || offered > TOOL_SEARCH_DOMAIN_MAX;
+  return offered >= TOOL_SEARCH_MIN_OFFERED;
 }
 
 /**
