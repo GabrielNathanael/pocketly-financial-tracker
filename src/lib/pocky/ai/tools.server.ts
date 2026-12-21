@@ -26,6 +26,19 @@ import { getAssetPrices, type AssetPrice } from "@/lib/net-worth/prices";
 import { findPockyTool, type PockyPeriod } from "@/lib/pocky/ai/tools";
 import type { PockyToolCall, PockyToolResult } from "@/lib/pocky/ai/types";
 import { previousCalendarRange } from "./range.ts";
+import {
+  chooseWebSearchSource,
+  detectWikipediaLanguage,
+  formatWebSearchForModel,
+  normalizeWebSearchQuery,
+  parseStoredWebSearch,
+  shapeTavilyResults,
+  shapeWikipediaResults,
+  webSearchCacheKey,
+  wikipediaSearchUrl,
+  type WebSearchPayload,
+  type WebSearchShaping,
+} from "./web-search.ts";
 import { normalizeTag } from "@/lib/tags/tag-utils";
 import {
   AGE_RECENT_WINDOW_DAYS,
@@ -3129,6 +3142,217 @@ async function runAppHelp(args: Record<string, unknown>): Promise<AppHelpResult>
 }
 
 // ---------------------------------------------------------------------------
+// Web search tool (Tavily, Wikipedia fallback, Supabase cache)
+// ---------------------------------------------------------------------------
+
+/** One week: a repeated query inside it never calls a provider again. */
+const WEB_SEARCH_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Provider timeout: one slow call must not stall the whole chat turn. */
+const WEB_SEARCH_TIMEOUT_MS = 8_000;
+const TAVILY_SEARCH_URL = "https://api.tavily.com/search";
+
+interface WebSearchCacheReadQuery {
+  eq: (column: string, value: string) => WebSearchCacheReadQuery;
+  gt: (column: string, value: string) => WebSearchCacheReadQuery;
+  limit: (count: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>;
+}
+
+interface WebSearchCacheTable {
+  select: (columns: string) => WebSearchCacheReadQuery;
+  upsert: (
+    value: Record<string, unknown>,
+    options: { onConflict: string },
+  ) => PromiseLike<{ error: unknown }>;
+}
+
+/**
+ * pocky_web_search_cache is not in the generated Database type yet, so every
+ * access goes through this narrow structural cast (same pattern as
+ * steering-store.ts and the other Pocky tables in orchestrate.ts). Every
+ * query still carries the user_id filter, so RLS and the explicit scope agree.
+ */
+function webSearchCacheTable(supabase: PockySupabase): WebSearchCacheTable {
+  return (supabase as unknown as { from: (table: string) => WebSearchCacheTable }).from(
+    "pocky_web_search_cache",
+  );
+}
+
+/**
+ * Cache read: only an unexpired row of this user counts. A read failure is
+ * logged and treated as a miss, never as a reason to fail the tool.
+ */
+async function readWebSearchCache(
+  supabase: PockySupabase,
+  userId: string,
+  queryHash: string,
+): Promise<WebSearchPayload | null> {
+  try {
+    const { data, error } = await webSearchCacheTable(supabase)
+      .select("source, results")
+      .eq("user_id", userId)
+      .eq("query_hash", queryHash)
+      .gt("expires_at", new Date().toISOString())
+      .limit(1);
+    if (error) {
+      console.warn("[pocky-tools] web search cache read failed", error);
+      return null;
+    }
+    const row = (data ?? [])[0] as Record<string, unknown> | undefined;
+    return parseStoredWebSearch(row?.source, row?.results);
+  } catch (error) {
+    console.warn("[pocky-tools] web search cache read failed", error);
+    return null;
+  }
+}
+
+/**
+ * Cache write: upsert on (user_id, query_hash) and refresh the 7-day expiry,
+ * so a repeated query is free for another week. An empty result list is a
+ * valid answer but not worth a week-long cache - the next ask may match.
+ * A write failure is logged only: the answer was already fetched.
+ */
+async function writeWebSearchCache(
+  supabase: PockySupabase,
+  userId: string,
+  query: string,
+  queryHash: string,
+  payload: WebSearchPayload,
+): Promise<void> {
+  if (payload.results.length === 0) return;
+  const now = Date.now();
+  try {
+    const { error } = await webSearchCacheTable(supabase).upsert(
+      {
+        user_id: userId,
+        query_hash: queryHash,
+        query,
+        source: payload.source,
+        results: { results: payload.results, truncated: payload.truncated },
+        fetched_at: new Date(now).toISOString(),
+        expires_at: new Date(now + WEB_SEARCH_CACHE_TTL_MS).toISOString(),
+      },
+      { onConflict: "user_id,query_hash" },
+    );
+    if (error) console.warn("[pocky-tools] web search cache write failed", error);
+  } catch (error) {
+    console.warn("[pocky-tools] web search cache write failed", error);
+  }
+}
+
+/**
+ * One provider call with an 8s abort timeout. Non-2xx throws so the caller
+ * falls back; the body is returned untyped for the pure shaping helpers.
+ */
+async function fetchWebSearchJson(url: string, init?: RequestInit): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEB_SEARCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      // A search answer must come from the provider, never from a stale cache.
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      throw new Error(`web search provider returned HTTP ${response.status}`);
+    }
+    return (await response.json()) as unknown;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Tavily search. With TAVILY_API_KEY the request is authenticated; without
+ * it, Tavily's documented keyless access mode is requested through the
+ * `X-Tavily-Access-Mode: keyless` header (rate limited). The key is read here
+ * and sent only as the Authorization header - it is never logged.
+ */
+async function fetchTavilyWebSearch(
+  query: string,
+): Promise<WebSearchShaping | null> {
+  const key = process.env.TAVILY_API_KEY?.trim();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (key) headers.Authorization = `Bearer ${key}`;
+  else headers["X-Tavily-Access-Mode"] = "keyless";
+
+  try {
+    const payload = await fetchWebSearchJson(TAVILY_SEARCH_URL, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ query, max_results: 5, search_depth: "basic" }),
+    });
+    return shapeTavilyResults(payload);
+  } catch (error) {
+    console.warn(
+      "[pocky-tools] Tavily web search failed, falling back to Wikipedia:",
+      error instanceof Error ? error.message : "unknown error",
+    );
+    return null;
+  }
+}
+
+/**
+ * Wikipedia fallback: the ID/EN heuristic picks the edition, the search API
+ * returns at most 5 hits which are shaped into title/snippet/page URL.
+ */
+async function fetchWikipediaWebSearch(
+  query: string,
+): Promise<WebSearchShaping | null> {
+  const lang = detectWikipediaLanguage(query);
+  try {
+    const payload = await fetchWebSearchJson(wikipediaSearchUrl(lang, query));
+    return shapeWikipediaResults(payload, lang);
+  } catch (error) {
+    console.warn(
+      "[pocky-tools] Wikipedia web search failed:",
+      error instanceof Error ? error.message : "unknown error",
+    );
+    return null;
+  }
+}
+
+/**
+ * webSearch: cache first, Tavily next, Wikipedia as the fallback. Returns the
+ * model-facing payload or an explicit failure - never a fake empty success.
+ *
+ * Privacy: the query leaves the app to the search provider (Tavily, or
+ * Wikipedia) when it is not cached; the cache row is owner-scoped so only the
+ * user who asked can read it back.
+ */
+async function runWebSearch(
+  supabase: PockySupabase,
+  userId: string,
+  args: Record<string, unknown>,
+): Promise<PockyToolResult> {
+  const query = normalizeWebSearchQuery(args.query);
+  if (!query) return { ok: false, error: "web search needs a query" };
+
+  const queryHash = webSearchCacheKey(query);
+  const cached = await readWebSearchCache(supabase, userId, queryHash);
+  if (cached) return { ok: true, data: formatWebSearchForModel(cached) };
+
+  const tavily = await fetchTavilyWebSearch(query);
+  const source = chooseWebSearchSource(tavily);
+  const shaped =
+    source === "tavily" && tavily
+      ? tavily
+      : await fetchWikipediaWebSearch(query);
+  if (!shaped) return { ok: false, error: "web search is unavailable right now" };
+
+  const payload: WebSearchPayload = {
+    source,
+    results: shaped.results,
+    truncated: shaped.truncated,
+  };
+  await writeWebSearchCache(supabase, userId, query, queryHash, payload);
+  return { ok: true, data: formatWebSearchForModel(payload) };
+}
+
+// ---------------------------------------------------------------------------
 // Dispatcher
 // ---------------------------------------------------------------------------
 
@@ -3202,6 +3426,8 @@ export async function executePockyTool(
         return { ok: true, data: await runDataHealth(supabase, userId) };
       case "getPurchaseInterval":
         return { ok: true, data: await runPurchaseInterval(supabase, userId, args) };
+      case "webSearch":
+        return await runWebSearch(supabase, userId, args);
       case "getAppHelp":
         return { ok: true, data: await runAppHelp(args) };
       default:

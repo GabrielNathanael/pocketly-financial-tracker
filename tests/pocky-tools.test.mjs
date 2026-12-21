@@ -101,6 +101,18 @@ test("getPurchaseInterval requires a trimmed 1-40 char keyword", () => {
   assert.doesNotThrow(() => tool.schema.parse({ keyword: "x".repeat(40) }));
 });
 
+test("webSearch requires a trimmed 1-120 char query", () => {
+  const tool = findPockyTool("webSearch");
+  assert.ok(tool);
+  assert.equal(tool.domain, "insight");
+  assert.deepEqual(tool.schema.parse({ query: "  kurs usd  " }), { query: "kurs usd" });
+  assert.throws(() => tool.schema.parse({}));
+  assert.throws(() => tool.schema.parse({ query: "" }));
+  assert.throws(() => tool.schema.parse({ query: "   " }));
+  assert.throws(() => tool.schema.parse({ query: "x".repeat(121) }));
+  assert.doesNotThrow(() => tool.schema.parse({ query: "x".repeat(120) }));
+});
+
 test("unknown tool names resolve to undefined", () => {
   assert.equal(findPockyTool("runSql"), undefined);
   assert.equal(findPockyTool("deleteAccount"), undefined);
@@ -110,21 +122,21 @@ test("unknown tool names resolve to undefined", () => {
 
 test("each domain exposes its expected tools", () => {
   const counts = {
-    general: 6,
+    general: 7,
     ledger: 4,
     planning: 6,
     wealth: 3,
     social: 1,
-    insight: 10,
+    insight: 11,
     help: 1,
   };
   for (const [domain, count] of Object.entries(counts)) {
     assert.equal(toolsForDomain(domain).length, count, domain);
   }
-  assert.equal(POCKY_TOOLS.length, 25);
+  assert.equal(POCKY_TOOLS.length, 26);
 });
 
-test("general exposes exactly the six core tools", () => {
+test("general exposes the core tools plus web search", () => {
   assert.deepEqual(
     toolsForDomain("general").map((tool) => tool.name),
     [
@@ -134,6 +146,7 @@ test("general exposes exactly the six core tools", () => {
       "getDueItems",
       "getCreditCardStatus",
       "getAppHelp",
+      "webSearch",
     ],
   );
 });

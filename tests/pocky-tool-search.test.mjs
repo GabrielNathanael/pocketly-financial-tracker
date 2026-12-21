@@ -169,7 +169,7 @@ test("tool search is enabled only for big domains with something to discover", (
   assert.equal(shouldEnableToolSearch(10, 0), false); // nothing to discover
   assert.equal(shouldEnableToolSearch(0, 25), false); // no core set at all
 
-  // Real catalog: only the insight domain (10 tools) crosses the threshold.
+  // Real catalog: general (7 tools) and insight (11 tools) cross the threshold.
   const enabled = ["general", "ledger", "planning", "wealth", "social", "insight", "help"].filter(
     (domain) =>
       shouldEnableToolSearch(
@@ -177,7 +177,7 @@ test("tool search is enabled only for big domains with something to discover", (
         POCKY_TOOLS.length - selectCoreTools(domain, toolsForDomain(domain)).length,
       ),
   );
-  assert.deepEqual(enabled, ["insight"]);
+  assert.deepEqual(enabled, ["general", "insight"]);
 });
 
 // ---------------------------------------------------------------------------

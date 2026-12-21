@@ -99,6 +99,10 @@ const TOOL_ARG_CONVENTIONS =
  */
 const TOOL_SEARCH_NOTE = "More tools can be loaded with search_tools if needed.";
 
+/** webSearch is offered this turn: the model must not deny internet access. */
+const WEB_SEARCH_NOTE =
+  "Web search is available this turn (webSearch): when the user asks for recent/current information or to search the web, call webSearch before answering; never claim you cannot access the internet.";
+
 const ACTION_NOTE =
   "Action note: the user asked for an action and no draft could be built yet. Never say the feature is unavailable - you can prepare action drafts. Ask for the missing detail (amount, account, category, date or target) in one short question with a mini example.";
 
@@ -341,6 +345,8 @@ export function composePockyPrompt(args: ComposePockyPromptArgs): string {
   // request, so the prompt keeps only the arg conventions and a short note.
   // A native turn with no declarations gets one short no-tools line instead.
   const nativeWithoutTools = args.nativeTools === true && args.tools.length === 0;
+  const hasWebSearch = args.tools.some((tool) => tool.name === "webSearch");
+  const webSearchNote = hasWebSearch ? [WEB_SEARCH_NOTE] : [];
   const toolTier = args.nativeTools
     ? nativeWithoutTools
       ? [
@@ -351,6 +357,7 @@ export function composePockyPrompt(args: ComposePockyPromptArgs): string {
       : [
           "Tools are provided by the API as function declarations; call them directly.",
           ...(args.toolSearch === true ? [TOOL_SEARCH_NOTE] : []),
+          ...webSearchNote,
           TOOL_ARG_CONVENTIONS,
           "",
           NATIVE_OUTPUT_CONTRACT,
@@ -358,6 +365,7 @@ export function composePockyPrompt(args: ComposePockyPromptArgs): string {
     : [
         "Tools (at most one call per reply; use only these names):",
         formatTools(args.tools),
+        ...webSearchNote,
         TOOL_ARG_CONVENTIONS,
         "",
         OUTPUT_CONTRACT,

@@ -350,6 +350,28 @@ export function isActionIntent(text: string): boolean {
  */
 export const PLANNER_RULES: PlannerRule[] = [
   {
+    id: "web-search",
+    // Explicit web-search phrasing only: "cari transaksi" stays a ledger search.
+    keywords: [
+      "internet",
+      "googling",
+      "search the web",
+      "cari online",
+      "browse web",
+    ],
+    plan: ({ text }) => {
+      const query = text
+        .replace(
+          /^\s*(?:tolong\s+|please\s+)?(?:coba\s+)?(?:cari(?:kan)?|search|googling|browse)\s*(?:di\s+|on\s+)?(?:internet|web|google)?\s*[:\-]?\s*/i,
+          "",
+        )
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120);
+      return query.length >= 2 ? { tool: "webSearch", args: { query } } : null;
+    },
+  },
+  {
     id: "transactions-by-account",
     keywords: ["transaksi", "transaction", "transactions"],
     plan: ({ text, candidates }) => {

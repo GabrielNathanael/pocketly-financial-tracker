@@ -140,6 +140,16 @@ const MONEY_DATA_KEYWORDS = [
   "add",
   "create",
   "berapa",
+  // Web-search requests must keep the tools (webSearch lives in general):
+  // "cari berita terbaru di internet" is not chit-chat.
+  "internet",
+  "web",
+  "search",
+  "cari",
+  "google",
+  "browse",
+  "berita",
+  "news",
 ] as const;
 
 function mentionsKeyword(normalized: string, keyword: string): boolean {
