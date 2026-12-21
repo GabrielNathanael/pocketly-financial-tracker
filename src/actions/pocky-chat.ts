@@ -276,6 +276,17 @@ export async function listPendingPockySteering(
 }
 
 /**
+ * Steering edit of an already delivered tray item. The update is a CAS on
+ * `consumed_at IS NULL` (the query filter), so a row a round injected can
+ * never be rewritten - it is history now. This message says exactly that
+ * instead of a generic "record missing".
+ */
+const STEERING_ALREADY_DELIVERED = {
+  id: "Pesan ini sudah dikirim ke Pocky, jadi tidak bisa diubah lagi.",
+  en: "This message was already delivered to Pocky, so it can't be edited anymore.",
+} as const;
+
+/**
  * Edit the text of a tray item that is still waiting: only rows the caller
  * owns and no round has consumed yet can be rewritten (the consumed_at filter
  * lives in the query). Same 1.000-character cap as any message.
@@ -297,7 +308,7 @@ export async function updatePockySteering(input: {
   const outcome = await updateSteeringContent(supabase, user.id, parsedId.data, text);
   if (outcome === "missing") {
     // A round already injected it: the tray item is stale, not editable.
-    return { success: false, error: copy(COPY.entityMissing, language) };
+    return { success: false, error: copy(STEERING_ALREADY_DELIVERED, language) };
   }
   if (outcome === "error") {
     return { success: false, error: copy(COPY.storage, language) };

@@ -50,12 +50,22 @@ export function agentBudgetFor(mode: PockyAccessMode | null | undefined): number
 }
 
 /**
- * Soft wall-clock deadline of one agent turn: no new round starts after it,
- * so the loop returns its partial answer instead of being killed mid-write by
- * the platform. It leaves headroom below the route's 60s maxDuration (and the
- * plan's 90s target) for persisting the reply and the turn log.
+ * The /api/pocky/chat route budget (Next.js `maxDuration`, in ms). The agent
+ * deadline is derived from it instead of being an unrelated magic number.
  */
-export const POCKY_AGENT_TURN_DEADLINE_MS = 50_000;
+export const POCKY_CHAT_ROUTE_MAX_DURATION_MS = 60_000;
+
+/** Headroom kept below the route budget for persisting the reply and turn log. */
+export const POCKY_AGENT_TURN_MARGIN_MS = 10_000;
+
+/**
+ * Soft wall-clock deadline of one agent turn: no new round starts after it,
+ * and the time left is handed to the in-flight round as its own request
+ * timeout, so the loop returns its partial answer instead of being killed
+ * mid-write by the platform.
+ */
+export const POCKY_AGENT_TURN_DEADLINE_MS =
+  POCKY_CHAT_ROUTE_MAX_DURATION_MS - POCKY_AGENT_TURN_MARGIN_MS;
 
 export type PockyToolProtocol = "native" | "json";
 
@@ -272,6 +282,14 @@ export const PROPOSAL_DRAFT_MESSAGE =
   "Draft card shown to the user; it runs only after they confirm.";
 
 /**
+ * Appended when one response proposed more than one draft: only the first card
+ * is returned, so the model's own text plus this note tells the user the rest
+ * are not lost, just sequential.
+ */
+export const MULTI_PROPOSAL_NOTE =
+  "I can only show one draft at a time: confirm this one first, then ask me for the next.";
+
+/**
  * functionResponse part of a successful proposal tool call. It announces a
  * pending draft (never an executed write) and carries no ids or amounts back.
  * A successful proposal ends the loop, so this part is normally discarded;
@@ -407,10 +425,13 @@ export interface PockyToolSearchArgs {
 /**
  * Injected model call: `callPockyModelWithTools` in production, a plain fake
  * in unit tests. One call is one model request, whatever it returns.
+ * `timeoutMs` is the time left before the turn deadline: the provider bounds
+ * the whole round (every model attempt of this request) by it.
  */
 export type PockyAgentModelCall = (args: {
   contents: PockyAgentContent[];
   onDelta?: (chunk: string) => void;
+  timeoutMs?: number;
 }) => Promise<PockyAgentModelResponse>;
 
 export interface PockyAgentLoopArgs {
@@ -573,6 +594,21 @@ function runToolSearch(args: {
 }
 
 /**
+ * Tool records of loop errors. A WeakMap, not a property on the error: an
+ * abort reason may be a frozen DOMException, and the record must survive
+ * anyway so a stopped turn still reports every tool that ran.
+ */
+const executedByError = new WeakMap<object, Record<string, unknown>>();
+
+/** The executed-tools record attached to a loop error, if any. */
+export function readExecutedFromError(
+  error: unknown,
+): Record<string, unknown> | null {
+  if (!error || typeof error !== "object") return null;
+  return executedByError.get(error) ?? null;
+}
+
+/**
  * The loop condition is the model's own output, not a fixed number of rounds:
  * a response with no function call IS the answer and ends the turn right away
  * (exactly one request for a direct answer), while a tool round feeds its
@@ -597,8 +633,8 @@ export async function runPockyAgentLoop(
     if (args.signal?.aborted) {
       return { text: bestText, executed, exhausted: true, stopped: true };
     }
-    // Wall-clock guard: a new round never starts past the deadline.
-    if (now() > deadline) {
+    // Wall-clock guard: a new round never starts at or past the deadline.
+    if (now() >= deadline) {
       return { text: bestText, executed, exhausted: true };
     }
 
@@ -609,23 +645,41 @@ export async function runPockyAgentLoop(
       const steeringParts = await args.pickupSteering();
       if (steeringParts.length > 0) {
         const last = contents[contents.length - 1];
-        if (last?.role === "user") {
-          // Keep one user turn after the model turn (function responses and
-          // steering text together) instead of stacking two user turns.
-          contents[contents.length - 1] = {
-            role: "user",
-            parts: [...last.parts, ...steeringParts],
-          };
-        } else {
-          contents.push({ role: "user", parts: steeringParts });
-        }
+        // Between rounds the last content is always the user turn carrying the
+        // function responses; steering extends it so the model reads one user
+        // turn (responses + steering text) instead of two.
+        contents[contents.length - 1] = {
+          role: "user",
+          parts: [...(last?.role === "user" ? last.parts : []), ...steeringParts],
+        };
+      }
+      // Pickup can take time (and may run claim writes): an abort or an
+      // expired deadline during it must not spend one more model request.
+      // A claimed row is also stored as a normal user message by the pickup,
+      // so if this round fails the text stays in the thread and in the next
+      // turn's history: releasing the claim would duplicate that message.
+      if (args.signal?.aborted) {
+        return { text: bestText, executed, exhausted: true, stopped: true };
+      }
+      if (now() >= deadline) {
+        return { text: bestText, executed, exhausted: true };
       }
     }
 
-    const response = await args.callModel({
-      contents,
-      ...(args.onDelta ? { onDelta: args.onDelta } : {}),
-    });
+    const timeoutMs = Math.max(1, deadline - now());
+    let response: PockyAgentModelResponse;
+    try {
+      response = await args.callModel({
+        contents,
+        timeoutMs,
+        ...(args.onDelta ? { onDelta: args.onDelta } : {}),
+      });
+    } catch (error) {
+      // The tools of earlier rounds already ran: keep their record on the
+      // error so an aborted/failed turn still reports them instead of `null`.
+      if (error && typeof error === "object") executedByError.set(error, executed);
+      throw error;
+    }
 
     // No tool call: this round is the answer. Nothing else is requested.
     if (response.functionCalls.length === 0) {
@@ -652,11 +706,25 @@ export async function runPockyAgentLoop(
     });
     let searchesThisRound = 0;
 
-    const outcomes = await Promise.all(
+    // `executed` is keyed per call, not per tool name: two parallel calls of
+    // the same tool are two entries (the first keeps the bare name, the next
+    // ones get `name#1`, `name#2`) so neither overwrites the other.
+    const seenNames = new Map<string, number>();
+    const executedKeys = response.functionCalls.map((call) => {
+      const name = call.name.trim() || "unknown_tool";
+      const occurrence = seenNames.get(name) ?? 0;
+      seenNames.set(name, occurrence + 1);
+      return occurrence === 0 ? name : `${name}#${occurrence}`;
+    });
+
+    // allSettled, not all: one tool rejecting must not discard the responses
+    // of the other calls of the same round. A rejection becomes a readable
+    // ok:false functionResponse, exactly like a tool that returned an error.
+    const settled = await Promise.allSettled(
       response.functionCalls.map(async (call, index) => {
         const name = call.name.trim();
         if (!offeredThisRound[index]) {
-          executed[name || "unknown_tool"] = { args: call.args, ok: false, rejected: true };
+          executed[executedKeys[index]] = { args: call.args, ok: false, rejected: true };
           return { part: shapeUnknownToolResponse(name), ok: false, actionCard: undefined };
         }
         // The meta-tool never reaches the executor: it is answered from the
@@ -670,15 +738,15 @@ export async function runPockyAgentLoop(
             loaded: loadedTools,
             searchedThisRound: duplicate,
           });
-          executed[name] = {
+          executed[executedKeys[index]] = {
             args: call.args,
             ok: searchOutcome.ok,
             ...(searchOutcome.loaded.length > 0 ? { loaded: searchOutcome.loaded } : {}),
           };
-          return { ...searchOutcome, actionCard: undefined };
+          return { part: searchOutcome.part, ok: searchOutcome.ok, actionCard: undefined };
         }
         const result = await args.executeTool({ name, args: call.args });
-        executed[name] = { args: call.args, ok: result.ok };
+        executed[executedKeys[index]] = { args: call.args, ok: result.ok };
         const isProposal = args.isProposalTool?.(name) === true;
         const part =
           isProposal && result.ok && result.actionCard
@@ -691,13 +759,38 @@ export async function runPockyAgentLoop(
         };
       }),
     );
+    const outcomes = settled.map((entry, index) => {
+      if (entry.status === "fulfilled") return entry.value;
+      const call = response.functionCalls[index];
+      const name = call.name.trim();
+      console.warn("[pocky-agent-loop] tool execution failed", name, entry.reason);
+      executed[executedKeys[index]] = { args: call.args, ok: false };
+      return {
+        part: shapeFunctionResponse(
+          { name, args: call.args },
+          { ok: false, error: "The tool failed to run. Try a different tool or ask the user." },
+        ),
+        ok: false,
+        actionCard: undefined,
+      };
+    });
 
-    // A successful proposal IS the answer: the card is returned with a
-    // deterministic intro, and no further model request is spent. Nothing was
-    // written - the card stays pending until the user confirms it.
-    const proposal = outcomes.find((outcome) => outcome.actionCard)?.actionCard;
-    if (proposal) {
-      return { text: "", executed, exhausted: false, actionCard: proposal };
+    // A successful proposal IS the answer: the first card is returned with the
+    // model's own text preserved, and no further model request is spent. A
+    // second successful proposal is never dropped silently: a note asks the
+    // user to confirm one at a time. Nothing was written - the card stays
+    // pending until the user confirms it.
+    const proposals = outcomes
+      .map((outcome) => outcome.actionCard)
+      .filter((card): card is PockyActionCard => card !== undefined);
+    if (proposals.length > 0) {
+      const text = [
+        response.text.trim(),
+        proposals.length > 1 ? MULTI_PROPOSAL_NOTE : "",
+      ]
+        .filter((part) => part.length > 0)
+        .join("\n\n");
+      return { text, executed, exhausted: false, actionCard: proposals[0] };
     }
 
     contents.push({ role: "user", parts: outcomes.map((outcome) => outcome.part) });

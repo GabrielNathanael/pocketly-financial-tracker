@@ -63,6 +63,10 @@ import { createTagRule, deleteTagRule, setTagRuleActive } from "@/actions/tag-ru
 import { restoreTransactionTags } from "@/actions/tag-manager";
 import { sanitizeStoredActionCard } from "@/lib/pocky/ai/types";
 import { selectUndoReceipt, type UndoReceiptCandidate } from "@/lib/pocky/ai/undo-intent";
+import {
+  UNDO_PRE_WRITE_COPY_KEYS,
+  undoFailureKeepsClaim,
+} from "@/lib/pocky/undo-claim.ts";
 import type { TransactionItem } from "@/lib/utils/transaction-items";
 import type { CurrencyCode, Database, Json } from "@/types/database";
 
@@ -146,9 +150,11 @@ export interface ReceiptUpdateBuilder extends PromiseLike<{ error: { message?: s
  *
  * The receipt is claimed FIRST with one conditional UPDATE
  * (`undone_at IS NULL` -> now) so two Undo taps can never both restore the
- * same action. When the restore fails the claim is cleared again (matched on
- * the claimed timestamp) so it can be retried; when it succeeds the final mark
- * is re-asserted and a lost mark is reported instead of a false success.
+ * same action. When the restore fails the claim is only cleared again when a
+ * retry is provably harmless (see undo-claim.ts): a pre-write error, or a
+ * restore path that persists its progress. Otherwise the claim stays and the
+ * user is told the restore may have partially run; when it succeeds the final
+ * mark is re-asserted and a lost mark is reported instead of a false success.
  */
 export async function undoPockyActionWithClient(
   supabase: PockySupabase,
@@ -204,6 +210,12 @@ export async function undoPockyActionWithClient(
   const entityId = receipt.entity_id;
   const action = receipt.action;
   const snapshot = receipt.snapshot;
+  const snapshotModule = readEntitySnapshot(snapshot)?.module ?? null;
+  // Localized texts of the errors that prove the restore stopped before its
+  // first write. Everything else may have written.
+  const preWriteErrors = UNDO_PRE_WRITE_COPY_KEYS.map((key) => copy(COPY[key], language));
+  const keepsClaim = (message: string | undefined) =>
+    undoFailureKeepsClaim({ action, snapshotModule, error: message, preWriteErrors });
 
   // Same attribution as the forward action; the receipt has no message id in
   // scope here, so only the source marker is stamped.
@@ -217,14 +229,20 @@ export async function undoPockyActionWithClient(
           : deleteCreatedEntity(supabase, receipt.kind, entityId, language),
     );
   } catch (error) {
-    // The restore may have partially run, but every restore helper stores its
-    // progress in the receipt before moving on, so clearing the claim lets a
-    // retry continue instead of starting over.
+    // A throw is never proof that nothing was written. Clear the claim only
+    // when a retry is harmless for this restore path; otherwise keep it so a
+    // retry can never duplicate a row or a balance move.
     console.error("[pocky-chat] undo threw", error);
+    const retryError = copy(COPY.restoreRetry, language);
+    if (keepsClaim(retryError)) return { error: copy(COPY.actionUncertain, language) };
     await clearClaim();
-    return { error: copy(COPY.restoreRetry, language) };
+    return { error: retryError };
   }
   if (undo.error) {
+    if (keepsClaim(undo.error)) {
+      console.error("[pocky-chat] undo failed after it may have written", undo.error);
+      return { error: copy(COPY.actionUncertain, language) };
+    }
     await clearClaim();
     return { error: undo.error };
   }

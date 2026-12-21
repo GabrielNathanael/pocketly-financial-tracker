@@ -1,11 +1,17 @@
 /**
  * Pure helpers for Pocky's Gemini model cooldowns (migration 082).
  *
- * Gemini quota is actually per PROJECT, not per user: pocky_model_limits is a
- * per-user optimization layer that remembers "this model answered 429 until
- * X" across serverless invocations. It is only ever a hint - it never blocks a
- * model permanently, because the last remaining candidate is always tried and
- * every TTL is clamped to at most 24 hours.
+ * Gemini quota is actually per PROJECT, not per user: every user's requests
+ * drain the same bucket. pocky_model_limits is stored per user only because a
+ * cooldown write is attributed to the user whose request hit the 429 (and RLS
+ * scopes it), so a row is a LOCAL HINT - "this model answered 429 until X for
+ * someone" - never a quota ledger and never an authorization boundary. The
+ * runtime is expected to merge hints across users; a missing row for the
+ * current user proves nothing about the project's quota. These helpers only
+ * validate and bound what one row can say: the shape, the model id and a
+ * cooldown clamped to at most 24 hours. It is only ever a hint - it never
+ * blocks a model permanently, because the last remaining candidate is always
+ * tried.
  *
  * No imports here: this module is unit-tested directly by node --test.
  */
@@ -167,8 +173,13 @@ export interface ModelLimitRow {
  * value): uuid ids when present, a bounded model id, an ISO timestamp and a
  * capped reason. Returns null for anything malformed - a bad row is ignored,
  * never trusted.
+ *
+ * Shape only: the returned row says nothing about its owner (user_id is not
+ * even kept) or about the project-wide quota. `until` is clamped to the same
+ * 24-hour bound the runtime promises, so a stale or tampered far-future row
+ * can never pin a model for longer than a day.
  */
-export function parseModelLimitRow(value: unknown): ModelLimitRow | null {
+export function parseModelLimitRow(value: unknown, now: number = Date.now()): ModelLimitRow | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
 
@@ -196,6 +207,8 @@ export function parseModelLimitRow(value: unknown): ModelLimitRow | null {
     until = rawUntil;
   }
   if (!Number.isFinite(until)) return null;
+  const at = Number.isFinite(now) ? now : Date.now();
+  until = Math.min(until, at + MODEL_LIMIT_MAX_MS);
 
   const rawReason = typeof row.reason === "string" ? row.reason.trim() : "";
   const reason = rawReason ? rawReason.slice(0, MODEL_LIMIT_REASON_MAX) : null;
@@ -205,11 +218,19 @@ export function parseModelLimitRow(value: unknown): ModelLimitRow | null {
 
 /**
  * A short, stored diagnostic from a provider error body: whitespace collapsed,
- * API keys redacted and capped. Null when there is nothing to store.
+ * credential-looking fragments redacted and capped. Null when there is
+ * nothing to store. It is a diagnostic only - callers must not present it as a
+ * project-wide quota state.
  */
 export function modelLimitReason(errorText: string): string | null {
   const text = String(errorText ?? "")
     .replace(/\bAIza[0-9A-Za-z_-]{10,}\b/g, "[redacted-key]")
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, "[redacted]")
+    .replace(/\bBearer\s+[A-Za-z0-9._-]{8,}/gi, "Bearer [redacted]")
+    .replace(
+      /\b(api[_-]?key|token|secret|password|passwd|authorization)\s*[=:]\s*\S+/gi,
+      (_match, key: string) => `${key}=[redacted]`,
+    )
     .replace(/\bkey=[^&\s"']+/gi, "key=[redacted]")
     .replace(/\s+/g, " ")
     .trim();

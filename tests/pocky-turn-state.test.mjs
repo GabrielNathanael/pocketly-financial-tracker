@@ -79,8 +79,16 @@ test("merge keeps the base command, collapses whitespace and caps length", () =>
   );
   assert.equal(mergeContinuationText("", "10rb"), "10rb");
   assert.equal(mergeContinuationText("transfer", ""), "transfer");
-  const capped = mergeContinuationText("a".repeat(900), "b".repeat(500));
+  // The cap drops the OLDER text: the follow-up just typed survives whole.
+  const newest = "b".repeat(500);
+  const capped = mergeContinuationText("a".repeat(900), newest);
   assert.equal(capped.length, POCKY_TURN_STATE_TEXT_MAX);
+  assert.ok(capped.endsWith(newest));
+  assert.ok(capped.startsWith("aaa"));
+  // A follow-up longer than the cap is itself capped, never dropped.
+  const longNewest = mergeContinuationText("transfer", "c".repeat(2_000));
+  assert.equal(longNewest.length, POCKY_TURN_STATE_TEXT_MAX);
+  assert.equal(longNewest, "c".repeat(POCKY_TURN_STATE_TEXT_MAX));
 });
 
 test("slot-ish tokens: amount, currency, date, account preposition, confirmation", () => {

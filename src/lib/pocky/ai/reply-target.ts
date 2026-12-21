@@ -124,10 +124,13 @@ function redactSecretsInText(value: string): string {
 }
 
 /** Compact JSON preview of an untrusted value, capped ("" when unreadable). */
-function digestJson(value: unknown, max: number): string {
+function digestJson(value: unknown, max: number, redact = false): string {
   try {
     const json = JSON.stringify(sanitizeJsonValue(value));
-    return json ? truncateText(json, max) : "";
+    if (!json) return "";
+    // Redact BEFORE truncating: a capped secret prefix would no longer match
+    // the redaction patterns and would leak.
+    return truncateText(redact ? redactSecretsInText(json) : json, max);
   } catch {
     return "";
   }
@@ -140,24 +143,36 @@ const ACTION_STATUSES = new Set<PockyActionStatus>([
 ]);
 
 /**
+ * Keys of `tool_calls` that are message bookkeeping, not executed tools.
+ * They are skipped so a status string is never reported as a failed tool.
+ */
+const TOOL_BOOKKEEPING_KEYS = new Set(["actionCard", "actionStatus"]);
+
+/**
  * `tool_calls` JSON -> bounded tool digest. The stored shape is normally
  * `{ toolName: { args, ok } }`; a tampered or future shape is read
- * defensively (non-object entries become an empty record, unknown fields are
- * ignored) and never trusted raw.
+ * defensively: bookkeeping keys and entries that are not tool records (an
+ * object carrying a boolean `ok`) are skipped, never turned into a fabricated
+ * failed tool, and unknown fields are ignored.
  */
 function parseToolDigest(value: unknown): PockyReplyToolDigest[] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
   const digest: PockyReplyToolDigest[] = [];
   for (const [rawName, entry] of Object.entries(value as Record<string, unknown>)) {
     if (digest.length >= REPLY_TARGET_TOOL_MAX) break;
+    if (TOOL_BOOKKEEPING_KEYS.has(rawName)) continue;
     const name = rawName.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 64);
     if (!name) continue;
-    const record =
-      entry && typeof entry === "object" && !Array.isArray(entry)
-        ? (entry as Record<string, unknown>)
-        : {};
-    const ok = record.ok === true;
-    const args = record.args !== undefined ? digestJson(record.args, REPLY_TARGET_DIGEST_MAX) : "";
+    // A tool record is an object with a boolean ok flag. A string, array or
+    // bare object is some other stored field: never digest it as a tool.
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.ok !== "boolean") continue;
+    const ok = record.ok;
+    const args =
+      record.args !== undefined
+        ? digestJson(record.args, REPLY_TARGET_DIGEST_MAX, true)
+        : "";
     const error =
       typeof record.error === "string"
         ? truncateText(redactSecretsInText(record.error), REPLY_TARGET_ERROR_MAX)
@@ -166,7 +181,7 @@ function parseToolDigest(value: unknown): PockyReplyToolDigest[] {
     // invent data, and never echo a raw payload.
     const rawResult = record.result ?? record.data ?? record.digest;
     const result =
-      rawResult !== undefined ? digestJson(rawResult, REPLY_TARGET_DIGEST_MAX) : "";
+      rawResult !== undefined ? digestJson(rawResult, REPLY_TARGET_DIGEST_MAX, true) : "";
     digest.push({
       name,
       ok,

@@ -212,14 +212,46 @@ test("missing or tampered tool data never throws and never leaks raw shapes", ()
     tool_calls: {
       "bad name!!": "not-an-object",
       getGoalsSummary: ["also", "not", "an", "object"],
+      almostATool: { args: { x: 1 } },
     },
   });
   assert.ok(tampered);
+  // Entries that are not {args, ok} tool records are skipped entirely: they
+  // are never reported as failed tools.
+  assert.deepEqual(tampered.toolDigest, []);
+});
+
+test("tool digest skips bookkeeping keys", () => {
+  const target = parseReplyTarget({
+    ...TOOL_ROW,
+    tool_calls: {
+      actionStatus: "pending",
+      actionCard: null,
+      getAccountBalances: { args: { limit: 5 }, ok: true },
+    },
+  });
+  assert.ok(target);
   assert.deepEqual(
-    tampered.toolDigest.map((entry) => entry.name),
-    ["badname", "getGoalsSummary"],
+    target.toolDigest.map((entry) => entry.name),
+    ["getAccountBalances"],
   );
-  assert.equal(tampered.toolDigest.every((entry) => entry.ok === false), true);
+});
+
+test("tool args redact credential-looking values, not just keys", () => {
+  const target = parseReplyTarget({
+    ...TOOL_ROW,
+    tool_calls: {
+      callApi: {
+        args: { note: "sk-live-abcdef123456", header: "Bearer abcdefghijkl" },
+        ok: true,
+      },
+    },
+  });
+  assert.ok(target);
+  const args = target.toolDigest[0].args ?? "";
+  assert.equal(args.includes("sk-live-abcdef123456"), false);
+  assert.equal(args.includes("Bearer abcdefghijkl"), false);
+  assert.ok(args.includes("[redacted]"));
 });
 
 test("deictic data questions point at the quoted bubble", () => {

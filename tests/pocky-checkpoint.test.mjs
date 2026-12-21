@@ -100,6 +100,58 @@ test("advance: moves the pending step, refreshes TTL, then reports done", () => 
   assert.equal(advanceTurnCheckpoint(state(), {}, NOW), null);
 });
 
+test("advance: step identity decides, never a blind count", () => {
+  const written = writeTurnCheckpoint(state(), { steps: ["a", "b", "c"] }, NOW);
+
+  // Confirming a later card must not claim the steps before it.
+  const later = advanceTurnCheckpoint(written, { step: "c" }, NOW);
+  assert.ok(later);
+  assert.equal(later.done, false);
+  assert.equal(later.state.checkpoint.completed, 0);
+  assert.equal(later.state.checkpoint.pendingStep, "a");
+
+  // The next step by identity advances exactly one step.
+  const first = advanceTurnCheckpoint(written, { step: "a" }, NOW);
+  assert.ok(first);
+  assert.equal(first.state.checkpoint.completed, 1);
+  assert.equal(first.state.checkpoint.pendingStep, "b");
+
+  // Confirming an already-done step never moves backwards.
+  const again = advanceTurnCheckpoint(first.state, { step: "a" }, NOW);
+  assert.ok(again);
+  assert.equal(again.state.checkpoint.completed, 1);
+  assert.equal(again.state.checkpoint.pendingStep, "b");
+
+  // The pending draft's message id is the other identity: only that id matches.
+  const withDraft = writeTurnCheckpoint(
+    state(),
+    { steps: ["a", "b", "c"], draftMessageId: "m-b" },
+    NOW,
+  );
+  const byMessage = advanceTurnCheckpoint(withDraft, { confirmedMessageId: "m-b" }, NOW);
+  assert.ok(byMessage);
+  assert.equal(byMessage.state.checkpoint.completed, 1);
+  assert.equal(byMessage.state.checkpoint.pendingStep, "b");
+
+  const foreign = advanceTurnCheckpoint(withDraft, { confirmedMessageId: "m-z" }, NOW);
+  assert.ok(foreign);
+  assert.equal(foreign.state.checkpoint.completed, 0);
+  assert.equal(foreign.state.checkpoint.pendingStep, "a");
+  // A foreign card never clears the pending draft link.
+  assert.equal(foreign.state.checkpoint.draftMessageId, "m-b");
+
+  // The legacy count is a "something happened" flag, not an offset.
+  const counted = advanceTurnCheckpoint(written, { confirmed: 5 }, NOW);
+  assert.ok(counted);
+  assert.equal(counted.state.checkpoint.completed, 1);
+  assert.equal(counted.state.checkpoint.pendingStep, "b");
+
+  const none = advanceTurnCheckpoint(written, { confirmed: 0, lastError: "x" }, NOW);
+  assert.ok(none);
+  assert.equal(none.state.checkpoint.completed, 0);
+  assert.equal(none.state.checkpoint.lastError, "x");
+});
+
 test("clear removes the checkpoint and returns to the 15-minute TTL", () => {
   const written = writeTurnCheckpoint(state(), { steps: ["a"] }, NOW);
   const cleared = clearTurnCheckpoint(written, NOW);

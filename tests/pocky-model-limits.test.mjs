@@ -175,12 +175,46 @@ test("numbers are accepted as until (internal hint shape)", () => {
   assert.equal(row.until, 123_456);
 });
 
+test("a row is a local hint: shape only, until clamped to 24h", () => {
+  const now = Date.parse("2026-06-15T12:00:00.000Z");
+  // A far-future (or tampered) timestamp can never pin a model for longer
+  // than the documented 24-hour bound.
+  const far = parseModelLimitRow(
+    { model: "m", exhausted_until: "2030-01-01T00:00:00.000Z" },
+    now,
+  );
+  assert.ok(far);
+  assert.equal(far.until, now + MODEL_LIMIT_MAX_MS);
+  // A normal future timestamp is kept as-is.
+  const soon = parseModelLimitRow(
+    { model: "m", exhausted_until: "2026-06-15T12:30:00.000Z" },
+    now,
+  );
+  assert.equal(soon.until, now + 30 * 60 * 1000);
+  // The owner is not claimed: user_id is validated but never echoed.
+  const owned = parseModelLimitRow({
+    model: "m",
+    user_id: UUID,
+    exhausted_until: "2026-06-15T12:30:00.000Z",
+  });
+  assert.deepEqual(Object.keys(owned).sort(), ["model", "reason", "until"]);
+});
+
 test("stored reasons are redacted and capped", () => {
   assert.equal(modelLimitReason(""), null);
   const reason = modelLimitReason(`boom key=secret123 ${"y".repeat(500)}`);
   assert.ok(reason);
   assert.ok(!reason.includes("secret123"));
   assert.equal(reason.length, MODEL_LIMIT_REASON_MAX);
+
+  const mixed = modelLimitReason(
+    "429 sk-live-abcdef123456 Bearer abcdefghijkl token=abc123 AIzaSyA1234567890",
+  );
+  assert.ok(mixed);
+  for (const secret of ["sk-live-abcdef123456", "abcdefghijkl", "abc123", "AIzaSyA1234567890"]) {
+    assert.equal(mixed.includes(secret), false, secret);
+  }
+  assert.ok(mixed.includes("[redacted]"));
 });
 
 // ---------------------------------------------------------------------------

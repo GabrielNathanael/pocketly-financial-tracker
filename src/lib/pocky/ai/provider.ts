@@ -16,14 +16,14 @@ import {
   markModelExhausted,
   retryBackoffMs,
   sleep,
-} from "@/lib/ocr/gemini";
+} from "../../ocr/gemini.ts";
 import {
   appendFunctionCall,
   pockyToolProtocolFor,
   type PockyFunctionCall,
-} from "./agent-loop";
-import type { GeminiFunctionDeclaration } from "./tools";
-import type { PockyLlmDecision } from "./types";
+} from "./agent-loop.ts";
+import type { GeminiFunctionDeclaration } from "./tools.ts";
+import type { PockyLlmDecision } from "./types.ts";
 
 const MAX_OUTPUT_TOKENS = 1_024;
 /** One cap for every answer text, whether it came from the schema or a fallback. */
@@ -239,7 +239,12 @@ function normalizeDecision(data: Record<string, unknown>, rawText: string): Pock
  */
 export async function callPockyModelStream(
   prompt: string,
-  options: { signal?: AbortSignal; onDelta?: (text: string) => void } = {},
+  options: {
+    signal?: AbortSignal;
+    onDelta?: (text: string) => void;
+    /** Called once per model HTTP attempt (successful or not) for the turn log. */
+    onAttempt?: (model: string) => void;
+  } = {},
 ): Promise<{ decision: PockyLlmDecision; rawText: string; model: string }> {
   const trimmedPrompt = String(prompt ?? "").trim();
   if (!trimmedPrompt) throw new Error(SAFE_ERROR);
@@ -257,6 +262,7 @@ export async function callPockyModelStream(
   // Models that got a 429 recently are skipped, unless none is left.
   for (const model of availableModels(streamModels())) {
     if (options.signal?.aborted) throw abortReason(options.signal);
+    options.onAttempt?.(model);
     let rawText = "";
 
     try {
@@ -278,8 +284,12 @@ export async function callPockyModelStream(
       );
 
       if (!res.ok) {
-        const detail = (await res.text().catch(() => "")).slice(0, 300);
-        lastError = new Error(`Gemini stream error ${res.status} (${model}): ${detail}`);
+        // The full body is kept for the cooldown TTL (a retryDelay can sit far
+        // down it); only the message shown/logged is capped.
+        const detail = await res.text().catch(() => "");
+        lastError = new Error(
+          `Gemini stream error ${res.status} (${model}): ${detail.slice(0, 300)}`,
+        );
         if (res.status === 429) markModelExhausted(model, Date.now(), detail);
         if (RETRYABLE_STATUSES.has(res.status)) {
           // Quota/outage: back off briefly before spending the next model.
@@ -452,34 +462,46 @@ function plainArgs(value: unknown): Record<string, unknown> {
 /**
  * Fold one chunk into the accumulator: text is concatenated, function calls
  * are appended (or completed when a chunk repeats an argument-less call) and
- * the call parts are kept for the next turn's model content.
+ * exactly one model part is kept per deduped call, so the echoed model turn
+ * matches the function responses one to one. Thought signatures ride on the
+ * part of their call.
  */
 function readNativeChunk(chunk: GeminiNativeChunk, state: NativeAccumulator): void {
   if (chunk.promptFeedback?.blockReason) state.blockReason = chunk.promptFeedback.blockReason;
   for (const candidate of chunk.candidates ?? []) {
     if (candidate.finishReason) state.finishReason = candidate.finishReason;
     for (const part of candidate.content?.parts ?? []) {
-      const piece: PockyNativePart = {};
       if (typeof part.text === "string" && part.text) {
         state.text += part.text;
-        piece.text = part.text;
       }
       if (
         part.functionCall &&
         typeof part.functionCall.name === "string" &&
         part.functionCall.name.trim()
       ) {
+        const before = state.functionCalls.length;
         state.functionCalls = appendFunctionCall(state.functionCalls, part.functionCall);
-        piece.functionCall = {
-          name: part.functionCall.name.trim(),
-          args: plainArgs(part.functionCall.args),
-        };
-        // Thinking models sign the call; the signature is echoed with it.
-        if (typeof part.thoughtSignature === "string" && part.thoughtSignature) {
-          piece.thoughtSignature = part.thoughtSignature;
+        const appended = state.functionCalls.length > before;
+        const call = state.functionCalls[state.functionCalls.length - 1];
+        const signature =
+          typeof part.thoughtSignature === "string" && part.thoughtSignature
+            ? part.thoughtSignature
+            : undefined;
+        if (appended) {
+          state.modelParts.push({
+            functionCall: { name: call.name, args: plainArgs(call.args) },
+            ...(signature ? { thoughtSignature: signature } : {}),
+          });
+        } else {
+          // A repeated argument-less part completed the last call in place:
+          // update its model part instead of echoing a second call without a
+          // matching function response.
+          const target = state.modelParts[state.modelParts.length - 1];
+          if (target?.functionCall) {
+            target.functionCall = { name: call.name, args: plainArgs(call.args) };
+            if (signature) target.thoughtSignature = signature;
+          }
         }
-        // Text is not echoed back: only calls (and their signatures) matter.
-        state.modelParts.push(piece);
       }
     }
   }
@@ -494,9 +516,13 @@ function finishNative(state: NativeAccumulator, model: string): PockyToolModelRe
   ) {
     throw new Error(`Gemini blocked the response (${state.blockReason || state.finishReason})`);
   }
-  // A cut response may carry a partial call, so it is never accepted.
-  if (state.finishReason && state.finishReason !== "STOP") {
-    throw incompleteStreamError(state.finishReason);
+  // Only a clean STOP is a complete response (same rule as the JSON path): a
+  // cut response may carry a partial call, and a missing finishReason means
+  // the stream ended early, so neither is accepted.
+  if (state.finishReason !== "STOP") {
+    const error = incompleteStreamError(state.finishReason || "stream ended early");
+    if (state.text) (error as { partialText?: string }).partialText = state.text;
+    throw error;
   }
   if (!state.text.trim() && state.functionCalls.length === 0) {
     throw new Error(`Gemini (${model}) returned empty`);
@@ -558,8 +584,12 @@ async function requestNativeCompletion(args: {
   apiKey: string;
   body: Record<string, unknown>;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }): Promise<PockyToolModelResponse> {
-  const abort = nativeAbort({ signal: args.signal, timeoutMs: NATIVE_MODEL_TIMEOUT_MS });
+  const abort = nativeAbort({
+    signal: args.signal,
+    timeoutMs: Math.min(NATIVE_MODEL_TIMEOUT_MS, args.timeoutMs ?? NATIVE_MODEL_TIMEOUT_MS),
+  });
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${args.model}:generateContent?key=${args.apiKey}`,
@@ -571,9 +601,12 @@ async function requestNativeCompletion(args: {
       },
     );
     if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).slice(0, 300);
+      // Full body for the cooldown TTL, capped text for the message.
+      const detail = await res.text().catch(() => "");
       if (res.status === 429) markModelExhausted(args.model, Date.now(), detail);
-      throw new Error(`Gemini error ${res.status} (${args.model}): ${detail}`);
+      throw new Error(
+        `Gemini error ${res.status} (${args.model}): ${detail.slice(0, 300)}`,
+      );
     }
     const json = (await res.json()) as GeminiNativeChunk;
     const state = emptyNativeAccumulator();
@@ -590,9 +623,13 @@ async function streamNativeCompletion(args: {
   apiKey: string;
   body: Record<string, unknown>;
   signal?: AbortSignal;
+  timeoutMs?: number;
   onDelta: (text: string) => void;
 }): Promise<PockyToolModelResponse> {
-  const abort = nativeAbort({ signal: args.signal, timeoutMs: NATIVE_MODEL_TIMEOUT_MS });
+  const abort = nativeAbort({
+    signal: args.signal,
+    timeoutMs: Math.min(NATIVE_MODEL_TIMEOUT_MS, args.timeoutMs ?? NATIVE_MODEL_TIMEOUT_MS),
+  });
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${args.model}:streamGenerateContent?alt=sse&key=${args.apiKey}`,
@@ -604,9 +641,12 @@ async function streamNativeCompletion(args: {
       },
     );
     if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).slice(0, 300);
+      // Full body for the cooldown TTL, capped text for the message.
+      const detail = await res.text().catch(() => "");
       if (res.status === 429) markModelExhausted(args.model, Date.now(), detail);
-      throw new Error(`Gemini stream error ${res.status} (${args.model}): ${detail}`);
+      throw new Error(
+        `Gemini stream error ${res.status} (${args.model}): ${detail.slice(0, 300)}`,
+      );
     }
     if (!res.body) throw new Error(`Gemini stream (${args.model}) returned no body`);
 
@@ -649,6 +689,14 @@ export async function callPockyModelWithTools(args: {
   declarations: GeminiFunctionDeclaration[];
   signal?: AbortSignal;
   onDelta?: (text: string) => void;
+  /**
+   * Time left before the turn deadline: bounds the WHOLE round (every model
+   * attempt and its fallbacks), not one attempt. Omitted: the default
+   * per-attempt timeout applies.
+   */
+  timeoutMs?: number;
+  /** Called once per model HTTP attempt (successful or not) for the turn log. */
+  onAttempt?: (model: string) => void;
 }): Promise<PockyToolModelResponse> {
   const apiKey = getGeminiKey();
   if (!apiKey) throw new Error(SAFE_ERROR);
@@ -658,23 +706,55 @@ export async function callPockyModelWithTools(args: {
   const models = nativeModels();
   let lastError: unknown = null;
   let retryAttempt = 0;
+  const roundDeadline =
+    typeof args.timeoutMs === "number" && args.timeoutMs > 0
+      ? Date.now() + args.timeoutMs
+      : null;
+  const remainingMs = (): number =>
+    roundDeadline === null ? NATIVE_MODEL_TIMEOUT_MS : Math.max(1, roundDeadline - Date.now());
 
   for (const model of models) {
     if (args.signal?.aborted) throw abortReason(args.signal);
+    if (roundDeadline !== null && Date.now() >= roundDeadline) {
+      lastError = new Error("Gemini request timeout (turn deadline)");
+      break;
+    }
+    args.onAttempt?.(model);
+    // Once text reached the caller, switching models would duplicate or splice
+    // the reply (same rule as the JSON stream path): the attempt is kept and
+    // reported incomplete instead.
+    let emittedText = false;
+    const onDelta = args.onDelta
+      ? (text: string) => {
+          emittedText = true;
+          args.onDelta?.(text);
+        }
+      : undefined;
     try {
-      return args.onDelta
+      return onDelta
         ? await streamNativeCompletion({
             model,
             apiKey,
             body,
             signal: args.signal,
-            onDelta: args.onDelta,
+            timeoutMs: remainingMs(),
+            onDelta,
           })
-        : await requestNativeCompletion({ model, apiKey, body, signal: args.signal });
+        : await requestNativeCompletion({
+            model,
+            apiKey,
+            body,
+            signal: args.signal,
+            timeoutMs: remainingMs(),
+          });
     } catch (error) {
       if (args.signal?.aborted || isAbortError(error)) throw error;
       lastError = error;
       const message = error instanceof Error ? error.message : String(error);
+      if (emittedText) {
+        // Keep what the user already saw, mark it incomplete, stop.
+        throw incompleteStreamError(message);
+      }
       if (RETRYABLE_STREAM_ERROR.test(message)) {
         console.warn(`[pocky-provider] native tools falling back from ${model}: ${message}`);
         await sleep(retryBackoffMs(retryAttempt));

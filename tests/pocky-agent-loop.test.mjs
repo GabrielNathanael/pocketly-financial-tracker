@@ -2,14 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   FUNCTION_RESPONSE_MAX_CHARS,
+  MULTI_PROPOSAL_NOTE,
   POCKY_AGENT_BUDGET,
   POCKY_AGENT_TURN_DEADLINE_MS,
+  POCKY_AGENT_TURN_MARGIN_MS,
+  POCKY_CHAT_ROUTE_MAX_DURATION_MS,
   PROPOSAL_DRAFT_MESSAGE,
   agentBudgetFor,
   appendFunctionCall,
   isToolOffered,
   parseNativeReply,
   pockyToolProtocolFor,
+  readExecutedFromError,
   runPockyAgentLoop,
   shapeFunctionResponse,
   shapeProposalFunctionResponse,
@@ -29,9 +33,15 @@ test("a missing access mode defaults to the safe ask budget", () => {
   assert.equal(agentBudgetFor("unknown"), POCKY_AGENT_BUDGET.ask);
 });
 
-test("the turn deadline stays under the plan's 90s target", () => {
+test("the turn deadline is derived from the route budget with margin", () => {
   assert.ok(POCKY_AGENT_TURN_DEADLINE_MS > 0);
   assert.ok(POCKY_AGENT_TURN_DEADLINE_MS < 90_000);
+  assert.equal(POCKY_CHAT_ROUTE_MAX_DURATION_MS, 60_000);
+  assert.equal(
+    POCKY_AGENT_TURN_DEADLINE_MS,
+    POCKY_CHAT_ROUTE_MAX_DURATION_MS - POCKY_AGENT_TURN_MARGIN_MS,
+  );
+  assert.ok(POCKY_AGENT_TURN_MARGIN_MS > 0);
 });
 
 test("protocol decision: gemini models are native, everything else is JSON", () => {
@@ -353,6 +363,157 @@ test("an aborted turn starts no further call", async () => {
   assert.equal(outcome.stopped, true);
 });
 
+test("each round gets the time left before the deadline as its timeout", async () => {
+  let clock = 1_000;
+  const timeouts = [];
+  const outcome = await runPockyAgentLoop({
+    prompt: "saldo",
+    budget: 3,
+    now: () => clock,
+    deadlineMs: 1_000,
+    callModel: async ({ timeoutMs }) => {
+      timeouts.push(timeoutMs);
+      clock += 400;
+      return timeouts.length === 1
+        ? { text: "", functionCalls: [{ name: "getAccountBalances", args: {} }] }
+        : { text: "Saldo aman.", functionCalls: [] };
+    },
+    executeTool: async () => ({ ok: true, data: {} }),
+    isToolOffered: () => true,
+  });
+  // Deadline 2000: first round has 1000ms, after 400ms the second has 600ms.
+  assert.deepEqual(timeouts, [1_000, 600]);
+  assert.equal(outcome.text, "Saldo aman.");
+});
+
+test("no round starts at or past the deadline", async () => {
+  let calls = 0;
+  const outcome = await runPockyAgentLoop({
+    prompt: "saldo",
+    budget: 3,
+    now: () => 5_000,
+    deadlineMs: 0,
+    callModel: async () => {
+      calls += 1;
+      return { text: "never", functionCalls: [] };
+    },
+    executeTool: async () => ({ ok: true }),
+    isToolOffered: () => true,
+  });
+  assert.equal(calls, 0);
+  assert.equal(outcome.exhausted, true);
+});
+
+test("an abort during steering pickup spends no further model call", async () => {
+  const controller = new AbortController();
+  const { callModel, calls } = fakeCaller([
+    { text: "", functionCalls: [{ name: "getDueItems", args: {} }] },
+    { text: "never asked", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 3,
+    signal: controller.signal,
+    callModel,
+    executeTool: async () => ({ ok: true, data: {} }),
+    isToolOffered: () => true,
+    pickupSteering: async () => {
+      controller.abort();
+      return [{ text: "steer" }];
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(outcome.stopped, true);
+  // The steering text was still merged into the last user turn.
+  assert.equal(calls.length, 1);
+});
+
+test("parallel calls of the same tool keep one executed entry each", async () => {
+  const { callModel } = fakeCaller([
+    {
+      text: "",
+      functionCalls: [
+        { name: "getDueItems", args: { days: 7 } },
+        { name: "getDueItems", args: { days: 30 } },
+      ],
+    },
+    { text: "Dua rentang.", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 3,
+    callModel,
+    executeTool: async (call) => ({ ok: true, data: call.args }),
+    isToolOffered: () => true,
+  });
+  assert.deepEqual(outcome.executed, {
+    getDueItems: { args: { days: 7 }, ok: true },
+    "getDueItems#1": { args: { days: 30 }, ok: true },
+  });
+});
+
+test("one rejecting tool does not discard the other responses of the round", async () => {
+  const { callModel, calls } = fakeCaller([
+    {
+      text: "",
+      functionCalls: [
+        { name: "brokenTool", args: {} },
+        { name: "goodTool", args: { q: 1 } },
+      ],
+    },
+    { text: "Sebagian berhasil.", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "coba",
+    budget: 3,
+    callModel,
+    executeTool: async (call) => {
+      if (call.name === "brokenTool") throw new Error("boom");
+      return { ok: true, data: { q: 1 } };
+    },
+    isToolOffered: () => true,
+  });
+  assert.equal(outcome.exhausted, false);
+  assert.equal(outcome.text, "Sebagian berhasil.");
+  assert.deepEqual(outcome.executed.brokenTool, { args: {}, ok: false });
+  assert.deepEqual(outcome.executed.goodTool, { args: { q: 1 }, ok: true });
+  // Both calls got a functionResponse: the rejection is shaped, not dropped.
+  const responses = calls[1].contents
+    .flatMap((turn) => turn.parts)
+    .filter((part) => part.functionResponse);
+  assert.equal(responses.length, 2);
+  const broken = responses.find((part) => part.functionResponse.name === "brokenTool");
+  assert.equal(broken.functionResponse.response.ok, false);
+  assert.match(String(broken.functionResponse.response.error), /failed to run/i);
+});
+
+test("a failed later model call keeps the executed tools on the error", async () => {
+  // Frozen on purpose: the record must not depend on writing a property.
+  const failure = Object.freeze(new Error("provider down"));
+  const { callModel } = fakeCaller([
+    { text: "", functionCalls: [{ name: "getAccountBalances", args: {} }] },
+    () => {
+      throw failure;
+    },
+  ]);
+  await assert.rejects(
+    runPockyAgentLoop({
+      prompt: "saldo",
+      budget: 3,
+      callModel,
+      executeTool: async () => ({ ok: true, data: { IDR: 1 } }),
+      isToolOffered: () => true,
+    }),
+    (error) => {
+      assert.equal(error, failure);
+      assert.deepEqual(readExecutedFromError(error), {
+        getAccountBalances: { args: {}, ok: true },
+      });
+      return true;
+    },
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Proposals: a successful draft ends the turn on the spot
 // ---------------------------------------------------------------------------
@@ -451,6 +612,52 @@ test("a card from a non-proposal tool never terminates the loop", async () => {
   assert.equal(calls.length, 2);
   assert.equal(outcome.actionCard, undefined);
   assert.equal(outcome.text, "Saldo aman.");
+});
+
+test("a proposal keeps the model text and notes a second card instead of dropping it", async () => {
+  const secondCard = { ...PROPOSED_CARD, title: "Catat budget" };
+  const { callModel, calls } = fakeCaller([
+    {
+      text: "Siap, ini draftnya.",
+      functionCalls: [
+        { name: "proposeTransaction", args: {} },
+        { name: "proposeBudget", args: {} },
+      ],
+    },
+    { text: "never asked", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "catat kopi dan budget",
+    budget: 3,
+    callModel,
+    executeTool: async (call) =>
+      call.name === "proposeBudget"
+        ? { ok: true, actionCard: secondCard }
+        : { ok: true, actionCard: PROPOSED_CARD },
+    isToolOffered: () => true,
+    isProposalTool: (name) => name === "proposeTransaction" || name === "proposeBudget",
+  });
+  assert.equal(calls.length, 1);
+  // The first card is kept and the model text survives.
+  assert.deepEqual(outcome.actionCard, PROPOSED_CARD);
+  assert.ok(outcome.text.includes("Siap, ini draftnya."));
+  // The second proposal is not silently dropped: a note explains it.
+  assert.ok(outcome.text.includes(MULTI_PROPOSAL_NOTE));
+  assert.match(outcome.text, /one draft at a time/i);
+
+  // A single proposal keeps its text unchanged (no note).
+  const single = await runPockyAgentLoop({
+    prompt: "catat kopi",
+    budget: 3,
+    callModel: fakeCaller([
+      { text: "Ini draftnya.", functionCalls: [{ name: "proposeTransaction", args: {} }] },
+    ]).callModel,
+    executeTool: async () => ({ ok: true, actionCard: PROPOSED_CARD }),
+    isToolOffered: () => true,
+    isProposalTool: () => true,
+  });
+  assert.equal(single.text, "Ini draftnya.");
+  assert.deepEqual(single.actionCard, PROPOSED_CARD);
 });
 
 test("a proposal functionResponse announces a draft, never an executed write", () => {

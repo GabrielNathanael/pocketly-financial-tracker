@@ -239,10 +239,24 @@ export function readTurnStateDomain(
   return POCKY_DOMAINS.has(value as PockyDomain) ? (value as PockyDomain) : null;
 }
 
-/** Base command + follow-up, whitespace collapsed and capped for storage. */
+/**
+ * Base command + follow-up, whitespace collapsed and capped for storage.
+ *
+ * The cap keeps the NEWEST text: the follow-up is the slot value the user just
+ * gave, so when the merged command is too long the older part is cut (its head
+ * stays, since it carries the verb and the entity) and the follow-up survives
+ * whole. Truncating the tail instead would drop exactly what was just typed.
+ */
 export function mergeContinuationText(base: string, message: string): string {
-  const merged = collapse(`${String(base ?? "").trim()} ${String(message ?? "").trim()}`);
-  return merged.slice(0, POCKY_TURN_STATE_TEXT_MAX);
+  const older = collapse(String(base ?? "").trim()).slice(0, POCKY_TURN_STATE_TEXT_MAX);
+  const newest = collapse(String(message ?? "").trim()).slice(0, POCKY_TURN_STATE_TEXT_MAX);
+  if (!newest) return older;
+  if (!older) return newest;
+  const room = POCKY_TURN_STATE_TEXT_MAX - newest.length - 1;
+  if (room <= 0) return newest;
+  const keptOlder =
+    older.length <= room ? older : `${older.slice(0, Math.max(0, room - 1))}…`;
+  return `${keptOlder} ${newest}`;
 }
 
 /** True when a message carries a slot-ish token (amount, account, date, yes/no). */
@@ -630,41 +644,102 @@ export function clearTurnCheckpoint(
   return { ...state, checkpoint: null, expiresAt: turnStateExpiresAt(now) };
 }
 
+/** Identity of the step (or draft card) a checkpoint advance is about. */
+export interface PockyCheckpointAdvanceInput {
+  /**
+   * Label of the confirmed step. When given, only that step can be advanced.
+   */
+  step?: string | null;
+  /**
+   * pocky_messages id of the confirmed draft. It only advances the plan when
+   * it is the pending step's draft - a later card's id matches nothing.
+   */
+  confirmedMessageId?: string | null;
+  /**
+   * Legacy "something happened" flag: 0 only updates metadata, anything else
+   * completes the pending step. It is never used as an offset.
+   */
+  confirmed?: number;
+  /** pocky_messages id of the NEXT pending draft (null clears it). */
+  draftMessageId?: string | null;
+  lastError?: string | null;
+}
+
 /**
- * Marks `confirmed` steps done, moves pendingStep to the next one and refreshes
- * the TTL. `done` means the plan finished (the checkpoint is removed; the
- * caller decides whether the queue takes over or the row is deleted). Null
- * when there was no checkpoint to advance.
+ * Advances the checkpoint by ONE step, identified rather than counted.
+ *
+ * `step` or `confirmedMessageId` identifies what was actually confirmed; a
+ * legacy caller without either is taken to mean the pending step. Only the
+ * next unfinished step can be completed: `completed` is a prefix count, so a
+ * later card being confirmed must never claim the steps before it. A mismatch
+ * leaves the plan where it is (the card claim already prevents a second
+ * execution) and only records metadata.
+ *
+ * `done` means the plan finished (the checkpoint is removed; the caller
+ * decides whether the queue takes over or the row is deleted). Null when there
+ * was no checkpoint to advance.
  */
 export function advanceTurnCheckpoint(
   state: PockyTurnState,
-  input: {
-    confirmed?: number;
-    draftMessageId?: string | null;
-    lastError?: string | null;
-  } = {},
+  input: PockyCheckpointAdvanceInput = {},
   now = Date.now(),
 ): { state: PockyTurnState; done: boolean } | null {
   const checkpoint = readTurnCheckpoint(state.checkpoint);
   if (!checkpoint) return null;
 
-  const rawConfirmed = Number(input.confirmed ?? 1);
-  const confirmed = Number.isFinite(rawConfirmed)
-    ? Math.max(0, Math.floor(rawConfirmed))
-    : 0;
-  const completed = Math.min(checkpoint.steps.length, checkpoint.completed + confirmed);
+  const headIndex = Math.min(checkpoint.completed, checkpoint.steps.length);
+  const headStep = checkpoint.steps[headIndex] ?? null;
+  if (!headStep) return { state: clearTurnCheckpoint(state, now), done: true };
+
+  const namedStep = readCheckpointStep(input.step);
+  const confirmedMessageId = readCheckpointDraftId(input.confirmedMessageId);
+  const requested = Math.max(0, Math.floor(Number(input.confirmed ?? 1)) || 0);
+  // Identity resolution, most precise first. Without identity the pending
+  // step is assumed - a count is never used as an offset.
+  const confirmedStep = namedStep
+    ? namedStep
+    : confirmedMessageId
+      ? checkpoint.draftMessageId === confirmedMessageId
+        ? checkpoint.pendingStep
+        : null
+      : requested > 0
+        ? checkpoint.pendingStep
+        : null;
+
+  if (confirmedStep !== headStep) {
+    // Confirmed a step that is not the next unfinished one (or asked for no
+    // advance): keep the plan, refresh its TTL and metadata only. A null
+    // draft input keeps the pending draft link - we cannot know it was the
+    // confirmed card.
+    const nextDraft = readCheckpointDraftId(input.draftMessageId);
+    const next: PockyTurnCheckpoint = {
+      ...checkpoint,
+      draftMessageId: nextDraft ?? checkpoint.draftMessageId,
+      lastError:
+        input.lastError !== undefined
+          ? readCheckpointError(input.lastError)
+          : checkpoint.lastError,
+      savedAt: new Date(now).toISOString(),
+    };
+    return {
+      state: {
+        ...state,
+        checkpoint: next,
+        expiresAt: turnStateExpiresAtFor({ checkpoint: next }, now),
+      },
+      done: false,
+    };
+  }
+
+  const completed = headIndex + 1;
   if (completed >= checkpoint.steps.length) {
     return { state: clearTurnCheckpoint(state, now), done: true };
   }
-
   const next: PockyTurnCheckpoint = {
     ...checkpoint,
     completed,
     pendingStep: checkpoint.steps[completed] ?? null,
-    draftMessageId:
-      input.draftMessageId !== undefined
-        ? readCheckpointDraftId(input.draftMessageId)
-        : null,
+    draftMessageId: readCheckpointDraftId(input.draftMessageId),
     lastError:
       input.lastError !== undefined
         ? readCheckpointError(input.lastError)
