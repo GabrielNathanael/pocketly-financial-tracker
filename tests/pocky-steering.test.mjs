@@ -2,17 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   POCKY_STEERING_PICKUP_MAX,
+  POCKY_STEERING_RESTORE_MAX,
   POCKY_STEERING_TEXT_MAX,
   addTrayItem,
   attachTrayIds,
   beginTrayFlush,
   consumeTrayEvent,
+  decideTraySend,
   editTrayItem,
   finishTrayFlush,
+  mergeRestoredTrayItems,
   normalizeSteeringContent,
   parseSteeringRow,
+  partitionPendingSteering,
   planSteeringPickup,
   removeTrayItem,
+  restoredTrayLocalId,
   steeringPromptBlock,
   steeringUserParts,
   trayItem,
@@ -374,6 +379,120 @@ test("after an abort the leftover tray flushes oldest first; a failed send stays
   tray = finishTrayFlush(tray, "a", "sent");
   const next = beginTrayFlush(tray);
   assert.equal(next.next.localId, "b");
+});
+
+test("an unresolved steering row keeps its ids so a retry re-checks it", () => {
+  const tray = finishTrayFlush(
+    [trayEntry("a", { mode: "steer", steeringId: "s-a", messageId: null })],
+    "a",
+    "unresolved",
+  );
+  assert.equal(tray[0].status, "failed");
+  assert.equal(tray[0].steeringId, "s-a");
+  // A plain send failure clears them: its row was already deleted.
+  const sent = finishTrayFlush(tray, "a", "failed");
+  assert.equal(sent[0].steeringId, null);
+});
+
+// ---------------------------------------------------------------------------
+// Durable tray: restore after reload, stale rows, send reconciliation
+// ---------------------------------------------------------------------------
+
+function pendingRow(id, createdAt, extra = {}) {
+  return {
+    id,
+    messageId: null,
+    content: `text ${id}`,
+    createdAt,
+    consumedAt: null,
+    ...extra,
+  };
+}
+
+test("restored rows merge after the tray, oldest first, deduped by steering id", () => {
+  const tray = [trayEntry("a", { mode: "steer", steeringId: "s-2" })];
+  const rows = [
+    pendingRow("s-3", "2026-01-01T00:00:03.000Z"),
+    pendingRow("s-1", "2026-01-01T00:00:01.000Z"),
+    pendingRow("s-2", "2026-01-01T00:00:02.000Z"),
+  ];
+  const merged = mergeRestoredTrayItems(tray, rows);
+  assert.deepEqual(merged.map((item) => item.localId), [
+    "a",
+    restoredTrayLocalId("s-1"),
+    restoredTrayLocalId("s-3"),
+  ]);
+  assert.equal(merged[1].mode, "steer");
+  assert.equal(merged[1].steeringId, "s-1");
+  assert.equal(merged[1].status, "pending");
+  assert.equal(merged[1].restored, true);
+  // The existing item is untouched (no second copy of s-2).
+  assert.equal(merged[0].steeringId, "s-2");
+
+  // Loading again changes nothing.
+  assert.deepEqual(mergeRestoredTrayItems(merged, rows), merged);
+});
+
+test("a restored row never duplicates a steer item whose row is still in flight", () => {
+  // The tray item was added before its steering row id came back.
+  const tray = [trayEntry("a", { mode: "steer", content: "fokus BCA" })];
+  const rows = [pendingRow("s-1", "2026-01-01T00:00:01.000Z", { content: "fokus BCA" })];
+  assert.deepEqual(mergeRestoredTrayItems(tray, rows), tray);
+  // A different text still restores.
+  assert.equal(
+    mergeRestoredTrayItems(tray, [pendingRow("s-2", "2026-01-01T00:00:02.000Z")]).length,
+    2,
+  );
+});
+
+test("restore drops rows older than 24h and caps at 10", () => {
+  const now = Date.parse("2026-01-02T00:00:00.000Z");
+  const rows = [
+    // Exactly 24h old is not "older than 24h".
+    pendingRow("edge", "2026-01-01T00:00:00.000Z"),
+    pendingRow("stale", "2025-12-31T23:59:59.000Z"),
+    pendingRow("consumed", "2026-01-01T12:00:00.000Z", {
+      consumedAt: "2026-01-01T12:00:01.000Z",
+    }),
+  ];
+  for (let i = 0; i < 12; i += 1) {
+    rows.push(pendingRow(`fresh-${i}`, `2026-01-01T12:00:${String(i).padStart(2, "0")}.000Z`));
+  }
+  const { fresh, staleIds } = partitionPendingSteering(rows, { now });
+  assert.deepEqual(staleIds, ["stale"]);
+  assert.equal(fresh.length, POCKY_STEERING_RESTORE_MAX);
+  assert.equal(fresh.length, 10);
+  // Oldest first: the edge row leads, then the 10 earliest fresh ones.
+  assert.equal(fresh[0].id, "edge");
+  assert.equal(fresh[1].id, "fresh-0");
+  // The overflow stays queued in the table, it is not stale.
+  assert.ok(!staleIds.includes("fresh-11"));
+});
+
+test("the flush only sends after its steering row is gone", () => {
+  const steer = trayEntry("a", { mode: "steer", steeringId: "s-a" });
+
+  // Delete won: no round can inject it anymore, sending is safe.
+  assert.deepEqual(decideTraySend(steer, "deleted"), { kind: "send" });
+  // Row already consumed: a round delivered it, never resend.
+  assert.deepEqual(decideTraySend(steer, "missing"), {
+    kind: "delivered",
+    messageId: null,
+  });
+  // ... and the stored message id is carried for reconciliation.
+  assert.deepEqual(decideTraySend(steer, "missing", "m-a"), {
+    kind: "delivered",
+    messageId: "m-a",
+  });
+  // A known message id alone already proves delivery.
+  assert.deepEqual(decideTraySend({ ...steer, messageId: "m-a" }, "deleted"), {
+    kind: "delivered",
+    messageId: "m-a",
+  });
+  // Delete failed: keep the text, send nothing.
+  assert.deepEqual(decideTraySend(steer, "error"), { kind: "failed" });
+  // No steering row (queue item): send.
+  assert.deepEqual(decideTraySend(trayEntry("b"), "error"), { kind: "send" });
 });
 
 // ---------------------------------------------------------------------------

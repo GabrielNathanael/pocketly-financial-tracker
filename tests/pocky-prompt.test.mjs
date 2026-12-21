@@ -210,6 +210,39 @@ test("a native turn without tools gets one short no-tools line", () => {
   assert.ok(prompt.includes("Answer in plain text; never wrap the reply in a JSON envelope."));
 });
 
+test("the tool-search note appears only when search is enabled", () => {
+  const note = "More tools can be loaded with search_tools if needed.";
+  const nativeTools = [
+    { name: "getReportInsights", domain: "insight", description: "Period KPIs.", params: [] },
+  ];
+  const withSearch = composePockyPrompt({
+    ...BASE,
+    tools: nativeTools,
+    context: {},
+    nativeTools: true,
+    toolSearch: true,
+  });
+  assert.ok(withSearch.includes(note));
+
+  // Native without search: no line.
+  const native = composePockyPrompt({ ...BASE, tools: nativeTools, context: {}, nativeTools: true });
+  assert.ok(!native.includes(note));
+
+  // The JSON protocol has no meta-tool, so never the line either.
+  const json = composePockyPrompt({ ...BASE, tools: nativeTools, context: {}, toolSearch: true });
+  assert.ok(!json.includes(note));
+
+  // A no-tools native turn stays the short no-tools note.
+  const noTools = composePockyPrompt({
+    ...BASE,
+    tools: [],
+    context: {},
+    nativeTools: true,
+    toolSearch: true,
+  });
+  assert.ok(!noTools.includes(note));
+});
+
 test("the proposal note appears only when proposal tools are offered", () => {
   const note = "Action drafts: the propose functions only prepare a pending draft card";
   const nativeTools = [

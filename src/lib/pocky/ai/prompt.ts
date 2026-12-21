@@ -93,6 +93,12 @@ const PROPOSAL_TOOLS_NOTE =
 const TOOL_ARG_CONVENTIONS =
   'Tool arg conventions: period is one of this_month | last_month | this_year; dates are YYYY-MM-DD; for an arbitrary range (e.g. "last 3 months") pass BOTH from and to instead of period; amounts are always reported per currency.';
 
+/**
+ * Tool search is enabled this turn (stage 1 progressive disclosure): one
+ * short line so the model knows the rest of the catalog is one search away.
+ */
+const TOOL_SEARCH_NOTE = "More tools can be loaded with search_tools if needed.";
+
 const ACTION_NOTE =
   "Action note: the user asked for an action and no draft could be built yet. Never say the feature is unavailable - you can prepare action drafts. Ask for the missing detail (amount, account, category, date or target) in one short question with a mini example.";
 
@@ -287,6 +293,11 @@ export interface ComposePockyPromptArgs {
    * no proposal tools.
    */
   proposalTools?: boolean;
+  /**
+   * The search_tools meta-tool is offered this turn (native only, stage 1
+   * progressive disclosure): adds one short line to the tool section.
+   */
+  toolSearch?: boolean;
 }
 
 function formatTurnState(state: ComposePockyTurnState): string | null {
@@ -339,6 +350,7 @@ export function composePockyPrompt(args: ComposePockyPromptArgs): string {
         ]
       : [
           "Tools are provided by the API as function declarations; call them directly.",
+          ...(args.toolSearch === true ? [TOOL_SEARCH_NOTE] : []),
           TOOL_ARG_CONVENTIONS,
           "",
           NATIVE_OUTPUT_CONTRACT,

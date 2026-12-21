@@ -6,6 +6,7 @@
  * database or a Next.js runtime. Implementations live in `tools.server.ts`.
  */
 import { z } from "zod";
+import { TOOL_SEARCH_TOOL_NAME, searchToolsSchema } from "./tool-search.ts";
 import type { PockyDomain, PockyToolDefinition } from "./types";
 
 /** Tool definition plus the Zod schema used to validate the model's args. */
@@ -325,6 +326,24 @@ export const POCKY_TOOLS: PockyToolDefinitionWithSchema[] = [
     schema: z.object({ topic: z.string().trim().min(1).max(40).optional() }),
   },
 ];
+
+/**
+ * The progressive-disclosure meta-tool (stage 1): offered next to the core
+ * read tools when a domain has many, so the model can load the rest on demand.
+ *
+ * It is deliberately NOT part of POCKY_TOOLS: it runs no ledger query (the
+ * agent loop intercepts it and answers from the catalog) and `findPockyTool`
+ * must never resolve it to an executor.
+ */
+export const POCKY_SEARCH_TOOLS_TOOL: PockyToolDefinitionWithSchema = {
+  name: TOOL_SEARCH_TOOL_NAME,
+  // The meta-tool belongs to no finance domain; general is the neutral one.
+  domain: "general",
+  description:
+    "Load more tools by keyword when the offered functions cannot answer the question yet. Returns matching tool names with a one-line description.",
+  params: ["query"],
+  schema: searchToolsSchema,
+};
 
 const TOOL_BY_NAME = new Map(POCKY_TOOLS.map((tool) => [tool.name, tool]));
 

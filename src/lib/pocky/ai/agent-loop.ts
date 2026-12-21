@@ -18,7 +18,21 @@
  */
 import { isActionIntent } from "./planner.ts";
 import { normalizePockyText, routePockyMessage } from "./router.ts";
-import type { PockyActionCard, PockyDomain, PockyToolResult } from "./types.ts";
+import {
+  formatToolSearchHits,
+  mergeDiscoveredTools,
+  searchTools,
+  searchToolsSchema,
+  TOOL_SEARCH_MAX_RESULTS,
+  TOOL_SEARCH_MAX_TOTAL,
+  TOOL_SEARCH_TOOL_NAME,
+} from "./tool-search.ts";
+import type {
+  PockyActionCard,
+  PockyDomain,
+  PockyToolDefinition,
+  PockyToolResult,
+} from "./types.ts";
 
 /** Access mode of one turn: server-owned, never sent by the client. */
 export type PockyAccessMode = "ask" | "full";
@@ -355,6 +369,32 @@ export interface PockyAgentModelResponse {
 }
 
 /**
+ * Progressive tool disclosure (stage 1) for the loop. When set, the
+ * `search_tools` meta-tool is callable: one search per round loads at most
+ * five new tools from the full catalog into the turn, up to the per-turn cap,
+ * and the caller is told so the next round can declare them.
+ */
+export interface PockyToolSearchArgs {
+  /** Full catalog searched on demand (the meta-tool is never a result). */
+  catalog: readonly PockyToolDefinition[];
+  /** Domain of the turn: its tools get a ranking boost. */
+  initialDomain: PockyDomain;
+  /**
+   * Read-side tools already offered (core set + the meta-tool): they count
+   * toward the per-turn cap and are never returned by a search again.
+   */
+  initialToolNames: readonly string[];
+  /** Per-turn cap of the read-side set (default TOOL_SEARCH_MAX_TOTAL). */
+  maxTools?: number;
+  /**
+   * Newly loaded names after one search. They are callable from the NEXT
+   * round on (never inside the round that searched) and the caller adds them
+   * to its declarations.
+   */
+  onToolsDiscovered?: (names: string[]) => void;
+}
+
+/**
  * Injected model call: `callPockyModelWithTools` in production, a plain fake
  * in unit tests. One call is one model request, whatever it returns.
  */
@@ -392,6 +432,12 @@ export interface PockyAgentLoopArgs {
   /** Injectable clock for the turn deadline (tests). */
   now?: () => number;
   deadlineMs?: number;
+  /**
+   * Progressive tool disclosure (stage 1): when set, `search_tools` is
+   * callable and loads matching catalog tools into this same turn (from the
+   * next round on). Absent: `search_tools` is just an unknown tool.
+   */
+  toolSearch?: PockyToolSearchArgs;
 }
 
 export interface PockyAgentLoopOutcome {
@@ -410,6 +456,112 @@ export interface PockyAgentLoopOutcome {
   actionCard?: PockyActionCard;
 }
 
+// ---------------------------------------------------------------------------
+// On-demand tool loading (progressive disclosure, stage 1)
+// ---------------------------------------------------------------------------
+
+/** functionResponse of a meta-tool call: the response object is the payload. */
+function shapeMetaToolResponse(
+  name: string,
+  response: Record<string, unknown>,
+): GeminiFunctionResponsePart {
+  return {
+    functionResponse: {
+      name: String(name ?? "").trim() || TOOL_SEARCH_TOOL_NAME,
+      response,
+    },
+  };
+}
+
+/** Notes kept short and actionable: the model reads them as the tool result. */
+export const TOOL_SEARCH_CAP_MESSAGE =
+  "The tool limit for this turn is reached; use the tools already available.";
+export const TOOL_SEARCH_ROUND_MESSAGE =
+  "Only one tool search per round: use the loaded tools, or search again in the next round.";
+export const TOOL_SEARCH_QUERY_ERROR = "query must be 1-120 characters";
+
+interface ToolSearchOutcome {
+  part: GeminiFunctionResponsePart;
+  ok: boolean;
+  /** Names loaded by this call (empty when nothing was new). */
+  loaded: string[];
+}
+
+/**
+ * Runs one `search_tools` call: validates the query, ranks the catalog and
+ * loads at most five new tools - never past the per-turn cap, never a
+ * duplicate of what is already offered. Loading is reported through
+ * onToolsDiscovered so the caller can declare the tools from the next round
+ * on. Pure: no IO, no model call, no ledger access.
+ */
+function runToolSearch(args: {
+  call: PockyFunctionCall;
+  search: PockyToolSearchArgs;
+  /** Names loaded by earlier searches of this turn. */
+  loaded: string[];
+  /** Another search already ran in this round. */
+  searchedThisRound: boolean;
+}): ToolSearchOutcome {
+  if (args.searchedThisRound) {
+    return {
+      part: shapeMetaToolResponse(TOOL_SEARCH_TOOL_NAME, {
+        ok: false,
+        error: TOOL_SEARCH_ROUND_MESSAGE,
+      }),
+      ok: false,
+      loaded: [],
+    };
+  }
+  const parsed = searchToolsSchema.safeParse(args.call.args ?? {});
+  if (!parsed.success) {
+    return {
+      part: shapeMetaToolResponse(TOOL_SEARCH_TOOL_NAME, {
+        ok: false,
+        error: TOOL_SEARCH_QUERY_ERROR,
+      }),
+      ok: false,
+      loaded: [],
+    };
+  }
+
+  const current = [...args.search.initialToolNames, ...args.loaded];
+  const hits = searchTools(parsed.data.query, args.search.catalog, {
+    initialDomain: args.search.initialDomain,
+    limit: TOOL_SEARCH_MAX_RESULTS,
+    exclude: current,
+  });
+  const merged = mergeDiscoveredTools(
+    current,
+    hits.map((hit) => hit.name),
+    args.search.maxTools ?? TOOL_SEARCH_MAX_TOTAL,
+  );
+  const currentNames = new Set(current);
+  const newly = merged.filter((name) => !currentNames.has(name));
+  if (newly.length > 0) {
+    args.loaded.push(...newly);
+    args.search.onToolsDiscovered?.(newly);
+  }
+
+  if (hits.length === 0) {
+    return {
+      part: shapeMetaToolResponse(TOOL_SEARCH_TOOL_NAME, formatToolSearchHits([])),
+      ok: true,
+      loaded: [],
+    };
+  }
+  const newlyLoaded = new Set(newly);
+  const loadedHits = hits.filter((hit) => newlyLoaded.has(hit.name));
+  const response =
+    loadedHits.length > 0
+      ? formatToolSearchHits(loadedHits)
+      : { ok: true, tools: [], message: TOOL_SEARCH_CAP_MESSAGE };
+  return {
+    part: shapeMetaToolResponse(TOOL_SEARCH_TOOL_NAME, response),
+    ok: true,
+    loaded: newly,
+  };
+}
+
 /**
  * The loop condition is the model's own output, not a fixed number of rounds:
  * a response with no function call IS the answer and ends the turn right away
@@ -425,6 +577,9 @@ export async function runPockyAgentLoop(
   const executed: Record<string, unknown> = {};
   const now = args.now ?? Date.now;
   const deadline = now() + (args.deadlineMs ?? POCKY_AGENT_TURN_DEADLINE_MS);
+  const toolSearch = args.toolSearch;
+  /** Catalog tools loaded by searches this turn (never duplicated). */
+  const loadedTools: string[] = [];
   let bestText = "";
   let repairs = 0;
 
@@ -477,12 +632,40 @@ export async function runPockyAgentLoop(
           ? response.modelParts
           : response.functionCalls.map((call) => ({ functionCall: call })),
     });
+
+    // Offered BEFORE this round runs: a tool loaded by a search in this round
+    // is callable from the next one only, even when the model asked for both
+    // in the same response.
+    const offeredThisRound = response.functionCalls.map((call) => {
+      const name = call.name.trim();
+      return args.isToolOffered(name) || (toolSearch !== undefined && name === TOOL_SEARCH_TOOL_NAME);
+    });
+    let searchesThisRound = 0;
+
     const outcomes = await Promise.all(
-      response.functionCalls.map(async (call) => {
+      response.functionCalls.map(async (call, index) => {
         const name = call.name.trim();
-        if (!args.isToolOffered(name)) {
+        if (!offeredThisRound[index]) {
           executed[name || "unknown_tool"] = { args: call.args, ok: false, rejected: true };
           return { part: shapeUnknownToolResponse(name), ok: false, actionCard: undefined };
+        }
+        // The meta-tool never reaches the executor: it is answered from the
+        // catalog here, and the round it costs is a normal round of the budget.
+        if (toolSearch && name === TOOL_SEARCH_TOOL_NAME) {
+          const duplicate = searchesThisRound > 0;
+          searchesThisRound += 1;
+          const searchOutcome = runToolSearch({
+            call,
+            search: toolSearch,
+            loaded: loadedTools,
+            searchedThisRound: duplicate,
+          });
+          executed[name] = {
+            args: call.args,
+            ok: searchOutcome.ok,
+            ...(searchOutcome.loaded.length > 0 ? { loaded: searchOutcome.loaded } : {}),
+          };
+          return { ...searchOutcome, actionCard: undefined };
         }
         const result = await args.executeTool({ name, args: call.args });
         executed[name] = { args: call.args, ok: result.ok };

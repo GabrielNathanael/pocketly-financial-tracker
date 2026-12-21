@@ -40,10 +40,17 @@ import type {
 } from "@/lib/pocky/ai/types";
 import { sanitizeStoredActionCard } from "@/lib/pocky/ai/types";
 import { orchestratePockyTurn, recordPockyCheckpointEvent } from "@/lib/pocky/ai/orchestrate";
-import { normalizeSteeringContent } from "@/lib/pocky/ai/steering";
+import {
+  normalizeSteeringContent,
+  partitionPendingSteering,
+  POCKY_STEERING_RESTORE_READ_MAX,
+  type PendingSteeringEntry,
+} from "@/lib/pocky/ai/steering";
 import {
   deleteSteeringRow,
+  deleteSteeringRows,
   insertSteeringRow,
+  listUnconsumedSteering,
   updateSteeringContent,
 } from "@/lib/pocky/ai/steering-store";
 import { COPY, copy } from "@/lib/pocky/copy";
@@ -225,6 +232,50 @@ export async function steerPockyMessage(
 }
 
 /**
+ * The durable side of the composer tray: unconsumed steering rows of one of
+ * the caller's conversations, oldest first, at most 10.
+ *
+ * Rows older than 24h are never restorable - the pickup only injects rows of
+ * the running turn, so they can never be delivered - they are deleted as stale
+ * and excluded. Consumed rows are history and never returned. The read is
+ * bounded above the cap so stale rows cannot crowd fresh ones out.
+ */
+export async function listPendingPockySteering(
+  conversationId: string,
+): Promise<
+  | { success: true; items: PendingSteeringEntry[] }
+  | { success: false; error: string }
+> {
+  const language = await getServerLanguage();
+  const { supabase, user } = await getCachedAuthClient();
+  if (!user) return { success: false, error: copy(COPY.unauthorized, language) };
+
+  const parsedConversationId = z.string().uuid().safeParse(conversationId);
+  if (!parsedConversationId.success) {
+    return { success: false, error: copy(COPY.invalidPayload, language) };
+  }
+
+  const { data: conversation, error: conversationError } = await supabase
+    .from("pocky_conversations")
+    .select("id")
+    .eq("id", parsedConversationId.data)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (conversationError || !conversation) {
+    return { success: false, error: copy(COPY.storage, language) };
+  }
+
+  const rows = await listUnconsumedSteering(supabase, user.id, conversation.id, {
+    limit: POCKY_STEERING_RESTORE_READ_MAX,
+  });
+  const { fresh, staleIds } = partitionPendingSteering(rows);
+  if (staleIds.length > 0) {
+    await deleteSteeringRows(supabase, user.id, staleIds);
+  }
+  return { success: true, items: fresh };
+}
+
+/**
  * Edit the text of a tray item that is still waiting: only rows the caller
  * owns and no round has consumed yet can be rewritten (the consumed_at filter
  * lives in the query). Same 1.000-character cap as any message.
@@ -258,10 +309,15 @@ export async function updatePockySteering(input: {
  * Drop a waiting tray item from the steering queue (explicit delete or
  * "send now"). Idempotent: a row a round already consumed is simply gone, which
  * is a success for the caller - it must never be injected twice.
+ *
+ * `deleted: false` means the row was already consumed (or is gone): the caller
+ * must NOT resend its text. The stored message id is returned when available so
+ * the client can reconcile the delivered bubble instead.
  */
-export async function deletePockySteering(
-  id: string,
-): Promise<{ success: true } | { success: false; error: string }> {
+export async function deletePockySteering(id: string): Promise<
+  | { success: true; deleted: boolean; messageId?: string }
+  | { success: false; error: string }
+> {
   const language = await getServerLanguage();
   const { supabase, user } = await getCachedAuthClient();
   if (!user) return { success: false, error: copy(COPY.unauthorized, language) };
@@ -272,10 +328,15 @@ export async function deletePockySteering(
   }
 
   const outcome = await deleteSteeringRow(supabase, user.id, parsedId.data);
-  if (outcome === "error") {
+  if (outcome.status === "error") {
     return { success: false, error: copy(COPY.storage, language) };
   }
-  return { success: true };
+  if (outcome.status === "deleted") return { success: true, deleted: true };
+  return {
+    success: true,
+    deleted: false,
+    ...(outcome.messageId ? { messageId: outcome.messageId } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------

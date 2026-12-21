@@ -32,6 +32,7 @@ interface SteeringUpdateQuery {
 
 interface SteeringDeleteQuery {
   eq: (column: string, value: string) => SteeringDeleteQuery;
+  in: (column: string, values: string[]) => SteeringDeleteQuery;
   is: (column: string, value: null) => SteeringDeleteQuery;
   select: (columns: string) => PromiseLike<{ data: unknown[] | null; error: unknown }>;
 }
@@ -203,14 +204,31 @@ export async function updateSteeringContent(
 }
 
 /**
+ * What a user-scoped steering delete found:
+ * - deleted: this call removed the row - the caller may send the text;
+ * - missing: no unconsumed row (a round already injected it, or it is gone) -
+ *   the text must never be sent again; `messageId` links the delivered bubble
+ *   when the row is still there;
+ * - error: the delete could not be decided - nothing may be sent.
+ */
+export type SteeringDeleteOutcome =
+  | { status: "deleted" }
+  | { status: "missing"; messageId: string | null }
+  | { status: "error" };
+
+/**
  * Delete an unconsumed steering row (tray delete / send now). Same
  * consumed_at filter: a delivered row is history, not a queued item.
+ *
+ * The delete is the send latch: only "deleted" proves the running turn can no
+ * longer inject the text. "missing" means it may already have been injected,
+ * so the stored message id is read back for reconciliation.
  */
 export async function deleteSteeringRow(
   supabase: PockySupabase,
   userId: string,
   steeringId: string,
-): Promise<SteeringMutationOutcome> {
+): Promise<SteeringDeleteOutcome> {
   try {
     const { data, error } = await steeringTable(supabase)
       .delete()
@@ -220,11 +238,53 @@ export async function deleteSteeringRow(
       .select("id");
     if (error) {
       console.warn("[pocky-chat] failed to delete a steering row", error);
-      return "error";
+      return { status: "error" };
     }
-    return Array.isArray(data) && data.length > 0 ? "done" : "missing";
+    if (Array.isArray(data) && data.length > 0) return { status: "deleted" };
+
+    // Already consumed (or gone): reconcile with the stored message id.
+    const { data: rows, error: readError } = await steeringTable(supabase)
+      .select("message_id")
+      .eq("id", steeringId)
+      .eq("user_id", userId)
+      .limit(1);
+    if (readError) return { status: "missing", messageId: null };
+    const row = (rows ?? [])[0] as Record<string, unknown> | undefined;
+    return {
+      status: "missing",
+      messageId: typeof row?.message_id === "string" ? row.message_id : null,
+    };
   } catch (error) {
     console.warn("[pocky-chat] failed to delete a steering row", error);
-    return "error";
+    return { status: "error" };
+  }
+}
+
+/**
+ * Delete several steering rows at once (the stale rows of a restore pass).
+ * User-scoped and consumed_at filtered like the single delete; a failure is
+ * logged and reads as "none deleted" - the next restore tries again.
+ */
+export async function deleteSteeringRows(
+  supabase: PockySupabase,
+  userId: string,
+  steeringIds: readonly string[],
+): Promise<number> {
+  if (steeringIds.length === 0) return 0;
+  try {
+    const { data, error } = await steeringTable(supabase)
+      .delete()
+      .in("id", [...steeringIds])
+      .eq("user_id", userId)
+      .is("consumed_at", null)
+      .select("id");
+    if (error) {
+      console.warn("[pocky-chat] failed to delete stale steering rows", error);
+      return 0;
+    }
+    return Array.isArray(data) ? data.length : 0;
+  } catch (error) {
+    console.warn("[pocky-chat] failed to delete stale steering rows", error);
+    return 0;
   }
 }

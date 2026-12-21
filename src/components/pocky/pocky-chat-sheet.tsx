@@ -95,6 +95,7 @@ import {
   getPockyMemories,
   grantPockyConsent,
   listPockyConversations,
+  listPendingPockySteering,
   renamePockyConversation,
   searchPockyConversations,
   steerPockyMessage,
@@ -110,12 +111,15 @@ import {
   attachTrayIds,
   beginTrayFlush,
   consumeTrayEvent,
+  decideTraySend,
   editTrayItem,
   finishTrayFlush,
+  mergeRestoredTrayItems,
   removeTrayItem,
   trayItem,
   type PockyTrayItem,
   type PockyTrayMode,
+  type TraySteeringDeletion,
 } from "@/lib/pocky/ai/steering";
 
 /**
@@ -4055,6 +4059,29 @@ export function PockyChatSheet({
     setTrayEditValue("");
   }, []);
 
+  /**
+   * Restore the durable tray: unconsumed pocky_steering rows of the open
+   * conversation come back after a reload (or a sheet reopen), merged by
+   * steering id so a repeated load never duplicates an item. A read failure
+   * keeps the chat usable - the rows simply stay queued for the next open.
+   */
+  useEffect(() => {
+    if (!isOpen || !consented || !conversationId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await listPendingPockySteering(conversationId);
+        if (cancelled || !result.success || result.items.length === 0) return;
+        applyTray((items) => mergeRestoredTrayItems(items, result.items));
+      } catch {
+        // Nothing to restore this time; the rows are not lost.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, consented, conversationId, applyTray]);
+
   // Unmounting must not leave a stream writing into dead state. Closing the
   // sheet is fine: the stream keeps running and lands in the thread.
   useEffect(
@@ -5051,13 +5078,52 @@ export function PockyChatSheet({
     setTray(marked);
     void (async () => {
       try {
+        // The steering row is the delivery latch: resolve it before sending.
+        let deletion: TraySteeringDeletion = "deleted";
+        let consumedMessageId: string | null = null;
         if (next.steeringId) {
           try {
-            await deletePockySteering(next.steeringId);
+            const result = await deletePockySteering(next.steeringId);
+            if (!result.success) {
+              deletion = "error";
+            } else if (!result.deleted) {
+              deletion = "missing";
+              consumedMessageId = result.messageId ?? null;
+            }
           } catch {
-            // The row may already be consumed; the turn's `since` window
-            // keeps an old leftover out either way.
+            deletion = "error";
           }
+        }
+        const decision = decideTraySend(next, deletion, consumedMessageId);
+        if (decision.kind === "failed") {
+          // Unresolved row: keep the text AND its ids (a retry must resolve the
+          // row again), failed blocks the head so nothing is sent behind it.
+          applyTray((items) =>
+            finishTrayFlush(items, next.localId, "unresolved")
+          );
+          return;
+        }
+        if (decision.kind === "delivered") {
+          // A round already injected it: never resend. Reconcile the bubble
+          // when its stored id is known and the thread does not show it yet.
+          if (decision.messageId) {
+            const bubbleId = decision.messageId;
+            setMessages((prev) =>
+              prev.some((m) => m.id === bubbleId)
+                ? prev
+                : [
+                    ...prev,
+                    {
+                      id: bubbleId,
+                      role: "user",
+                      content: next.content,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ]
+            );
+          }
+          applyTray((items) => finishTrayFlush(items, next.localId, "sent"));
+          return;
         }
         const sent = await handleSend(next.content, { force: true });
         applyTray((items) =>
@@ -5193,10 +5259,12 @@ export function PockyChatSheet({
   );
 
   /**
-   * Send now = interrupt: abort the running stream, drop the pending steer row
-   * (so it can never be injected later) and send the text as a normal turn.
+   * Send now = interrupt: abort the running stream, resolve the pending steer
+   * row (so it can never be injected later) and send the text as a normal turn.
    * The abort is client-driven; the item leaves the tray before it, so the
-   * flush can never pick it up in between.
+   * flush can never pick it up in between. Like the flush, it only sends when
+   * the row delete won: a row a round already consumed means the text was
+   * delivered - it is reconciled, never resent.
    */
   const handleTraySendNow = useCallback(
     async (item: PockyTrayItem) => {
@@ -5205,12 +5273,45 @@ export function PockyChatSheet({
       try {
         applyTray((items) => removeTrayItem(items, item.localId));
         if (pending) handleStop();
+        let deletion: TraySteeringDeletion = "deleted";
+        let consumedMessageId: string | null = null;
         if (item.steeringId) {
           try {
-            await deletePockySteering(item.steeringId);
+            const result = await deletePockySteering(item.steeringId);
+            if (!result.success) {
+              deletion = "error";
+            } else if (!result.deleted) {
+              deletion = "missing";
+              consumedMessageId = result.messageId ?? null;
+            }
           } catch {
-            // The next turn's `since` window keeps an old leftover out.
+            deletion = "error";
           }
+        }
+        const decision = decideTraySend(item, deletion, consumedMessageId);
+        if (decision.kind === "failed") {
+          // Unresolved row: keep the item (and its text) for a retry.
+          applyTray((items) => [{ ...item, status: "failed" }, ...items]);
+          return;
+        }
+        if (decision.kind === "delivered") {
+          if (decision.messageId) {
+            const bubbleId = decision.messageId;
+            setMessages((prev) =>
+              prev.some((m) => m.id === bubbleId)
+                ? prev
+                : [
+                    ...prev,
+                    {
+                      id: bubbleId,
+                      role: "user",
+                      content: item.content,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ]
+            );
+          }
+          return;
         }
         const sent = await handleSend(item.content, { force: true });
         if (!sent) {
@@ -6700,6 +6801,11 @@ export function PockyChatSheet({
                                   ? t.pocky.traySteering
                                   : t.pocky.trayQueued}
                               </span>
+                              {item.restored && (
+                                <span className="text-[9px] font-semibold text-foreground-muted">
+                                  {t.pocky.trayRestored}
+                                </span>
+                              )}
                               {item.status === "failed" && (
                                 <span className="text-[9px] font-semibold text-destructive">
                                   {t.pocky.trayFailed}

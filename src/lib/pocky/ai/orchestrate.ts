@@ -48,10 +48,17 @@ import {
 import { callPockyLiteJson } from "@/lib/pocky/ai/lite-model";
 import {
   findPockyTool,
+  POCKY_SEARCH_TOOLS_TOOL,
+  POCKY_TOOLS,
   toGeminiFunctionDeclarations,
   toolsForDomain,
   type PockyToolDefinitionWithSchema,
 } from "@/lib/pocky/ai/tools";
+import {
+  selectCoreTools,
+  shouldEnableToolSearch,
+  TOOL_SEARCH_TOOL_NAME,
+} from "@/lib/pocky/ai/tool-search";
 import {
   POCKY_PROPOSAL_TOOLS,
   matchUniqueAccount,
@@ -1537,6 +1544,17 @@ async function runLlmTurnInner(
   const domainTools = offerTools ? toolsForDomain(domain) : [];
   const allowedToolNames = new Set(domainTools.map((tool) => tool.name));
 
+  // Progressive disclosure (stage 1, native only): when the routed domain
+  // offers many tools, declare only its core set plus the search_tools
+  // meta-tool and load the rest on demand. Small domains keep the full set: a
+  // search round would cost more than the few declarations it saves.
+  const coreTools = selectCoreTools(domain, domainTools);
+  const toolSearchEnabled =
+    nativeTools &&
+    offerTools &&
+    shouldEnableToolSearch(domainTools.length, POCKY_TOOLS.length - coreTools.length);
+  const readTools = toolSearchEnabled ? coreTools : domainTools;
+
   // Proposal tools (action drafts) are a native-only capability, offered
   // exactly when the message asks for an action the deterministic builders
   // could not complete. The legacy JSON path (Gemma) keeps its one-tool
@@ -1572,7 +1590,7 @@ async function runLlmTurnInner(
   const composedPrompt = composePockyPrompt({
     language,
     domain,
-    tools: domainTools,
+    tools: readTools,
     context: withResolvedEntities(contextSlice, args.resolvedEntities),
     memories: memoryLines(memoryRows),
     history: historyWindow.recent,
@@ -1582,6 +1600,7 @@ async function runLlmTurnInner(
     actionHint: args.actionHint,
     nativeTools,
     proposalTools: proposalTools.length > 0,
+    toolSearch: toolSearchEnabled,
     turnState: args.turnState
       ? {
           intent: args.turnState.intent,
@@ -1672,8 +1691,11 @@ async function runLlmTurnInner(
       return runNativeAgentLoop({
         prompt,
         language,
-        domainTools,
+        domainTools: readTools,
         proposalTools,
+        ...(toolSearchEnabled
+          ? { toolSearch: { catalog: POCKY_TOOLS, initialDomain: domain } }
+          : {}),
         supabase,
         userId,
         hooks: args.hooks,
@@ -1936,9 +1958,19 @@ async function loadProposalEntities(args: {
 async function runNativeAgentLoop(args: {
   prompt: string;
   language: PockyLanguage;
+  /** Read tools offered this turn: the full domain set, or its core set. */
   domainTools: PockyToolDefinitionWithSchema[];
   /** Proposal tools (pending draft cards) offered alongside the read tools. */
   proposalTools?: PockyProposalToolDefinition[];
+  /**
+   * Progressive disclosure (stage 1): when set, search_tools is declared and
+   * loads more read tools from the catalog on demand. The per-turn cap lives
+   * in the loop (PockyToolSearchArgs).
+   */
+  toolSearch?: {
+    catalog: PockyToolDefinitionWithSchema[];
+    initialDomain: PockyDomain;
+  };
   supabase: PockySupabase;
   userId: string;
   hooks?: OrchestratePockyHooks;
@@ -1955,19 +1987,33 @@ async function runNativeAgentLoop(args: {
   callModel?: PockyAgentModelCall;
 }): Promise<LlmTurn> {
   const proposalTools = args.proposalTools ?? [];
-  const declarations = toGeminiFunctionDeclarations([...args.domainTools, ...proposalTools]);
+  // The read side grows at runtime when a search loads a tool: declarations
+  // are rebuilt per model call, so the next round sees them, and `offered`
+  // gates execution. The loop owns the caps (5 per search, 12 per turn).
+  const readTools = [...args.domainTools];
+  const readNames = new Set(readTools.map((tool) => tool.name));
+  const searchConfig = args.toolSearch;
+  const searchEnabled = searchConfig !== undefined;
   const offered = new Set([
-    ...args.domainTools.map((tool) => tool.name),
+    ...readNames,
+    ...(searchEnabled ? [TOOL_SEARCH_TOOL_NAME] : []),
     ...proposalTools.map((tool) => tool.name),
   ]);
   const proposalByName = new Map(proposalTools.map((tool) => [tool.name, tool]));
+
+  const currentDeclarations = () =>
+    toGeminiFunctionDeclarations([
+      ...readTools,
+      ...(searchEnabled ? [POCKY_SEARCH_TOOLS_TOOL] : []),
+      ...proposalTools,
+    ]);
 
   const callModel: PockyAgentModelCall =
     args.callModel ??
     (async ({ contents, onDelta }) => {
       const response = await callPockyModelWithTools({
         contents,
-        declarations,
+        declarations: currentDeclarations(),
         signal: args.hooks?.signal,
         ...(onDelta ? { onDelta } : {}),
       });
@@ -2003,6 +2049,28 @@ async function runNativeAgentLoop(args: {
     },
     isToolOffered: (name) => offered.has(name),
     isProposalTool: (name) => proposalByName.has(name),
+    ...(searchConfig
+      ? {
+          toolSearch: {
+            catalog: searchConfig.catalog,
+            initialDomain: searchConfig.initialDomain,
+            // The read side already declared, meta-tool included: it is what
+            // the 12-tool cap counts.
+            initialToolNames: [...readNames, TOOL_SEARCH_TOOL_NAME],
+            // The loop already enforced the caps: just declare the tools.
+            onToolsDiscovered: (names: string[]) => {
+              for (const name of names) {
+                if (offered.has(name)) continue;
+                const tool = searchConfig.catalog.find((entry) => entry.name === name);
+                if (!tool) continue;
+                offered.add(name);
+                readNames.add(name);
+                readTools.push(tool);
+              }
+            },
+          },
+        }
+      : {}),
     ...(args.pickupSteering ? { pickupSteering: args.pickupSteering } : {}),
     ...(args.hooks?.onDelta
       ? {

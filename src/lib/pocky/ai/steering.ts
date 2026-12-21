@@ -151,6 +151,8 @@ export interface PockyTrayItem {
   /** pocky_messages row once a round delivered it. */
   messageId: string | null;
   status: PockyTrayStatus;
+  /** True when a reload restored it from its pocky_steering row. */
+  restored?: boolean;
 }
 
 /** Build one tray item with every optional field defaulted. */
@@ -161,6 +163,7 @@ export function trayItem(args: {
   steeringId?: string | null;
   messageId?: string | null;
   status?: PockyTrayStatus;
+  restored?: boolean;
 }): PockyTrayItem {
   return {
     localId: args.localId,
@@ -169,6 +172,7 @@ export function trayItem(args: {
     steeringId: args.steeringId ?? null,
     messageId: args.messageId ?? null,
     status: args.status ?? "pending",
+    ...(args.restored ? { restored: true } : {}),
   };
 }
 
@@ -270,25 +274,199 @@ export function beginTrayFlush(tray: readonly PockyTrayItem[]): {
  * Settle one flush. "sent" removes the item (a no-op when a steer event already
  * removed it - the text was delivered once); "failed" returns it as failed at
  * its FIFO position with the server ids cleared, because its steering row was
- * deleted before the send. Always returns a new array so the flush effect can
- * pick the next item.
+ * deleted before the send; "unresolved" also keeps it failed but KEEPS the ids,
+ * because the row could not be deleted - a retry must resolve it again before
+ * sending (never send a text whose row may still be injected).
+ * Always returns a new array so the flush effect can pick the next item.
  */
 export function finishTrayFlush(
   tray: readonly PockyTrayItem[],
   localId: string,
-  outcome: "sent" | "failed",
+  outcome: "sent" | "failed" | "unresolved",
 ): PockyTrayItem[] {
   if (outcome === "sent") {
     return tray.filter((item) => item.localId !== localId);
   }
   return tray.map((item) =>
     item.localId === localId
-      ? {
-          ...item,
-          status: "failed" as const,
-          steeringId: null,
-          messageId: null,
-        }
+      ? outcome === "failed"
+        ? {
+            ...item,
+            status: "failed" as const,
+            steeringId: null,
+            messageId: null,
+          }
+        : { ...item, status: "failed" as const }
       : item,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Durable tray: restore after a reload + send reconciliation
+// ---------------------------------------------------------------------------
+
+/**
+ * How long an undelivered steering row can be restored. Older rows were never
+ * injected (the pickup only reads rows of the running turn) and will never be,
+ * so they are stale: the restore deletes them instead of showing them forever.
+ */
+export const POCKY_STEERING_STALE_MS = 24 * 60 * 60 * 1000;
+
+/** Restored tray items per conversation at most; the rest stay queued. */
+export const POCKY_STEERING_RESTORE_MAX = 10;
+
+/**
+ * Read bound of the restore query. Larger than the restore cap so stale rows
+ * (oldest first) cannot crowd fresh ones out of the window before they are
+ * filtered and deleted.
+ */
+export const POCKY_STEERING_RESTORE_READ_MAX = 50;
+
+/** One unconsumed steering row as the tray restores it. */
+export interface PendingSteeringEntry {
+  id: string;
+  content: string;
+  createdAt: string;
+}
+
+/** Parse-safe epoch of an ISO instant (NaN when unparseable). */
+function rowTime(iso: string): number {
+  const value = Date.parse(iso);
+  return Number.isFinite(value) ? value : Number.NaN;
+}
+
+/**
+ * Split unconsumed rows into what the tray may restore and what is stale.
+ *
+ * - Only rows no round consumed are considered (a consumed row is history).
+ * - Oldest first, at most `cap` restorable entries; the overflow stays in the
+ *   table for the next open (it is not stale).
+ * - Rows older than `maxAgeMs` (24h) are returned as stale ids so the caller
+ *   deletes them: they can never be injected again.
+ * - An unparseable created_at is skipped, never deleted.
+ */
+export function partitionPendingSteering(
+  rows: readonly PockySteeringRow[],
+  options?: { now?: number; maxAgeMs?: number; cap?: number },
+): { fresh: PendingSteeringEntry[]; staleIds: string[] } {
+  const now = options?.now ?? Date.now();
+  const maxAge = Math.max(0, options?.maxAgeMs ?? POCKY_STEERING_STALE_MS);
+  const cap = Math.max(1, Math.floor(options?.cap ?? POCKY_STEERING_RESTORE_MAX));
+  const ordered = [...rows]
+    .filter((row) => row.consumedAt === null)
+    .sort((a, b) => {
+      const byTime = rowTime(a.createdAt) - rowTime(b.createdAt);
+      return byTime !== 0 && Number.isFinite(byTime)
+        ? byTime
+        : a.id.localeCompare(b.id);
+    });
+
+  const fresh: PendingSteeringEntry[] = [];
+  const staleIds: string[] = [];
+  for (const row of ordered) {
+    const created = rowTime(row.createdAt);
+    if (!Number.isFinite(created)) continue;
+    if (now - created > maxAge) {
+      staleIds.push(row.id);
+      continue;
+    }
+    if (fresh.length >= cap) continue;
+    fresh.push({ id: row.id, content: row.content, createdAt: row.createdAt });
+  }
+  return { fresh, staleIds };
+}
+
+/** Stable local id of a restored tray item (also the restore dedupe key). */
+export function restoredTrayLocalId(steeringId: string): string {
+  return `steering:${steeringId}`;
+}
+
+/**
+ * Append restored rows to the tray, oldest first, without duplicates:
+ * - a row already in the tray by steering id (or by its restored local id) is
+ *   skipped, so a second load never doubles an item;
+ * - a steer item whose row is still being stored (same text, no steering id
+ *   yet) also wins, because restoring its row now would show - and later send -
+ *   the same text twice;
+ * - existing items keep their order and the restored ones follow them, so a
+ *   flush in flight keeps its head.
+ */
+export function mergeRestoredTrayItems(
+  tray: readonly PockyTrayItem[],
+  rows: readonly PendingSteeringEntry[],
+): PockyTrayItem[] {
+  const takenSteering = new Set<string>();
+  const takenLocal = new Set<string>();
+  const unsavedSteerText = new Set<string>();
+  for (const item of tray) {
+    if (item.steeringId) takenSteering.add(item.steeringId);
+    takenLocal.add(item.localId);
+    if (item.mode === "steer" && !item.steeringId && item.status === "pending") {
+      unsavedSteerText.add(item.content);
+    }
+  }
+
+  const restored: PockyTrayItem[] = [];
+  const ordered = [...rows].sort((a, b) => {
+    const byTime = rowTime(a.createdAt) - rowTime(b.createdAt);
+    return byTime !== 0 && Number.isFinite(byTime)
+      ? byTime
+      : a.id.localeCompare(b.id);
+  });
+  for (const row of ordered) {
+    if (takenSteering.has(row.id)) continue;
+    const localId = restoredTrayLocalId(row.id);
+    if (takenLocal.has(localId)) continue;
+    if (unsavedSteerText.has(row.content)) continue;
+    takenSteering.add(row.id);
+    takenLocal.add(localId);
+    restored.push(
+      trayItem({
+        localId,
+        content: row.content,
+        mode: "steer",
+        steeringId: row.id,
+        status: "pending",
+        restored: true,
+      }),
+    );
+  }
+  return restored.length > 0 ? [...tray, ...restored] : [...tray];
+}
+
+/** What deleting a tray item's steering row found. */
+export type TraySteeringDeletion = "deleted" | "missing" | "error";
+
+/**
+ * What the flush does with one tray item:
+ * - send: the steering row is gone (deleted by us) or never existed;
+ * - delivered: a round already injected it - never resend;
+ * - failed: the row could not be resolved - keep the text, send nothing.
+ */
+export type TraySendDecision =
+  | { kind: "send" }
+  | { kind: "delivered"; messageId: string | null }
+  | { kind: "failed" };
+
+/**
+ * Decide whether the flush may send one tray item as the next turn.
+ *
+ * The steering row is the delivery latch: only the caller that deletes it may
+ * send the text, because a deleted row can never be injected anymore. A row
+ * that is already gone was consumed by a round - the text is delivered, so
+ * resending it would duplicate it; the stored message id (when known) lets the
+ * caller reconcile the bubble instead.
+ */
+export function decideTraySend(
+  item: PockyTrayItem,
+  deletion: TraySteeringDeletion,
+  consumedMessageId?: string | null,
+): TraySendDecision {
+  if (item.messageId) return { kind: "delivered", messageId: item.messageId };
+  if (!item.steeringId) return { kind: "send" };
+  if (deletion === "deleted") return { kind: "send" };
+  if (deletion === "missing") {
+    return { kind: "delivered", messageId: consumedMessageId ?? null };
+  }
+  return { kind: "failed" };
 }
