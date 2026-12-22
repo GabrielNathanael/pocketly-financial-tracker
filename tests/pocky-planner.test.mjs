@@ -136,6 +136,84 @@ test("an explicit period that cannot be parsed never collapses to this month", (
   assert.equal(plan("transfer 2025"), null);
 });
 
+test("aggregate questions plan queryTransactions with the parsed range", () => {
+  assert.deepEqual(plan("rata-rata pengeluaran per bulan tahun ini"), {
+    tool: "queryTransactions",
+    args: {
+      from: "2026-01-01",
+      to: TODAY,
+      type: "expense",
+      groupBy: "month",
+      metric: "avg",
+    },
+  });
+  assert.deepEqual(plan("total pengeluaran 3 bulan terakhir per bulan"), {
+    tool: "queryTransactions",
+    args: {
+      from: "2026-09-19",
+      to: TODAY,
+      type: "expense",
+      groupBy: "month",
+    },
+  });
+  assert.deepEqual(plan("berapa kali jajan bulan ini"), {
+    tool: "queryTransactions",
+    args: {
+      from: "2026-12-01",
+      to: TODAY,
+      type: "expense",
+      metric: "count",
+    },
+  });
+});
+
+test("aggregate questions resolve account and category mentions", () => {
+  const candidates = {
+    accounts: [{ id: "acc-bca", name: "BCA" }],
+    categories: [{ id: "cat-food", name: "Food" }],
+  };
+  assert.deepEqual(plan("transaksi terbesar di BCA tahun ini", candidates), {
+    tool: "queryTransactions",
+    args: { from: "2026-01-01", to: TODAY, accountName: "BCA", metric: "max" },
+  });
+  assert.deepEqual(plan("total Food bulan ini", candidates), {
+    tool: "queryTransactions",
+    args: { from: "2026-12-01", to: TODAY, categoryName: "Food" },
+  });
+});
+
+test("aggregate phrasing never hijacks another module's rule", () => {
+  assert.deepEqual(plan("total saldo gue"), { tool: "getAccountBalances", args: {} });
+  assert.deepEqual(plan("total budget makan"), { tool: "getBudgetStatus", args: {} });
+  assert.deepEqual(plan("total utang gue"), { tool: "getDebtsSummary", args: {} });
+  assert.deepEqual(plan("total split bill gue"), {
+    tool: "getSplitBillsSummary",
+    args: {},
+  });
+  assert.deepEqual(plan("total transfer bulan ini"), {
+    tool: "getTransfersSummary",
+    args: { period: "this_month" },
+  });
+});
+
+test("aggregate questions with an unparsable range never collapse to this month", () => {
+  assert.equal(plan("rata-rata pengeluaran minggu lalu"), null);
+  assert.equal(plan("total pengeluaran kemarin"), null);
+  assert.equal(plan("total pengeluaran januari"), null);
+});
+
+test("unknown filter content leaves the aggregate question to the model", () => {
+  // The rule cannot resolve "kopi" to a filter, so it must not answer a broad
+  // aggregate as if it were the kopi total.
+  assert.equal(plan("total kopi 3 bulan terakhir per bulan"), null);
+  assert.equal(plan("total kopi susu gula aren boba bulan ini"), null);
+  // Plain spending without aggregate phrasing keeps the summary rule.
+  assert.deepEqual(plan("pengeluaran 3 bulan terakhir"), {
+    tool: "getSpendingSummary",
+    args: { from: "2026-09-19", to: TODAY },
+  });
+});
+
 test("action intents with a missing detail never plan a data summary", () => {
   // The draft builders could not complete these, so the model should ask for
   // the missing amount/account instead of getting an unrelated summary.

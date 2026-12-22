@@ -236,11 +236,76 @@ test("a tool failure is explained, retried at most once, never repeated", () => 
   assert.ok(prompt.includes("never repeat the same call"));
 });
 
-test("scope: decline unrelated or professional requests and offer what it can do", () => {
+test("scope: decline unrelated requests and offer what it can do", () => {
   const prompt = composePockyPrompt({ ...BASE, context: {} });
   assert.ok(prompt.includes("Help with Pocketly and personal finance"));
-  assert.ok(prompt.includes("professional (legal/tax/medical) requests"));
-  assert.ok(prompt.includes("decline in one sentence and offer what you can do"));
+  assert.ok(prompt.includes("Decline unrelated requests and offer what you can do"));
+});
+
+test("advisor rule forbids professional advice and specific picks but allows general analysis", () => {
+  const prompt = composePockyPrompt({ ...BASE, context: {} });
+  // Forbidden: professional advice and naming specific securities.
+  assert.ok(prompt.includes("Never give professional financial, legal, tax or investment advice"));
+  assert.ok(prompt.includes("recommend specific securities"));
+  // Allowed and expected: general analysis from the user's own data.
+  assert.ok(prompt.includes("do give general analysis"));
+  for (const part of [
+    "observations from their data",
+    "trade-offs",
+    "principles",
+    "questions to consider",
+  ]) {
+    assert.ok(prompt.includes(part), `general analysis should name ${part}`);
+  }
+  // The disclaimer stays a single line.
+  assert.ok(prompt.includes("with one disclaimer line"));
+});
+
+test("a financial-health question injects the evidence-first answer recipe", () => {
+  const prompt = composePockyPrompt({ ...BASE, message: "gimana keuangan gw", context: {} });
+  assert.ok(prompt.includes("Financial health check"));
+  // Evidence first, with the tools that can actually be offered.
+  assert.ok(prompt.includes("gather evidence with the available tools"));
+  assert.ok(
+    prompt.includes(
+      "balances, spending this month, budget status, debts/due items, safe-to-spend",
+    ),
+  );
+  assert.ok(prompt.includes("whichever are offered"));
+  // Then the structured answer.
+  assert.ok(prompt.includes("3-5 observations using real numbers per currency"));
+  assert.ok(prompt.includes("the main risks (over-budget, due debts, thin liquidity)"));
+  assert.ok(prompt.includes("1-2 general suggestions and one disclaimer line"));
+  // No guessing when data is missing.
+  assert.ok(prompt.includes("Never invent numbers"));
+  assert.ok(prompt.includes("if a tool fails or a figure is missing, say so"));
+
+  // The other listed phrasings trigger it too.
+  for (const message of ["cek kesehatan finansial", "how am I doing financially"]) {
+    const variant = composePockyPrompt({ ...BASE, message, context: {} });
+    assert.ok(variant.includes("Financial health check"), message);
+  }
+
+  // A plain message never pays for the recipe.
+  const plain = composePockyPrompt({ ...BASE, context: {} });
+  assert.ok(!plain.includes("Financial health check"));
+  // A balance lookup is not a health check.
+  const balance = composePockyPrompt({ ...BASE, message: "berapa saldo gw", context: {} });
+  assert.ok(!balance.includes("Financial health check"));
+});
+
+test("the health-check turn stays within the analysis size cap", () => {
+  const prompt = composePockyPrompt({
+    ...BASE,
+    message: "gimana keuangan gw",
+    context: {},
+    tools: [
+      { name: "getAccountBalances", domain: "ledger", description: "List account balances.", params: [] },
+      { name: "getSpendingSummary", domain: "ledger", description: "Spending for a period.", params: ["period"] },
+    ],
+    nativeTools: true,
+  });
+  assert.ok(prompt.length <= 3_900, `prompt is ${prompt.length} chars`);
 });
 
 test("wealth focus forbids buy/sell recommendations but allows affordability analysis", () => {
@@ -262,12 +327,12 @@ test("the length guidance allows a longer multi-part financial analysis", () => 
   assert.ok(prompt.includes("up to about 180 words"));
 });
 
-test("prompt stays compact without context (<= 3000 chars)", () => {
+test("prompt stays compact without context (<= 3200 chars)", () => {
   const prompt = composePockyPrompt({ ...BASE, context: {} });
-  assert.ok(prompt.length <= 3_000, `prompt is ${prompt.length} chars`);
+  assert.ok(prompt.length <= 3_200, `prompt is ${prompt.length} chars`);
 });
 
-test("the richest native prompt stays compact (<= 3900 chars)", () => {
+test("the richest native prompt stays compact (<= 4100 chars)", () => {
   const prompt = composePockyPrompt({
     ...BASE,
     context: {},
@@ -280,7 +345,7 @@ test("the richest native prompt stays compact (<= 3900 chars)", () => {
     webSearchAvailable: true,
     actionHint: true,
   });
-  assert.ok(prompt.length <= 3_900, `prompt is ${prompt.length} chars`);
+  assert.ok(prompt.length <= 4_100, `prompt is ${prompt.length} chars`);
 });
 
 test("native tools replace the textual tool list but keep the conventions", () => {
@@ -563,7 +628,7 @@ test("known names stay inside the prompt budget with huge names", () => {
     assert.ok(line.endsWith("…"), "a cut line keeps its marker");
   }
   // The whole composed prompt stays bounded too.
-  assert.ok(prompt.length <= 4_300, `prompt is ${prompt.length} chars`);
+  assert.ok(prompt.length <= 4_400, `prompt is ${prompt.length} chars`);
 });
 
 test("known names are untrusted data: wrapped once and tag-neutralized", () => {

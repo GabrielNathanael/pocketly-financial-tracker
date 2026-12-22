@@ -134,6 +134,11 @@ test("enum, default and range docs reach the model in the declarations", () => {
   const kind = byName.get("lookupAssetPrice").parameters.properties.kind;
   assert.match(kind.description, /crypto/);
   assert.match(kind.description, /etf/);
+
+  const groupBy = byName.get("queryTransactions").parameters.properties.groupBy;
+  assert.deepEqual(groupBy.enum, ["none", "category", "account", "month", "tag"]);
+  const metric = byName.get("queryTransactions").parameters.properties.metric;
+  assert.deepEqual(metric.enum, ["count", "sum", "avg", "max", "min"]);
 });
 
 test("required names follow the prompt registry, not the coercion internals", () => {
@@ -142,6 +147,8 @@ test("required names follow the prompt registry, not the coercion internals", ()
 
   // Every arg of searchTransactions is optional (defaults apply).
   assert.equal(byName.get("searchTransactions").parameters.required, undefined);
+  // queryTransactions genuinely requires a range; the rest is optional.
+  assert.deepEqual(byName.get("queryTransactions").parameters.required, ["from", "to"]);
   // `days?` defaults to 30 even though the input schema needs a number.
   assert.equal(byName.get("getDueItems").parameters.required, undefined);
   // The keyword is genuinely required.
@@ -183,5 +190,5 @@ test("declarations are pure: same input, same output, catalog untouched", () => 
   const first = JSON.stringify(toGeminiFunctionDeclarations(POCKY_TOOLS));
   const second = JSON.stringify(toGeminiFunctionDeclarations(POCKY_TOOLS));
   assert.equal(first, second);
-  assert.equal(POCKY_TOOLS.length, 27);
+  assert.equal(POCKY_TOOLS.length, 29);
 });

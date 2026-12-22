@@ -27,7 +27,23 @@ import {
   getAssetPrices,
   type AssetPrice,
 } from "@/lib/net-worth/prices";
-import { findPockyTool, type PockyPeriod } from "@/lib/pocky/ai/tools";
+import {
+  buildQueryTransactionsResult,
+  computePortfolioHoldingMetrics,
+  findPockyTool,
+  summarizeNetWorthHistory,
+  summarizePortfolioByClass,
+  type PockyPeriod,
+  type QueryGroupBy,
+  type QueryMetric,
+  type QueryTransactionInput,
+} from "@/lib/pocky/ai/tools";
+import {
+  boundedCandidateNames,
+  matchUniqueAccount,
+  resolveCategoryByName,
+} from "./action-tools.ts";
+import { normalizePockyText } from "./router.ts";
 import type { PockyToolCall, PockyToolResult } from "@/lib/pocky/ai/types";
 import { previousCalendarRange } from "./range.ts";
 import {
@@ -709,6 +725,213 @@ async function runSpendingSummary(
       .sort((a, b) => b.expense - a.expense),
     ...(systemCategories.length > 0 ? { systemCategories } : {}),
     ...(truncated ? { truncated: true } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Flexible ledger query (queryTransactions)
+// ---------------------------------------------------------------------------
+
+interface QueryTxScanRow {
+  id: string;
+  description: string | null;
+  amount: number;
+  currency: string;
+  type: string;
+  transaction_date: string;
+  category_id: string;
+  account_id: string;
+  tags: string[];
+}
+
+const QUERY_TX_COLUMNS =
+  "id, description, amount, currency, type, transaction_date, category_id, account_id, tags";
+
+/**
+ * Every transaction of the range, paged through the shared 1000-row fetcher
+ * (hard cap 5000 rows, reported as `truncated`). Filters are applied by the
+ * caller on these rows so one scan serves every grouping and metric.
+ *
+ * Newest first: if the cap is hit, the kept rows are the most recent ones, so
+ * the detail list stays useful and `truncated` warns that totals are partial.
+ */
+async function fetchQueryTransactionsInRange(
+  supabase: PockySupabase,
+  userId: string,
+  range: DateRange,
+  timeZone: string,
+): Promise<{ rows: QueryTxScanRow[]; truncated: boolean }> {
+  const { startUtc, endUtcExclusive } = getLocalDateRangeBoundsUTC(
+    range.startDate,
+    range.endDate,
+    timeZone,
+  );
+  return collectPages<QueryTxScanRow>((from, to) =>
+    supabase
+      .from("transactions")
+      .select(QUERY_TX_COLUMNS)
+      .eq("user_id", userId)
+      .gte("transaction_date", startUtc)
+      .lt("transaction_date", endUtcExclusive)
+      .order("transaction_date", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to),
+  );
+}
+
+/** Account directory for name resolution and group labels (bounded). */
+async function fetchQueryAccountRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<Array<{ id: string; name: string; currency: string }>> {
+  const { data, error } = await supabase
+    .from("accounts")
+    .select("id, name, currency")
+    .eq("user_id", userId)
+    .order("name", { ascending: true })
+    .limit(500);
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** Category directory for name resolution and group labels (bounded). */
+async function fetchQueryCategoryRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<Array<{ id: string; name: string; type: string }>> {
+  const { data, error } = await supabase
+    .from("categories")
+    .select("id, name, type")
+    .eq("user_id", userId)
+    .order("name", { ascending: true })
+    .limit(500);
+  if (error) throw error;
+  return data ?? [];
+}
+
+/**
+ * Factual resolution failure, same idea as the proposal tools: what was asked,
+ * what plausibly matched (or the bounded list of valid names). It is data the
+ * model reads, never imperative guidance.
+ */
+function nameResolutionError(
+  kind: "account" | "category",
+  name: string,
+  pool: ReadonlyArray<{ name: string }>,
+): string {
+  const wanted = normalizePockyText(name);
+  const matches = pool.filter((entry) => {
+    const candidate = normalizePockyText(entry.name);
+    return (
+      candidate.length > 0 &&
+      wanted.length > 0 &&
+      (candidate === wanted || candidate.includes(wanted) || wanted.includes(candidate))
+    );
+  });
+  return JSON.stringify(
+    matches.length > 0
+      ? { error: "ambiguous", kind, name, matches: boundedCandidateNames(matches) }
+      : { error: `unknown_${kind}`, kind, name, available: boundedCandidateNames(pool) },
+  );
+}
+
+/**
+ * queryTransactions: one bounded range scan, in-memory filters (type,
+ * account, category, tag, description keyword), then the pure aggregation.
+ * An unknown account/category name is a factual tool error, not a guess.
+ */
+async function runQueryTransactions(
+  supabase: PockySupabase,
+  userId: string,
+  args: Record<string, unknown>,
+): Promise<PockyToolResult> {
+  const from = String(args.from ?? "");
+  const to = String(args.to ?? "");
+  const type = args.type === "income" || args.type === "expense" ? args.type : undefined;
+  const groupBy = (args.groupBy as QueryGroupBy | undefined) ?? "none";
+  const metric = (args.metric as QueryMetric | undefined) ?? "sum";
+  const limit = Number(args.limit) || 5;
+  const timeZone = await resolvePockyTimeZone(supabase, userId);
+
+  const [accounts, categories] = await Promise.all([
+    fetchQueryAccountRows(supabase, userId),
+    fetchQueryCategoryRows(supabase, userId),
+  ]);
+
+  let accountId: string | null = null;
+  if (typeof args.accountName === "string" && args.accountName.trim()) {
+    const account = matchUniqueAccount(args.accountName, accounts);
+    if (!account) {
+      return { ok: false, error: nameResolutionError("account", args.accountName, accounts) };
+    }
+    accountId = account.id;
+  }
+
+  let categoryId: string | null = null;
+  if (typeof args.categoryName === "string" && args.categoryName.trim()) {
+    const category = resolveCategoryByName(args.categoryName, categories);
+    if (!category) {
+      return { ok: false, error: nameResolutionError("category", args.categoryName, categories) };
+    }
+    categoryId = category.id;
+  }
+
+  const { rows, truncated } = await fetchQueryTransactionsInRange(
+    supabase,
+    userId,
+    { startDate: from, endDate: to },
+    timeZone,
+  );
+
+  // Account membership lives in the split legs (migration 056): a transaction
+  // can belong to the named account through a secondary leg.
+  let accountTransactionIds: Set<string> | null = null;
+  let legsTruncated = false;
+  if (accountId) {
+    const legs = await fetchAccountTransactionIds(supabase, userId, accountId);
+    accountTransactionIds = new Set(legs.ids);
+    legsTruncated = legs.truncated;
+  }
+
+  const tag = typeof args.tag === "string" ? normalizeTag(args.tag) : null;
+  const keyword =
+    typeof args.keyword === "string" && args.keyword.trim()
+      ? args.keyword.trim().toLowerCase()
+      : null;
+  const categoryNames = new Map(categories.map((entry) => [entry.id, entry.name]));
+  const accountNames = new Map(accounts.map((entry) => [entry.id, entry.name]));
+
+  const filtered: QueryTransactionInput[] = [];
+  for (const row of rows) {
+    if (type && row.type !== type) continue;
+    if (accountId && row.account_id !== accountId && !accountTransactionIds?.has(row.id)) {
+      continue;
+    }
+    if (categoryId && row.category_id !== categoryId) continue;
+    if (tag && !(row.tags ?? []).some((entry) => normalizeTag(entry) === tag)) continue;
+    if (keyword && !String(row.description ?? "").toLowerCase().includes(keyword)) continue;
+    filtered.push({
+      date: instantToDateStringInTimeZone(row.transaction_date, timeZone),
+      type: row.type,
+      amount: Math.abs(Number(row.amount) || 0),
+      currency: normalizeCurrencyCode(row.currency),
+      category: row.category_id ? (categoryNames.get(row.category_id) ?? null) : null,
+      account: row.account_id ? (accountNames.get(row.account_id) ?? null) : null,
+      tags: row.tags ?? [],
+      description: row.description,
+    });
+  }
+
+  return {
+    ok: true,
+    data: buildQueryTransactionsResult(filtered, {
+      range: { from, to },
+      groupBy,
+      metric,
+      limit,
+      // Either scan hitting its cap makes the numbers partial.
+      truncated: truncated || legsTruncated,
+    }),
   };
 }
 
@@ -1432,11 +1655,34 @@ async function runCreditCardStatus(
 // Wealth tools
 // ---------------------------------------------------------------------------
 
+/** Holdings shown in one investment summary; the rest is flagged truncated. */
+const MAX_INVESTMENT_HOLDINGS = 20;
+
 export interface InvestmentSummaryResult {
   holdingCount: number;
   pricedCount: number;
+  /** More holdings exist than the 20 returned. */
+  truncated: boolean;
   byCostCurrency: CurrencyBreakdown[];
   byMarketCurrency: CurrencyBreakdown[];
+  /**
+   * Per currency: cost, priced market total and unrealized P/L of the
+   * holdings whose cost and market value share that currency (null when no
+   * holding in it was comparable).
+   */
+  byCurrency: Array<{
+    currency: string;
+    cost: number;
+    market: number;
+    unrealizedPnl: number | null;
+  }>;
+  /** Cost and market value per asset class and currency (never summed across currencies). */
+  byAssetClass: Array<{
+    kind: "stock" | "crypto" | "etf";
+    currency: string;
+    cost: number;
+    market: number;
+  }>;
   holdings: Array<{
     name: string;
     kind: "stock" | "crypto" | "etf";
@@ -1445,8 +1691,24 @@ export interface InvestmentSummaryResult {
     costCurrency: string;
     marketValue: number | null;
     marketCurrency: string | null;
+    /** Percent unrealized P/L vs cost, only when cost and market currency match. */
     pnlPct: number | null;
+    /** Absolute unrealized P/L, only when cost and market currency match. */
+    unrealizedPnl: number | null;
+    /** Share of the same-currency holdings, market value when priced else cost. */
+    allocationPct: number;
+    allocationBasis: "market" | "cost";
   }>;
+}
+
+interface RawHolding {
+  name: string;
+  kind: "stock" | "crypto" | "etf";
+  quantity: number;
+  cost: number;
+  costCurrency: string;
+  marketValue: number | null;
+  marketCurrency: string | null;
 }
 
 function buildHolding(
@@ -1456,23 +1718,17 @@ function buildHolding(
   cost: number,
   costCurrency: string,
   price?: AssetPrice,
-): InvestmentSummaryResult["holdings"][number] {
+): RawHolding {
   const hasPrice = Boolean(price && price.price > 0 && quantity > 0);
   const marketCurrency = hasPrice ? normalizeCurrencyCode(price!.currency) : null;
-  const marketValue = hasPrice ? roundMoney(quantity * price!.price, marketCurrency!) : null;
-  const pnlPct =
-    hasPrice && marketCurrency === costCurrency && cost > 0
-      ? Math.round(((marketValue! - cost) / cost) * 1000) / 10
-      : null;
   return {
     name,
     kind,
     quantity,
-    cost: roundMoney(cost, costCurrency),
+    cost,
     costCurrency,
-    marketValue,
+    marketValue: hasPrice ? roundMoney(quantity * price!.price, marketCurrency!) : null,
     marketCurrency,
-    pnlPct,
   };
 }
 
@@ -1519,11 +1775,11 @@ async function runInvestmentSummary(
     symbols,
   );
 
-  const holdings: InvestmentSummaryResult["holdings"] = [];
+  const rawHoldings: RawHolding[] = [];
   for (const row of stocksResult.data ?? []) {
     const ticker = String(row.ticker || "").toUpperCase();
     const quantity = Number(row.total_shares) || Number(row.lots || 0) * 100;
-    holdings.push(
+    rawHoldings.push(
       buildHolding(
         ticker || "Stock",
         "stock",
@@ -1536,7 +1792,7 @@ async function runInvestmentSummary(
   }
   for (const row of cryptoResult.data ?? []) {
     const symbol = String(row.symbol || "").toUpperCase();
-    holdings.push(
+    rawHoldings.push(
       buildHolding(
         symbol || "Crypto",
         "crypto",
@@ -1549,7 +1805,7 @@ async function runInvestmentSummary(
   }
   for (const row of etfResult.data ?? []) {
     const ticker = String(row.ticker || "").toUpperCase();
-    holdings.push(
+    rawHoldings.push(
       buildHolding(
         ticker || "ETF",
         "etf",
@@ -1561,8 +1817,27 @@ async function runInvestmentSummary(
     );
   }
 
+  // Allocation and P/L are pure math on the raw values (allocation is always
+  // within one currency; P/L only when cost and market share it).
+  const metrics = computePortfolioHoldingMetrics(rawHoldings);
+  const holdings = rawHoldings.map((holding, index) => {
+    const metric = metrics[index];
+    return {
+      ...holding,
+      cost: roundMoney(holding.cost, holding.costCurrency),
+      pnlPct: metric.pnlPct,
+      unrealizedPnl:
+        metric.unrealizedPnl === null
+          ? null
+          : roundMoney(metric.unrealizedPnl, holding.costCurrency),
+      allocationPct: metric.allocationPct,
+      allocationBasis: metric.allocationBasis,
+    };
+  });
+
   const costTotals = new Map<string, number>();
   const marketTotals = new Map<string, number>();
+  const pnlTotals = new Map<string, number>();
   let pricedCount = 0;
   for (const holding of holdings) {
     addToCurrencyMap(costTotals, holding.costCurrency, holding.cost);
@@ -1570,16 +1845,36 @@ async function runInvestmentSummary(
       pricedCount += 1;
       addToCurrencyMap(marketTotals, holding.marketCurrency, holding.marketValue);
     }
+    if (holding.unrealizedPnl !== null) {
+      addToCurrencyMap(pnlTotals, holding.costCurrency, holding.unrealizedPnl);
+    }
   }
+
+  const currencies = Array.from(
+    new Set([...costTotals.keys(), ...marketTotals.keys(), ...pnlTotals.keys()]),
+  );
+  const byCurrency = currencies
+    .map((currency) => ({
+      currency,
+      cost: roundMoney(costTotals.get(currency) ?? 0, currency),
+      market: roundMoney(marketTotals.get(currency) ?? 0, currency),
+      unrealizedPnl: pnlTotals.has(currency)
+        ? roundMoney(pnlTotals.get(currency) as number, currency)
+        : null,
+    }))
+    .sort((a, b) => Math.abs(b.cost) - Math.abs(a.cost));
 
   return {
     holdingCount: holdings.length,
     pricedCount,
+    truncated: holdings.length > MAX_INVESTMENT_HOLDINGS,
     byCostCurrency: toCurrencyList(costTotals),
     byMarketCurrency: toCurrencyList(marketTotals),
+    byCurrency,
+    byAssetClass: summarizePortfolioByClass(rawHoldings),
     holdings: holdings
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
-      .slice(0, 10),
+      .slice(0, MAX_INVESTMENT_HOLDINGS),
   };
 }
 
@@ -1663,6 +1958,78 @@ async function runNetWorthSummary(
       debts: roundMoney(computation.totalDebtsIdr, "IDR"),
     },
     ...(missing.length > 0 ? { missingRateCurrencies: missing } : {}),
+  };
+}
+
+export interface NetWorthHistoryResult {
+  /** Requested day window (1-365). */
+  days: number;
+  range: { from: string; to: string };
+  count: number;
+  /** The window has more snapshots than the 60-row cap: only the newest 60 are listed (stats cover the whole window). */
+  truncated: boolean;
+  /** Newest first. */
+  rows: Array<{ date: string; assets: number; liabilities: number; netWorth: number }>;
+  /** Newest minus oldest net worth in the window. */
+  change: number | null;
+  /** Percent change against the oldest value, null when it was zero. */
+  changePct: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+/** Snapshots returned by one history call; older ones are flagged truncated. */
+const NET_WORTH_HISTORY_MAX_ROWS = 60;
+/** Longest history window. The query reads the whole window so change/min/max stay exact. */
+const NET_WORTH_HISTORY_MAX_DAYS = 365;
+
+async function runNetWorthHistory(
+  supabase: PockySupabase,
+  userId: string,
+  args: Record<string, unknown>,
+): Promise<NetWorthHistoryResult> {
+  const requested = Number(args.days);
+  const days = Math.min(
+    NET_WORTH_HISTORY_MAX_DAYS,
+    Math.max(1, Number.isFinite(requested) ? Math.trunc(requested) : 90),
+  );
+  const timeZone = await resolvePockyTimeZone(supabase, userId);
+  const today = getTodayDateStringInTimeZone(timeZone);
+  const from = addDaysToDateString(today, -(days - 1));
+
+  const { data, error } = await supabase
+    .from("net_worth_snapshots")
+    .select("snapshot_date, total_assets_idr, total_liabilities_idr, net_worth_idr")
+    .eq("user_id", userId)
+    .gte("snapshot_date", from)
+    .lte("snapshot_date", today)
+    .order("snapshot_date", { ascending: false })
+    .limit(NET_WORTH_HISTORY_MAX_DAYS);
+  if (error) throw error;
+
+  const found = data ?? [];
+  const rows = found.slice(0, NET_WORTH_HISTORY_MAX_ROWS).map((row) => ({
+    date: String(row.snapshot_date).slice(0, 10),
+    assets: roundMoney(Number(row.total_assets_idr) || 0, "IDR"),
+    liabilities: roundMoney(Number(row.total_liabilities_idr) || 0, "IDR"),
+    netWorth: roundMoney(Number(row.net_worth_idr) || 0, "IDR"),
+  }));
+  // Stats cover every snapshot in the window, even when only the newest 60
+  // rows are returned, so "3 bulan terakhir" never silently means 60 days.
+  const stats = summarizeNetWorthHistory(
+    found.map((row) => Number(row.net_worth_idr) || 0),
+  );
+
+  return {
+    days,
+    range: { from, to: today },
+    count: rows.length,
+    truncated: found.length > NET_WORTH_HISTORY_MAX_ROWS,
+    rows,
+    change: stats ? roundMoney(stats.change, "IDR") : null,
+    changePct: stats?.changePct ?? null,
+    min: stats ? roundMoney(stats.min, "IDR") : null,
+    max: stats ? roundMoney(stats.max, "IDR") : null,
   };
 }
 
@@ -3404,6 +3771,8 @@ export async function executePockyTool(
         return { ok: true, data: await runAccountBalances(supabase, userId) };
       case "searchTransactions":
         return { ok: true, data: await runSearchTransactions(supabase, userId, args) };
+      case "queryTransactions":
+        return await runQueryTransactions(supabase, userId, args);
       case "getSpendingSummary":
         return { ok: true, data: await runSpendingSummary(supabase, userId, args) };
       case "getTransfersSummary":
@@ -3424,6 +3793,8 @@ export async function executePockyTool(
         return { ok: true, data: await runInvestmentSummary(supabase, userId) };
       case "getNetWorthSummary":
         return { ok: true, data: await runNetWorthSummary(supabase, userId) };
+      case "getNetWorthHistory":
+        return { ok: true, data: await runNetWorthHistory(supabase, userId, args) };
       case "getExchangeRates":
         return { ok: true, data: await runExchangeRates(supabase, args) };
       case "lookupAssetPrice":

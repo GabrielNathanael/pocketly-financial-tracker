@@ -140,17 +140,18 @@ test("unknown tool names resolve to undefined", () => {
 test("each domain exposes its expected tools", () => {
   const counts = {
     general: 7,
-    ledger: 4,
+    ledger: 5,
     planning: 6,
-    wealth: 4,
+    wealth: 5,
     social: 1,
-    insight: 11,
+    // 11 insight tools plus the ledger-owned queryTransactions shared with it.
+    insight: 12,
     help: 1,
   };
   for (const [domain, count] of Object.entries(counts)) {
     assert.equal(toolsForDomain(domain).length, count, domain);
   }
-  assert.equal(POCKY_TOOLS.length, 27);
+  assert.equal(POCKY_TOOLS.length, 29);
 });
 
 test("general exposes the core tools plus web search", () => {
@@ -168,9 +169,12 @@ test("general exposes the core tools plus web search", () => {
   );
 });
 
-test("domain filtering never leaks another domain (except general)", () => {
+test("domain filtering never leaks another domain (except general and shared tools)", () => {
+  // queryTransactions is a ledger tool deliberately shared with insight.
+  const shared = new Set(["queryTransactions"]);
   for (const domain of ["ledger", "planning", "wealth", "social", "insight", "help"]) {
     for (const tool of toolsForDomain(domain)) {
+      if (shared.has(tool.name)) continue;
       assert.equal(tool.domain, domain, `${tool.name} in ${domain}`);
     }
   }
@@ -232,6 +236,9 @@ test("read tool descriptions state their boundaries", () => {
   assert.match(description("searchTransactions"), /raw matching rows/);
   assert.match(description("searchTransactions"), /getSpendingSummary/);
   assert.match(description("getSpendingSummary"), /arbitrary from\/to/);
+  assert.match(description("queryTransactions"), /getSpendingSummary/);
+  assert.match(description("queryTransactions"), /searchTransactions/);
+  assert.match(description("queryTransactions"), /per currency/);
   assert.match(description("getReportInsights"), /no from\/to/);
   assert.match(description("getInvestmentSummary"), /at cost/);
   assert.match(description("getNetWorthSummary"), /missingRateCurrencies/);

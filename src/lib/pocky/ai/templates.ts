@@ -12,6 +12,7 @@ import { formatCurrency } from "@/lib/utils/currency";
 import { formatDate } from "@/lib/utils/date";
 import { pocky as pockyStrings } from "@/lib/i18n/modules/pocky";
 import type { PockyLanguage } from "@/lib/pocky/ai/deterministic";
+import type { QueryTransactionsResult } from "@/lib/pocky/ai/tools";
 import type { PockyToolResult } from "@/lib/pocky/ai/types";
 import type {
   AgeOfMoneyResult,
@@ -23,6 +24,7 @@ import type {
   GoalsSummaryResult,
   InvestmentSummaryResult,
   MicroSpendingResult,
+  NetWorthHistoryResult,
   NetWorthSummaryResult,
   PurchaseIntervalResult,
   RecurringSummaryResult,
@@ -83,6 +85,29 @@ function partialNote(
 }
 
 /**
+ * queryTransactions labels, kept next to its template: the flexible query
+ * renders a period, the matched count, one line per (group, currency) and the
+ * newest rows. Every number comes from the tool result.
+ */
+const QUERY_TEMPLATE_STRINGS: Record<
+  PockyLanguage,
+  { title: string; range: string; matched: string; rowsTitle: string }
+> = {
+  id: {
+    title: "**Kueri transaksi**",
+    range: "{from} sampai {to}",
+    matched: "{count} transaksi cocok",
+    rowsTitle: "Terbaru",
+  },
+  en: {
+    title: "**Transaction query**",
+    range: "{from} to {to}",
+    matched: "{count} matching transactions",
+    rowsTitle: "Newest",
+  },
+};
+
+/**
  * Template for `tool`, or null when this tool has none (the LLM then phrases
  * the result). Failures return null so the model can explain them.
  */
@@ -109,6 +134,34 @@ export function pockyToolTemplate(
           fill(t.transfersCount, { count: d.transferCount ?? 0 }),
           ...currencyTotals(d.byCurrency, (_currency, amount) => money(amount, _currency)),
           pairs ? fill(t.topPairs, { pairs }) : null,
+          partialNote(t, d),
+        ],
+        t.noData,
+      );
+    }
+
+    case "queryTransactions": {
+      const d = (data ?? {}) as QueryTransactionsResult;
+      const q = QUERY_TEMPLATE_STRINGS[lang];
+      const rangeFrom = day(d.range?.from, lang) ?? d.range?.from ?? "?";
+      const rangeTo = day(d.range?.to, lang) ?? d.range?.to ?? "?";
+      // One line per (group, currency): never one mixed-currency total.
+      const groupLines = (d.groups ?? []).map((group) => {
+        const label =
+          group.key === "all" ? group.currency : `${group.key} (${group.currency})`;
+        return `- ${label}: ${money(group.total, group.currency)} (${group.count}x)`;
+      });
+      const rowLines = (d.rows ?? []).slice(0, 3).map((row) => {
+        const date = day(row.date, lang) ?? row.date;
+        const description = row.description ? row.description.slice(0, 60) : "-";
+        return `- ${date}: ${description} (${money(row.amount, row.currency)})`;
+      });
+      return block(
+        `${q.title} ${fill(q.range, { from: rangeFrom, to: rangeTo })}`,
+        [
+          fill(q.matched, { count: d.matched ?? 0 }),
+          ...groupLines,
+          ...(rowLines.length > 0 ? [q.rowsTitle, ...rowLines] : []),
           partialNote(t, d),
         ],
         t.noData,
@@ -189,6 +242,28 @@ export function pockyToolTemplate(
 
     case "getInvestmentSummary": {
       const d = (data ?? {}) as InvestmentSummaryResult;
+      // Per currency: cost, market and unrealized P/L (the extended shape);
+      // older cached results only carry the two totals lists.
+      const perCurrency =
+        d.byCurrency && d.byCurrency.length > 0
+          ? d.byCurrency
+              .flatMap((entry) => [
+                `- ${entry.currency}: ${t.cost} ${money(entry.cost, entry.currency)} - ${t.market} ${money(entry.market, entry.currency)}`,
+                entry.unrealizedPnl !== null &&
+                entry.unrealizedPnl !== undefined &&
+                entry.unrealizedPnl !== 0
+                  ? `  ${t.unrealizedPnl} ${entry.unrealizedPnl > 0 ? "+" : ""}${money(entry.unrealizedPnl, entry.currency)}`
+                  : null,
+              ])
+              .filter((line): line is string => Boolean(line))
+          : [
+              ...currencyTotals(d.byCostCurrency, (currency, amount) =>
+                `${t.cost}: ${money(amount, currency)}`,
+              ),
+              ...currencyTotals(d.byMarketCurrency, (currency, amount) =>
+                `${t.market}: ${money(amount, currency)}`,
+              ),
+            ];
       return block(
         t.investmentsTitle,
         [
@@ -196,12 +271,7 @@ export function pockyToolTemplate(
             count: d.holdingCount ?? 0,
             priced: d.pricedCount ?? 0,
           }),
-          ...currencyTotals(d.byCostCurrency, (currency, amount) =>
-            `${t.cost}: ${money(amount, currency)}`,
-          ),
-          ...currencyTotals(d.byMarketCurrency, (currency, amount) =>
-            `${t.market}: ${money(amount, currency)}`,
-          ),
+          ...perCurrency,
           ...(d.holdings ?? []).slice(0, 3).map((holding) => {
             const market =
               holding.marketValue !== null && holding.marketCurrency
@@ -211,8 +281,37 @@ export function pockyToolTemplate(
               holding.pnlPct !== null
                 ? ` (${holding.pnlPct > 0 ? "+" : ""}${holding.pnlPct.toFixed(1)}%)`
                 : "";
-            return `- ${holding.name}: ${t.cost} ${money(holding.cost, holding.costCurrency)}${market}${pnl}`;
+            const allocation =
+              typeof holding.allocationPct === "number"
+                ? ` - ${t.allocation} ${percent(holding.allocationPct) ?? "0"}%`
+                : "";
+            return `- ${holding.name}: ${t.cost} ${money(holding.cost, holding.costCurrency)}${market}${pnl}${allocation}`;
           }),
+          partialNote(t, d),
+        ],
+        t.noData,
+      );
+    }
+
+    case "getNetWorthHistory": {
+      const d = (data ?? {}) as NetWorthHistoryResult;
+      return block(
+        t.netWorthTitle,
+        [
+          // Newest first; a few rows are enough, the change summarizes the rest.
+          ...(d.rows ?? []).slice(0, 3).map((row) => {
+            const date = day(row.date, lang) ?? row.date;
+            return `- ${date}: ${money(row.netWorth, "IDR")}`;
+          }),
+          d.change !== null && d.change !== undefined
+            ? fill(t.historyChange, {
+                amount: `${d.change > 0 ? "+" : ""}${money(d.change, "IDR")}`,
+                days: d.days ?? 0,
+              })
+            : null,
+          typeof d.min === "number" ? fill(t.historyLow, { amount: money(d.min, "IDR") }) : null,
+          typeof d.max === "number" ? fill(t.historyHigh, { amount: money(d.max, "IDR") }) : null,
+          partialNote(t, d),
         ],
         t.noData,
       );

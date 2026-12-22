@@ -388,6 +388,196 @@ export function isActionIntent(text: string): boolean {
   return /\d/.test(stripped) && AMOUNT_ACTION_VERBS.has(verb);
 }
 
+/** Inclusive day count of a YYYY-MM-DD range, for the history tool's day window. */
+function inclusiveDayCount(from: string, to: string): number {
+  const diff = Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`);
+  return Math.round(diff / 86_400_000) + 1;
+}
+
+// ---------------------------------------------------------------------------
+// Aggregate ledger questions (queryTransactions)
+// ---------------------------------------------------------------------------
+
+/**
+ * Aggregate/detail phrasing: the user wants a number over the ledger, not a
+ * module summary. "per bulan" alone is enough because it asks for a breakdown.
+ */
+const AGGREGATE_KEYWORDS = [
+  "rata rata",
+  "per bulan",
+  "per kategori",
+  "per akun",
+  "per tag",
+  "terbesar",
+  "terkecil",
+  "paling mahal",
+  "paling besar",
+  "paling murah",
+  "termahal",
+  "termurah",
+  "berapa kali",
+  "total",
+  "average",
+  "per month",
+  "per category",
+  "per account",
+  "monthly",
+  "biggest",
+  "largest",
+  "smallest",
+  "most expensive",
+  "cheapest",
+  "how many times",
+];
+
+/**
+ * Module words that own the question instead: "total saldo", "total budget"
+ * or "total split bill" must keep reaching their own rule.
+ */
+const AGGREGATE_UNLESS = [
+  "split bill",
+  "splitbill",
+  "patungan",
+  "shared bill",
+  "transfer",
+  "transfers",
+  "saldo",
+  "balance",
+  "dompet",
+  "wallet",
+  "budget",
+  "anggaran",
+  "utang",
+  "hutang",
+  "piutang",
+  "debt",
+  "debts",
+  "goal",
+  "tabungan",
+  "investasi",
+  "investment",
+  "portfolio",
+  "portofolio",
+  "saham",
+  "stock",
+  "crypto",
+  "kripto",
+  "etf",
+  "net worth",
+  "networth",
+  "kekayaan",
+  "aset",
+  "asset",
+  "tagihan",
+  "jatuh tempo",
+  "due",
+  "bill",
+  "bills",
+  "kartu",
+  "card",
+];
+
+/**
+ * Words with no filter meaning inside an aggregate question: aggregate and
+ * range vocabulary, grouping words, type words and filler. Anything left is
+ * content the rule cannot resolve (an item/merchant, an unknown adjective).
+ */
+const AGGREGATE_FILLER_WORDS = new Set([
+  // aggregate/metric words
+  "total", "totals", "jumlah", "semua", "all", "rata", "average", "avg", "rerata", "mean",
+  "terbesar", "terkecil", "paling", "mahal", "murah", "besar", "kecil", "termahal", "termurah",
+  "maximum", "max", "minimum", "min", "biggest", "largest", "smallest", "cheapest", "most",
+  "expensive", "how", "many", "times", "berapa", "kali", "sering", "frequent",
+  // grouping words
+  "per", "tiap", "setiap", "each", "bulan", "bulanan", "month", "monthly", "kategori", "category",
+  "categories", "akun", "account", "accounts", "tag", "tags",
+  // range words
+  "hari", "day", "days", "minggu", "week", "weeks", "tahun", "year", "years", "terakhir", "last",
+  "past", "previous", "lalu", "ago", "ini", "this", "kemarin", "yesterday", "today", "sejak",
+  "sampai", "until", "between", "dari", "from", "ke", "to", "di", "in", "on", "at", "of", "for",
+  "sekitar", "about",
+  // type words
+  "pengeluaran", "expense", "expenses", "belanja", "spending", "spend", "pemasukan", "income",
+  "transaksi", "transaction", "transactions", "keluar", "masuk", "gaji", "salary", "jajan",
+  // spend verbs
+  "beli", "buy", "bayar", "pay", "catat", "record", "pesan", "order",
+  // pronouns/filler
+  "gue", "gw", "aku", "saya", "ku", "kamu", "you", "my", "mine", "me", "dong", "ya", "sih", "nih",
+  "deh", "itu", "that", "apa", "aja", "saja", "the", "a", "an", "is", "are", "was", "ada", "punya",
+  "which", "what", "mana", "yang", "dan", "and", "or", "atau", "dengan", "with", "pakai", "using",
+  "via", "lewat", "buat", "untuk",
+]);
+
+/** A token that is a number or an amount ("3", "50rb", "1,5jt"), never a keyword. */
+const AGGREGATE_NUMBER_RE = /^\d+([.,]\d+)?(rb|ribu|k|juta|jt|m)?$/i;
+
+function aggregateGroupBy(normalized: string): "none" | "category" | "account" | "month" | "tag" {
+  const has = (phrase: string) => containsPhrase(normalized, phrase);
+  if (has("per kategori") || has("per category") || has("tiap kategori")) return "category";
+  if (has("per akun") || has("per account") || has("tiap akun")) return "account";
+  if (has("per tag") || has("per tags")) return "tag";
+  if (has("per bulan") || has("per month") || has("bulanan") || has("monthly")) return "month";
+  return "none";
+}
+
+function aggregateMetric(normalized: string): "count" | "sum" | "avg" | "max" | "min" {
+  const has = (phrase: string) => containsPhrase(normalized, phrase);
+  if (has("berapa kali") || has("how many times") || has("jumlah transaksi")) return "count";
+  if (has("rata rata") || has("average") || has("rerata") || has("mean")) return "avg";
+  if (
+    has("terbesar") ||
+    has("paling besar") ||
+    has("paling mahal") ||
+    has("termahal") ||
+    has("biggest") ||
+    has("largest") ||
+    has("most expensive")
+  ) {
+    return "max";
+  }
+  if (
+    has("terkecil") ||
+    has("paling kecil") ||
+    has("paling murah") ||
+    has("termurah") ||
+    has("smallest") ||
+    has("cheapest")
+  ) {
+    return "min";
+  }
+  return "sum";
+}
+
+function aggregateType(normalized: string): "expense" | "income" | undefined {
+  const has = (phrase: string) => containsPhrase(normalized, phrase);
+  const expense = ["pengeluaran", "belanja", "spending", "expense", "jajan", "keluar"].some(has);
+  const income = ["pemasukan", "income", "gaji", "salary"].some(has);
+  if (expense && !income) return "expense";
+  if (income && !expense) return "income";
+  return undefined;
+}
+
+/**
+ * True when the text still carries content the pure rule cannot resolve (an
+ * item/merchant to filter by, an unknown adjective). The planner then stays
+ * out: a broad aggregate without that filter would answer a different
+ * question, so the model gets to pass its own args instead.
+ */
+function hasUnresolvedAggregateContent(
+  normalized: string,
+  nameTokens: ReadonlySet<string>,
+): boolean {
+  return normalized
+    .split(" ")
+    .filter((token) => token.length > 1)
+    .some(
+      (token) =>
+        !AGGREGATE_FILLER_WORDS.has(token) &&
+        !nameTokens.has(token) &&
+        !AGGREGATE_NUMBER_RE.test(token),
+    );
+}
+
 /**
  * Ordered most specific first: the first rule that matches and resolves its
  * arguments wins. Entity-scoped searches come before generic keywords, and
@@ -414,6 +604,49 @@ export const PLANNER_RULES: PlannerRule[] = [
         .trim()
         .slice(0, 120);
       return query.length >= 2 ? { tool: "webSearch", args: { query } } : null;
+    },
+  },
+  {
+    id: "ledger-aggregate",
+    // Explicit aggregate/detail phrasing. Placed before the plain transaction
+    // search so "transaksi terbesar di BCA tahun ini" aggregates instead of
+    // listing rows; module-owning words are vetoed (see AGGREGATE_UNLESS).
+    keywords: AGGREGATE_KEYWORDS,
+    unless: AGGREGATE_UNLESS,
+    plan: ({ text, normalized, today, candidates }) => {
+      const range = parseSpendingRange(text, today);
+      // Same rule as the spending fix: an explicit period we cannot parse
+      // ("minggu lalu", a month name) must not silently become this month.
+      if (!range && hasExplicitRange(text)) return null;
+      const from = range?.from ?? `${today.slice(0, 7)}-01`;
+      const to = range?.to ?? today;
+
+      const account = matchNamedCandidate(text, candidates.accounts ?? []);
+      const category = matchNamedCandidate(text, candidates.categories ?? []);
+      const nameTokens = new Set(
+        [...(candidates.accounts ?? []), ...(candidates.categories ?? [])].flatMap((entry) =>
+          normalizePockyText(entry.name)
+            .split(" ")
+            .filter(Boolean),
+        ),
+      );
+      if (hasUnresolvedAggregateContent(normalized, nameTokens)) return null;
+
+      const type = aggregateType(normalized);
+      const groupBy = aggregateGroupBy(normalized);
+      const metric = aggregateMetric(normalized);
+      return {
+        tool: "queryTransactions",
+        args: {
+          from,
+          to,
+          ...(type ? { type } : {}),
+          ...(account ? { accountName: account.name } : {}),
+          ...(category ? { categoryName: category.name } : {}),
+          ...(groupBy !== "none" ? { groupBy } : {}),
+          ...(metric !== "sum" ? { metric } : {}),
+        },
+      };
     },
   },
   {
@@ -613,7 +846,21 @@ export const PLANNER_RULES: PlannerRule[] = [
   {
     id: "net-worth",
     keywords: ["net worth", "networth", "kekayaan bersih", "kekayaan", "aset", "asset"],
-    plan: () => ({ tool: "getNetWorthSummary", args: {} }),
+    plan: ({ text, today }) => {
+      // A named period maps to the history tool's day window, but only when
+      // the period ends today ("3 bulan terakhir"): the tool counts back from
+      // today, so "tahun lalu" must not silently become the last 12 months.
+      const range = parseSpendingRange(text, today);
+      if (range) {
+        if (range.to !== today) return null;
+        const days = Math.min(365, Math.max(1, inclusiveDayCount(range.from, today)));
+        return { tool: "getNetWorthHistory", args: { days } };
+      }
+      // An explicit period we cannot parse ("minggu lalu", a month name):
+      // no plan, so the model can ask or answer instead of showing today only.
+      if (hasExplicitRange(text)) return null;
+      return { tool: "getNetWorthSummary", args: {} };
+    },
   },
   {
     id: "goals",

@@ -47,6 +47,15 @@ const daysSchema = z.coerce
   .default(30)
   .describe("Days ahead to include: 1-90, default 30 (values above 90 are clamped).");
 
+/** Net-worth history window: 1-365 days, default 90 (a year is the longest useful trend). */
+const historyDaysSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .transform((value) => Math.min(value, 365))
+  .default(90)
+  .describe("Days of history to include: 1-365, default 90 (values above 365 are clamped).");
+
 /**
  * Calendar date as YYYY-MM-DD. Shared with the proposal tools so a model-sent
  * date is validated by the same rule everywhere.
@@ -144,6 +153,88 @@ const spendingSummarySchema = z
     { message: `Range must be at most ${MAX_SPENDING_RANGE_DAYS} days`, path: ["to"] },
   );
 
+/** Grouping/limit of the flexible ledger query: 1-20 rows or groups. */
+const queryLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .transform((value) => Math.min(value, 20))
+  .default(5)
+  .describe(
+    "Rows (groupBy none) or groups to return: 1-20, default 5 (values above 20 are clamped).",
+  );
+
+/**
+ * Flexible, bounded ledger query: one explicit range (max 366 days) plus
+ * optional filters, aggregated per (group key, currency). The range is
+ * required - an aggregate over "everything" would be an unbounded scan - and
+ * every amount stays in its own currency.
+ */
+const queryTransactionsSchema = z
+  .object({
+    from: dateStringSchema.describe("Range start YYYY-MM-DD (inclusive)."),
+    to: dateStringSchema.describe(
+      "Range end YYYY-MM-DD (inclusive); must be on or after from and at most 366 days after it.",
+    ),
+    type: z
+      .enum(["expense", "income"])
+      .optional()
+      .describe('Optional transaction type: "expense" or "income".'),
+    accountName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe(
+        'Exact account name from the user\'s accounts, e.g. "BCA Utama"; matches any leg of a split payment.',
+      ),
+    categoryName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe('Exact category name, e.g. "Food & Drinks".'),
+    tag: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe('Tag to filter by (the # is optional), e.g. "kopi".'),
+    keyword: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe("Words to match in the transaction description (case-insensitive)."),
+    groupBy: z
+      .enum(["none", "category", "account", "month", "tag"])
+      .default("none")
+      .describe(
+        'Group the aggregates: "none" (per-currency totals plus newest rows), "category", "account", "month" (YYYY-MM) or "tag". Default "none".',
+      ),
+    metric: z
+      .enum(["count", "sum", "avg", "max", "min"])
+      .default("sum")
+      .describe(
+        'Statistic that orders and caps the groups: "count", "sum" (default), "avg", "max" or "min"; every group still carries all five.',
+      ),
+    limit: queryLimitSchema,
+  })
+  .refine((value) => value.from <= value.to, {
+    message: "from must be on or before to",
+    path: ["from"],
+  })
+  .refine(
+    (value) =>
+      (Date.parse(value.to) - Date.parse(value.from)) / 86_400_000 <=
+      MAX_SPENDING_RANGE_DAYS,
+    { message: `Range must be at most ${MAX_SPENDING_RANGE_DAYS} days`, path: ["to"] },
+  );
+
 /** Purchase-cycle keyword (item or merchant text): required and bounded. */
 const purchaseIntervalSchema = z.object({
   keyword: z
@@ -211,6 +302,25 @@ export const POCKY_TOOLS: PockyToolDefinitionWithSchema[] = [
       "Search the user's transactions by text, category, account or date range. Returns raw matching rows only, never totals (default 5, max 20). Use getSpendingSummary for summed amounts.",
     params: ["query?", "categoryId?", "accountId?", "from?", "to?", "limit?"],
     schema: searchTransactionsSchema,
+  },
+  {
+    name: "queryTransactions",
+    domain: "ledger",
+    description:
+      "Flexible, bounded ledger query over one explicit from/to range (max 366 days): filters by type, account, category, tag or description keyword, then returns per-currency aggregates grouped by category/account/month/tag (count, sum, avg, max, min) or, with groupBy none, per-currency totals plus the newest rows. Use it for arbitrary-period totals and comparisons (\"total kopi 3 bulan terakhir per bulan\", \"transaksi terbesar di BCA tahun ini\"); getSpendingSummary is the quick fixed-period income/expense/top-category summary and searchTransactions is free-text row search. Every amount stays per currency: never one mixed total.",
+    params: [
+      "from",
+      "to",
+      "type?",
+      "accountName?",
+      "categoryName?",
+      "tag?",
+      "keyword?",
+      "groupBy?",
+      "metric?",
+      "limit?",
+    ],
+    schema: queryTransactionsSchema,
   },
   {
     name: "getSpendingSummary",
@@ -281,7 +391,7 @@ export const POCKY_TOOLS: PockyToolDefinitionWithSchema[] = [
     name: "getInvestmentSummary",
     domain: "wealth",
     description:
-      "Stock, crypto and ETF holdings with cost and cached market value (grouped per currency). Holdings without a market price show at cost.",
+      "Stock, crypto and ETF holdings with cost and cached market value (grouped per currency), per-holding allocation share and unrealized P/L when cost and market share a currency, plus asset-class totals. This is the user's holding value, not a public quote (lookupAssetPrice has that); market prices come from cache and may be stale. Holdings without a market price show at cost.",
     params: [],
     schema: z.object({}),
   },
@@ -289,9 +399,17 @@ export const POCKY_TOOLS: PockyToolDefinitionWithSchema[] = [
     name: "getNetWorthSummary",
     domain: "wealth",
     description:
-      "Net worth in IDR (canonical base) with the asset and liability breakdown. The total is partial when missingRateCurrencies is present: those currencies could not be converted.",
+      "Net worth in IDR (canonical base) with the asset and liability breakdown. The total is partial when missingRateCurrencies is present: those currencies could not be converted. getNetWorthHistory has the trend over time.",
     params: [],
     schema: z.object({}),
+  },
+  {
+    name: "getNetWorthHistory",
+    domain: "wealth",
+    description:
+      "Daily net-worth snapshots in IDR for the last N days (day window 1-365, default 90), newest first, with the change over the window, the percent change and the min/max. Use it for trend questions like \"net worth 3 bulan terakhir\"; getNetWorthSummary has the current total with its breakdown.",
+    params: ["days?"],
+    schema: z.object({ days: historyDaysSchema }),
   },
   {
     name: "getExchangeRates",
@@ -466,13 +584,414 @@ export function findPockyTool(name: string): PockyToolDefinitionWithSchema | und
   return TOOL_BY_NAME.get(String(name ?? "").trim());
 }
 
+/**
+ * Read tools shared with a second domain. A tool has one catalog domain (it
+ * lives in one section of POCKY_TOOLS), but an analysis tool can be exactly
+ * what another domain's turn needs: `queryTransactions` is a ledger query and
+ * also the aggregation tool of spending-insight questions.
+ */
+const SHARED_DOMAIN_TOOL_NAMES: Partial<Record<PockyDomain, readonly string[]>> = {
+  insight: ["queryTransactions"],
+};
+
 export function toolsForDomain(domain: PockyDomain): PockyToolDefinitionWithSchema[] {
   if (domain === "general") {
     return GENERAL_TOOL_NAMES.map((name) => TOOL_BY_NAME.get(name)).filter(
       (tool): tool is PockyToolDefinitionWithSchema => Boolean(tool),
     );
   }
-  return POCKY_TOOLS.filter((tool) => tool.domain === domain);
+  const own = POCKY_TOOLS.filter((tool) => tool.domain === domain);
+  const shared: PockyToolDefinitionWithSchema[] = [];
+  for (const name of SHARED_DOMAIN_TOOL_NAMES[domain] ?? []) {
+    const tool = TOOL_BY_NAME.get(name);
+    if (tool && !own.some((entry) => entry.name === tool.name)) shared.push(tool);
+  }
+  return shared.length > 0 ? [...own, ...shared] : own;
+}
+
+// ---------------------------------------------------------------------------
+// Pure portfolio / history math
+// ---------------------------------------------------------------------------
+// Shared by the wealth tools in tools.server.ts and unit-tested directly, so
+// allocation and P/L arithmetic never depends on a database round-trip.
+
+/** One holding as the portfolio math sees it: cost plus an optional market value. */
+export interface PortfolioHoldingInput {
+  cost: number;
+  costCurrency: string;
+  marketValue?: number | null;
+  marketCurrency?: string | null;
+}
+
+export interface PortfolioHoldingMetrics {
+  /** Value used for allocation: market value when priced, else cost. */
+  value: number;
+  /** Currency of `value` (market currency when priced, else cost currency). */
+  valueCurrency: string;
+  /** Which value the allocation share is based on. */
+  allocationBasis: "market" | "cost";
+  /** Share of the holdings valued in the same currency, in percent (1 decimal). */
+  allocationPct: number;
+  /** Absolute unrealized P/L, only when cost and market share one currency. */
+  unrealizedPnl: number | null;
+  /** Percent unrealized P/L vs cost, only when cost and market share one currency. */
+  pnlPct: number | null;
+}
+
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+/**
+ * Allocation share and unrealized P/L for each holding. Allocation is always
+ * within one currency (never across currencies) and uses the market value when
+ * the holding is priced, else its cost - `allocationBasis` says which. P/L is
+ * only computed when cost and market value are in the same currency.
+ */
+export function computePortfolioHoldingMetrics(
+  holdings: PortfolioHoldingInput[],
+): PortfolioHoldingMetrics[] {
+  const valued = holdings.map((holding) => {
+    const costCurrency = String(holding.costCurrency ?? "").trim().toUpperCase();
+    const marketCurrency = holding.marketCurrency
+      ? String(holding.marketCurrency).trim().toUpperCase()
+      : null;
+    const marketValue =
+      typeof holding.marketValue === "number" && Number.isFinite(holding.marketValue)
+        ? holding.marketValue
+        : null;
+    const priced = marketValue !== null && marketValue > 0 && Boolean(marketCurrency);
+    return {
+      holding: { ...holding, costCurrency, marketCurrency },
+      priced,
+      value: priced ? (marketValue as number) : holding.cost,
+      valueCurrency: priced ? (marketCurrency as string) : costCurrency,
+    };
+  });
+
+  const totals = new Map<string, number>();
+  for (const entry of valued) {
+    totals.set(entry.valueCurrency, (totals.get(entry.valueCurrency) ?? 0) + entry.value);
+  }
+
+  return valued.map(({ holding, priced, value, valueCurrency }) => {
+    const total = totals.get(valueCurrency) ?? 0;
+    const comparable =
+      priced && holding.marketCurrency === holding.costCurrency && holding.cost > 0;
+    const unrealizedPnl = comparable ? roundTo(value - holding.cost, 2) : null;
+    return {
+      value,
+      valueCurrency,
+      allocationBasis: priced ? "market" : "cost",
+      allocationPct: total > 0 ? roundTo((value / total) * 100, 1) : 0,
+      unrealizedPnl,
+      pnlPct: unrealizedPnl !== null ? roundTo((unrealizedPnl / holding.cost) * 100, 1) : null,
+    };
+  });
+}
+
+export interface PortfolioClassTotal {
+  kind: "stock" | "crypto" | "etf";
+  currency: string;
+  cost: number;
+  market: number;
+}
+
+/**
+ * Cost and market value per asset class AND currency: a class that holds
+ * several currencies keeps one row per currency instead of being summed.
+ */
+export function summarizePortfolioByClass(
+  holdings: Array<{
+    kind: "stock" | "crypto" | "etf";
+    cost: number;
+    costCurrency: string;
+    marketValue?: number | null;
+    marketCurrency?: string | null;
+  }>,
+): PortfolioClassTotal[] {
+  const rows = new Map<string, PortfolioClassTotal>();
+  const row = (kind: PortfolioClassTotal["kind"], rawCurrency: string): PortfolioClassTotal => {
+    const currency = String(rawCurrency ?? "").trim().toUpperCase();
+    const key = `${kind}:${currency}`;
+    let entry = rows.get(key);
+    if (!entry) {
+      entry = { kind, currency, cost: 0, market: 0 };
+      rows.set(key, entry);
+    }
+    return entry;
+  };
+  for (const holding of holdings) {
+    if (holding.cost > 0) row(holding.kind, holding.costCurrency).cost += holding.cost;
+    if (
+      typeof holding.marketValue === "number" &&
+      holding.marketValue > 0 &&
+      holding.marketCurrency
+    ) {
+      row(holding.kind, holding.marketCurrency).market += holding.marketValue;
+    }
+  }
+  return Array.from(rows.values())
+    .map((entry) => ({
+      ...entry,
+      cost: roundTo(entry.cost, 2),
+      market: roundTo(entry.market, 2),
+    }))
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.currency.localeCompare(b.currency));
+}
+
+export interface NetWorthHistoryStats {
+  /** Newest minus oldest value in the returned window. */
+  change: number;
+  /** Percent change against the oldest value, null when it was zero. */
+  changePct: number | null;
+  min: number;
+  max: number;
+}
+
+/**
+ * Change, min and max for net-worth points in returned order (newest first).
+ * Null when there is nothing to summarize.
+ */
+export function summarizeNetWorthHistory(netWorths: number[]): NetWorthHistoryStats | null {
+  const values = netWorths.filter((value) => Number.isFinite(value));
+  if (values.length === 0) return null;
+  const newest = values[0];
+  const oldest = values[values.length - 1];
+  const change = roundTo(newest - oldest, 2);
+  return {
+    change,
+    changePct: oldest !== 0 ? roundTo((change / Math.abs(oldest)) * 100, 1) : null,
+    min: Math.min(...values),
+    max: Math.max(...values),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Flexible ledger query grouping (queryTransactions)
+// ---------------------------------------------------------------------------
+// Pure math shared by the queryTransactions executor in tools.server.ts and
+// its unit tests, so grouping, metrics and the limit rules never depend on a
+// database round-trip.
+
+export const QUERY_GROUP_BY = ["none", "category", "account", "month", "tag"] as const;
+export type QueryGroupBy = (typeof QUERY_GROUP_BY)[number];
+
+export const QUERY_METRICS = ["count", "sum", "avg", "max", "min"] as const;
+export type QueryMetric = (typeof QUERY_METRICS)[number];
+
+/** Default and cap of `limit`, shared with the tool schema. */
+export const QUERY_LIMIT_DEFAULT = 5;
+export const QUERY_LIMIT_MAX = 20;
+
+/** One transaction as the pure grouping helper sees it. */
+export interface QueryTransactionInput {
+  /** Local calendar date YYYY-MM-DD in the user's timezone. */
+  date: string;
+  /** Stored transaction type (expense/income). */
+  type: string;
+  /** Absolute amount, already in its own currency. */
+  amount: number;
+  currency: string;
+  category?: string | null;
+  account?: string | null;
+  tags?: string[] | null;
+  description?: string | null;
+}
+
+/**
+ * Statistics of one (group key, currency) bucket. Amounts are never mixed
+ * across currencies: a group with IDR and USD rows becomes two entries.
+ */
+export interface QueryTransactionGroup {
+  key: string;
+  currency: string;
+  count: number;
+  total: number;
+  avg: number;
+  max: number;
+  min: number;
+}
+
+/** Short row kept only in detail mode (`groupBy: "none"`). */
+export interface QueryTransactionRow {
+  date: string;
+  description: string | null;
+  amount: number;
+  currency: string;
+  type: string;
+  category: string | null;
+  account: string | null;
+}
+
+/**
+ * Model-facing result of queryTransactions:
+ * - `range` echoes the requested period (always state it in an answer);
+ * - `matched` counts the transactions matching every filter (before grouping);
+ * - `truncated` means the 5000-row ledger scan hit its cap, so totals are partial;
+ * - `groups` holds one entry per (group key, currency) with all five statistics,
+ *   ordered by the requested metric (highest first) and capped by `limit`
+ *   (except `groupBy: "none"`, which keeps every currency total);
+ * - `rows` is present only for `groupBy: "none"`: the newest `limit`
+ *   transactions with short fields.
+ *
+ * Tag grouping assigns a transaction to every one of its tags, so group counts
+ * can exceed `matched`; untagged transactions appear in no tag group.
+ */
+export interface QueryTransactionsResult {
+  range: { from: string; to: string };
+  matched: number;
+  truncated: boolean;
+  groups: QueryTransactionGroup[];
+  rows?: QueryTransactionRow[];
+}
+
+/** Options of the pure result builder (range + bounded knobs + scan state). */
+export interface BuildQueryTransactionsInput {
+  range: { from: string; to: string };
+  groupBy?: QueryGroupBy;
+  metric?: QueryMetric;
+  limit?: number;
+  /** The ledger scan hit its 5000-row cap. */
+  truncated?: boolean;
+}
+
+function clampQueryLimit(limit: number | undefined): number {
+  const value = Math.floor(Number(limit));
+  if (!Number.isFinite(value) || value < 1) return QUERY_LIMIT_DEFAULT;
+  return Math.min(value, QUERY_LIMIT_MAX);
+}
+
+function queryCurrency(raw: string | null | undefined): string {
+  const code = String(raw ?? "").trim().toUpperCase();
+  return code || "?";
+}
+
+/**
+ * Group keys of one row. A row without a category/account gets a factual
+ * placeholder instead of disappearing; a tag row yields every tag (or none).
+ */
+function queryGroupKeys(row: QueryTransactionInput, groupBy: QueryGroupBy): string[] {
+  switch (groupBy) {
+    case "category": {
+      const name = String(row.category ?? "").trim();
+      return [name || "Other"];
+    }
+    case "account": {
+      const name = String(row.account ?? "").trim();
+      return [name || "Unknown"];
+    }
+    case "month": {
+      const month = String(row.date ?? "").trim().slice(0, 7);
+      return /^\d{4}-\d{2}$/.test(month) ? [month] : ["Unknown"];
+    }
+    case "tag": {
+      return Array.from(
+        new Set(
+          (row.tags ?? [])
+            .map((tag) => String(tag ?? "").trim().toLowerCase())
+            .filter((tag) => tag.length > 0),
+        ),
+      );
+    }
+    default:
+      return ["all"];
+  }
+}
+
+function queryMetricValue(group: QueryTransactionGroup, metric: QueryMetric): number {
+  switch (metric) {
+    case "count":
+      return group.count;
+    case "avg":
+      return group.avg;
+    case "max":
+      return group.max;
+    case "min":
+      return group.min;
+    default:
+      return group.total;
+  }
+}
+
+/**
+ * Build the queryTransactions result from already-filtered rows: per
+ * (group key, currency) statistics, metric ordering, limit caps and the
+ * newest-rows detail list. Never sums or compares across currencies.
+ */
+export function buildQueryTransactionsResult(
+  rows: readonly QueryTransactionInput[],
+  input: BuildQueryTransactionsInput,
+): QueryTransactionsResult {
+  const groupBy = input.groupBy ?? "none";
+  const metric = input.metric ?? "sum";
+  const limit = clampQueryLimit(input.limit);
+  const buckets = new Map<string, QueryTransactionGroup>();
+
+  for (const row of rows ?? []) {
+    const currency = queryCurrency(row.currency);
+    const amount = Math.abs(Number(row.amount) || 0);
+    for (const key of queryGroupKeys(row, groupBy)) {
+      const bucketKey = `${key}\u0000${currency}`;
+      const bucket = buckets.get(bucketKey);
+      if (!bucket) {
+        buckets.set(bucketKey, {
+          key,
+          currency,
+          count: 1,
+          total: amount,
+          avg: amount,
+          max: amount,
+          min: amount,
+        });
+        continue;
+      }
+      bucket.count += 1;
+      bucket.total += amount;
+      bucket.max = Math.max(bucket.max, amount);
+      bucket.min = Math.min(bucket.min, amount);
+    }
+  }
+
+  const groups = Array.from(buckets.values()).map((bucket) => ({
+    ...bucket,
+    total: roundTo(bucket.total, 2),
+    avg: roundTo(bucket.total / bucket.count, 2),
+    max: roundTo(bucket.max, 2),
+    min: roundTo(bucket.min, 2),
+  }));
+  groups.sort((left, right) => {
+    const byMetric = queryMetricValue(right, metric) - queryMetricValue(left, metric);
+    if (byMetric !== 0) return byMetric;
+    const byKey = left.key.localeCompare(right.key);
+    return byKey !== 0 ? byKey : left.currency.localeCompare(right.currency);
+  });
+
+  const result: QueryTransactionsResult = {
+    range: { from: String(input.range?.from ?? ""), to: String(input.range?.to ?? "") },
+    matched: rows?.length ?? 0,
+    truncated: input.truncated === true,
+    groups: groupBy === "none" ? groups : groups.slice(0, limit),
+  };
+
+  if (groupBy === "none") {
+    // Detail mode: newest first, capped by the same limit (stable for equal dates).
+    result.rows = [...(rows ?? [])]
+      .sort((left, right) => String(right.date).localeCompare(String(left.date)))
+      .slice(0, limit)
+      .map((row) => ({
+        date: String(row.date ?? ""),
+        description: row.description ? String(row.description).slice(0, 80) : null,
+        amount: roundTo(Math.abs(Number(row.amount) || 0), 2),
+        currency: queryCurrency(row.currency),
+        type: String(row.type ?? ""),
+        category: row.category ?? null,
+        account: row.account ?? null,
+      }));
+  }
+
+  return result;
 }
 
 // ---------------------------------------------------------------------------
