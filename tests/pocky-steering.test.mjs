@@ -11,6 +11,7 @@ import {
   decideTraySend,
   editTrayItem,
   finishTrayFlush,
+  markTraySteered,
   mergeRestoredTrayItems,
   normalizeSteeringContent,
   parseSteeringRow,
@@ -323,6 +324,47 @@ test("tray items can be edited and deleted in place", () => {
   // The input is not mutated.
   assert.equal(tray[0].content, "text a");
   assert.deepEqual(removeTrayItem(edited, "a").map((item) => item.localId), ["b"]);
+});
+
+test("a queued composer item steers later: badge switches, ids attach, one delivery", () => {
+  // The composer queues while a turn runs: a local item with no steering row.
+  let tray = [];
+  tray = addTrayItem(tray, trayItem({ localId: "a", content: "fokus BCA", mode: "queue" }));
+  tray = addTrayItem(tray, trayItem({ localId: "b", content: "lanjut", mode: "queue" }));
+  assert.deepEqual(tray.map((item) => item.steeringId), [null, null]);
+
+  // The tray Steer action on the second item stores its row and flips it.
+  tray = markTraySteered(tray, "b", "s-b");
+  assert.equal(tray[0].mode, "queue");
+  assert.equal(tray[0].steeringId, null);
+  assert.equal(tray[1].mode, "steer");
+  assert.equal(tray[1].steeringId, "s-b");
+  assert.equal(tray[1].status, "pending");
+  // FIFO order is never changed by the mode switch.
+  assert.deepEqual(tray.map((item) => item.localId), ["a", "b"]);
+
+  // The running round injects it: the item leaves the tray exactly once.
+  const consumed = consumeTrayEvent(tray, { id: "s-b", messageId: "m-b" });
+  assert.equal(consumed.delivered.localId, "b");
+  assert.equal(consumed.delivered.messageId, "m-b");
+  assert.deepEqual(consumed.tray.map((item) => item.localId), ["a"]);
+
+  // No double send: the same event again is a no-op, and the flush takes the
+  // older queue item only, once.
+  assert.equal(consumeTrayEvent(consumed.tray, { id: "s-b" }).delivered, null);
+  const flush = beginTrayFlush(consumed.tray);
+  assert.equal(flush.next.localId, "a");
+  assert.equal(beginTrayFlush(flush.tray).next, null);
+});
+
+test("markTraySteered only touches the matching item and never a sending one", () => {
+  const tray = [trayEntry("a"), trayEntry("b", { status: "sending" })];
+  const marked = markTraySteered(tray, "b", "s-b");
+  assert.deepEqual(marked, tray);
+  assert.deepEqual(markTraySteered(tray, "missing", "s-x"), tray);
+  const first = markTraySteered(tray, "a", "s-a");
+  assert.equal(first[0].mode, "steer");
+  assert.equal(first[1].mode, "queue");
 });
 
 test("the flush takes the head only, in order, once", () => {

@@ -225,6 +225,26 @@ export function removeTrayItem(
 }
 
 /**
+ * Switch one tray item to the steer mode once its pocky_steering row exists
+ * (the tray's Steer action): its badge turns to "steering" and the post-turn
+ * flush resolves that row before sending, so the text is never delivered
+ * twice. The item becomes pending again - the row is now waiting for the next
+ * safe pickup - while a `sending` item is left alone because the flush
+ * already owns it.
+ */
+export function markTraySteered(
+  tray: readonly PockyTrayItem[],
+  localId: string,
+  steeringId: string,
+): PockyTrayItem[] {
+  return tray.map((item) =>
+    item.localId === localId && item.status !== "sending"
+      ? { ...item, mode: "steer", steeringId, status: "pending" }
+      : item,
+  );
+}
+
+/**
  * One `steer` SSE event: a round of the running turn delivered the text.
  * Removes the matching item - by steering id first, by message id as the
  * fallback while the action response is still in flight - and returns it as
