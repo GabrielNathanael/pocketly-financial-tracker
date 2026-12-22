@@ -145,12 +145,15 @@ function NeedRow({
   onToggleExpanded,
   onToggleItem,
   action,
+  hideExcludedLines = false,
 }: {
   row: NeedAnalysisRow;
   expanded: boolean;
   onToggleExpanded: () => void;
   onToggleItem: (key: string, excluded: boolean) => void;
   action: { title: string; onClick: () => void; icon: ReactNode };
+  /** Included tab: excluded lines live in the Excluded tab instead of dimmed here. */
+  hideExcludedLines?: boolean;
 }) {
   const { t, language } = useLanguage();
   const isPrivate = usePrivacyMode();
@@ -159,12 +162,15 @@ function NeedRow({
     maskCurrency(formatCurrency(value, cur), isPrivate);
   const { tx, lines, excludedKeys, effective: effectiveAmount } = row;
   const fullAmount = Number(tx.amount) || 0;
+  const visibleLines = hideExcludedLines
+    ? lines.filter((item) => !excludedKeys.includes(item.key))
+    : lines;
 
   return (
     <div className="py-2.5">
       <div
         className="flex items-center justify-between gap-2 cursor-pointer"
-        onClick={() => lines.length > 0 && onToggleExpanded()}
+        onClick={() => visibleLines.length > 0 && onToggleExpanded()}
       >
         <div className="flex-1 min-w-0">
           <Link
@@ -198,7 +204,7 @@ function NeedRow({
               </span>
             )}
           </span>
-          {lines.length > 0 && (
+          {visibleLines.length > 0 && (
             <ChevronDown
               className={cn(
                 "w-4 h-4 text-foreground-secondary shrink-0 transition-transform",
@@ -221,9 +227,9 @@ function NeedRow({
         </span>
       </div>
 
-      {expanded && lines.length > 0 && (
+      {expanded && visibleLines.length > 0 && (
         <div className="mt-2 pl-4 flex flex-col gap-1.5">
-          {lines.map((item) => {
+          {visibleLines.map((item) => {
             const key = item.key;
             const excluded = excludedKeys.includes(key);
             return (
@@ -597,6 +603,31 @@ export function NeedAnalysisView({
   const resultRows = applied?.result.rows ?? [];
   const statsByCurrency = applied?.result.stats ?? [];
   const excludedTxs = applied?.result.excludedRows ?? [];
+
+  // A row whose lines are all excluded no longer contributes anything to the
+  // Included tab; its items are listed under Excluded instead.
+  const includedRows = resultRows.filter(
+    (row) =>
+      row.lines.length === 0 ||
+      row.lines.some((line) => !row.excludedKeys.includes(line.key)),
+  );
+
+  // Item-level exclusions are shown in the Excluded tab (same pattern as
+  // Buying Cycle), not as dimmed lines inside the Included rows.
+  const excludedItemEntries = useMemo(() => {
+    const out: Array<{
+      row: NeedAnalysisRow;
+      item: NeedAnalysisRow["lines"][number];
+      key: string;
+    }> = [];
+    for (const row of applied?.result.rows ?? []) {
+      for (const key of row.excludedKeys) {
+        const item = row.lines.find((line) => line.key === key);
+        if (item) out.push({ row, item, key });
+      }
+    }
+    return out;
+  }, [applied]);
 
   const toggleCategory = (id: string) => {
     setDraft({
@@ -1147,7 +1178,7 @@ export function NeedAnalysisView({
             <p className="text-[11px] text-foreground-secondary break-words">
               {t.utilities.includedCount.replace(
                 "{count}",
-                String(resultRows.length),
+                String(includedRows.length),
               )}{" "}
               {format(parseISO(applied.result.windowStart), "d MMM yyyy", {
                 locale: dateFnsLocale,
@@ -1315,7 +1346,7 @@ export function NeedAnalysisView({
               >
                 {t.utilities.tabIncluded.replace(
                   "{count}",
-                  String(resultRows.length),
+                  String(includedRows.length),
                 )}
               </button>
               <button
@@ -1331,14 +1362,14 @@ export function NeedAnalysisView({
               >
                 {t.utilities.tabExcluded.replace(
                   "{count}",
-                  String(excludedTxs.length),
+                  String(excludedTxs.length + excludedItemEntries.length),
                 )}
               </button>
             </div>
 
             <div className="px-4 py-3 flex flex-col">
               {detailTab === "included"
-                ? resultRows.map((row) => (
+                ? includedRows.map((row) => (
                     <NeedRow
                       key={row.tx.id}
                       row={row}
@@ -1347,6 +1378,7 @@ export function NeedAnalysisView({
                       onToggleItem={(key, excluded) =>
                         toggleItemExcluded(row.tx.id, key, excluded)
                       }
+                      hideExcludedLines
                       action={{
                         title: t.utilities.excludeTx,
                         onClick: () => excludeTransaction(row.tx.id),
@@ -1370,6 +1402,42 @@ export function NeedAnalysisView({
                       }}
                     />
                   ))}
+                {excludedItemEntries.map(({ row, item, key }) => (
+                  <div
+                    key={`${row.tx.id}:${key}`}
+                    className="flex items-center justify-between gap-2 py-2.5 min-w-0"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="block line-clamp-2 break-words text-xs font-bold text-foreground">
+                        {item.name}
+                      </div>
+                      <div className="text-[10px] font-mono text-foreground-secondary break-words">
+                        {format(parseISO(row.dateKey), "d MMM yyyy", {
+                          locale: dateFnsLocale,
+                        })}
+                        <span className="ml-2">
+                          {getCleanDescription(row.tx.description) ||
+                            row.tx.category?.name ||
+                            t.reports.uncategorized}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-[10px] tnum text-foreground-secondary">
+                        {fmt(item.myTotal, row.tx.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleItemExcluded(row.tx.id, key, true)}
+                        title={t.utilities.restoreItem}
+                        aria-label={t.utilities.restoreItem}
+                        className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                      </button>
+                    </span>
+                  </div>
+                ))}
             </div>
           </>
         )}
