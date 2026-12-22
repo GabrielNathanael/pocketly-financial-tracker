@@ -7,6 +7,7 @@ import {
   proposalToolNames,
   proposalToolsForFamilies,
   POCKY_PROPOSAL_TOOLS_PER_TURN_MAX,
+  RESOLUTION_NAMES_MAX,
   resolveCategoryByName,
 } from "../src/lib/pocky/ai/action-tools.ts";
 import { POCKY_CARD_PAYLOAD_SCHEMAS } from "../src/lib/pocky/action-schemas.ts";
@@ -529,7 +530,7 @@ test("proposeTransaction refuses ambiguous names, unknown categories, bad curren
       type: "expense",
       amount: 1000,
     }),
-    { error: "ambiguous", kind: "category", name: "Nope" },
+    { error: "unknown_category", name: "Nope" },
   );
   expectError(
     propose("proposeTransaction", {
@@ -740,7 +741,7 @@ test("proposeBudgetDelete refuses ambiguous or unknown rows", () => {
   );
   expectError(
     propose("proposeBudgetDelete", { categoryName: "Nope" }, budgetEntities([BUDGET_ROW])),
-    { error: "ambiguous", kind: "category", name: "Nope" },
+    { error: "unknown_category", name: "Nope" },
   );
   expectError(propose("proposeBudgetDelete", { categoryName: "Makan" }), {
     error: "not_available",
@@ -867,15 +868,15 @@ test("proposeTransactionUpdate refuses unresolved targets and bad values", () =>
   );
   expectError(
     propose("proposeTransactionUpdate", { accountName: "Nope", newAmount: 1000 }, entities),
-    { error: "ambiguous", kind: "account", name: "Nope" },
+    { error: "unknown_account", name: "Nope" },
   );
   expectError(
     propose("proposeTransactionUpdate", { categoryName: "Nope", newAmount: 1000 }, entities),
-    { error: "ambiguous", kind: "category", name: "Nope" },
+    { error: "unknown_category", name: "Nope" },
   );
   expectError(
     propose("proposeTransactionUpdate", { query: "kopi", newCategoryName: "Nope" }, entities),
-    { error: "ambiguous", kind: "category", name: "Nope" },
+    { error: "unknown_category", name: "Nope" },
   );
   expectError(propose("proposeTransactionUpdate", { query: "kopi" }, entities), /At least one new value/);
   for (const newAmount of [0, -5, "abc"]) {
@@ -1547,11 +1548,11 @@ test("proposeTagRuleCreate resolves names and normalizes tags", () => {
 test("proposeTagRuleCreate refuses unknown names, bad types and invalid tags", () => {
   expectError(
     propose("proposeTagRuleCreate", { field: "category", value: "Nope", tags: ["x"] }),
-    { error: "ambiguous", kind: "category", name: "Nope" },
+    { error: "unknown_category", name: "Nope" },
   );
   expectError(
     propose("proposeTagRuleCreate", { field: "account", value: "Nope", tags: ["x"] }),
-    { error: "ambiguous", kind: "account", name: "Nope" },
+    { error: "unknown_account", name: "Nope" },
   );
   expectError(
     propose("proposeTagRuleCreate", { field: "type", value: "transfer", tags: ["x"] }),
@@ -1652,8 +1653,7 @@ test("proposeAccountUpdate resolves one account and mirrors the update card", ()
 
 test("proposeAccountUpdate refuses unknown, ambiguous and no-change targets", () => {
   expectError(propose("proposeAccountUpdate", { accountName: "Nope", newName: "X" }), {
-    error: "ambiguous",
-    kind: "account",
+    error: "unknown_account",
     name: "Nope",
   });
   expectError(
@@ -1711,8 +1711,7 @@ test("proposeCategoryUpdate resolves one category and mirrors the update card", 
 
 test("proposeCategoryUpdate refuses unknown, tied and no-change targets", () => {
   expectError(propose("proposeCategoryUpdate", { categoryName: "Nope", newName: "X" }), {
-    error: "ambiguous",
-    kind: "category",
+    error: "unknown_category",
     name: "Nope",
   });
   // Two categories sharing the exact name: never a guess (same as the builder).
@@ -1973,11 +1972,11 @@ test("proposePinnedTemplate refuses unknown names and bad amounts", () => {
   for (const [args, expected] of [
     [
       { accountName: "Nope", categoryName: "Makan", type: "expense", amount: 1 },
-      { error: "ambiguous", kind: "account", name: "Nope" },
+      { error: "unknown_account", name: "Nope" },
     ],
     [
       { accountName: "BCA", categoryName: "Nope", type: "expense", amount: 1 },
-      { error: "ambiguous", kind: "category", name: "Nope" },
+      { error: "unknown_category", name: "Nope" },
     ],
     [
       { accountName: "BCA", categoryName: "Makan", type: "expense", amount: 0 },
@@ -2664,8 +2663,7 @@ test("proposeBudget reuses the category's single budget currency and refuses unk
   );
   assert.equal(mixed.payload.currency, undefined);
   expectError(propose("proposeBudget", { categoryName: "Nope", amount: 100 }), {
-    error: "ambiguous",
-    kind: "category",
+    error: "unknown_category",
     name: "Nope",
   });
   expectError(propose("proposeBudget", { categoryName: "Makan", amount: 0 }), /Invalid arguments/);
@@ -2773,13 +2771,12 @@ test("proposeRecurring builds a schedule card from the account's currency", () =
 
 test("proposeRecurring refuses unknown accounts/categories and bad arguments", () => {
   expectError(propose("proposeRecurring", { name: "X", amount: 1, accountName: "Nope" }), {
-    error: "ambiguous",
-    kind: "account",
+    error: "unknown_account",
     name: "Nope",
   });
   expectError(
     propose("proposeRecurring", { name: "X", amount: 1, accountName: "BCA", categoryName: "Nope" }),
-    { error: "ambiguous", kind: "category", name: "Nope" },
+    { error: "unknown_category", name: "Nope" },
   );
   expectError(
     propose(
@@ -3129,4 +3126,62 @@ test("family gating offers only the selected families' proposal tools", () => {
     proposalToolsForFamilies(["investment", "tag"], 999).length,
     Math.min(11, POCKY_PROPOSAL_TOOLS_PER_TURN_MAX),
   );
+});
+
+// ---------------------------------------------------------------------------
+// Resolution errors: factual, with bounded names
+// ---------------------------------------------------------------------------
+
+test("an unknown category error lists valid names, bounded", () => {
+  const categories = Array.from({ length: 15 }, (_, index) => ({
+    id: `cat-${index}`,
+    name: `Category ${index}`,
+    type: "expense",
+  }));
+  const entities = baseEntities({ categories });
+  const error = expectError(
+    propose(
+      "proposeTransaction",
+      { accountName: "BCA", categoryName: "Iuran", type: "expense", amount: 5000 },
+      entities,
+    ),
+    { error: "unknown_category", name: "Iuran" },
+  );
+  // Bounded to the cap, in the user's pool order, never every name.
+  assert.equal(error.available.length, RESOLUTION_NAMES_MAX);
+  assert.deepEqual(
+    error.available,
+    categories.slice(0, RESOLUTION_NAMES_MAX).map((entry) => entry.name),
+  );
+});
+
+test("an unknown account error lists valid names", () => {
+  const error = expectError(
+    propose("proposeTransaction", {
+      accountName: "Jago",
+      categoryName: "Makan",
+      type: "expense",
+      amount: 5000,
+    }),
+    { error: "unknown_account", name: "Jago" },
+  );
+  assert.deepEqual(error.available, ["BCA Utama", "Mandiri", "DBS"]);
+});
+
+test("an ambiguous name error lists the plausible matches", () => {
+  const entities = baseEntities({
+    accounts: [
+      { id: BCA, name: "BCA Utama", currency: "IDR" },
+      { id: BCA_BISNIS, name: "BCA Bisnis", currency: "IDR" },
+    ],
+  });
+  const error = expectError(
+    propose(
+      "proposeTransaction",
+      { accountName: "BCA", categoryName: "Makan", type: "expense", amount: 1000 },
+      entities,
+    ),
+    { error: "ambiguous", kind: "account", name: "BCA" },
+  );
+  assert.deepEqual(error.matches, ["BCA Utama", "BCA Bisnis"]);
 });

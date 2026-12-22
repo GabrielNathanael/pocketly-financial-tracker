@@ -182,6 +182,9 @@ export const pocky = {
     taskCancelled: "Oke, tugas itu gue batalkan.",
     taskCancelledNext: "Oke, tugas itu gue batalkan. Lanjut ke tugas berikutnya: {text}",
     taskQueueFull: "Antrian tugas penuh (maksimal 3), jadi tugas baru ini tidak gue antrikan.",
+    noPendingAction: "Tidak ada aksi yang menunggu konfirmasi. Mau catat atau ubah apa?",
+    unbackedActionClaim:
+      "Tidak ada aksi yang tercatat. Kalau mau, sebutkan aksi dan detailnya, nanti aku siapkan kartunya.",
     categoryActionTitle: "Buat kategori",
     refreshPricesActionTitle: "Refresh harga aset",
     refreshForexActionTitle: "Refresh kurs",
@@ -611,6 +614,9 @@ export const pocky = {
     taskCancelled: "Okay, I cancelled that task.",
     taskCancelledNext: "Okay, I cancelled that task. Next task: {text}",
     taskQueueFull: "The task queue is full (max 3), so this new task wasn't queued.",
+    noPendingAction: "Nothing is waiting for your confirmation. What would you like to record or change?",
+    unbackedActionClaim:
+      "No action was recorded. If you want, name the action and its details and I'll prepare the card for you.",
     categoryActionTitle: "Create category",
     refreshPricesActionTitle: "Refresh asset prices",
     refreshForexActionTitle: "Refresh exchange rates",

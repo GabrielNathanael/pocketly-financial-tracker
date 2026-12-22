@@ -37,7 +37,7 @@ import {
 } from "@/lib/pocky/ai/range";
 import { escapeRegExp } from "@/lib/pocky/ai/text";
 import { extractStreamedAnswerText } from "@/lib/pocky/ai/stream-text";
-import { composePockyPrompt, compactJson } from "@/lib/pocky/ai/prompt";
+import { composePockyPrompt, compactJson, type ComposePockyKnownNames } from "@/lib/pocky/ai/prompt";
 import {
   buildSummaryPrompt,
   mergeSummary,
@@ -179,13 +179,17 @@ import { pocky as pockyStrings } from "@/lib/i18n/modules/pocky";
 import { callPockyModel, callPockyModelStream, callPockyModelWithTools } from "@/lib/pocky/ai/provider";
 import {
   agentBudgetFor,
+  isUnfinishedTaskFragment,
   parseNativeReply,
   POCKY_AGENT_TURN_MARGIN_MS,
   POCKY_CHAT_ROUTE_MAX_DURATION_MS,
   pockyToolProtocolFor,
   readExecutedFromError,
   runPockyAgentLoop,
+  shouldGuardBareConfirmation,
   shouldOfferAgentTools,
+  shouldSaveUnfinishedTaskState,
+  unbackedActionClaim,
   type PockyAccessMode,
   type PockyAgentModelCall,
   type PockyAgentPart,
@@ -1768,9 +1772,11 @@ async function runLlmTurnInner(
     (toolSearchEnabled || domainTools.some((tool) => tool.name === "webSearch"));
 
   // Proposal tools (action drafts) are a native-only capability, offered
-  // exactly when the message asks for an action the deterministic builders
-  // could not complete. The legacy JSON path (Gemma) keeps its one-tool
-  // protocol and never gets them.
+  // whenever the family selector finds something to propose - never gated on
+  // the verb/module-word action intent. "tadi beli bakso 18rb" carries an
+  // amount but no leading action verb, so isActionIntent is false, yet a
+  // transaction draft is exactly what the model should be able to prepare.
+  // isActionIntent still drives the action hint and the data-summary skip.
   //
   // Family gating keeps the catalog from growing with every batch: the pure
   // selector reads the message (plus account/category names and the routed
@@ -1783,7 +1789,7 @@ async function runLlmTurnInner(
     ? `${message} ${readTurnStateText(args.turnState) ?? ""}`
     : message;
   const actionFamilies =
-    nativeTools && offerTools && args.actionHint === true
+    nativeTools && offerTools
       ? selectActionFamilies({
           message: familySelectionMessage,
           accountNames: args.accountNames ?? [],
@@ -1823,6 +1829,29 @@ async function runLlmTurnInner(
     metrics,
   });
 
+  // Proposal tools take NAMES (accountName, categoryName), so the model must
+  // see the user's own names - otherwise it invents one ("Iuran") and the
+  // proposal fails. The entity loader is the one already loaded for this turn
+  // (it caches its promise), so this adds no query; the prompt bounds the
+  // lists and wraps them as untrusted data.
+  let knownNames: ComposePockyKnownNames | null = null;
+  if (proposalTools.length > 0 && args.loadEntities) {
+    const entities = await args.loadEntities();
+    knownNames = {
+      accounts: entities.accounts.map((entry) => ({
+        name: entry.name,
+        currency: entry.currency,
+        active: entry.isActive,
+      })),
+      expenseCategories: entities.categories
+        .filter((entry) => entry.type === "expense")
+        .map((entry) => entry.name),
+      incomeCategories: entities.categories
+        .filter((entry) => entry.type === "income")
+        .map((entry) => entry.name),
+    };
+  }
+
   const composedPrompt = composePockyPrompt({
     language,
     domain,
@@ -1839,6 +1868,7 @@ async function runLlmTurnInner(
     actionHint: args.actionHint,
     nativeTools,
     proposalTools: proposalTools.length > 0,
+    ...(knownNames ? { knownNames } : {}),
     toolSearch: toolSearchEnabled,
     webSearchAvailable,
     turnState: args.turnState
@@ -2330,10 +2360,13 @@ async function runNativeAgentLoop(args: {
 
   const baseCallModel: PockyAgentModelCall =
     args.callModel ??
-    (async ({ contents, onDelta, timeoutMs }) => {
+    (async ({ contents, onDelta, timeoutMs, finalAnswer }) => {
       const response = await callPockyModelWithTools({
         contents,
-        declarations: currentDeclarations(),
+        // The reserved final request declares no tool at all: the model can
+        // only answer (the loop appended the final-answer instruction and
+        // ignores any tool call it slips in anyway).
+        declarations: finalAnswer ? [] : currentDeclarations(),
         signal: args.hooks?.signal,
         ...(onDelta ? { onDelta } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
@@ -2474,6 +2507,12 @@ async function runNativeAgentLoop(args: {
 interface DeterministicTurn {
   reply: string;
   source: PockyReplySource;
+  /**
+   * The reply is backed by an action that really ran (today: a successful
+   * chat undo). Claim verification reads it so an honest confirmation is
+   * never rewritten.
+   */
+  actionRan?: boolean;
 }
 
 async function runDeterministicIntent(
@@ -2591,6 +2630,7 @@ async function runChatUndoIntent(args: {
         ? strings.undoChatSuccess.replace("{title}", () => target.title ?? "")
         : strings.undoChatSuccessPlain,
       source: "deterministic",
+      actionRan: true,
     };
   }
   return {
@@ -8150,25 +8190,38 @@ export async function orchestratePockyTurn(
   // Language comes from the ORIGINAL message only, never from merged text:
   // templates follow the message language (app language only when unsure).
   const templateLanguage = templateLanguageFor(message, language);
+  // Routing always sees the original message; a continuation keeps the domain
+  // and intent of the running task (sticky intent) instead of starting fresh.
+  const baseRoute = routePockyMessage(message);
+  const messageFamily = draftFamilyOf(message);
   // A short follow-up that continues the running task: its accumulated command
   // text is merged for the deterministic draft builders only - the stored user
   // message and everything displayed stay exactly what the user sent. A
   // resumed checkpoint is always a continuation and runs the promoted step.
+  // An unfinished action task (saved without a card or checkpoint) also takes a
+  // short slot fragment: "housing" fills the category of the running task.
+  const unfinishedFollowUp = isUnfinishedTaskFragment({
+    message,
+    hasTask: activeState !== null && readTurnStateText(activeState) !== null,
+    hasPendingAction: Boolean(activeState?.checkpoint || activeState?.draftMessageId),
+    family: messageFamily,
+    domain: baseRoute.domain,
+    intent: baseRoute.intent,
+    cancelsTask: isTurnStateCancelMessage(message),
+  });
   const continuation =
     resume !== null ||
     isContinuationMessage({
       state: activeState,
       message,
       familyOf: draftFamilyOf,
-    });
+    }) ||
+    unfinishedFollowUp;
   const effectiveMessage = resume
     ? (readTurnStateText(activeState) ?? message)
     : continuation && activeState
       ? mergeContinuationText(readTurnStateText(activeState) ?? "", message)
       : message;
-  // Routing always sees the original message; a continuation keeps the domain
-  // and intent of the running task (sticky intent) instead of starting fresh.
-  const baseRoute = routePockyMessage(message);
   const stickyDomain = continuation ? readTurnStateDomain(activeState) : null;
   const activeRoute =
     continuation && (stickyDomain || activeState?.intent)
@@ -8181,7 +8234,6 @@ export async function orchestratePockyTurn(
   // Multi-task queue: a brand-new action intent while another task is active
   // is queued behind it instead of overwriting it. The message itself is still
   // answered this turn; only the stored task keeps the old active one.
-  const messageFamily = draftFamilyOf(message);
   const enqueueResult =
     activeState && !continuation && messageFamily
       ? enqueueTurnTask(activeState, { intent: messageFamily, text: message })
@@ -8225,6 +8277,8 @@ export async function orchestratePockyTurn(
   let actionCard: PockyActionCard | null = null;
   /** Cards after the first one of a sequential multi-action turn. */
   let extraCards: PockyActionCard[] = [];
+  /** An action really ran this turn (undo): backs its own confirmation text. */
+  let actionConfirmed = false;
   /** The turn state was already advanced/cleared inside the reply chain. */
   let turnStateHandled = false;
 
@@ -8290,6 +8344,20 @@ export async function orchestratePockyTurn(
       // The intro is shared with a model-proposed card (see draftIntroFor).
       reply = draftIntroFor(actionCard, templateLanguage).trim();
       source = "deterministic";
+    } else if (
+      shouldGuardBareConfirmation({
+        message,
+        hasPendingAction: Boolean(activeState?.draftMessageId || activeState?.checkpoint),
+        producedCard: false,
+        resumeWord: resume !== null,
+      })
+    ) {
+      // Nothing was waiting for a "iya"/"ok": answering honestly here (no
+      // model call) is what keeps the model from claiming an action ran.
+      // The running task row, if any, is left untouched.
+      reply = pockyStrings[templateLanguage].noPendingAction;
+      source = "deterministic";
+      turnStateHandled = true;
     } else if (cancelRunningTask && activeState) {
       // Explicit cancel: the queue head takes over, or the row is dropped.
       // Deterministic - cancelling a task never spends a model request.
@@ -8320,6 +8388,7 @@ export async function orchestratePockyTurn(
       });
       reply = undo.reply;
       source = undo.source;
+      actionConfirmed = undo.actionRan === true;
     } else if (
       replyTarget &&
       isTargetedReplyMessage(message) &&
@@ -8465,6 +8534,15 @@ export async function orchestratePockyTurn(
     }
   }
 
+  // Claim verification (every action kind): the model may never say an action
+  // already ran when this turn produced no card and confirmed nothing - it can
+  // hallucinate a confirmation ("sudah aku catat") after a failed proposal or a
+  // plain read. The honest copy replaces the claim before it is persisted, so
+  // neither the user nor the history keeps the false confirmation.
+  if (unbackedActionClaim(reply, { hasCard: actionCard !== null, actionConfirmed })) {
+    reply = pockyStrings[templateLanguage].unbackedActionClaim;
+  }
+
   // A full queue replaced nothing: say so in one line (the message itself was
   // still answered above). Never on an aborted turn.
   if (!stopped && enqueueResult?.outcome === "full") {
@@ -8542,6 +8620,8 @@ export async function orchestratePockyTurn(
   // - a new action intent while a task is active -> queue it, keep the active;
   // - an explicit cancel already advanced the queue in its reply branch;
   // - a continuation that produced nothing keeps the (possibly resumed) row;
+  // - an action request that produced nothing keeps its task (no card, no
+  //   clarify) so the next message can fill the missing slot;
   // - any other completed turn clears it, unless tasks are still queued.
   // A row carrying a checkpoint lives 24h instead of 15 min. An aborted turn
   // leaves the row exactly as it was.
@@ -8646,13 +8726,33 @@ export async function orchestratePockyTurn(
       }
     } else if (continuation) {
       // Nothing new was produced: keep the (possibly resumed) task and refresh
-      // its TTL so a promoted checkpoint survives.
+      // its TTL so a promoted checkpoint survives. A plain unfinished task
+      // keeps the merged text (the fragment just supplied) instead of the old
+      // one, so the next fragment builds on it too.
       if (activeState) {
+        const kept =
+          activeState.checkpoint || activeState.draftMessageId ? activeState : baseState;
         await saveTurnState(supabase, userId, conversationId, {
-          ...activeState,
-          expiresAt: turnStateExpiresAtFor(activeState),
+          ...kept,
+          expiresAt: turnStateExpiresAtFor(kept),
         });
       }
+    } else if (
+      shouldSaveUnfinishedTaskState({
+        actionIntent: isActionIntent(message),
+        producedCard: actionCard !== null,
+        clarify,
+        continuation,
+        stopped,
+        handled: turnStateHandled,
+      })
+    ) {
+      // The action request produced no card and no clarify question: keep the
+      // task so the next message ("housing") can fill its missing slot.
+      await saveTurnState(supabase, userId, conversationId, {
+        ...baseState,
+        expiresAt: turnStateExpiresAtFor(baseState),
+      });
     } else if (!activeState || activeState.queue.length === 0) {
       await clearTurnState(supabase, userId, conversationId);
     }

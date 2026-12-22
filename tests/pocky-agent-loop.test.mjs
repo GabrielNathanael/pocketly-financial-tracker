@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  FINAL_ANSWER_INSTRUCTION,
   FUNCTION_RESPONSE_MAX_CHARS,
   POCKY_AGENT_BUDGET,
   POCKY_AGENT_TURN_DEADLINE_MS,
@@ -9,7 +10,9 @@ import {
   PROPOSAL_DRAFT_MESSAGE,
   agentBudgetFor,
   appendFunctionCall,
+  isBareConfirmation,
   isToolOffered,
+  isUnfinishedTaskFragment,
   parseNativeReply,
   pockyToolProtocolFor,
   readExecutedFromError,
@@ -17,7 +20,9 @@ import {
   shapeFunctionResponse,
   shapeProposalFunctionResponse,
   shapeUnknownToolResponse,
+  shouldGuardBareConfirmation,
   shouldOfferAgentTools,
+  shouldSaveUnfinishedTaskState,
 } from "../src/lib/pocky/ai/agent-loop.ts";
 import { pocky } from "../src/lib/i18n/modules/pocky.ts";
 
@@ -296,7 +301,10 @@ test("an endless tool loop never exceeds the budget", async () => {
     isToolOffered: () => true,
   });
   assert.equal(calls.length, 3); // exactly the budget, never a fourth call
-  assert.equal(outcome.exhausted, true);
+  // The last request is reserved for the final answer: its tool call is
+  // ignored and its text is used.
+  assert.equal(calls.at(-1).finalAnswer, true);
+  assert.equal(outcome.exhausted, false);
   assert.equal(outcome.text, "round 3");
 });
 
@@ -702,3 +710,233 @@ test("a proposal functionResponse announces a draft, never an executed write", (
   });
   assert.match(PROPOSAL_DRAFT_MESSAGE, /only after they confirm/);
 });
+
+// ---------------------------------------------------------------------------
+// Final-answer reservation: the last request never runs a tool
+// ---------------------------------------------------------------------------
+
+test("the last request of the budget is reserved for a final answer", async () => {
+  const { callModel, calls } = fakeCaller([
+    (round, callArgs) =>
+      callArgs.finalAnswer
+        ? { text: "Ini ringkasannya.", functionCalls: [{ name: "getDueItems", args: {} }] }
+        : { text: "", functionCalls: [{ name: "getDueItems", args: {} }] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: true, data: {} }),
+    isToolOffered: () => true,
+  });
+  // Tool rounds never exceed budget - 1: the third request answers.
+  assert.equal(calls.length, 3);
+  assert.deepEqual(
+    calls.map((call) => call.finalAnswer === true),
+    [false, false, true],
+  );
+  // The reserved request carries the instruction on its last user turn.
+  const parts = calls[2].contents.at(-1).parts;
+  assert.equal(parts.at(-1).text, FINAL_ANSWER_INSTRUCTION);
+  // The instruction is added per call only: the loop history never stores it.
+  assert.ok(!JSON.stringify(calls[1].contents).includes(FINAL_ANSWER_INSTRUCTION));
+  assert.equal(outcome.text, "Ini ringkasannya.");
+  assert.equal(outcome.exhausted, false);
+});
+
+test("the full budget reserves one final slot too", async () => {
+  const { callModel, calls } = fakeCaller([
+    () => ({ text: "", functionCalls: [{ name: "getDueItems", args: {} }] }),
+  ]);
+  await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 4,
+    callModel,
+    executeTool: async () => ({ ok: true }),
+    isToolOffered: () => true,
+  });
+  assert.equal(calls.length, 4);
+  // At most budget - 1 tool rounds, then exactly one answer request.
+  assert.equal(calls.filter((call) => call.finalAnswer !== true).length, 3);
+  assert.equal(calls.at(-1).finalAnswer, true);
+});
+
+test("a text answer ends the turn before the reserved request", async () => {
+  const { callModel, calls } = fakeCaller([
+    { text: "", functionCalls: [{ name: "getDueItems", args: {} }] },
+    { text: "Ini tagihanmu.", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: true }),
+    isToolOffered: () => true,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].finalAnswer, undefined);
+  assert.equal(outcome.text, "Ini tagihanmu.");
+  assert.equal(outcome.exhausted, false);
+});
+
+test("a tool call on the reserved request is ignored, never executed", async () => {
+  let toolRuns = 0;
+  const { callModel, calls } = fakeCaller([
+    (round, callArgs) =>
+      callArgs.finalAnswer
+        ? { text: "Sudah kucek.", functionCalls: [{ name: "getDueItems", args: {} }] }
+        : { text: "", functionCalls: [{ name: "getDueItems", args: {} }] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 2,
+    callModel,
+    executeTool: async () => {
+      toolRuns += 1;
+      return { ok: true };
+    },
+    isToolOffered: () => true,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(toolRuns, 1); // only the first round actually ran a tool
+  assert.equal(outcome.text, "Sudah kucek.");
+  assert.equal(outcome.exhausted, false);
+});
+
+test("an empty reserved answer falls back to the best partial text", async () => {
+  const { callModel } = fakeCaller([
+    { text: "Cek dulu ya.", functionCalls: [{ name: "getDueItems", args: {} }] },
+    { text: "", functionCalls: [{ name: "getDueItems", args: {} }] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 2,
+    callModel,
+    executeTool: async () => ({ ok: true }),
+    isToolOffered: () => true,
+  });
+  assert.equal(outcome.text, "Cek dulu ya.");
+  // Nothing final was said: the orchestrator appends the limit note.
+  assert.equal(outcome.exhausted, true);
+});
+
+test("an empty reserved text answer keeps the best partial text too", async () => {
+  const { callModel } = fakeCaller([
+    { text: "Cek dulu ya.", functionCalls: [{ name: "getDueItems", args: {} }] },
+    { text: "", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 2,
+    callModel,
+    executeTool: async () => ({ ok: true }),
+    isToolOffered: () => true,
+  });
+  assert.equal(outcome.text, "Cek dulu ya.");
+  assert.equal(outcome.exhausted, true);
+});
+
+test("a single-request budget has no earlier tool round to reserve for", async () => {
+  const { callModel, calls } = fakeCaller([
+    { text: "Halo!", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "halo",
+    budget: 1,
+    callModel,
+    executeTool: async () => ({ ok: true }),
+    isToolOffered: () => true,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].finalAnswer, undefined);
+  assert.equal(outcome.text, "Halo!");
+});
+
+// ---------------------------------------------------------------------------
+// Conversation guards: bare confirmation, unfinished task state
+// ---------------------------------------------------------------------------
+
+test("bare confirmations are whole messages only", () => {
+  for (const message of ["iya", "Ya!", "yes", "OK", "oke", "siap", "betul", "benar", "lanjut"]) {
+    assert.equal(isBareConfirmation(message), true, message);
+  }
+  for (const message of ["", "   ", "iya tapi jangan", "ok catat kopi", "lanjutkan transfer", "halo"]) {
+    assert.equal(isBareConfirmation(message), false, message);
+  }
+});
+
+test("the bare-confirmation guard needs no pending action", () => {
+  const base = { message: "iya", hasPendingAction: false, producedCard: false };
+  assert.equal(shouldGuardBareConfirmation(base), true);
+  // A waiting draft/checkpoint is what the confirmation is for.
+  assert.equal(shouldGuardBareConfirmation({ ...base, hasPendingAction: true }), false);
+  // The turn already showed a card.
+  assert.equal(shouldGuardBareConfirmation({ ...base, producedCard: true }), false);
+  // Not a confirmation at all.
+  assert.equal(
+    shouldGuardBareConfirmation({ ...base, message: "berapa saldo gue" }),
+    false,
+  );
+  // "lanjut" as a checkpoint resume word is not a confirmation...
+  assert.equal(
+    shouldGuardBareConfirmation({ ...base, message: "lanjut", resumeWord: true }),
+    false,
+  );
+  // ...but with nothing to resume it is just a bare confirmation.
+  assert.equal(shouldGuardBareConfirmation({ ...base, message: "lanjut" }), true);
+});
+
+test("the unfinished-task save decision", () => {
+  const base = {
+    actionIntent: true,
+    producedCard: false,
+    clarify: false,
+    continuation: false,
+  };
+  assert.equal(shouldSaveUnfinishedTaskState(base), true);
+  // Only action intents are tasks worth keeping.
+  assert.equal(shouldSaveUnfinishedTaskState({ ...base, actionIntent: false }), false);
+  // A card or a persisted clarify already has its own state branch.
+  assert.equal(shouldSaveUnfinishedTaskState({ ...base, producedCard: true }), false);
+  assert.equal(shouldSaveUnfinishedTaskState({ ...base, clarify: true }), false);
+  // A continuation keeps the running task through its own branch.
+  assert.equal(shouldSaveUnfinishedTaskState({ ...base, continuation: true }), false);
+  // An aborted turn leaves the stored row exactly as it was.
+  assert.equal(shouldSaveUnfinishedTaskState({ ...base, stopped: true }), false);
+  // A handled turn (cancel) already advanced/cleared the row.
+  assert.equal(shouldSaveUnfinishedTaskState({ ...base, handled: true }), false);
+});
+
+test("a short fragment continues an unfinished task, a new topic does not", () => {
+  const base = {
+    message: "housing",
+    hasTask: true,
+    hasPendingAction: false,
+    family: null,
+    domain: "general",
+    intent: "unknown",
+  };
+  // "housing" fills the category of the running task.
+  assert.equal(isUnfinishedTaskFragment(base), true);
+  // A task with a card/checkpoint follows its own resume rules.
+  assert.equal(isUnfinishedTaskFragment({ ...base, hasPendingAction: true }), false);
+  assert.equal(isUnfinishedTaskFragment({ ...base, hasTask: false }), false);
+  // A message that starts its own action family is a new task.
+  assert.equal(isUnfinishedTaskFragment({ ...base, family: "transfer" }), false);
+  // Greetings and routed finance questions are new topics.
+  assert.equal(isUnfinishedTaskFragment({ ...base, message: "halo", intent: "greeting" }), false);
+  assert.equal(
+    isUnfinishedTaskFragment({ ...base, message: "berapa saldo gue", domain: "ledger" }),
+    false,
+  );
+  // Question starters never become slot values.
+  assert.equal(isUnfinishedTaskFragment({ ...base, message: "berapa" }), false);
+  // Long messages are new requests, not slots.
+  assert.equal(
+    isUnfinishedTaskFragment({ ...base, message: "tolong catat semua pengeluaran bulan ini ya" }),
+    false,
+  );
+  // An explicit cancel is never a slot value.
+  assert.equal(isUnfinishedTaskFragment({ ...base, message: "batal", cancelsTask: true }), false);
+});
+

@@ -424,7 +424,22 @@ export type PockyAgentModelCall = (args: {
   contents: PockyAgentContent[];
   onDelta?: (chunk: string) => void;
   timeoutMs?: number;
+  /**
+   * The last request of the turn is reserved for a final answer: no tool may
+   * be declared (the caller passes no declarations) and the loop already
+   * appended FINAL_ANSWER_INSTRUCTION to the contents. Tool calls returned
+   * anyway are ignored.
+   */
+  finalAnswer?: boolean;
 }) => Promise<PockyAgentModelResponse>;
+
+/**
+ * Appended to the last request of a turn when the budget's tool rounds are
+ * spent: the model must answer instead of asking for one more tool. It is
+ * short on purpose and never claims an action ran.
+ */
+export const FINAL_ANSWER_INSTRUCTION =
+  "Tool use is over for this message. Answer the user now: state briefly what could not be done, never claim an action ran, and ask for the one missing detail if needed.";
 
 export interface PockyAgentLoopArgs {
   /** First user turn (the composed system prompt). */
@@ -608,12 +623,35 @@ export function readExecutedFromError(
 }
 
 /**
+ * The contents of the reserved final request: the same conversation with the
+ * final-answer instruction appended to the last user turn (the one carrying
+ * the function responses). A copy is returned - the loop's own history never
+ * carries the instruction.
+ */
+function withFinalAnswerInstruction(contents: PockyAgentContent[]): PockyAgentContent[] {
+  const instruction: PockyAgentPart = { text: FINAL_ANSWER_INSTRUCTION };
+  const last = contents[contents.length - 1];
+  if (last?.role === "user") {
+    return [
+      ...contents.slice(0, -1),
+      { role: "user", parts: [...last.parts, instruction] },
+    ];
+  }
+  return [...contents, { role: "user", parts: [instruction] }];
+}
+
+/**
  * The loop condition is the model's own output, not a fixed number of rounds:
  * a response with no function call IS the answer and ends the turn right away
  * (exactly one request for a direct answer), while a tool round feeds its
  * results back and asks again. `budget` is only the hard cap so an endless
  * tool loop can never exceed it; a second failing round stops earlier because
  * one repair attempt is enough.
+ *
+ * The LAST request of the budget is reserved for a final answer: tool rounds
+ * may spend at most `budget - 1` requests, then the model is asked once more
+ * with no tool declarations and FINAL_ANSWER_INSTRUCTION, so a turn always
+ * ends with an honest answer instead of the bare tool-limit note.
  */
 export async function runPockyAgentLoop(
   args: PockyAgentLoopArgs,
@@ -636,6 +674,11 @@ export async function runPockyAgentLoop(
     if (now() >= deadline) {
       return { text: bestText, executed, exhausted: true };
     }
+
+    // The last request of the budget is the final answer: every earlier
+    // request returned its text and ended the loop, so reaching this one means
+    // the budget's tool rounds are spent (request 0 has no earlier round).
+    const finalAnswer = request === args.budget - 1 && request > 0;
 
     // Steering is injected between rounds only: request > 0 means a previous
     // round already ran, and this iteration is a round that still remains.
@@ -669,8 +712,9 @@ export async function runPockyAgentLoop(
     let response: PockyAgentModelResponse;
     try {
       response = await args.callModel({
-        contents,
+        contents: finalAnswer ? withFinalAnswerInstruction(contents) : contents,
         timeoutMs,
+        ...(finalAnswer ? { finalAnswer: true } : {}),
         ...(args.onDelta ? { onDelta: args.onDelta } : {}),
       });
     } catch (error) {
@@ -682,7 +726,20 @@ export async function runPockyAgentLoop(
 
     // No tool call: this round is the answer. Nothing else is requested.
     if (response.functionCalls.length === 0) {
+      // An empty reserved answer falls back to the best partial text plus the
+      // limit note instead of dropping what earlier rounds said.
+      if (finalAnswer && !response.text.trim()) {
+        return { text: bestText, executed, exhausted: true };
+      }
       return { text: response.text, executed, exhausted: false };
+    }
+    if (finalAnswer) {
+      // Tools were disabled on the reserved request, so a call can only be a
+      // protocol slip: it is ignored (nothing runs) and the text is the
+      // answer. With no text, the best earlier text plus the limit note is the
+      // honest fallback.
+      const text = response.text.trim() || bestText;
+      return { text, executed, exhausted: response.text.trim().length === 0 };
     }
     if (response.text.trim()) bestText = response.text.trim();
 
@@ -801,4 +858,302 @@ export async function runPockyAgentLoop(
   }
 
   return { text: bestText, executed, exhausted: true };
+}
+
+// ---------------------------------------------------------------------------
+// Conversation guards (pure policy shared with the orchestrator)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whole messages that only confirm something ("iya", "ok", ...). "lanjut" is
+ * listed too: it reads as a confirmation when nothing can be resumed, while a
+ * checkpoint resume word is excluded by shouldGuardBareConfirmation.
+ */
+const BARE_CONFIRMATIONS = new Set([
+  "iya",
+  "ya",
+  "yes",
+  "yep",
+  "yup",
+  "ok",
+  "oke",
+  "okay",
+  "siap",
+  "sip",
+  "betul",
+  "benar",
+  "correct",
+  "lanjut",
+]);
+
+/** Whether a whole message is just a confirmation ("iya", "ok", ...). */
+export function isBareConfirmation(message: string): boolean {
+  const normalized = normalizePockyText(message ?? "");
+  return normalized.length > 0 && BARE_CONFIRMATIONS.has(normalized);
+}
+
+/**
+ * Whether a bare confirmation must be answered honestly instead of by the
+ * model: nothing is waiting for it (no draft card, no resume checkpoint) and
+ * this turn produced no card either. Without this guard a model may answer
+ * "already recorded!" for an action that never existed.
+ *
+ * `resumeWord` says the message is a checkpoint resume word ("lanjut"): it is
+ * then never treated as a confirmation, even when no pending action is seen.
+ */
+export function shouldGuardBareConfirmation(args: {
+  message: string;
+  /** A draft card or a resume checkpoint is waiting on the user. */
+  hasPendingAction: boolean;
+  /** This turn already produced an action card. */
+  producedCard: boolean;
+  resumeWord?: boolean;
+}): boolean {
+  if (args.producedCard || args.hasPendingAction) return false;
+  if (args.resumeWord === true && normalizePockyText(args.message ?? "") === "lanjut") {
+    return false;
+  }
+  return isBareConfirmation(args.message);
+}
+
+// ---------------------------------------------------------------------------
+// Action-claim verification (pure policy shared with the orchestrator)
+// ---------------------------------------------------------------------------
+
+/**
+ * What backs an action claim in one turn: a draft card the reply shows, or an
+ * action that really ran (undo, server-owned auto-confirm). The two are
+ * separate because a pending draft backs a "here is the card" reply without
+ * ever being an executed action.
+ */
+export interface ActionClaimContext {
+  /** This turn produced a draft card (deterministic or proposed). */
+  hasCard: boolean;
+  /** An action really executed this turn (undo, auto-confirm). */
+  actionConfirmed: boolean;
+}
+
+/**
+ * Write verbs Pocky can actually perform. Read/analysis verbs (cek, lihat,
+ * baca, hitung, muat...) are deliberately absent: "sudah selesai dibaca" is a
+ * finished read, not a claim that an action ran.
+ */
+const ID_CLAIM_VERBS = [
+  "catat",
+  "simpan",
+  "hapus",
+  "jalankan",
+  "buat",
+  "tambah",
+  "ubah",
+  "perbarui",
+  "perbaharui",
+  "transfer",
+  "bayar",
+  "setor",
+  "kirim",
+  "pesan",
+  "beli",
+  "jual",
+  "potong",
+  "gabung",
+  "pasang",
+  "sematkan",
+  "aktifkan",
+  "nonaktifkan",
+] as const;
+
+const EN_CLAIM_VERBS = [
+  "saved",
+  "recorded",
+  "deleted",
+  "updated",
+  "created",
+  "added",
+  "transferred",
+  "paid",
+  "executed",
+  "applied",
+  "removed",
+  "changed",
+  "edited",
+  "posted",
+  "completed",
+  "run",
+] as const;
+
+/**
+ * One Indonesian write verb as a whole word or with an affix ("mencatat",
+ * "tercatat", "kucatat"). The prefix must be explicit so a noun like
+ * "catatan" (notes) is never read as a claim.
+ */
+const ID_CLAIM_VERB_PATTERN = `(?:\\b(?:${ID_CLAIM_VERBS.join(
+  "|",
+)})\\b|\\b(?:di|ku|ter|me\\w*)(?:${ID_CLAIM_VERBS.join("|")})\\w*\\b)`;
+
+/**
+ * Sentences claiming an action already ran: a completion marker AND a write
+ * verb, never a marker alone. The marker is what keeps "done" or "sudah
+ * selesai" without an action out.
+ */
+const ID_CLAIM_RE = new RegExp(
+  [
+    // "sudah aku catat", "sudah kucatat", "telah dijalankan", "sudah tercatat"
+    `\\b(?:sudah|udah|telah)\\s+(?:(?:aku|saya|gue|gw|kamu)\\s+)?${ID_CLAIM_VERB_PATTERN}`,
+    // "berhasil dihapus", "berhasil kusimpan"
+    `\\bberhasil\\s+(?:di|ku|ter|me\\w*)?(?:${ID_CLAIM_VERBS.join("|")})\\w*\\b`,
+  ].join("|"),
+  "i",
+);
+
+const EN_CLAIM_VERB_PATTERN = `(?:${EN_CLAIM_VERBS.join("|")})`;
+
+/** The same rule in English: a marker plus a write verb, never "done" alone. */
+const EN_CLAIM_RE = new RegExp(
+  [
+    // "already saved", "already been saved", "successfully deleted"
+    `\\b(?:already|successfully)\\s+(?:\\w+\\s+){0,3}(?:${EN_CLAIM_VERB_PATTERN})\\b`,
+    // "I've recorded it", "I have already saved it"
+    `\\bi(?:'ve| have)\\s+(?:already\\s+)?(?:${EN_CLAIM_VERB_PATTERN})\\b`,
+    // "I recorded it", "I saved that"
+    `\\bi\\s+(?:${EN_CLAIM_VERB_PATTERN})\\s+(?:it|that|this|your)\\b`,
+    // "done, I recorded your expense"
+    `\\bdone\\b[^.!?]{0,30}\\bi\\s+(?:already\\s+)?(?:${EN_CLAIM_VERB_PATTERN})\\b`,
+    // "it has been deleted", "the budget was updated"
+    `\\b(?:has|have|had|was|were)\\s+(?:already\\s+)?(?:been\\s+)?(?:${EN_CLAIM_VERB_PATTERN})\\b`,
+  ].join("|"),
+  "i",
+);
+
+/** Sentence boundary for the per-sentence scan (punctuation or a new line). */
+const CLAIM_SENTENCE_SPLIT_RE = /(?<=[.!?…])\s+|\n+/;
+/** A question is not a claim ("Mau aku catat sekarang?"). */
+const CLAIM_QUESTION_RE = /\?\s*$/;
+/** Negated or failed completions are honest ("belum tercatat", "not saved"). */
+const CLAIM_NEGATION_RE =
+  /\b(?:tidak|belum|gagal|bukan|no|none|nothing|not|never|failed|couldn'?t|cannot|can'?t|hasn'?t|haven'?t|wasn'?t|isn'?t)\b/i;
+/** A conditional is a plan, not a claim ("kalau sudah dibayar, bilang ya"). */
+const CLAIM_CONDITIONAL_RE =
+  /\b(?:kalau|kalo|jika|apabila|if|when|once|setelah|after)\b/i;
+/**
+ * A sentence about an existing card/message ("quote a card that already ran")
+ * references an artifact instead of claiming this turn ran an action.
+ */
+const CLAIM_ARTIFACT_RE =
+  /\b(?:kartu|card|pesan|message|kutip(?:an)?|quote[d]?)\b/i;
+
+/**
+ * Whether a reply claims an action already ran while nothing backs it.
+ *
+ * Only sentences pairing a completion marker ("sudah", "berhasil", "already",
+ * "successfully", "I've", "has been"...) with a write verb count; questions,
+ * negated/failed sentences and conditionals are ignored. A card shown this
+ * turn or an action that really ran backs any claim, so those turns are never
+ * rewritten.
+ *
+ * Pure: the caller passes the composed reply and the turn facts, and swaps the
+ * text for its own localized honest copy when this returns true.
+ */
+export function unbackedActionClaim(
+  reply: string,
+  context: ActionClaimContext,
+): boolean {
+  if (context.hasCard || context.actionConfirmed) return false;
+  const text = String(reply ?? "");
+  if (!text.trim()) return false;
+  for (const raw of text.split(CLAIM_SENTENCE_SPLIT_RE)) {
+    const sentence = raw.trim();
+    if (!sentence) continue;
+    if (CLAIM_QUESTION_RE.test(sentence)) continue;
+    if (CLAIM_NEGATION_RE.test(sentence)) continue;
+    if (CLAIM_CONDITIONAL_RE.test(sentence)) continue;
+    if (CLAIM_ARTIFACT_RE.test(sentence)) continue;
+    if (ID_CLAIM_RE.test(sentence) || EN_CLAIM_RE.test(sentence)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether an action request that produced nothing must keep its task for the
+ * next message (no card, no persisted clarify, not a continuation whose own
+ * keep rule applies, not aborted/already handled).
+ */
+export function shouldSaveUnfinishedTaskState(args: {
+  /** The user message asks for an action. */
+  actionIntent: boolean;
+  /** A draft card (deterministic or proposed) was produced. */
+  producedCard: boolean;
+  /** The reply asked a clarifying question (a checkpoint was persisted). */
+  clarify: boolean;
+  /** The message continued a running task (kept by its own branch). */
+  continuation: boolean;
+  /** The turn was aborted: the stored row must stay exactly as it was. */
+  stopped?: boolean;
+  /** The turn already advanced/cleared the row (cancel branch). */
+  handled?: boolean;
+}): boolean {
+  if (args.stopped === true || args.handled === true) return false;
+  if (!args.actionIntent) return false;
+  if (args.producedCard || args.clarify) return false;
+  return !args.continuation;
+}
+
+/** First words of a data question: a short message starting with one is not a slot. */
+const QUESTION_STARTERS = new Set([
+  "berapa",
+  "apa",
+  "apakah",
+  "gimana",
+  "bagaimana",
+  "kenapa",
+  "kapan",
+  "mana",
+  "siapa",
+  "bisa",
+  "boleh",
+  "what",
+  "how",
+  "why",
+  "when",
+  "which",
+  "where",
+  "who",
+  "can",
+  "could",
+  "show",
+]);
+
+/**
+ * Whether a short message is a slot fragment of an unfinished task ("housing"
+ * as the category after "bayar iuran sampah 5000 pakai jago"): the task was
+ * saved without a checkpoint/draft, the message starts no action family, is a
+ * few words at most and is not a greeting/help turn or a fresh data question.
+ */
+export function isUnfinishedTaskFragment(args: {
+  message: string;
+  /** The running task carries accumulated text. */
+  hasTask: boolean;
+  /** The running task already has a checkpoint or a draft card. */
+  hasPendingAction: boolean;
+  /** Action family the message starts, or null. */
+  family: string | null;
+  /** Router domain of the message. */
+  domain: PockyDomain;
+  /** Router intent of the message (greeting/help are new topics). */
+  intent?: string | null;
+  /** The message explicitly cancels the running task (never a slot value). */
+  cancelsTask?: boolean;
+  maxWords?: number;
+}): boolean {
+  if (!args.hasTask || args.hasPendingAction) return false;
+  if (args.family !== null || args.cancelsTask === true) return false;
+  const text = String(args.message ?? "").trim();
+  if (!text || text.length > 80) return false;
+  const words = normalizePockyText(text).split(" ").filter(Boolean);
+  if (words.length === 0 || words.length > (args.maxWords ?? 4)) return false;
+  if (args.domain !== "general") return false;
+  if (args.intent === "greeting" || args.intent === "guide" || args.intent === "help") {
+    return false;
+  }
+  return !QUESTION_STARTERS.has(words[0]);
 }

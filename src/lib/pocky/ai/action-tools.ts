@@ -402,6 +402,61 @@ export function resolveCategoryByName<T extends NamedCandidate & { type?: string
   return pool.length === 1 ? pool[0] : null;
 }
 
+/** Cap of candidate names listed in a resolution error (model-readable hint). */
+export const RESOLUTION_NAMES_MAX = 10;
+
+/** Bounded, de-duplicated candidate names, never empty strings. */
+export function boundedCandidateNames(
+  candidates: ReadonlyArray<{ name?: string | null }> | null | undefined,
+  max = RESOLUTION_NAMES_MAX,
+): string[] {
+  const names: string[] = [];
+  const cap = Math.max(1, Math.floor(max));
+  for (const entry of candidates ?? []) {
+    const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+    if (!name || names.includes(name)) continue;
+    names.push(name);
+    if (names.length >= cap) break;
+  }
+  return names;
+}
+
+/**
+ * Candidates that plausibly match a refused name: the ones the text mentions
+ * (accounts) or whose name shares words with the phrase (categories). Empty
+ * means "nothing matched" - the caller then lists what is available instead.
+ */
+function plausibleMatches(
+  kind: "account" | "category",
+  name: string,
+  pool: readonly NamedCandidate[],
+): NamedCandidate[] {
+  const wanted = normalizePockyText(name);
+  if (!wanted) return [];
+  if (kind === "category") {
+    return pool.filter((entry) => {
+      const candidate = normalizePockyText(entry.name);
+      return (
+        candidate.length > 0 &&
+        (candidate === wanted || candidate.includes(wanted) || wanted.includes(candidate))
+      );
+    });
+  }
+  const mentioned = extractMentionedCandidates(name, [...pool]);
+  if (mentioned.length > 0) return mentioned;
+  return pool.filter((entry) => {
+    const candidate = normalizePockyText(entry.name);
+    if (!candidate) return false;
+    const firstWord = candidate.split(" ")[0] ?? candidate;
+    return (
+      candidate === wanted ||
+      candidate.includes(wanted) ||
+      wanted.includes(candidate) ||
+      wanted.startsWith(firstWord)
+    );
+  });
+}
+
 function noUnique(
   kind:
     | "account"
@@ -415,7 +470,28 @@ function noUnique(
     | "tag rule"
     | "pinned template",
   name: string,
+  /**
+   * The user's pool for account/category refusals: the error then says whether
+   * nothing matched (bounded list of valid names) or several did (matches).
+   */
+  pool?: readonly NamedCandidate[],
 ): string {
+  if ((kind === "account" || kind === "category") && pool) {
+    const matches = plausibleMatches(kind, name, pool);
+    if (matches.length > 0) {
+      return refusal({
+        error: "ambiguous",
+        kind,
+        name,
+        matches: boundedCandidateNames(matches),
+      });
+    }
+    return refusal({
+      error: `unknown_${kind}`,
+      name,
+      available: boundedCandidateNames(pool),
+    });
+  }
   return refusal({ error: "ambiguous", kind, name });
 }
 
@@ -445,7 +521,7 @@ function resolveFundingAccount(args: {
 }): { account: ProposalAccount } | { error: string } {
   if (args.accountName) {
     const named = matchUniqueAccount(args.accountName, args.accounts);
-    if (!named) return { error: noUnique("account", args.accountName) };
+    if (!named) return { error: noUnique("account", args.accountName, args.accounts) };
     const namedCurrency = normalizeCurrencyCodeStrict(named.currency);
     if (namedCurrency !== args.currency) {
       return {
@@ -555,9 +631,9 @@ function buildTransactionCard(
   entities: ProposalEntities,
 ): ProposalBuildResult {
   const account = matchUniqueAccount(args.accountName, entities.accounts);
-  if (!account) return { error: noUnique("account", args.accountName) };
+  if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
   const category = resolveCategoryByName(args.categoryName, entities.categories);
-  if (!category) return { error: noUnique("category", args.categoryName) };
+  if (!category) return { error: noUnique("category", args.categoryName, entities.categories) };
 
   const currency = normalizeCurrencyCodeStrict(account.currency) ?? args.currency;
   if (!currency) {
@@ -637,9 +713,9 @@ function buildTransferCard(
   entities: ProposalEntities,
 ): ProposalBuildResult {
   const source = matchUniqueAccount(args.fromAccountName, entities.accounts);
-  if (!source) return { error: noUnique("account", args.fromAccountName) };
+  if (!source) return { error: noUnique("account", args.fromAccountName, entities.accounts) };
   const destination = matchUniqueAccount(args.toAccountName, entities.accounts);
-  if (!destination) return { error: noUnique("account", args.toAccountName) };
+  if (!destination) return { error: noUnique("account", args.toAccountName, entities.accounts) };
   if (source.id === destination.id) {
     return { error: refusal({ error: "same_account", account: source.name }) };
   }
@@ -738,12 +814,12 @@ function buildTransactionDeleteCard(
   let account: ProposalAccount | null = null;
   if (args.accountName) {
     account = matchUniqueAccount(args.accountName, entities.accounts);
-    if (!account) return { error: noUnique("account", args.accountName) };
+    if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
   }
   let category: ProposalCategory | null = null;
   if (args.categoryName) {
     category = resolveCategoryByName(args.categoryName, entities.categories);
-    if (!category) return { error: noUnique("category", args.categoryName) };
+    if (!category) return { error: noUnique("category", args.categoryName, entities.categories) };
   }
 
   const query = args.query ? normalizePockyText(args.query) : "";
@@ -838,12 +914,12 @@ function buildBudgetDeleteCard(
     return { error: refusal({ error: "not_available", resource: "budgets" }) };
   }
   const category = resolveCategoryByName(args.categoryName, entities.categories);
-  if (!category) return { error: noUnique("category", args.categoryName) };
+  if (!category) return { error: noUnique("category", args.categoryName, entities.categories) };
 
   let currencyFilter: string | null = null;
   if (args.accountName) {
     const account = matchUniqueAccount(args.accountName, entities.accounts);
-    if (!account) return { error: noUnique("account", args.accountName) };
+    if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
     currencyFilter = normalizeCurrencyCodeStrict(account.currency);
   }
 
@@ -972,17 +1048,17 @@ function buildTransactionUpdateCard(
   let account: ProposalAccount | null = null;
   if (args.accountName) {
     account = matchUniqueAccount(args.accountName, entities.accounts);
-    if (!account) return { error: noUnique("account", args.accountName) };
+    if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
   }
   let category: ProposalCategory | null = null;
   if (args.categoryName) {
     category = resolveCategoryByName(args.categoryName, entities.categories);
-    if (!category) return { error: noUnique("category", args.categoryName) };
+    if (!category) return { error: noUnique("category", args.categoryName, entities.categories) };
   }
   let newCategory: ProposalCategory | null = null;
   if (args.newCategoryName) {
     newCategory = resolveCategoryByName(args.newCategoryName, entities.categories);
-    if (!newCategory) return { error: noUnique("category", args.newCategoryName) };
+    if (!newCategory) return { error: noUnique("category", args.newCategoryName, entities.categories) };
   }
 
   const target = resolveTarget({
@@ -1314,7 +1390,7 @@ function resolveInvestmentAccount(args: {
 }): { account: ProposalAccount } | { error: string } {
   if (args.accountName) {
     const named = matchUniqueAccount(args.accountName, args.accounts);
-    if (!named) return { error: noUnique("account", args.accountName) };
+    if (!named) return { error: noUnique("account", args.accountName, args.accounts) };
     if (named.type && named.type !== "investment") {
       return {
         error: refusal({
@@ -1435,7 +1511,7 @@ function buildStockTradeCard(
   } else {
     if (args.accountName) {
       account = matchUniqueAccount(args.accountName, entities.accounts);
-      if (!account) return { error: noUnique("account", args.accountName) };
+      if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
     }
     const holdings = entities.stockHoldings;
     if (!holdings) {
@@ -1575,7 +1651,7 @@ function buildCryptoTradeCard(
   } else {
     if (args.accountName) {
       account = matchUniqueAccount(args.accountName, entities.accounts);
-      if (!account) return { error: noUnique("account", args.accountName) };
+      if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
     }
     const holdings = entities.cryptoHoldings;
     if (!holdings) {
@@ -1718,7 +1794,7 @@ function buildEtfTradeCard(
   } else {
     if (args.accountName) {
       account = matchUniqueAccount(args.accountName, entities.accounts);
-      if (!account) return { error: noUnique("account", args.accountName) };
+      if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
     }
     const holdings = entities.etfHoldings;
     if (!holdings) {
@@ -1853,12 +1929,12 @@ function buildTagRuleCreateCard(
   let valueLabel: string;
   if (args.field === "category") {
     const category = resolveCategoryByName(args.value, entities.categories);
-    if (!category) return { error: noUnique("category", args.value) };
+    if (!category) return { error: noUnique("category", args.value, entities.categories) };
     value = category.id;
     valueLabel = category.name;
   } else if (args.field === "account") {
     const account = matchUniqueAccount(args.value, entities.accounts);
-    if (!account) return { error: noUnique("account", args.value) };
+    if (!account) return { error: noUnique("account", args.value, entities.accounts) };
     value = account.id;
     valueLabel = account.name;
   } else if (args.field === "type") {
@@ -2121,7 +2197,7 @@ function buildAccountUpdateCard(
   entities: ProposalEntities,
 ): ProposalBuildResult {
   const account = matchUniqueAccount(args.accountName, entities.accounts);
-  if (!account) return { error: noUnique("account", args.accountName) };
+  if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
 
   const language = entities.language;
   const strings = pockyStrings[language];
@@ -2201,7 +2277,7 @@ function buildCategoryUpdateCard(
   // Same matcher as the deterministic builder: a name tie refuses, it never
   // prefers one category type.
   const category = matchUniqueNamedRow(args.categoryName, entities.categories, (row) => row.name);
-  if (!category) return { error: noUnique("category", args.categoryName) };
+  if (!category) return { error: noUnique("category", args.categoryName, entities.categories) };
 
   const strings = pockyStrings[entities.language];
   const currentIcon = category.icon ?? "";
@@ -2535,9 +2611,9 @@ function buildPinnedTemplateCard(
   entities: ProposalEntities,
 ): ProposalBuildResult {
   const account = matchUniqueAccount(args.accountName, entities.accounts);
-  if (!account) return { error: noUnique("account", args.accountName) };
+  if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
   const category = resolveCategoryByName(args.categoryName, entities.categories);
-  if (!category) return { error: noUnique("category", args.categoryName) };
+  if (!category) return { error: noUnique("category", args.categoryName, entities.categories) };
 
   const currency = normalizeCurrencyCodeStrict(account.currency);
   if (!currency) {
@@ -2858,7 +2934,7 @@ function buildRecurringDeleteCard(
   }
   if (args.accountName) {
     const account = matchUniqueAccount(args.accountName, entities.accounts);
-    if (!account) return { error: noUnique("account", args.accountName) };
+    if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
     if (row.account_id !== account.id) {
       return {
         error: refusal({
@@ -3112,7 +3188,7 @@ function resolveSellTrade(args: {
   let rows = args.rows.filter((row) => row.asset.trim().toUpperCase() === asset);
   if (args.accountName) {
     const account = matchUniqueAccount(args.accountName, args.accounts);
-    if (!account) return { error: noUnique("account", args.accountName) };
+    if (!account) return { error: noUnique("account", args.accountName, args.accounts) };
     rows = rows.filter((row) => row.accountId === account.id);
   }
   if (args.amount !== undefined) {
@@ -3379,12 +3455,12 @@ function resolveTransferTarget(args: {
   let from: ProposalAccount | null = null;
   if (args.fromAccountName) {
     from = matchUniqueAccount(args.fromAccountName, args.accounts);
-    if (!from) return { error: noUnique("account", args.fromAccountName) };
+    if (!from) return { error: noUnique("account", args.fromAccountName, args.accounts) };
   }
   let to: ProposalAccount | null = null;
   if (args.toAccountName) {
     to = matchUniqueAccount(args.toAccountName, args.accounts);
-    if (!to) return { error: noUnique("account", args.toAccountName) };
+    if (!to) return { error: noUnique("account", args.toAccountName, args.accounts) };
   }
 
   const investmentIds = new Set(
@@ -3563,12 +3639,12 @@ function buildBudgetCard(
   entities: ProposalEntities,
 ): ProposalBuildResult {
   const category = resolveCategoryByName(args.categoryName, entities.categories);
-  if (!category) return { error: noUnique("category", args.categoryName) };
+  if (!category) return { error: noUnique("category", args.categoryName, entities.categories) };
 
   let currency: string | undefined = args.currency;
   if (!currency && args.accountName) {
     const account = matchUniqueAccount(args.accountName, entities.accounts);
-    if (!account) return { error: noUnique("account", args.accountName) };
+    if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
     currency = normalizeCurrencyCodeStrict(account.currency) ?? undefined;
   }
   if (!currency && entities.budgets) {
@@ -3719,7 +3795,7 @@ function buildRecurringCard(
   entities: ProposalEntities,
 ): ProposalBuildResult {
   const account = matchUniqueAccount(args.accountName, entities.accounts);
-  if (!account) return { error: noUnique("account", args.accountName) };
+  if (!account) return { error: noUnique("account", args.accountName, entities.accounts) };
   const currency = normalizeCurrencyCodeStrict(account.currency);
   if (!currency) {
     return { error: refusal({ error: "account_without_currency", account: account.name }) };
@@ -3727,7 +3803,7 @@ function buildRecurringCard(
   let category: ProposalCategory | null = null;
   if (args.categoryName) {
     category = resolveCategoryByName(args.categoryName, entities.categories);
-    if (!category) return { error: noUnique("category", args.categoryName) };
+    if (!category) return { error: noUnique("category", args.categoryName, entities.categories) };
   }
   const amount = entities.money.round(args.amount, currency);
   if (!(amount > 0)) return { error: tooSmall(currency) };
@@ -3979,9 +4055,9 @@ function buildInvestmentCashTransferProposalCard(
   entities: ProposalEntities,
 ): ProposalBuildResult {
   const source = matchUniqueAccount(args.fromAccountName, entities.accounts);
-  if (!source) return { error: noUnique("account", args.fromAccountName) };
+  if (!source) return { error: noUnique("account", args.fromAccountName, entities.accounts) };
   const destination = matchUniqueAccount(args.toAccountName, entities.accounts);
-  if (!destination) return { error: noUnique("account", args.toAccountName) };
+  if (!destination) return { error: noUnique("account", args.toAccountName, entities.accounts) };
   if (source.id === destination.id) {
     return { error: refusal({ error: "same_account", account: source.name }) };
   }

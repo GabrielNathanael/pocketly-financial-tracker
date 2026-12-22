@@ -19,6 +19,7 @@ import {
   findProposalTool,
   proposalToolsForFamilies,
 } from "../src/lib/pocky/ai/action-tools.ts";
+import { isActionIntent } from "../src/lib/pocky/ai/planner.ts";
 
 // ---------------------------------------------------------------------------
 // Manifest completeness
@@ -231,6 +232,25 @@ test("an amount defaults to transaction and the routed domain is the last hint",
   assert.deepEqual(selectActionFamilies({ message: "lanjut yang tadi", domain: "planning" }), []);
   assert.deepEqual(selectActionFamilies({ message: "halo pocky" }), []);
   assert.deepEqual(selectActionFamilies({ message: "" }), []);
+});
+
+test("proposal offering follows the family selector, not the verb intent", () => {
+  // A bare amount with no action verb: isActionIntent rejects it, yet the
+  // transaction family still applies (the old gate withheld every proposal).
+  const message = "bakso 18rb";
+  assert.equal(isActionIntent(message), false);
+  assert.deepEqual(selectActionFamilies({ message }), ["transaction"]);
+  assert.ok(proposalToolsForFamilies(selectActionFamilies({ message })).length > 0);
+
+  // The task's phrasing selects the family too (the amount default, no
+  // transaction word needed).
+  assert.deepEqual(selectActionFamilies({ message: "tadi beli bakso 18rb" }), [
+    "transaction",
+  ]);
+
+  // No family and no amount: nothing to propose.
+  assert.deepEqual(selectActionFamilies({ message: "halo pocky" }), []);
+  assert.deepEqual(proposalToolsForFamilies([]), []);
 });
 
 // ---------------------------------------------------------------------------
