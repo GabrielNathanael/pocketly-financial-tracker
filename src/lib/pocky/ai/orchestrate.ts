@@ -57,19 +57,32 @@ import {
 import {
   selectCoreTools,
   shouldEnableToolSearch,
+  TOOL_SEARCH_MAX_TOTAL,
   TOOL_SEARCH_TOOL_NAME,
 } from "@/lib/pocky/ai/tool-search";
 import {
-  POCKY_PROPOSAL_TOOLS,
   matchUniqueAccount,
+  proposalToolsForFamilies,
   resolveCategoryByName,
   type PockyProposalToolDefinition,
   type ProposalBudgetRow,
+  type ProposalCryptoHolding,
+  type ProposalCryptoTradeRow,
+  type ProposalDebtPaymentRow,
   type ProposalEntities,
+  type ProposalEtfHolding,
+  type ProposalEtfTradeRow,
+  type ProposalGoalDepositRow,
   type ProposalGoalRow,
   type ProposalNeed,
+  type ProposalPinnedTemplateRow,
   type ProposalRecurringRow,
+  type ProposalStockHolding,
+  type ProposalStockTradeRow,
+  type ProposalTagRuleRow,
+  type ProposalTransferRow,
 } from "@/lib/pocky/ai/action-tools";
+import { selectActionFamilies } from "@/lib/pocky/action-manifest";
 import { templateLanguageFor } from "@/lib/pocky/ai/reply-language";
 import {
   advanceTurnCheckpoint,
@@ -1150,14 +1163,31 @@ function memoryLines(rows: unknown): string[] {
  */
 interface PockyEntityContext {
   accounts: Array<
-    NamedCandidate & { currency: string; isDefault: boolean; type: string; isActive: boolean }
+    NamedCandidate & {
+      currency: string;
+      isDefault: boolean;
+      type: string;
+      isActive: boolean;
+      /** Stored icon key, read by the account update proposal. */
+      icon: string | null;
+    }
   >;
-  categories: Array<NamedCandidate & { type: string }>;
+  categories: Array<NamedCandidate & { type: string; icon: string | null }>;
   /**
    * Debt/receivable headers for the debt finders. Read-only: the delete
    * executors reload the full row user-scoped before touching anything.
    */
-  debts: Array<NamedCandidate & { currency: string; status: string; type: string }>;
+  debts: Array<
+    NamedCandidate & {
+      currency: string;
+      status: string;
+      type: string;
+      dueDate: string | null;
+      notes: string | null;
+      /** Outstanding principal, shown by the debt delete proposal. */
+      remainingAmount: number | string | null;
+    }
+  >;
   preferredCurrency: string | null;
 }
 
@@ -1222,19 +1252,19 @@ function createEntityLoader(
     const [accountsResult, categoriesResult, debtsResult, settingsResult] = await Promise.all([
       supabase
         .from("accounts")
-        .select("id, name, currency, is_default, type, is_active")
+        .select("id, name, currency, is_default, type, is_active, icon")
         .eq("user_id", userId)
         .order("name", { ascending: true })
         .limit(100),
       supabase
         .from("categories")
-        .select("id, name, type")
+        .select("id, name, type, icon")
         .eq("user_id", userId)
         .order("name", { ascending: true })
         .limit(200),
       supabase
         .from("debts")
-        .select("id, counterparty_name, currency, status, type")
+        .select("id, counterparty_name, currency, status, type, due_date, notes, remaining_amount")
         .eq("user_id", userId)
         .order("counterparty_name", { ascending: true })
         .limit(200),
@@ -1262,11 +1292,13 @@ function createEntityLoader(
       isDefault: row.is_default === true,
       type: row.type,
       isActive: row.is_active !== false,
+      icon: row.icon ?? null,
     }));
     const categories = (categoriesResult.data ?? []).map((row) => ({
       id: row.id,
       name: row.name,
       type: row.type,
+      icon: row.icon ?? null,
     }));
     const debts = (debtsResult.data ?? []).map((row) => ({
       id: row.id,
@@ -1274,6 +1306,9 @@ function createEntityLoader(
       currency: row.currency ?? "",
       status: row.status ?? "",
       type: row.type,
+      dueDate: row.due_date ?? null,
+      notes: row.notes ?? null,
+      remainingAmount: row.remaining_amount,
     }));
 
     // Fuzzy enrichment on top of the full pool: only message words the
@@ -1630,6 +1665,10 @@ interface LlmTurnArgs {
   prefetchedTool?: { name: string; args: Record<string, unknown>; result: PockyToolResult };
   /** Action intent without a draft: ask for the missing detail, never deny. */
   actionHint?: boolean;
+  /** Account names of this user, read by the proposal family selection. */
+  accountNames?: string[];
+  /** Category names of this user, read by the proposal family selection. */
+  categoryNames?: string[];
   /**
    * Server-owned access mode of this turn: only widens the agent-loop budget
    * (ask 3, full 4). Never read from the request body.
@@ -1643,6 +1682,8 @@ interface LlmTurnArgs {
   loadEntities?: () => Promise<PockyEntityContext>;
   /** User's local date (YYYY-MM-DD), the default date of a proposal. */
   today?: string;
+  /** User's time zone, used to render transfer/trade instants as local dates. */
+  timeZone?: string;
   /**
    * created_at of this turn's user message: steering rows older than it are
    * leftovers of a previous turn and are never re-injected.
@@ -1730,8 +1771,31 @@ async function runLlmTurnInner(
   // exactly when the message asks for an action the deterministic builders
   // could not complete. The legacy JSON path (Gemma) keeps its one-tool
   // protocol and never gets them.
-  const proposalTools =
-    nativeTools && offerTools && args.actionHint === true ? POCKY_PROPOSAL_TOOLS : [];
+  //
+  // Family gating keeps the catalog from growing with every batch: the pure
+  // selector reads the message (plus account/category names and the routed
+  // domain) and returns at most two families, then only their tools are
+  // declared. A continuation also reads the running task text, so a short
+  // follow-up ("500rb aja") still selects the family of the original task.
+  // The remaining budget of TOOL_SEARCH_MAX_TOTAL (shared with the read side,
+  // the search meta-tool included) caps the proposals hard.
+  const familySelectionMessage = args.turnState
+    ? `${message} ${readTurnStateText(args.turnState) ?? ""}`
+    : message;
+  const actionFamilies =
+    nativeTools && offerTools && args.actionHint === true
+      ? selectActionFamilies({
+          message: familySelectionMessage,
+          accountNames: args.accountNames ?? [],
+          categoryNames: args.categoryNames ?? [],
+          domain,
+        })
+      : [];
+  const readDeclarationCount = readTools.length + (toolSearchEnabled ? 1 : 0);
+  const proposalTools = proposalToolsForFamilies(
+    actionFamilies,
+    Math.max(0, TOOL_SEARCH_MAX_TOTAL - readDeclarationCount),
+  );
 
   const [contextSlice, memoryRows, historyWindow] = await Promise.all([
     buildPockyContextSlice(supabase, userId, domain, args.pageContext),
@@ -1881,6 +1945,7 @@ async function runLlmTurnInner(
         pickupSteering,
         ...(args.loadEntities ? { loadEntities: args.loadEntities } : {}),
         ...(args.today ? { today: args.today } : {}),
+        ...(args.timeZone ? { timeZone: args.timeZone } : {}),
         ...(args.deadlineAt !== undefined ? { deadlineAt: args.deadlineAt } : {}),
       });
     }
@@ -2067,19 +2132,67 @@ async function loadProposalEntities(args: {
   supabase: PockySupabase;
   userId: string;
   today: string;
+  timeZone: string;
   language: PockyLanguage;
   needs?: ReadonlyArray<ProposalNeed>;
 }): Promise<ProposalEntities> {
   const entities = await args.loadEntities();
   const needs = new Set(args.needs ?? []);
-  const [transactionRows, budgetRows, goalRows, recurringRows] = await Promise.all([
+  const [
+    transactionRows,
+    budgetRows,
+    goalRows,
+    goalDepositRows,
+    recurringRows,
+    debtPaymentRows,
+    stockHoldingRows,
+    cryptoHoldingRows,
+    etfHoldingRows,
+    stockTradeRows,
+    cryptoTradeRows,
+    etfTradeRows,
+    transferRows,
+    tagRuleRows,
+    pinnedTemplateRows,
+  ] = await Promise.all([
     needs.has("transactions")
       ? loadRecentTransactions(args.supabase, args.userId, args.today)
       : Promise.resolve(null),
     needs.has("budgets") ? loadBudgetRows(args.supabase, args.userId) : Promise.resolve(null),
     needs.has("goals") ? loadGoalRows(args.supabase, args.userId) : Promise.resolve(null),
+    needs.has("goalDeposits")
+      ? loadGoalDepositRows(args.supabase, args.userId)
+      : Promise.resolve(null),
     needs.has("recurring")
       ? loadRecurringRows(args.supabase, args.userId)
+      : Promise.resolve(null),
+    needs.has("debtPayments")
+      ? loadDebtPaymentRows(args.supabase)
+      : Promise.resolve(null),
+    needs.has("stockHoldings")
+      ? loadStockHoldingRows(args.supabase, args.userId)
+      : Promise.resolve(null),
+    needs.has("cryptoHoldings")
+      ? loadCryptoHoldingRows(args.supabase, args.userId)
+      : Promise.resolve(null),
+    needs.has("etfHoldings")
+      ? loadEtfHoldingRows(args.supabase, args.userId)
+      : Promise.resolve(null),
+    needs.has("stockTrades")
+      ? loadStockTradeRows(args.supabase, args.userId, args.timeZone)
+      : Promise.resolve(null),
+    needs.has("cryptoTrades")
+      ? loadCryptoTradeRows(args.supabase, args.userId, args.timeZone)
+      : Promise.resolve(null),
+    needs.has("etfTrades")
+      ? loadEtfTradeRows(args.supabase, args.userId, args.timeZone)
+      : Promise.resolve(null),
+    needs.has("transfers")
+      ? loadTransferRows(args.supabase, args.userId, args.timeZone)
+      : Promise.resolve(null),
+    needs.has("tagRules") ? loadTagRuleRows(args.supabase, args.userId) : Promise.resolve(null),
+    needs.has("pinnedTemplates")
+      ? loadPinnedTemplateRows(args.supabase, args.userId)
       : Promise.resolve(null),
   ]);
   return {
@@ -2088,6 +2201,7 @@ async function loadProposalEntities(args: {
     debts: entities.debts,
     today: args.today,
     language: args.language,
+    preferredCurrency: entities.preferredCurrency,
     ...(transactionRows
       ? {
           recentTransactions: transactionRows.map((row) => ({
@@ -2122,7 +2236,18 @@ async function loadProposalEntities(args: {
       : {}),
     ...(budgetRows ? { budgets: budgetRows } : {}),
     ...(goalRows ? { goals: goalRows } : {}),
+    ...(goalDepositRows ? { goalDeposits: goalDepositRows } : {}),
     ...(recurringRows ? { recurring: recurringRows } : {}),
+    ...(debtPaymentRows ? { debtPayments: debtPaymentRows } : {}),
+    ...(stockHoldingRows ? { stockHoldings: stockHoldingRows } : {}),
+    ...(cryptoHoldingRows ? { cryptoHoldings: cryptoHoldingRows } : {}),
+    ...(etfHoldingRows ? { etfHoldings: etfHoldingRows } : {}),
+    ...(stockTradeRows ? { stockTrades: stockTradeRows } : {}),
+    ...(cryptoTradeRows ? { cryptoTrades: cryptoTradeRows } : {}),
+    ...(etfTradeRows ? { etfTrades: etfTradeRows } : {}),
+    ...(transferRows ? { transfers: transferRows } : {}),
+    ...(tagRuleRows ? { tagRules: tagRuleRows } : {}),
+    ...(pinnedTemplateRows ? { pinnedTemplates: pinnedTemplateRows } : {}),
     // The app's real money helpers: the same formatting and rounding the
     // deterministic builders use.
     money: { format: formatCurrency, round: roundMoney },
@@ -2172,6 +2297,8 @@ async function runNativeAgentLoop(args: {
   loadEntities?: () => Promise<PockyEntityContext>;
   /** User's local date, the default date of a proposal. */
   today?: string;
+  /** User's time zone: transfer/trade instants are matched as local dates. */
+  timeZone?: string;
   /** Steering pickup between rounds (migration 083); claimed by orchestrate. */
   pickupSteering?: () => Promise<PockyAgentPart[]>;
   /** Wall-clock instant the whole turn must stay under (route budget). */
@@ -2241,6 +2368,7 @@ async function runNativeAgentLoop(args: {
           supabase: args.supabase,
           userId: args.userId,
           today: args.today,
+          timeZone: args.timeZone ?? "UTC",
           language: args.language,
           ...(proposal.needs ? { needs: proposal.needs } : {}),
         });
@@ -5189,8 +5317,8 @@ async function loadBudgetRows(
 }
 
 /**
- * The user's savings goals for the deposit proposal tool. Failures return an
- * empty list (the proposal then refuses as "no match").
+ * The user's savings goals for the deposit/update proposal tools. Failures
+ * return an empty list (the proposal then refuses as "no match").
  */
 async function loadGoalRows(
   supabase: PockySupabase,
@@ -5198,7 +5326,9 @@ async function loadGoalRows(
 ): Promise<ProposalGoalRow[]> {
   const { data, error } = await supabase
     .from("savings_goals")
-    .select("id, name, currency, status")
+    .select(
+      "id, name, currency, status, target_amount, target_date, current_amount, challenge_config, paused_at",
+    )
     .eq("user_id", userId)
     .order("name", { ascending: true })
     .limit(200);
@@ -5211,6 +5341,11 @@ async function loadGoalRows(
     name: row.name ?? "",
     currency: row.currency,
     status: row.status,
+    targetAmount: row.target_amount,
+    targetDate: row.target_date,
+    currentAmount: row.current_amount,
+    hasChallenge: !!row.challenge_config,
+    pausedAt: row.paused_at,
   }));
 }
 
@@ -5224,7 +5359,7 @@ async function loadRecurringRows(
 ): Promise<ProposalRecurringRow[]> {
   const { data, error } = await supabase
     .from("recurring_transactions")
-    .select("id, name, amount, currency, account_id, is_active")
+    .select("id, name, amount, currency, account_id, is_active, next_due_date")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(200);
@@ -5239,6 +5374,301 @@ async function loadRecurringRows(
     currency: row.currency,
     account_id: row.account_id,
     is_active: row.is_active !== false,
+    nextDueDate: row.next_due_date,
+  }));
+}
+
+/** The user's stock holdings for a sell trade proposal (empty on failure). */
+async function loadStockHoldingRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<ProposalStockHolding[]> {
+  const { data, error } = await supabase
+    .from("stock_holdings")
+    .select("id, ticker, account_id, lots, total_shares, avg_buy_price, currency")
+    .eq("user_id", userId)
+    .order("ticker", { ascending: true })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load stock holdings for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    ticker: row.ticker ?? "",
+    account_id: row.account_id,
+    lots: row.lots,
+    total_shares: row.total_shares,
+    avg_buy_price: row.avg_buy_price,
+    currency: row.currency,
+  }));
+}
+
+/** The user's crypto holdings for a sell trade proposal (empty on failure). */
+async function loadCryptoHoldingRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<ProposalCryptoHolding[]> {
+  const { data, error } = await supabase
+    .from("crypto_holdings")
+    .select("id, symbol, name, account_id, quantity, average_buy_price, price_currency")
+    .eq("user_id", userId)
+    .order("symbol", { ascending: true })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load crypto holdings for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    symbol: row.symbol ?? "",
+    name: row.name,
+    account_id: row.account_id,
+    quantity: row.quantity,
+    average_buy_price: row.average_buy_price,
+    price_currency: row.price_currency,
+  }));
+}
+
+/** The user's ETF holdings for a sell trade proposal (empty on failure). */
+async function loadEtfHoldingRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<ProposalEtfHolding[]> {
+  const { data, error } = await supabase
+    .from("etf_holdings")
+    .select("id, ticker, account_id, quantity, avg_buy_price, currency")
+    .eq("user_id", userId)
+    .order("ticker", { ascending: true })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load ETF holdings for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    ticker: row.ticker ?? "",
+    account_id: row.account_id,
+    quantity: row.quantity,
+    avg_buy_price: row.avg_buy_price,
+    currency: row.currency,
+  }));
+}
+
+/** The user's tag rules for the toggle proposal (empty on failure). */
+async function loadTagRuleRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<ProposalTagRuleRow[]> {
+  const { data, error } = await supabase
+    .from("tag_rules")
+    .select("id, field, operator, value, tags, is_active, priority")
+    .eq("user_id", userId)
+    .order("priority", { ascending: true })
+    .limit(200);
+  if (error) {
+    console.error("[pocky-chat] failed to load tag rules for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    field: row.field,
+    operator: row.operator,
+    value: row.value ?? "",
+    tags: row.tags,
+    is_active: row.is_active !== false,
+    priority: row.priority,
+  }));
+}
+
+/** The user's pinned templates for the delete proposal (empty on failure). */
+async function loadPinnedTemplateRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<ProposalPinnedTemplateRow[]> {
+  const { data, error } = await supabase
+    .from("pinned_templates")
+    .select("id, name, description, amount, currency, account_id, category_id, type")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    console.error("[pocky-chat] failed to load pinned templates for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    amount: row.amount,
+    currency: row.currency,
+    account_id: row.account_id,
+    category_id: row.category_id,
+    type: row.type,
+  }));
+}
+
+/** The user's savings-goal deposits for the deposit delete proposal. */
+async function loadGoalDepositRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<ProposalGoalDepositRow[]> {
+  const { data, error } = await supabase
+    .from("savings_goal_deposits")
+    .select("id, goal_id, type, amount, currency, deposit_date, account_id")
+    .eq("user_id", userId)
+    .order("deposit_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load goal deposits for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    goal_id: row.goal_id,
+    type: row.type,
+    amount: row.amount,
+    currency: row.currency,
+    deposit_date: row.deposit_date,
+    account_id: row.account_id,
+  }));
+}
+
+/**
+ * The user's debt payments for the payment delete proposal. debt_payments has
+ * no user_id column: RLS scopes it through the user's debts, exactly like the
+ * deterministic payment finders read it.
+ */
+async function loadDebtPaymentRows(
+  supabase: PockySupabase,
+): Promise<ProposalDebtPaymentRow[]> {
+  const { data, error } = await supabase
+    .from("debt_payments")
+    .select("id, debt_id, amount, payment_date")
+    .order("payment_date", { ascending: false })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load debt payments for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    debt_id: row.debt_id,
+    amount: row.amount,
+    payment_date: row.payment_date,
+  }));
+}
+
+/** One stock SELL trade row for the trade delete proposal (empty on failure). */
+async function loadStockTradeRows(
+  supabase: PockySupabase,
+  userId: string,
+  timeZone: string,
+): Promise<ProposalStockTradeRow[]> {
+  const { data, error } = await supabase
+    .from("stock_trades")
+    .select("id, ticker, account_id, currency, net_amount, lots, shares, trade_date")
+    .eq("user_id", userId)
+    .eq("type", "sell")
+    .order("trade_date", { ascending: false })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load stock sells for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    ticker: row.ticker ?? "",
+    account_id: row.account_id,
+    currency: row.currency,
+    net_amount: row.net_amount,
+    lots: row.lots,
+    shares: row.shares,
+    trade_date: instantToDateStringInTimeZone(row.trade_date, timeZone),
+  }));
+}
+
+/** One crypto SELL trade row for the trade delete proposal (empty on failure). */
+async function loadCryptoTradeRows(
+  supabase: PockySupabase,
+  userId: string,
+  timeZone: string,
+): Promise<ProposalCryptoTradeRow[]> {
+  const { data, error } = await supabase
+    .from("crypto_trades")
+    .select("id, symbol, account_id, currency, gross_amount, quantity, trade_date")
+    .eq("user_id", userId)
+    .eq("type", "sell")
+    .order("trade_date", { ascending: false })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load crypto sells for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    symbol: row.symbol ?? "",
+    account_id: row.account_id,
+    currency: row.currency,
+    gross_amount: row.gross_amount,
+    quantity: row.quantity,
+    trade_date: instantToDateStringInTimeZone(row.trade_date, timeZone),
+  }));
+}
+
+/** One ETF SELL trade row for the trade delete proposal (empty on failure). */
+async function loadEtfTradeRows(
+  supabase: PockySupabase,
+  userId: string,
+  timeZone: string,
+): Promise<ProposalEtfTradeRow[]> {
+  const { data, error } = await supabase
+    .from("etf_trades")
+    .select("id, ticker, account_id, currency, gross_amount, quantity, trade_date")
+    .eq("user_id", userId)
+    .eq("type", "sell")
+    .order("trade_date", { ascending: false })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load ETF sells for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    ticker: row.ticker ?? "",
+    account_id: row.account_id,
+    currency: row.currency,
+    gross_amount: row.gross_amount,
+    quantity: row.quantity,
+    trade_date: instantToDateStringInTimeZone(row.trade_date, timeZone),
+  }));
+}
+
+/** Recent transfers for the transfer delete proposals (dates localized). */
+async function loadTransferRows(
+  supabase: PockySupabase,
+  userId: string,
+  timeZone: string,
+): Promise<ProposalTransferRow[]> {
+  const { data, error } = await supabase
+    .from("transfers")
+    .select("id, from_account_id, to_account_id, amount, from_currency, description, transfer_date")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    console.error("[pocky-chat] failed to load transfers for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    from_account_id: row.from_account_id,
+    to_account_id: row.to_account_id,
+    amount: row.amount,
+    from_currency: row.from_currency,
+    description: row.description,
+    transfer_date: instantToDateStringInTimeZone(row.transfer_date, timeZone),
   }));
 }
 
@@ -7980,6 +8410,7 @@ export async function orchestratePockyTurn(
                 accessMode: deps.accessMode,
                 loadEntities,
                 today,
+                timeZone,
                 steeringSince: userMessage.created_at,
                 deadlineAt: turnDeadlineAt,
                 hooks,
@@ -8010,9 +8441,12 @@ export async function orchestratePockyTurn(
               replyTarget,
               deicticReply,
               actionHint: isActionIntent(message) || continuation,
+              accountNames: entities.accounts.map((entry) => entry.name),
+              categoryNames: entities.categories.map((entry) => entry.name),
               accessMode: deps.accessMode,
               loadEntities,
               today,
+              timeZone,
               steeringSince: userMessage.created_at,
               deadlineAt: turnDeadlineAt,
               hooks,

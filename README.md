@@ -119,16 +119,20 @@ Your companion doubles as an AI assistant: open the chat and ask about any
 part of your ledger, from balances, spending and budgets to bills, goals,
 debts, investments, split bills, reports, or how a feature works, in English
 or Indonesian. Common questions are answered straight from your own data
-without calling the model; only free-form questions go to Gemini, which
-reads your data through read-only tools and never raw SQL. Pocky can also
-draft actions - transactions, transfers (including credit-card payments),
-budgets, goals and deposits, subscriptions, debt payments, accounts, debts,
+without calling the model; free-form questions go to Gemini, which reads
+your data through read-only tools and never raw SQL, and can search the web
+when a question needs something outside your ledger. Pocky can also perform
+actions - transactions, transfers (including credit-card payments), budgets,
+goals and deposits, subscriptions, debt payments, accounts, debts,
 categories, stock/crypto/ETF trades, RDN top-ups, tag rules and pinned
-templates - and run several of them from one message with a confirmation per
-step. Nothing is written until you confirm it, confirmed creates can be
-undone, and a per-user access mode decides whether safe creates run right
-away (ask / auto / full). AI chat runs on a free tier, so it is rate-limited:
-a short cooldown between messages and a daily cap.
+templates - picking them from the same tools the model sees, and run several
+of them from one message with a confirmation per step. Nothing is written
+until you confirm it, every confirmed action can be undone, and a per-user
+access mode decides whether safe actions run right away (Ask or Auto -
+Tanya or Otomatis). While a reply runs you can keep typing to steer it or
+queue your next message, long conversations are summarized automatically,
+and Pocky remembers durable preferences across chats. AI chat runs on a free
+tier, so it is rate-limited with a daily cap.
 
 **Trust what you see.**
 Every change is recorded in a 12-month activity history you can filter and

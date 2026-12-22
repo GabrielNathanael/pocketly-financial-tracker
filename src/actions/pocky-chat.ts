@@ -39,6 +39,35 @@ import type {
   PockyStoredMessage,
 } from "@/lib/pocky/ai/types";
 import { sanitizeStoredActionCard } from "@/lib/pocky/ai/types";
+import {
+  accountCardPayloadSchema,
+  accountUpdateCardPayloadSchema,
+  budgetCardPayloadSchema,
+  categoryCardPayloadSchema,
+  categoryUpdateCardPayloadSchema,
+  cryptoTradeCardPayloadSchema,
+  debtCardPayloadSchema,
+  debtPaymentCardPayloadSchema,
+  debtUpdateCardPayloadSchema,
+  entityDeleteCardPayloadSchema,
+  entityToggleCardPayloadSchema,
+  etfTradeCardPayloadSchema,
+  goalCardPayloadSchema,
+  goalDepositCardPayloadSchema,
+  goalUpdateCardPayloadSchema,
+  investmentCashTransferCardPayloadSchema,
+  pinnedTemplateCardPayloadSchema,
+  recurringCardPayloadSchema,
+  refreshPricesCardPayloadSchema,
+  stockTradeCardPayloadSchema,
+  tagMergeCardPayloadSchema,
+  tagRemoveCardPayloadSchema,
+  tagRuleCardPayloadSchema,
+  transactionCardPayloadSchema,
+  transactionDeleteCardPayloadSchema,
+  transactionUpdateCardPayloadSchema,
+  transferCardPayloadSchema,
+} from "@/lib/pocky/action-schemas";
 import { orchestratePockyTurn, recordPockyCheckpointEvent } from "@/lib/pocky/ai/orchestrate";
 import {
   normalizeSteeringContent,
@@ -354,316 +383,6 @@ export async function deletePockySteering(id: string): Promise<
 // Action confirmation (Fase C)
 // ---------------------------------------------------------------------------
 
-const transactionCardPayloadSchema = z.object({
-  accountId: z.string().uuid(),
-  categoryId: z.string().uuid(),
-  type: z.enum(["expense", "income"]),
-  amount: z.number().finite().positive(),
-  currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
-  description: z.string().max(500).nullable().optional(),
-  transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-
-/**
- * The delete card names its target row plus display-only fields. Only
- * `transactionId` is used: the row is reloaded user-scoped before deleting, so
- * the rest can never redirect the action to another transaction.
- */
-const transactionDeleteCardPayloadSchema = z.object({
-  transactionId: z.string().uuid(),
-  amount: z.number().finite().optional(),
-  description: z.string().max(500).nullable().optional(),
-  transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  accountId: z.string().uuid().optional(),
-});
-
-/**
- * An update card names the target row plus only the fields the user changed.
- * Everything else (account legs, tags, items, category, date) is re-read from
- * the current row at execution time - the payload can never redirect the
- * update to another row or smuggle in unlisted columns.
- */
-const transactionUpdateCardPayloadSchema = z
-  .object({
-    transactionId: z.string().uuid(),
-    amount: z.number().finite().positive().optional(),
-    description: z.string().max(500).nullable().optional(),
-    categoryId: z.string().uuid().optional(),
-    transactionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  })
-  .refine(
-    (data) =>
-      data.amount !== undefined ||
-      data.description !== undefined ||
-      data.categoryId !== undefined ||
-      data.transactionDate !== undefined,
-    { message: "At least one change is required" },
-  );
-
-/**
- * Update cards for modules whose Undo receipt stores the pre-update snapshot
- * and replays it through the same domain update action (migration 073). Each
- * card names its target row plus the editable values; the executor reloads the
- * row user-scoped and re-validates everything else.
- */
-const accountUpdateCardPayloadSchema = z
-  .object({
-    accountId: z.string().uuid(),
-    name: z.string().trim().min(1).max(50).optional(),
-    type: z.enum(["bank", "cash", "ewallet", "credit_card", "investment"]).optional(),
-    icon: z.string().max(100).nullable().optional(),
-  })
-  .refine((data) => data.name !== undefined || data.type !== undefined || data.icon !== undefined, {
-    message: "At least one change is required",
-  });
-
-const categoryUpdateCardPayloadSchema = z
-  .object({
-    categoryId: z.string().uuid(),
-    name: z.string().trim().min(1).max(255).optional(),
-    icon: z.string().max(100).optional(),
-  })
-  .refine((data) => data.name !== undefined || data.icon !== undefined, {
-    message: "At least one change is required",
-  });
-
-const goalUpdateCardPayloadSchema = z
-  .object({
-    goalId: z.string().uuid(),
-    name: z.string().trim().min(1).max(255).optional(),
-    targetAmount: z.number().finite().positive().optional(),
-    targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    /** Display context for the editor's amount input; never sent to the action. */
-    currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
-  })
-  .refine(
-    (data) =>
-      data.name !== undefined || data.targetAmount !== undefined || data.targetDate !== undefined,
-    { message: "At least one change is required" },
-  );
-
-const debtUpdateCardPayloadSchema = z
-  .object({
-    debtId: z.string().uuid(),
-    counterpartyName: z.string().trim().min(1).max(255).optional(),
-    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-    notes: z.string().max(500).nullable().optional(),
-  })
-  .refine(
-    (data) =>
-      data.counterpartyName !== undefined ||
-      data.dueDate !== undefined ||
-      data.notes !== undefined,
-    { message: "At least one change is required" },
-  );
-
-/** Exactly the fields createDbPinnedTemplate accepts. */
-const pinnedTemplateCardPayloadSchema = z.object({
-  name: z.string().trim().min(1).max(255),
-  accountId: z.string().uuid(),
-  categoryId: z.string().uuid(),
-  type: z.enum(["expense", "income"]),
-  amount: z.number().finite().positive(),
-  currency: z.string().regex(/^[A-Za-z]{3}$/),
-  description: z.string().max(500).nullable().optional(),
-});
-
-/**
- * Delete and toggle cards name their target row plus display-only labels.
- * Only `targetId` is used: the row is reloaded user-scoped before acting, so
- * the labels can never redirect the action to another entity.
- */
-const entityDeleteCardPayloadSchema = z.object({
-  targetId: z.string().uuid(),
-  name: z.string().max(255).optional(),
-  amountLabel: z.string().max(120).optional(),
-  dateLabel: z.string().max(120).optional(),
-  statusLabel: z.string().max(120).optional(),
-  /**
-   * Draft-time undo assessment for account/category deletes (the only
-   * deletes that may run without an exact restore). Display/eligibility only:
-   * the executor re-checks before deleting and never trusts it for safety.
-   */
-  undoable: z.boolean().optional(),
-});
-
-const entityToggleCardPayloadSchema = z.object({
-  targetId: z.string().uuid(),
-  isActive: z.boolean(),
-  name: z.string().max(255).optional(),
-  statusLabel: z.string().max(120).optional(),
-});
-
-const budgetCardPayloadSchema = z.object({
-  categoryId: z.string().uuid(),
-  amount: z.number().finite().positive(),
-  currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
-  periodStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-});
-
-const goalCardPayloadSchema = z.object({
-  name: z.string().trim().min(1).max(255),
-  targetAmount: z.number().finite().positive(),
-  currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
-  targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  notes: z.string().max(500).nullable().optional(),
-  // Savings challenge: re-validated like the goal form before createSavingsGoal
-  // (which is authoritative for the target total).
-  challengeConfig: z
-    .object({
-      frequency: z.enum(["weekly", "daily"]),
-      startAmount: z.number().finite().positive(),
-      stepAmount: z.number().finite(),
-      periods: z.number().int().min(1).max(366),
-    })
-    .nullable()
-    .optional(),
-  challengePreset: z
-    .enum(["weekly52Up", "weekly52Down", "daily365", "weeklyFlat", "custom"])
-    .nullable()
-    .optional(),
-  challengeStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-});
-
-const recurringCardPayloadSchema = z.object({
-  name: z.string().trim().min(1).max(255),
-  type: z.enum(["income", "expense"]),
-  amount: z.number().finite().positive(),
-  currency: z.string().regex(/^[A-Za-z]{3}$/),
-  accountId: z.string().uuid(),
-  categoryId: z.string().uuid().nullable().optional(),
-  frequency: z.enum(["daily", "weekly", "monthly", "yearly"]),
-  intervalCount: z.number().int().min(1),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  nextDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  isActive: z.boolean().optional(),
-  autoProcess: z.boolean().optional(),
-  notes: z.string().max(500).nullable().optional(),
-});
-
-const debtPaymentCardPayloadSchema = z.object({
-  debtId: z.string().uuid(),
-  amount: z.number().finite().positive(),
-  paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  accountId: z.string().uuid().nullable().optional(),
-});
-
-const accountCardPayloadSchema = z.object({
-  name: z.string().trim().min(1).max(255),
-  type: z.enum(["bank", "cash", "ewallet", "credit_card", "investment"]),
-  currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
-  initialBalance: z.number().finite().min(0),
-});
-
-const debtCardPayloadSchema = z.object({
-  type: z.enum(["debt", "receivable"]),
-  counterpartyName: z.string().trim().min(1).max(255),
-  initialAmount: z.number().finite().positive(),
-  currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  notes: z.string().max(500).nullable().optional(),
-});
-
-const transferCardPayloadSchema = z
-  .object({
-    fromAccountId: z.string().uuid(),
-    toAccountId: z.string().uuid(),
-    amount: z.number().finite().positive(),
-    receivedAmount: z.number().finite().positive().optional(),
-    transferFee: z.number().finite().min(0).optional(),
-    feeCurrency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
-    description: z.string().max(255).nullable().optional(),
-    transferDate: z.string().min(1),
-    transferDateLocal: z.string().min(1),
-  })
-  .refine((data) => data.fromAccountId !== data.toAccountId, {
-    message: "Destination account must be different from source account",
-    path: ["toAccountId"],
-  });
-
-const investmentCashTransferCardPayloadSchema = z
-  .object({
-    fromAccountId: z.string().uuid(),
-    toAccountId: z.string().uuid(),
-    grossAmount: z.number().finite().positive(),
-    description: z.string().max(255).nullable().optional(),
-    transferDate: z.string().min(1),
-  })
-  .refine((data) => data.fromAccountId !== data.toAccountId, {
-    message: "Destination account must be different from source account",
-    path: ["toAccountId"],
-  });
-
-const goalDepositCardPayloadSchema = z.object({
-  goalId: z.string().uuid(),
-  accountId: z.string().uuid(),
-  type: z.literal("deposit").optional(),
-  amount: z.number().finite().positive(),
-  currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
-  depositDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  notes: z.string().max(255).nullable().optional(),
-});
-
-const categoryCardPayloadSchema = z.object({
-  name: z.string().trim().min(1).max(255),
-  type: z.enum(["expense", "income"]),
-  icon: z.string().trim().max(100).optional(),
-});
-
-const refreshPricesCardPayloadSchema = z.object({
-  scope: z.enum(["assets", "forex"]).optional(),
-});
-
-const stockTradeCardPayloadSchema = z.object({
-  side: z.enum(["buy", "sell"]),
-  ticker: z.string().trim().min(1).max(20),
-  holdingId: z.string().uuid().optional(),
-  accountId: z.string().uuid().optional(),
-  lots: z.number().finite().positive(),
-  netAmount: z.number().finite().positive(),
-  tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-
-const cryptoTradeCardPayloadSchema = z.object({
-  side: z.enum(["buy", "sell"]),
-  symbol: z.string().trim().min(1).max(20),
-  name: z.string().trim().max(100).optional(),
-  holdingId: z.string().uuid().optional(),
-  accountId: z.string().uuid().optional(),
-  quantity: z.number().finite().positive(),
-  grossAmount: z.number().finite().positive(),
-  pricePerUnit: z.number().finite().positive(),
-  tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-
-const etfTradeCardPayloadSchema = z.object({
-  side: z.enum(["buy", "sell"]),
-  ticker: z.string().trim().min(1).max(20),
-  holdingId: z.string().uuid().optional(),
-  accountId: z.string().uuid(),
-  quantity: z.number().finite().positive(),
-  grossAmount: z.number().finite().positive(),
-  pricePerUnit: z.number().finite().positive(),
-  tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-
-const tagRuleCardPayloadSchema = z.object({
-  field: z.enum(["description", "category", "account", "type"]),
-  operator: z.enum(["contains", "equals"]),
-  value: z.string().trim().min(1).max(200),
-  tags: z.array(z.string().trim().min(1).max(40)).min(1).max(10),
-  isActive: z.boolean().optional(),
-});
-
-const tagMergeCardPayloadSchema = z.object({
-  sourceTags: z.array(z.string().trim().min(1).max(40)).min(1).max(10),
-  targetTag: z.string().trim().min(1).max(40),
-});
-
-const tagRemoveCardPayloadSchema = z.object({
-  tag: z.string().trim().min(1).max(40),
-});
 
 /** Reads the persisted card lifecycle; rows written before it read as pending. */
 function readActionStatus(toolCalls: Json | null): PockyActionStatus {

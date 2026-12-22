@@ -35,6 +35,9 @@ import { currencyCodeSchema, dateStringSchema } from "./tools.ts";
 import type { PockyActionCard, PockyActionKind, PockyToolDefinition } from "./types.ts";
 import { pocky as pockyStrings } from "../../i18n/modules/pocky.ts";
 import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from "../../constants/currencies.ts";
+import { normalizeTag } from "../../tags/tag-utils.ts";
+import { actionFamilyFor, actionManifestEntry, type PockyActionFamily } from "../action-manifest.ts";
+import { POCKY_CARD_PAYLOAD_SCHEMAS } from "../action-schemas.ts";
 
 // ---------------------------------------------------------------------------
 // Entity context of one proposal
@@ -46,11 +49,15 @@ export interface ProposalAccount extends NamedCandidate {
   isDefault?: boolean;
   type?: string;
   isActive?: boolean;
+  /** Stored icon key; loaded for the update proposal (never guessed). */
+  icon?: string | null;
 }
 
 /** Category row as the entity loader knows it. */
 export interface ProposalCategory extends NamedCandidate {
   type?: string;
+  /** Stored icon key; loaded for the update proposal (never guessed). */
+  icon?: string | null;
 }
 
 /** Recent transaction row a delete proposal may target (display fields only). */
@@ -73,16 +80,25 @@ export interface ProposalBudgetRow {
   period_start_date: string;
 }
 
-/** Savings goal row a deposit proposal may target. */
+/** Savings goal row a deposit/update/delete proposal may target. */
 export interface ProposalGoalRow {
   id: string;
   name: string;
   currency: string | null;
   /** in_progress / completed / paused; missing means open. */
   status?: string | null;
+  /** Current target amount/date, loaded for the update proposal. */
+  targetAmount?: number | string | null;
+  targetDate?: string | null;
+  /** Amount saved so far, shown by the delete proposal. */
+  currentAmount?: number | string | null;
+  /** Whether the goal runs a savings challenge (its delete cannot be undone). */
+  hasChallenge?: boolean;
+  /** Pause instant; a paused goal's delete or deposit delete cannot be undone. */
+  pausedAt?: string | null;
 }
 
-/** Recurring schedule row a pause/resume proposal may target. */
+/** Recurring schedule row a pause/resume/delete proposal may target. */
 export interface ProposalRecurringRow {
   id: string;
   name: string;
@@ -90,14 +106,146 @@ export interface ProposalRecurringRow {
   currency: string | null;
   account_id: string;
   is_active: boolean;
+  /** Next due date, shown by the delete proposal. */
+  nextDueDate?: string | null;
 }
 
-/** Debt/receivable header a payment proposal may target. */
+/** Debt/receivable header a payment/update/delete proposal may target. */
 export interface ProposalDebtRow {
   id: string;
   name: string;
   currency?: string | null;
   status?: string | null;
+  type?: string | null;
+  /** Current values, loaded for the update/delete proposal (never guessed). */
+  dueDate?: string | null;
+  notes?: string | null;
+  /** Outstanding principal, shown by the delete proposal. */
+  remainingAmount?: number | string | null;
+}
+
+/** One savings-goal deposit row a delete proposal may target. */
+export interface ProposalGoalDepositRow {
+  id: string;
+  goal_id: string;
+  /** deposit / withdraw. */
+  type: string;
+  amount: number | string;
+  currency: string | null;
+  deposit_date: string;
+  account_id: string | null;
+}
+
+/** One debt payment row a delete proposal may target. */
+export interface ProposalDebtPaymentRow {
+  id: string;
+  debt_id: string;
+  amount: number | string;
+  /** Stored instant; only its YYYY-MM-DD prefix is compared, like the builder. */
+  payment_date: string;
+}
+
+/** One stock SELL trade row a delete proposal may target. */
+export interface ProposalStockTradeRow {
+  id: string;
+  ticker: string;
+  account_id: string;
+  currency: string | null;
+  net_amount: number | string;
+  lots: number | string | null;
+  shares: number | string | null;
+  /** Trade instant already rendered to the user's local date (YYYY-MM-DD). */
+  trade_date: string;
+}
+
+/** One crypto SELL trade row a delete proposal may target. */
+export interface ProposalCryptoTradeRow {
+  id: string;
+  symbol: string;
+  account_id: string;
+  currency: string | null;
+  gross_amount: number | string;
+  quantity: number | string;
+  /** Trade instant already rendered to the user's local date (YYYY-MM-DD). */
+  trade_date: string;
+}
+
+/** One ETF SELL trade row a delete proposal may target. */
+export interface ProposalEtfTradeRow {
+  id: string;
+  ticker: string;
+  account_id: string;
+  currency: string | null;
+  gross_amount: number | string;
+  quantity: number | string;
+  /** Trade instant already rendered to the user's local date (YYYY-MM-DD). */
+  trade_date: string;
+}
+
+/** One transfer row a delete proposal may target. */
+export interface ProposalTransferRow {
+  id: string;
+  from_account_id: string;
+  to_account_id: string;
+  amount: number | string;
+  from_currency: string | null;
+  description: string | null;
+  /** Transfer instant already rendered to the user's local date (YYYY-MM-DD). */
+  transfer_date: string;
+}
+
+/** Stock holding a sell proposal may target (display fields only). */
+export interface ProposalStockHolding {
+  id: string;
+  ticker: string;
+  account_id: string;
+  lots: number | string;
+  total_shares?: number | string | null;
+  avg_buy_price?: number | string | null;
+  currency?: string | null;
+}
+
+/** Crypto holding a sell proposal may target (display fields only). */
+export interface ProposalCryptoHolding {
+  id: string;
+  symbol: string;
+  name?: string | null;
+  account_id: string;
+  quantity: number | string;
+  average_buy_price?: number | string | null;
+  price_currency?: string | null;
+}
+
+/** ETF holding a sell proposal may target (display fields only). */
+export interface ProposalEtfHolding {
+  id: string;
+  ticker: string;
+  account_id: string;
+  quantity: number | string;
+  avg_buy_price?: number | string | null;
+  currency?: string | null;
+}
+
+/** Tag rule row a toggle proposal may target (display fields only). */
+export interface ProposalTagRuleRow {
+  id: string;
+  field: string;
+  operator: string;
+  value: string;
+  tags: string[] | null;
+  is_active: boolean;
+  priority?: number | null;
+}
+
+/** Pinned transaction template a delete proposal may target (display fields only). */
+export interface ProposalPinnedTemplateRow {
+  id: string;
+  name: string | null;
+  description?: string | null;
+  amount: number | string | null;
+  currency: string | null;
+  account_id: string;
+  category_id: string;
   type?: string | null;
 }
 
@@ -123,7 +271,22 @@ export interface ProposalTransactionTarget {
 }
 
 /** Extra pools (or resolvers) a proposal declares before it can be built. */
-export type ProposalNeed = "transactions" | "budgets" | "goals" | "recurring";
+export type ProposalNeed =
+  | "transactions"
+  | "budgets"
+  | "goals"
+  | "goalDeposits"
+  | "recurring"
+  | "debtPayments"
+  | "stockHoldings"
+  | "cryptoHoldings"
+  | "etfHoldings"
+  | "stockTrades"
+  | "cryptoTrades"
+  | "etfTrades"
+  | "transfers"
+  | "tagRules"
+  | "pinnedTemplates";
 
 /**
  * Everything a proposal builder may read. The executor fills it from the
@@ -138,11 +301,24 @@ export interface ProposalEntities {
   /** Current calendar date in the user's timezone (YYYY-MM-DD). */
   today: string;
   language: "id" | "en";
+  /** The user's preferred display currency, when set (goal create default). */
+  preferredCurrency?: string | null;
   /** Loaded only for tools whose `needs` lists them. */
   recentTransactions?: ProposalTransactionRow[];
   budgets?: ProposalBudgetRow[];
   goals?: ProposalGoalRow[];
+  goalDeposits?: ProposalGoalDepositRow[];
   recurring?: ProposalRecurringRow[];
+  debtPayments?: ProposalDebtPaymentRow[];
+  stockHoldings?: ProposalStockHolding[];
+  cryptoHoldings?: ProposalCryptoHolding[];
+  etfHoldings?: ProposalEtfHolding[];
+  stockTrades?: ProposalStockTradeRow[];
+  cryptoTrades?: ProposalCryptoTradeRow[];
+  etfTrades?: ProposalEtfTradeRow[];
+  transfers?: ProposalTransferRow[];
+  tagRules?: ProposalTagRuleRow[];
+  pinnedTemplates?: ProposalPinnedTemplateRow[];
   /**
    * Exact recent-transaction resolution, injected by the orchestrator for
    * proposeTransactionUpdate: it reuses the same finder as the deterministic
@@ -170,7 +346,10 @@ export type ProposalBuildResult = { card: PockyActionCard } | { error: string };
  */
 export interface PockyProposalToolDefinition extends PockyToolDefinition {
   schema: z.ZodType;
-  /** The only action kind this tool can build (never a write). */
+  /**
+   * The action kind this tool builds: the only one, or the one the generic
+   * dispatcher's manifest validation starts from (never a write).
+   */
   kind: PockyActionKind;
   /** Extra entity pools the executor loads before calling the builder. */
   needs?: ReadonlyArray<ProposalNeed>;
@@ -224,7 +403,17 @@ export function resolveCategoryByName<T extends NamedCandidate & { type?: string
 }
 
 function noUnique(
-  kind: "account" | "category" | "goal" | "recurring schedule" | "debt",
+  kind:
+    | "account"
+    | "category"
+    | "goal"
+    | "recurring schedule"
+    | "debt"
+    | "stock holding"
+    | "crypto holding"
+    | "etf holding"
+    | "tag rule"
+    | "pinned template",
   name: string,
 ): string {
   return refusal({ error: "ambiguous", kind, name });
@@ -1110,6 +1299,2801 @@ function buildDebtPaymentCard(
 }
 
 // ---------------------------------------------------------------------------
+// Investment trades (stock / crypto / ETF)
+// ---------------------------------------------------------------------------
+
+/**
+ * Investment (RDN) account that funds a buy: the named one (which must be an
+ * ACTIVE investment account) or the default / only active one. The
+ * deterministic trade builders have the same rule - a bank account is never
+ * silently debited - and a missing or ambiguous one refuses.
+ */
+function resolveInvestmentAccount(args: {
+  accountName?: string;
+  accounts: ProposalAccount[];
+}): { account: ProposalAccount } | { error: string } {
+  if (args.accountName) {
+    const named = matchUniqueAccount(args.accountName, args.accounts);
+    if (!named) return { error: noUnique("account", args.accountName) };
+    if (named.type && named.type !== "investment") {
+      return {
+        error: refusal({
+          error: "not_investment_account",
+          account: named.name,
+          type: named.type,
+        }),
+      };
+    }
+    if (named.isActive === false) {
+      return { error: refusal({ error: "inactive_account", account: named.name }) };
+    }
+    return { account: named };
+  }
+  const candidates = args.accounts.filter(
+    (entry) => entry.type === "investment" && entry.isActive !== false,
+  );
+  const account =
+    candidates.find((entry) => entry.isDefault) ??
+    (candidates.length === 1 ? candidates[0] : null);
+  if (!account) return { error: refusal({ error: "no_investment_account" }) };
+  return { account };
+}
+
+/**
+ * Exactly one row whose name(s) the wanted text names. A row may be known by
+ * several names (a crypto holding by its symbol and its coin name); each name
+ * position is tried in turn so one row never competes with itself, and the
+ * shared matcher refuses a tie - a sell proposal never guesses.
+ */
+function matchUniqueRowByName<T extends { id: string }>(
+  rows: readonly T[],
+  namesOf: (row: T) => Array<string | null | undefined>,
+  wanted: string,
+): T | null {
+  const nameCount = rows.reduce((max, row) => Math.max(max, namesOf(row).length), 0);
+  for (let index = 0; index < nameCount; index += 1) {
+    const candidates: NamedCandidate[] = [];
+    for (const row of rows) {
+      const name = namesOf(row)[index];
+      if (name && name.trim()) candidates.push({ id: row.id, name });
+    }
+    const matched = matchUniqueNamedEntity(wanted, candidates);
+    if (matched) return rows.find((row) => row.id === matched.id) ?? null;
+  }
+  return null;
+}
+
+/**
+ * Gross amount and unit price of a trade: a missing one is derived from the
+ * other, and both together must agree (same half-unit tolerance as the
+ * deterministic reconcile) or the proposal refuses.
+ */
+function reconcileTradeAmounts(args: {
+  quantity: number;
+  grossAmount?: number;
+  pricePerUnit?: number;
+  currency: string;
+  money: ProposalEntities["money"];
+}): { grossAmount: number; pricePerUnit: number } | { error: string } {
+  const { quantity, grossAmount: grossArg, pricePerUnit: priceArg, currency, money } = args;
+  if (grossArg !== undefined && priceArg !== undefined) {
+    if (Math.abs(quantity * priceArg - grossArg) > 0.5) {
+      return {
+        error: refusal({
+          error: "inconsistent_amounts",
+          quantity,
+          pricePerUnit: priceArg,
+          grossAmount: grossArg,
+        }),
+      };
+    }
+  }
+  const grossAmount = money.round(grossArg !== undefined ? grossArg : quantity * (priceArg ?? 0), currency);
+  if (!(grossAmount > 0)) return { error: tooSmall(currency) };
+  return { grossAmount, pricePerUnit: grossAmount / quantity };
+}
+
+const stockTradeSchema = z.object({
+  side: z.enum(["buy", "sell"]).describe('"buy" or "sell".'),
+  ticker: z.string().trim().min(1).max(20).describe('Stock code, e.g. "BBCA".'),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Investment (RDN) account name; defaults to the default/only one."),
+  lots: z.coerce.number().finite().positive().describe("Lots (1 lot = 100 shares)."),
+  netAmount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Total trade value in the account currency."),
+  tradeDate: dateStringSchema
+    .optional()
+    .describe("Optional trade date YYYY-MM-DD; defaults to today."),
+});
+
+function buildStockTradeCard(
+  args: z.infer<typeof stockTradeSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const isBuy = args.side === "buy";
+  const strings = pockyStrings[entities.language];
+  const tradeDate = args.tradeDate ?? entities.today;
+  const shares = Math.round(args.lots * 100);
+
+  let account: ProposalAccount | null = null;
+  let holding: ProposalStockHolding | null = null;
+  if (isBuy) {
+    const resolved = resolveInvestmentAccount({
+      accounts: entities.accounts,
+      ...(args.accountName ? { accountName: args.accountName } : {}),
+    });
+    if ("error" in resolved) return { error: resolved.error };
+    account = resolved.account;
+  } else {
+    if (args.accountName) {
+      account = matchUniqueAccount(args.accountName, entities.accounts);
+      if (!account) return { error: noUnique("account", args.accountName) };
+    }
+    const holdings = entities.stockHoldings;
+    if (!holdings) {
+      return { error: refusal({ error: "not_available", resource: "stock holdings" }) };
+    }
+    const scoped = account ? holdings.filter((row) => row.account_id === account?.id) : holdings;
+    holding = matchUniqueRowByName(scoped, (row) => [row.ticker], args.ticker);
+    if (!holding) return { error: noUnique("stock holding", args.ticker) };
+    const availableLots = Number(holding.lots) || (Number(holding.total_shares) || 0) / 100;
+    if (args.lots > availableLots + 0.0001) {
+      return {
+        error: refusal({
+          error: "insufficient_lots",
+          ticker: holding.ticker.trim().toUpperCase(),
+          availableLots,
+          requestedLots: args.lots,
+        }),
+      };
+    }
+    account = entities.accounts.find((entry) => entry.id === holding?.account_id) ?? account;
+  }
+
+  const canonicalTicker = holding ? holding.ticker.trim().toUpperCase() : args.ticker.trim().toUpperCase();
+  const currency = normalizeCurrencyCodeStrict(
+    isBuy ? account?.currency : (holding?.currency ?? account?.currency),
+  );
+  if (!currency) {
+    return {
+      error: refusal(
+        isBuy
+          ? { error: "account_without_currency", account: account?.name ?? "-" }
+          : { error: "holding_without_currency", ticker: canonicalTicker },
+      ),
+    };
+  }
+  const netAmount = entities.money.round(args.netAmount, currency);
+  if (!(netAmount > 0)) return { error: tooSmall(currency) };
+  const amountLabel = entities.money.format(netAmount, currency);
+  const pricePerShare = shares > 0 ? netAmount / shares : 0;
+
+  return {
+    card: {
+      kind: "stockTrade",
+      title: isBuy ? strings.stockBuyActionTitle : strings.stockSellActionTitle,
+      description: `${canonicalTicker} ${amountLabel}`,
+      details: [
+        {
+          label: strings.editStockSide,
+          value: isBuy ? strings.editStockSideBuy : strings.editStockSideSell,
+        },
+        { label: strings.editTicker, value: canonicalTicker },
+        { label: strings.editShares, value: `${shares} (${args.lots} ${strings.editLots})` },
+        { label: strings.editPrice, value: entities.money.format(pricePerShare, currency) },
+        { label: strings.editAmount, value: amountLabel },
+        ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+        ...(holding && Number(holding.avg_buy_price) > 0
+          ? [
+              {
+                label: strings.editAveragePrice,
+                value: entities.money.format(Number(holding.avg_buy_price), currency),
+              },
+            ]
+          : []),
+        { label: strings.editTradeDate, value: tradeDate },
+      ],
+      payload: {
+        side: args.side,
+        ticker: canonicalTicker,
+        ...(holding ? { holdingId: holding.id } : {}),
+        ...(isBuy && account ? { accountId: account.id } : {}),
+        lots: args.lots,
+        netAmount,
+        tradeDate,
+      },
+    },
+  };
+}
+
+const cryptoTradeSchema = z
+  .object({
+    side: z.enum(["buy", "sell"]).describe('"buy" or "sell".'),
+    symbol: z
+      .string()
+      .trim()
+      .min(1)
+      .max(20)
+      .describe('Crypto symbol or coin name, e.g. "BTC" or "Bitcoin".'),
+    accountName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe("Investment (RDN) account name; defaults to the default/only one."),
+    quantity: z.coerce.number().finite().positive().describe("Units of the coin traded."),
+    grossAmount: z.coerce
+      .number()
+      .finite()
+      .positive()
+      .optional()
+      .describe("Total value in the account currency."),
+    pricePerUnit: z.coerce
+      .number()
+      .finite()
+      .positive()
+      .optional()
+      .describe("Price per unit; derived from grossAmount / quantity when omitted."),
+    tradeDate: dateStringSchema
+      .optional()
+      .describe("Optional trade date YYYY-MM-DD; defaults to today."),
+  })
+  .refine((data) => data.grossAmount !== undefined || data.pricePerUnit !== undefined, {
+    message: "grossAmount or pricePerUnit is required",
+  });
+
+function buildCryptoTradeCard(
+  args: z.infer<typeof cryptoTradeSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const isBuy = args.side === "buy";
+  const strings = pockyStrings[entities.language];
+  const tradeDate = args.tradeDate ?? entities.today;
+
+  let account: ProposalAccount | null = null;
+  let holding: ProposalCryptoHolding | null = null;
+  if (isBuy) {
+    const resolved = resolveInvestmentAccount({
+      accounts: entities.accounts,
+      ...(args.accountName ? { accountName: args.accountName } : {}),
+    });
+    if ("error" in resolved) return { error: resolved.error };
+    account = resolved.account;
+    // A known holding only enriches the card (coin name); it is never required.
+    const holdings = entities.cryptoHoldings ?? [];
+    const scoped = holdings.filter((row) => row.account_id === account?.id);
+    holding = matchUniqueRowByName(scoped, (row) => [row.symbol], args.symbol);
+  } else {
+    if (args.accountName) {
+      account = matchUniqueAccount(args.accountName, entities.accounts);
+      if (!account) return { error: noUnique("account", args.accountName) };
+    }
+    const holdings = entities.cryptoHoldings;
+    if (!holdings) {
+      return { error: refusal({ error: "not_available", resource: "crypto holdings" }) };
+    }
+    const scoped = account ? holdings.filter((row) => row.account_id === account?.id) : holdings;
+    holding = matchUniqueRowByName(scoped, (row) => [row.symbol, row.name], args.symbol);
+    if (!holding) return { error: noUnique("crypto holding", args.symbol) };
+    if (args.quantity > Number(holding.quantity) + 1e-9) {
+      return {
+        error: refusal({
+          error: "insufficient_quantity",
+          symbol: holding.symbol.trim().toUpperCase(),
+          availableQuantity: Number(holding.quantity) || 0,
+          requestedQuantity: args.quantity,
+        }),
+      };
+    }
+    account = entities.accounts.find((entry) => entry.id === holding?.account_id) ?? account;
+  }
+
+  const canonicalSymbol = holding
+    ? holding.symbol.trim().toUpperCase()
+    : args.symbol.trim().toUpperCase();
+  const currency = normalizeCurrencyCodeStrict(
+    isBuy ? account?.currency : (holding?.price_currency ?? account?.currency),
+  );
+  if (!currency) {
+    return {
+      error: refusal(
+        isBuy
+          ? { error: "account_without_currency", account: account?.name ?? "-" }
+          : { error: "holding_without_currency", symbol: canonicalSymbol },
+      ),
+    };
+  }
+  const figures = reconcileTradeAmounts({
+    quantity: args.quantity,
+    ...(args.grossAmount !== undefined ? { grossAmount: args.grossAmount } : {}),
+    ...(args.pricePerUnit !== undefined ? { pricePerUnit: args.pricePerUnit } : {}),
+    currency,
+    money: entities.money,
+  });
+  if ("error" in figures) return { error: figures.error };
+  const amountLabel = entities.money.format(figures.grossAmount, currency);
+  const priceLabel = entities.money.format(figures.pricePerUnit, currency);
+
+  return {
+    card: {
+      kind: "cryptoTrade",
+      title: isBuy ? strings.cryptoBuyActionTitle : strings.cryptoSellActionTitle,
+      description: `${canonicalSymbol} ${amountLabel}`,
+      details: [
+        {
+          label: strings.editStockSide,
+          value: isBuy ? strings.editStockSideBuy : strings.editStockSideSell,
+        },
+        { label: strings.editCryptoSymbol, value: canonicalSymbol },
+        { label: strings.editQuantity, value: String(args.quantity) },
+        { label: strings.editAssetPrice, value: priceLabel },
+        { label: strings.editAmount, value: amountLabel },
+        ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+        ...(holding && Number(holding.average_buy_price) > 0
+          ? [
+              {
+                label: strings.editAveragePrice,
+                value: entities.money.format(Number(holding.average_buy_price), currency),
+              },
+            ]
+          : []),
+        { label: strings.editTradeDate, value: tradeDate },
+      ],
+      payload: {
+        side: args.side,
+        symbol: canonicalSymbol,
+        ...(holding?.name ? { name: holding.name } : {}),
+        ...(holding && !isBuy ? { holdingId: holding.id } : {}),
+        ...(isBuy && account ? { accountId: account.id } : {}),
+        quantity: args.quantity,
+        grossAmount: figures.grossAmount,
+        pricePerUnit: figures.pricePerUnit,
+        tradeDate,
+      },
+    },
+  };
+}
+
+const etfTradeSchema = z
+  .object({
+    side: z.enum(["buy", "sell"]).describe('"buy" or "sell".'),
+    ticker: z.string().trim().min(1).max(20).describe('ETF ticker, e.g. "VOO".'),
+    accountName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe("Investment (RDN) account name; defaults to the default/only one."),
+    quantity: z.coerce.number().finite().positive().describe("Units of the ETF traded."),
+    grossAmount: z.coerce
+      .number()
+      .finite()
+      .positive()
+      .optional()
+      .describe("Total value in the account currency."),
+    pricePerUnit: z.coerce
+      .number()
+      .finite()
+      .positive()
+      .optional()
+      .describe("Price per unit; derived from grossAmount / quantity when omitted."),
+    tradeDate: dateStringSchema
+      .optional()
+      .describe("Optional trade date YYYY-MM-DD; defaults to today."),
+  })
+  .refine((data) => data.grossAmount !== undefined || data.pricePerUnit !== undefined, {
+    message: "grossAmount or pricePerUnit is required",
+  });
+
+function buildEtfTradeCard(
+  args: z.infer<typeof etfTradeSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const isBuy = args.side === "buy";
+  const strings = pockyStrings[entities.language];
+  const tradeDate = args.tradeDate ?? entities.today;
+
+  let account: ProposalAccount | null = null;
+  let holding: ProposalEtfHolding | null = null;
+  if (isBuy) {
+    const resolved = resolveInvestmentAccount({
+      accounts: entities.accounts,
+      ...(args.accountName ? { accountName: args.accountName } : {}),
+    });
+    if ("error" in resolved) return { error: resolved.error };
+    account = resolved.account;
+    const holdings = entities.etfHoldings ?? [];
+    const scoped = holdings.filter((row) => row.account_id === account?.id);
+    holding = matchUniqueRowByName(scoped, (row) => [row.ticker], args.ticker);
+  } else {
+    if (args.accountName) {
+      account = matchUniqueAccount(args.accountName, entities.accounts);
+      if (!account) return { error: noUnique("account", args.accountName) };
+    }
+    const holdings = entities.etfHoldings;
+    if (!holdings) {
+      return { error: refusal({ error: "not_available", resource: "etf holdings" }) };
+    }
+    const scoped = account ? holdings.filter((row) => row.account_id === account?.id) : holdings;
+    holding = matchUniqueRowByName(scoped, (row) => [row.ticker], args.ticker);
+    if (!holding) return { error: noUnique("etf holding", args.ticker) };
+    if (args.quantity > Number(holding.quantity) + 1e-9) {
+      return {
+        error: refusal({
+          error: "insufficient_quantity",
+          ticker: holding.ticker.trim().toUpperCase(),
+          availableQuantity: Number(holding.quantity) || 0,
+          requestedQuantity: args.quantity,
+        }),
+      };
+    }
+    account = entities.accounts.find((entry) => entry.id === holding?.account_id) ?? account;
+  }
+
+  // recordEtfTrade always takes an account, even for a sell: the holding has it.
+  if (!account) {
+    return {
+      error: refusal({ error: "no_account", ticker: args.ticker.trim().toUpperCase() }),
+    };
+  }
+  const canonicalTicker = holding
+    ? holding.ticker.trim().toUpperCase()
+    : args.ticker.trim().toUpperCase();
+  const currency = normalizeCurrencyCodeStrict(
+    isBuy ? account.currency : (holding?.currency ?? account.currency),
+  );
+  if (!currency) {
+    return { error: refusal({ error: "account_without_currency", account: account.name }) };
+  }
+  const figures = reconcileTradeAmounts({
+    quantity: args.quantity,
+    ...(args.grossAmount !== undefined ? { grossAmount: args.grossAmount } : {}),
+    ...(args.pricePerUnit !== undefined ? { pricePerUnit: args.pricePerUnit } : {}),
+    currency,
+    money: entities.money,
+  });
+  if ("error" in figures) return { error: figures.error };
+  const amountLabel = entities.money.format(figures.grossAmount, currency);
+  const priceLabel = entities.money.format(figures.pricePerUnit, currency);
+
+  return {
+    card: {
+      kind: "etfTrade",
+      title: isBuy ? strings.etfBuyActionTitle : strings.etfSellActionTitle,
+      description: `${canonicalTicker} ${amountLabel}`,
+      details: [
+        {
+          label: strings.editStockSide,
+          value: isBuy ? strings.editStockSideBuy : strings.editStockSideSell,
+        },
+        { label: strings.editEtfTicker, value: canonicalTicker },
+        { label: strings.editQuantity, value: String(args.quantity) },
+        { label: strings.editAssetPrice, value: priceLabel },
+        { label: strings.editAmount, value: amountLabel },
+        { label: strings.editAccount, value: account.name },
+        ...(holding && Number(holding.avg_buy_price) > 0
+          ? [
+              {
+                label: strings.editAveragePrice,
+                value: entities.money.format(Number(holding.avg_buy_price), currency),
+              },
+            ]
+          : []),
+        { label: strings.editTradeDate, value: tradeDate },
+      ],
+      payload: {
+        side: args.side,
+        ticker: canonicalTicker,
+        ...(holding ? { holdingId: holding.id } : {}),
+        accountId: account.id,
+        quantity: args.quantity,
+        grossAmount: figures.grossAmount,
+        pricePerUnit: figures.pricePerUnit,
+        tradeDate,
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tag rule proposals
+// ---------------------------------------------------------------------------
+
+const TAG_RULE_TYPE_VALUES: Record<string, "expense" | "income"> = {
+  expense: "expense",
+  pengeluaran: "expense",
+  income: "income",
+  pemasukan: "income",
+};
+
+const tagRuleCreateSchema = z.object({
+  field: z
+    .enum(["description", "category", "account", "type"])
+    .describe('What the rule matches: "description", "category", "account" or "type".'),
+  operator: z
+    .enum(["contains", "equals"])
+    .optional()
+    .describe('Only for description: "contains" (default) or "equals".'),
+  value: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe(
+      "Text to match, or the category/account NAME (resolved to its id), or expense/income for type.",
+    ),
+  tags: z
+    .array(z.string().trim().min(1).max(40))
+    .min(1)
+    .max(10)
+    .describe("Tags the rule adds to matching transactions (1-10)."),
+  isActive: z
+    .boolean()
+    .optional()
+    .describe("Whether the rule starts active; defaults to true."),
+});
+
+function buildTagRuleCreateCard(
+  args: z.infer<typeof tagRuleCreateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+
+  let value: string;
+  let valueLabel: string;
+  if (args.field === "category") {
+    const category = resolveCategoryByName(args.value, entities.categories);
+    if (!category) return { error: noUnique("category", args.value) };
+    value = category.id;
+    valueLabel = category.name;
+  } else if (args.field === "account") {
+    const account = matchUniqueAccount(args.value, entities.accounts);
+    if (!account) return { error: noUnique("account", args.value) };
+    value = account.id;
+    valueLabel = account.name;
+  } else if (args.field === "type") {
+    const type = TAG_RULE_TYPE_VALUES[args.value.trim().toLowerCase()];
+    if (!type) {
+      return {
+        error: refusal({
+          error: "invalid_value",
+          field: "type",
+          accepted: ["expense", "income"],
+        }),
+      };
+    }
+    value = type;
+    valueLabel = type === "income" ? strings.editTypeIncome : strings.editTypeExpense;
+  } else {
+    value = args.value.trim().slice(0, 200);
+    valueLabel = value;
+  }
+
+  const tags: string[] = [];
+  for (const raw of args.tags) {
+    const tag = normalizeTag(raw);
+    if (!tag) return { error: refusal({ error: "invalid_tag", tag: raw }) };
+    if (!tags.includes(tag)) tags.push(tag);
+  }
+  if (tags.length === 0) {
+    return { error: refusal({ error: "invalid_tag", tag: args.tags[0] ?? "" }) };
+  }
+
+  const fieldLabel =
+    args.field === "category"
+      ? strings.editTagRuleFieldCategory
+      : args.field === "account"
+        ? strings.editTagRuleFieldAccount
+        : args.field === "type"
+          ? strings.editTagRuleFieldType
+          : strings.editTagRuleFieldDescription;
+  const tagLabel = tags.map((tag) => `#${tag}`).join(", ");
+
+  return {
+    card: {
+      kind: "tagRule",
+      title: strings.tagRuleActionTitle,
+      description: `${fieldLabel}: ${valueLabel} → ${tagLabel}`,
+      details: [
+        { label: strings.editTagRuleField, value: fieldLabel },
+        { label: strings.editTagRuleValue, value: valueLabel },
+        { label: strings.editTag, value: tagLabel },
+      ],
+      payload: {
+        field: args.field,
+        // The domain action only keeps an operator for description rules.
+        operator: args.field === "description" ? (args.operator ?? "contains") : "equals",
+        value,
+        tags,
+        isActive: args.isActive ?? true,
+      },
+    },
+  };
+}
+
+const tagRuleToggleSchema = z.object({
+  ruleName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe(
+      "Display name of the rule: its category/account name, or the text/type value it matches.",
+    ),
+  isActive: z.boolean().describe("true to activate the rule, false to deactivate it."),
+});
+
+/** Human name of a tag rule: the category/account name, or the raw value. */
+function tagRuleDisplayName(
+  rule: ProposalTagRuleRow,
+  entities: ProposalEntities,
+): string {
+  if (rule.field === "category") {
+    return entities.categories.find((entry) => entry.id === rule.value)?.name ?? rule.value;
+  }
+  if (rule.field === "account") {
+    return entities.accounts.find((entry) => entry.id === rule.value)?.name ?? rule.value;
+  }
+  return rule.value;
+}
+
+function buildTagRuleToggleCard(
+  args: z.infer<typeof tagRuleToggleSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const rows = entities.tagRules;
+  if (!rows) {
+    return { error: refusal({ error: "not_available", resource: "tag rules" }) };
+  }
+  const row = matchUniqueNamedRow(args.ruleName, rows, (rule) =>
+    tagRuleDisplayName(rule, entities),
+  );
+  if (!row) return { error: noUnique("tag rule", args.ruleName) };
+
+  const displayName = tagRuleDisplayName(row, entities);
+  if (row.is_active === args.isActive) {
+    return {
+      error: refusal({
+        error: "state_mismatch",
+        kind: "tag rule",
+        name: displayName,
+        isActive: row.is_active,
+        requestedActive: args.isActive,
+      }),
+    };
+  }
+
+  const strings = pockyStrings[entities.language];
+  const statusLabel = args.isActive ? strings.statusActive : strings.statusInactive;
+  return {
+    card: {
+      kind: "tagRuleToggle",
+      title: strings.tagRuleToggleActionTitle,
+      description: `${displayName} - ${statusLabel}`,
+      details: [
+        { label: strings.editTagRuleValue, value: displayName },
+        { label: strings.editStatus, value: statusLabel },
+      ],
+      payload: {
+        targetId: row.id,
+        isActive: args.isActive,
+        // Bounded by the payload schema; the description keeps the full text.
+        name: displayName.slice(0, 255),
+        statusLabel,
+      },
+    },
+  };
+}
+
+const tagRuleDeleteSchema = z.object({
+  ruleName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe(
+      "Display name of the rule: its category/account name, or the text/type value it matches.",
+    ),
+});
+
+function buildTagRuleDeleteCard(
+  args: z.infer<typeof tagRuleDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const rows = entities.tagRules;
+  if (!rows) {
+    return { error: refusal({ error: "not_available", resource: "tag rules" }) };
+  }
+  const row = matchUniqueNamedRow(args.ruleName, rows, (rule) =>
+    tagRuleDisplayName(rule, entities),
+  );
+  if (!row) return { error: noUnique("tag rule", args.ruleName) };
+
+  const displayName = tagRuleDisplayName(row, entities);
+  const strings = pockyStrings[entities.language];
+  const tagLabel = (row.tags ?? []).map((tag) => `#${tag}`).join(", ") || "-";
+  return {
+    card: {
+      kind: "tagRuleDelete",
+      title: strings.tagRuleDeleteActionTitle,
+      description: `${displayName} → ${tagLabel}\n${strings.undoableDeleteWarning}`,
+      details: [
+        { label: strings.editTagRuleField, value: row.field },
+        { label: strings.editTagRuleValue, value: displayName },
+        { label: strings.editTag, value: tagLabel },
+      ],
+      payload: {
+        targetId: row.id,
+        // Bounded by the payload schema; the description keeps the full text.
+        name: displayName.slice(0, 255),
+        amountLabel: tagLabel.slice(0, 120),
+        statusLabel: row.is_active ? strings.statusActive : strings.statusInactive,
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Batch 2: update proposals (account / category / goal / debt)
+// ---------------------------------------------------------------------------
+
+/** Stored numeric column -> finite number, or null when absent/unreadable. */
+function storedNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Stored date column -> YYYY-MM-DD, or null. */
+function storedDate(value: unknown): string | null {
+  return typeof value === "string" && value.trim()
+    ? value.trim().slice(0, 10)
+    : null;
+}
+
+/** Localized account type label, same fallback as the deterministic builder. */
+function accountTypeLabel(type: string, language: "id" | "en"): string {
+  const strings = pockyStrings[language];
+  switch (type) {
+    case "cash":
+      return strings.editAccountTypeCash;
+    case "ewallet":
+      return strings.editAccountTypeEwallet;
+    case "credit_card":
+      return strings.editAccountTypeCreditCard;
+    case "investment":
+      return strings.editAccountTypeInvestment;
+    default:
+      return strings.editAccountTypeBank;
+  }
+}
+
+function noChange(kind: string, name: string): string {
+  return refusal({ error: "no_change", kind, name });
+}
+
+const ACCOUNT_UPDATE_TYPES = ["bank", "cash", "ewallet", "credit_card", "investment"] as const;
+
+const accountUpdateSchema = z
+  .object({
+    accountName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .describe("Exact CURRENT name of the account to update."),
+    newName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(50)
+      .optional()
+      .describe("New account name (max 50 characters)."),
+    newType: z
+      .enum(ACCOUNT_UPDATE_TYPES)
+      .optional()
+      .describe('New account type: "bank", "cash", "ewallet", "credit_card" or "investment".'),
+    newIcon: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .describe('New icon key, e.g. "Wallet" or "Building2".'),
+  })
+  .refine(
+    (data) =>
+      data.newName !== undefined || data.newType !== undefined || data.newIcon !== undefined,
+    { message: "At least one new value is required" },
+  );
+
+function buildAccountUpdateCard(
+  args: z.infer<typeof accountUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const account = matchUniqueAccount(args.accountName, entities.accounts);
+  if (!account) return { error: noUnique("account", args.accountName) };
+
+  const language = entities.language;
+  const strings = pockyStrings[language];
+  const currentType = account.type ?? null;
+  const currentIcon = account.icon ?? "";
+  const nextName = args.newName ?? account.name;
+  const nextType = args.newType ?? currentType;
+  const nextIcon = args.newIcon ?? account.icon ?? "";
+
+  const nameChanged = nextName !== account.name;
+  const typeChanged = args.newType !== undefined && args.newType !== currentType;
+  const iconChanged = args.newIcon !== undefined && args.newIcon !== currentIcon;
+  if (!nameChanged && !typeChanged && !iconChanged) {
+    return { error: noChange("account", account.name) };
+  }
+
+  const changes: string[] = [];
+  if (nameChanged) changes.push(`${strings.editName}: ${nextName}`);
+  if (typeChanged && args.newType) {
+    changes.push(`${strings.editAccountType}: ${accountTypeLabel(args.newType, language)}`);
+  }
+  if (iconChanged) changes.push(`${strings.editIcon}: ${nextIcon || "-"}`);
+
+  return {
+    card: {
+      kind: "accountUpdate",
+      title: strings.accountUpdateActionTitle,
+      description: `${account.name}\n${changes.join("\n")}`,
+      details: [
+        { label: strings.editName, value: nextName },
+        {
+          label: strings.editAccountType,
+          value: nextType ? accountTypeLabel(nextType, language) : "-",
+        },
+        { label: strings.editIcon, value: nextIcon || "-" },
+      ],
+      payload: {
+        accountId: account.id,
+        ...(args.newName !== undefined ? { name: nextName } : {}),
+        ...(args.newType !== undefined ? { type: args.newType } : {}),
+        ...(args.newIcon !== undefined ? { icon: args.newIcon } : {}),
+      },
+    },
+  };
+}
+
+const categoryUpdateSchema = z
+  .object({
+    categoryName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .describe("Exact CURRENT name of the category to update."),
+    newName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .optional()
+      .describe("New category name (max 255 characters)."),
+    newIcon: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .describe('New icon key, e.g. "Coffee" or "Tag".'),
+  })
+  .refine((data) => data.newName !== undefined || data.newIcon !== undefined, {
+    message: "At least one new value is required",
+  });
+
+function buildCategoryUpdateCard(
+  args: z.infer<typeof categoryUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  // Same matcher as the deterministic builder: a name tie refuses, it never
+  // prefers one category type.
+  const category = matchUniqueNamedRow(args.categoryName, entities.categories, (row) => row.name);
+  if (!category) return { error: noUnique("category", args.categoryName) };
+
+  const strings = pockyStrings[entities.language];
+  const currentIcon = category.icon ?? "";
+  const nextName = args.newName ?? category.name;
+  const nextIcon = args.newIcon ?? category.icon ?? "";
+
+  const nameChanged = nextName !== category.name;
+  const iconChanged = args.newIcon !== undefined && args.newIcon !== currentIcon;
+  if (!nameChanged && !iconChanged) {
+    return { error: noChange("category", category.name) };
+  }
+
+  const changes: string[] = [];
+  if (nameChanged) changes.push(`${strings.editName}: ${nextName}`);
+  if (iconChanged) changes.push(`${strings.editIcon}: ${nextIcon || "-"}`);
+
+  return {
+    card: {
+      kind: "categoryUpdate",
+      title: strings.categoryUpdateActionTitle,
+      description: `${category.name}\n${changes.join("\n")}`,
+      details: [
+        { label: strings.editName, value: nextName },
+        { label: strings.editIcon, value: nextIcon || "-" },
+      ],
+      payload: {
+        categoryId: category.id,
+        ...(args.newName !== undefined ? { name: nextName } : {}),
+        ...(args.newIcon !== undefined ? { icon: args.newIcon } : {}),
+      },
+    },
+  };
+}
+
+const goalUpdateSchema = z
+  .object({
+    goalName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .describe("Exact name of the savings goal to update."),
+    newName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .optional()
+      .describe("New goal name."),
+    targetAmount: z.coerce
+      .number()
+      .finite()
+      .positive()
+      .optional()
+      .describe("New target amount in the goal's currency."),
+    targetDate: dateStringSchema.optional().describe("New deadline YYYY-MM-DD."),
+  })
+  .refine(
+    (data) =>
+      data.newName !== undefined ||
+      data.targetAmount !== undefined ||
+      data.targetDate !== undefined,
+    { message: "At least one new value is required" },
+  );
+
+function buildGoalUpdateCard(
+  args: z.infer<typeof goalUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const goals = entities.goals;
+  if (!goals) {
+    return { error: refusal({ error: "not_available", resource: "goals" }) };
+  }
+  // The deterministic update finder does not filter by status; neither does this.
+  const goal = matchUniqueNamedEntity(args.goalName, goals);
+  if (!goal) return { error: noUnique("goal", args.goalName) };
+
+  const language = entities.language;
+  const strings = pockyStrings[language];
+  const currency = normalizeCurrencyCodeStrict(goal.currency) ?? DEFAULT_CURRENCY;
+  const currentAmount = storedNumber(goal.targetAmount);
+  const currentDate = storedDate(goal.targetDate);
+
+  const nextName = args.newName ?? goal.name;
+  const nextAmount =
+    args.targetAmount !== undefined
+      ? entities.money.round(args.targetAmount, currency)
+      : currentAmount;
+  if (args.targetAmount !== undefined && (nextAmount === null || !(nextAmount > 0))) {
+    return { error: tooSmall(currency) };
+  }
+  const nextDate = args.targetDate ?? currentDate;
+
+  const nameChanged = nextName !== goal.name;
+  const amountChanged =
+    args.targetAmount !== undefined &&
+    (currentAmount === null || Math.abs((nextAmount ?? 0) - currentAmount) > 0.005);
+  const dateChanged =
+    args.targetDate !== undefined && (currentDate === null || nextDate !== currentDate);
+  if (!nameChanged && !amountChanged && !dateChanged) {
+    return { error: noChange("goal", goal.name) };
+  }
+
+  const amountLabel = nextAmount !== null ? entities.money.format(nextAmount, currency) : "-";
+  const changes: string[] = [];
+  if (nameChanged) changes.push(`${strings.editName}: ${nextName}`);
+  if (amountChanged) changes.push(`${strings.editTarget}: ${amountLabel}`);
+  if (dateChanged) changes.push(`${strings.editTargetDate}: ${nextDate ?? "-"}`);
+
+  return {
+    card: {
+      kind: "goalUpdate",
+      title: strings.goalUpdateActionTitle,
+      description: `${goal.name}\n${changes.join("\n")}`,
+      details: [
+        { label: strings.editName, value: nextName },
+        { label: strings.editTarget, value: amountLabel },
+        { label: strings.editTargetDate, value: nextDate ?? "-" },
+      ],
+      payload: {
+        goalId: goal.id,
+        ...(args.newName !== undefined ? { name: nextName } : {}),
+        ...(args.targetAmount !== undefined && nextAmount !== null
+          ? { targetAmount: nextAmount }
+          : {}),
+        ...(args.targetDate !== undefined ? { targetDate: args.targetDate } : {}),
+        // Display context for the editor's amount input (never sent to the action).
+        currency,
+      },
+    },
+  };
+}
+
+const debtUpdateSchema = z
+  .object({
+    debtName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .describe("Exact counterparty name of the debt/receivable to update."),
+    counterpartyName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .optional()
+      .describe("New counterparty name."),
+    dueDate: dateStringSchema
+      .nullable()
+      .optional()
+      .describe("New due date YYYY-MM-DD, or null to clear it."),
+    notes: z
+      .string()
+      .max(500)
+      .nullable()
+      .optional()
+      .describe("New notes, or null to clear them."),
+  })
+  .refine(
+    (data) =>
+      data.counterpartyName !== undefined ||
+      data.dueDate !== undefined ||
+      data.notes !== undefined,
+    { message: "At least one new value is required" },
+  );
+
+function buildDebtUpdateCard(
+  args: z.infer<typeof debtUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const debts = entities.debts;
+  if (!debts) {
+    return { error: refusal({ error: "not_available", resource: "debts" }) };
+  }
+  const debt = matchUniqueNamedEntity(args.debtName, debts);
+  if (!debt) return { error: noUnique("debt", args.debtName) };
+
+  const strings = pockyStrings[entities.language];
+  const currentDue = storedDate(debt.dueDate);
+  const currentNotes = debt.notes ?? null;
+  const nextName = args.counterpartyName ?? debt.name;
+  const nextDue = args.dueDate !== undefined ? args.dueDate : currentDue;
+  const nextNotes = args.notes !== undefined ? args.notes : currentNotes;
+
+  const nameChanged = args.counterpartyName !== undefined && nextName !== debt.name;
+  const dueChanged = args.dueDate !== undefined && nextDue !== currentDue;
+  const notesChanged = args.notes !== undefined && nextNotes !== currentNotes;
+  if (!nameChanged && !dueChanged && !notesChanged) {
+    return { error: noChange("debt", debt.name) };
+  }
+
+  const changes: string[] = [];
+  if (nameChanged) changes.push(`${strings.editCounterparty}: ${nextName}`);
+  if (dueChanged) changes.push(`${strings.editDate}: ${nextDue ?? "-"}`);
+  if (notesChanged) changes.push(`${strings.editNotes}: ${nextNotes ?? "-"}`);
+
+  return {
+    card: {
+      kind: "debtUpdate",
+      title: strings.debtUpdateActionTitle,
+      description: `${debt.name}\n${changes.join("\n")}`,
+      details: [
+        { label: strings.editCounterparty, value: nextName },
+        { label: strings.editDate, value: nextDue ?? "-" },
+        { label: strings.editNotes, value: nextNotes ?? "-" },
+      ],
+      payload: {
+        debtId: debt.id,
+        ...(args.counterpartyName !== undefined ? { counterpartyName: nextName } : {}),
+        ...(args.dueDate !== undefined ? { dueDate: nextDue } : {}),
+        ...(args.notes !== undefined ? { notes: nextNotes } : {}),
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Batch 3: tag merge/remove, pinned templates, price refresh
+// ---------------------------------------------------------------------------
+
+const tagMergeSchema = z.object({
+  sourceTags: z
+    .array(z.string().trim().min(1).max(40))
+    .min(1)
+    .max(10)
+    .describe("Old tags to merge away (1-10), e.g. [\"kopi\", \"coffee\"]."),
+  targetTag: z.string().trim().min(1).max(40).describe("The one tag they all become."),
+});
+
+function buildTagMergeCard(
+  args: z.infer<typeof tagMergeSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const targetTag = normalizeTag(args.targetTag);
+  if (!targetTag) return { error: refusal({ error: "invalid_tag", tag: args.targetTag }) };
+
+  const sourceTags: string[] = [];
+  for (const raw of args.sourceTags) {
+    const tag = normalizeTag(raw);
+    if (!tag) return { error: refusal({ error: "invalid_tag", tag: raw }) };
+    if (tag !== targetTag && !sourceTags.includes(tag)) sourceTags.push(tag);
+  }
+  // Same rule as the deterministic builder: a merge needs one source that is
+  // not already the target.
+  if (sourceTags.length === 0) {
+    return { error: refusal({ error: "no_source_tag", targetTag }) };
+  }
+
+  const strings = pockyStrings[entities.language];
+  const sourceLabel = sourceTags.map((tag) => `#${tag}`).join(", ");
+  const targetLabel = `#${targetTag}`;
+  return {
+    card: {
+      kind: "tagMerge",
+      title: strings.tagMergeActionTitle,
+      description: `${sourceLabel} → ${targetLabel}`,
+      details: [
+        { label: strings.editTagSources, value: sourceLabel },
+        { label: strings.editTagTarget, value: targetLabel },
+      ],
+      payload: { sourceTags, targetTag },
+    },
+  };
+}
+
+const tagRemoveSchema = z.object({
+  tag: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .describe("The tag to remove from every transaction, e.g. \"kopi\"."),
+});
+
+function buildTagRemoveCard(
+  args: z.infer<typeof tagRemoveSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const tag = normalizeTag(args.tag);
+  if (!tag) return { error: refusal({ error: "invalid_tag", tag: args.tag }) };
+  const strings = pockyStrings[entities.language];
+  const label = `#${tag}`;
+  return {
+    card: {
+      kind: "tagRemove",
+      title: strings.tagRemoveActionTitle,
+      description: label,
+      details: [{ label: strings.editTag, value: label }],
+      payload: { tag },
+    },
+  };
+}
+
+const pinnedTemplateSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe("Template name; defaults to the description or the category name."),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact account name the template records against."),
+  categoryName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact category name the template records with."),
+  type: z.enum(["expense", "income"]).describe('Template type: "expense" or "income".'),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive amount in the account's currency."),
+  description: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe("Optional note stored with the template."),
+});
+
+function buildPinnedTemplateCard(
+  args: z.infer<typeof pinnedTemplateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const account = matchUniqueAccount(args.accountName, entities.accounts);
+  if (!account) return { error: noUnique("account", args.accountName) };
+  const category = resolveCategoryByName(args.categoryName, entities.categories);
+  if (!category) return { error: noUnique("category", args.categoryName) };
+
+  const currency = normalizeCurrencyCodeStrict(account.currency);
+  if (!currency) {
+    return { error: refusal({ error: "account_without_currency", account: account.name }) };
+  }
+  const amount = entities.money.round(args.amount, currency);
+  if (!(amount > 0)) return { error: tooSmall(currency) };
+
+  const description = args.description?.trim() ?? "";
+  // Same derivation as the deterministic pin builder: an explicit name wins,
+  // then the description, then the category.
+  const name = (args.name ?? (description || category.name)).trim().slice(0, 255);
+  if (!name) return { error: refusal({ error: "missing_name" }) };
+
+  const strings = pockyStrings[entities.language];
+  const amountLabel = entities.money.format(amount, currency);
+  const typeLabel = args.type === "income" ? strings.editTypeIncome : strings.editTypeExpense;
+  return {
+    card: {
+      kind: "pinnedTemplate",
+      title: strings.pinnedTemplateActionTitle,
+      description: `${typeLabel} ${amountLabel} - ${description || noDescription(entities.language)}`,
+      details: [
+        { label: strings.editAccount, value: account.name },
+        { label: strings.editCategory, value: category.name },
+        { label: strings.editAmount, value: amountLabel },
+      ],
+      payload: {
+        name,
+        accountId: account.id,
+        categoryId: category.id,
+        type: args.type,
+        amount,
+        currency,
+        description: description || null,
+      },
+    },
+  };
+}
+
+const pinnedTemplateDeleteSchema = z.object({
+  templateName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Template name or words from its description."),
+});
+
+function buildPinnedTemplateDeleteCard(
+  args: z.infer<typeof pinnedTemplateDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const rows = entities.pinnedTemplates;
+  if (!rows) {
+    return { error: refusal({ error: "not_available", resource: "pinned templates" }) };
+  }
+  // A template is known by its name and by the description it stores: try
+  // each name position, never letting one row compete with itself.
+  const row = matchUniqueRowByName(
+    rows,
+    (entry) => [entry.name, entry.description],
+    args.templateName,
+  );
+  if (!row) return { error: noUnique("pinned template", args.templateName) };
+
+  const account = entities.accounts.find((entry) => entry.id === row.account_id) ?? null;
+  const category = entities.categories.find((entry) => entry.id === row.category_id) ?? null;
+  const currency =
+    normalizeCurrencyCodeStrict(row.currency) ??
+    normalizeCurrencyCodeStrict(account?.currency) ??
+    DEFAULT_CURRENCY;
+  const amountLabel = entities.money.format(Number(row.amount) || 0, currency);
+  const strings = pockyStrings[entities.language];
+  // Display-only but still bounded by the payload schema.
+  const name = (row.name?.trim() || row.description?.trim() || "-").slice(0, 255);
+
+  return {
+    card: {
+      kind: "pinnedTemplateDelete",
+      title: strings.pinnedTemplateDeleteActionTitle,
+      description: `${name} - ${amountLabel}\n${strings.undoableDeleteWarning}`,
+      details: [
+        { label: strings.editTemplateName, value: name },
+        { label: strings.editAmount, value: amountLabel },
+        { label: strings.editAccount, value: account?.name ?? "-" },
+        { label: strings.editCategory, value: category?.name ?? "-" },
+      ],
+      payload: { targetId: row.id, name, amountLabel },
+    },
+  };
+}
+
+const refreshPricesSchema = z.object({
+  scope: z
+    .enum(["assets", "forex"])
+    .describe('"assets" refreshes stock/crypto/ETF prices, "forex" refreshes exchange rates.'),
+});
+
+function buildRefreshPricesCard(
+  args: z.infer<typeof refreshPricesSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  const isForex = args.scope === "forex";
+  return {
+    card: {
+      kind: "refreshPrices",
+      title: isForex
+        ? strings.refreshForexActionTitle
+        : strings.refreshPricesActionTitle,
+      description: isForex
+        ? strings.refreshForexCardDescription
+        : strings.refreshPricesCardDescription,
+      details: [
+        {
+          label: strings.editPriceScope,
+          value: isForex ? strings.editPriceScopeForex : strings.editPriceScopeAssets,
+        },
+      ],
+      payload: { scope: args.scope },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Batch 4: module deletes (goal, goal deposit, recurring, debt, debt payment,
+// trades, transfers)
+// ---------------------------------------------------------------------------
+
+/** Factual refusal for a pool narrowed to zero or several rows. */
+function noUniqueRow(kind: string, matches: number): string {
+  return refusal(
+    matches === 0 ? { error: "no_match", kind } : { error: "ambiguous", kind, matches },
+  );
+}
+
+const goalDeleteSchema = z.object({
+  goalName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact name of the savings goal to delete."),
+});
+
+function buildGoalDeleteCard(
+  args: z.infer<typeof goalDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const goals = entities.goals;
+  if (!goals) return { error: refusal({ error: "not_available", resource: "goals" }) };
+  // The deterministic delete finder does not filter by status; neither does this.
+  const goal = matchUniqueNamedEntity(args.goalName, goals);
+  if (!goal) return { error: noUnique("goal", args.goalName) };
+
+  const currency = normalizeCurrencyCodeStrict(goal.currency) ?? DEFAULT_CURRENCY;
+  const currentLabel = entities.money.format(storedNumber(goal.currentAmount) ?? 0, currency);
+  const targetLabel = entities.money.format(storedNumber(goal.targetAmount) ?? 0, currency);
+  // Challenge/paused goals still draft, but the executor refuses them: the
+  // card must say so instead of promising Undo.
+  const restricted = goal.status === "paused" || goal.hasChallenge === true || !!goal.pausedAt;
+  const strings = pockyStrings[entities.language];
+  const targetDate = storedDate(goal.targetDate);
+  return {
+    card: {
+      kind: "goalDelete",
+      title: strings.goalDeleteActionTitle,
+      description: `${goal.name} - ${currentLabel} / ${targetLabel}\n${
+        restricted ? strings.goalDeleteRestrictedWarning : strings.undoableDeleteWarning
+      }`,
+      details: [
+        { label: strings.editGoal, value: goal.name },
+        { label: strings.editCurrentAmount, value: currentLabel },
+        { label: strings.editTarget, value: targetLabel },
+        { label: strings.editCurrency, value: currency },
+      ],
+      payload: {
+        targetId: goal.id,
+        name: goal.name.slice(0, 255),
+        amountLabel: currentLabel.slice(0, 120),
+        ...(targetDate ? { dateLabel: targetDate.slice(0, 120) } : {}),
+        ...(restricted
+          ? {
+              statusLabel: strings.goalDeleteRestrictedStatus,
+              // The executor always refuses this one: never burn an
+              // auto-confirm attempt in full mode.
+              autoConfirmable: false,
+            }
+          : {}),
+      },
+    },
+  };
+}
+
+const goalDepositDeleteSchema = z.object({
+  goalName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact name of the goal whose deposit/withdrawal is deleted."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact deposit amount, to narrow several deposits."),
+  date: dateStringSchema
+    .optional()
+    .describe("Exact deposit date YYYY-MM-DD, to narrow several deposits."),
+});
+
+function buildGoalDepositDeleteCard(
+  args: z.infer<typeof goalDepositDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const goals = entities.goals;
+  if (!goals) return { error: refusal({ error: "not_available", resource: "goals" }) };
+  const deposits = entities.goalDeposits;
+  if (!deposits) {
+    return { error: refusal({ error: "not_available", resource: "goal deposits" }) };
+  }
+  const goal = matchUniqueNamedEntity(args.goalName, goals);
+  if (!goal) return { error: noUnique("goal", args.goalName) };
+
+  let rows = deposits.filter((row) => row.goal_id === goal.id);
+  if (args.amount !== undefined) {
+    rows = rows.filter((row) => Math.abs(Number(row.amount) - args.amount!) <= 0.5);
+  }
+  if (args.date) {
+    rows = rows.filter((row) => (row.deposit_date ?? "").slice(0, 10) === args.date);
+  }
+  if (rows.length !== 1) return { error: noUniqueRow("goal deposit", rows.length) };
+  const deposit = rows[0];
+
+  const currency =
+    normalizeCurrencyCodeStrict(deposit.currency) ??
+    normalizeCurrencyCodeStrict(goal.currency) ??
+    DEFAULT_CURRENCY;
+  const amountLabel = entities.money.format(Number(deposit.amount) || 0, currency);
+  const depositDate = (deposit.deposit_date ?? "").slice(0, 10);
+  const account = entities.accounts.find((entry) => entry.id === deposit.account_id) ?? null;
+  // A paused goal's deposit cannot be replayed by Undo: the card says so.
+  const restricted = goal.status === "paused" || !!goal.pausedAt;
+  const strings = pockyStrings[entities.language];
+  const typeLabel =
+    deposit.type === "withdraw"
+      ? strings.goalDepositDeleteTypeWithdraw
+      : strings.goalDepositDeleteTypeDeposit;
+  return {
+    card: {
+      kind: "goalDepositDelete",
+      title: strings.goalDepositDeleteActionTitle,
+      description: `${typeLabel} ${goal.name} - ${amountLabel}\n${
+        restricted ? strings.goalDepositDeleteRestrictedWarning : strings.undoableDeleteWarning
+      }`,
+      details: [
+        { label: strings.editGoal, value: goal.name },
+        { label: strings.editDepositType, value: typeLabel },
+        { label: strings.editAmount, value: amountLabel },
+        { label: strings.editDepositDate, value: depositDate },
+        { label: strings.editAccount, value: account?.name ?? "-" },
+      ],
+      payload: {
+        targetId: deposit.id,
+        name: goal.name.slice(0, 255),
+        amountLabel: amountLabel.slice(0, 120),
+        dateLabel: depositDate,
+        ...(restricted
+          ? { statusLabel: strings.goalDeleteRestrictedStatus, autoConfirmable: false }
+          : {}),
+      },
+    },
+  };
+}
+
+const recurringDeleteSchema = z.object({
+  recurringName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact recurring schedule name."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact schedule amount, to narrow same-named schedules."),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Account name the schedule records against, to narrow the match."),
+});
+
+function buildRecurringDeleteCard(
+  args: z.infer<typeof recurringDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const rows = entities.recurring;
+  if (!rows) return { error: refusal({ error: "not_available", resource: "recurring" }) };
+  const row = matchUniqueNamedEntity(args.recurringName, rows);
+  if (!row) return { error: noUnique("recurring schedule", args.recurringName) };
+  if (args.amount !== undefined && Math.abs(Number(row.amount) - args.amount) > 0.5) {
+    return {
+      error: refusal({
+        error: "amount_mismatch",
+        kind: "recurring",
+        name: row.name,
+        storedAmount: Number(row.amount) || 0,
+        requestedAmount: args.amount,
+      }),
+    };
+  }
+  if (args.accountName) {
+    const account = matchUniqueAccount(args.accountName, entities.accounts);
+    if (!account) return { error: noUnique("account", args.accountName) };
+    if (row.account_id !== account.id) {
+      return {
+        error: refusal({
+          error: "account_mismatch",
+          kind: "recurring",
+          name: row.name,
+          storedAccount: entities.accounts.find((entry) => entry.id === row.account_id)?.name ?? null,
+          requestedAccount: account.name,
+        }),
+      };
+    }
+  }
+
+  const account = entities.accounts.find((entry) => entry.id === row.account_id) ?? null;
+  const currency =
+    normalizeCurrencyCodeStrict(row.currency ?? account?.currency) ?? DEFAULT_CURRENCY;
+  const amountLabel = entities.money.format(Number(row.amount) || 0, currency);
+  const strings = pockyStrings[entities.language];
+  const nextDue = storedDate(row.nextDueDate);
+  return {
+    card: {
+      kind: "recurringDelete",
+      title: strings.recurringDeleteActionTitle,
+      description: `${row.name} - ${amountLabel}\n${strings.undoableDeleteWarning}`,
+      details: [
+        { label: strings.editName, value: row.name },
+        { label: strings.editAmount, value: amountLabel },
+        { label: strings.editAccount, value: account?.name ?? "-" },
+        { label: strings.editNextDue, value: nextDue ?? "-" },
+      ],
+      payload: {
+        targetId: row.id,
+        name: row.name.slice(0, 255),
+        amountLabel: amountLabel.slice(0, 120),
+        ...(nextDue ? { dateLabel: nextDue.slice(0, 120) } : {}),
+      },
+    },
+  };
+}
+
+const DEBT_TYPE_ARG = z
+  .enum(["debt", "receivable"])
+  .optional()
+  .describe('Optional record type: "debt" (utang) or "receivable" (piutang).');
+
+const debtDeleteSchema = z.object({
+  debtName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact counterparty name of the debt/receivable to delete."),
+  type: DEBT_TYPE_ARG,
+});
+
+/** One debt named in the pool, narrowed by an optional type word. */
+function resolveDebtForDelete(
+  args: { debtName: string; type?: "debt" | "receivable" },
+  debts: ProposalDebtRow[],
+): { debt: ProposalDebtRow } | { error: string } {
+  const pool = args.type ? debts.filter((row) => row.type === args.type) : debts;
+  const debt = matchUniqueNamedEntity(args.debtName, pool);
+  if (debt) return { debt };
+  const other = args.type ? matchUniqueNamedEntity(args.debtName, debts) : null;
+  if (other) {
+    return {
+      error: refusal({
+        error: "type_mismatch",
+        kind: "debt",
+        name: other.name,
+        type: other.type ?? null,
+        requestedType: args.type,
+      }),
+    };
+  }
+  return { error: noUnique("debt", args.debtName) };
+}
+
+function buildDebtDeleteCard(
+  args: z.infer<typeof debtDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const debts = entities.debts;
+  if (!debts) return { error: refusal({ error: "not_available", resource: "debts" }) };
+  const resolved = resolveDebtForDelete(args, debts);
+  if ("error" in resolved) return { error: resolved.error };
+  const debt = resolved.debt;
+
+  const currency = normalizeCurrencyCodeStrict(debt.currency) ?? DEFAULT_CURRENCY;
+  const amountLabel = entities.money.format(storedNumber(debt.remainingAmount) ?? 0, currency);
+  const strings = pockyStrings[entities.language];
+  const typeLabel =
+    debt.type === "receivable" ? strings.editDebtTypeReceivable : strings.editDebtTypeDebt;
+  const dueDate = storedDate(debt.dueDate);
+  return {
+    card: {
+      kind: "debtDelete",
+      title: strings.debtDeleteActionTitle,
+      description: `${debt.name} - ${amountLabel}\n${strings.undoableDeleteWarning}\n${strings.debtDeleteLedgerWarning}`,
+      details: [
+        { label: strings.editCounterparty, value: debt.name },
+        { label: strings.editDebtType, value: typeLabel },
+        { label: strings.editCurrentAmount, value: amountLabel },
+        { label: strings.editCurrency, value: currency },
+        ...(dueDate ? [{ label: strings.editDate, value: dueDate }] : []),
+      ],
+      payload: {
+        targetId: debt.id,
+        name: debt.name.slice(0, 255),
+        amountLabel: amountLabel.slice(0, 120),
+        ...(dueDate ? { dateLabel: dueDate.slice(0, 120) } : {}),
+      },
+    },
+  };
+}
+
+const debtPaymentDeleteSchema = z.object({
+  debtName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact counterparty name of the debt/receivable whose payment is deleted."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact payment amount, to narrow several payments."),
+  date: dateStringSchema
+    .optional()
+    .describe("Exact payment date YYYY-MM-DD, to narrow several payments."),
+  type: DEBT_TYPE_ARG,
+});
+
+function buildDebtPaymentDeleteCard(
+  args: z.infer<typeof debtPaymentDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const debts = entities.debts;
+  if (!debts) return { error: refusal({ error: "not_available", resource: "debts" }) };
+  const payments = entities.debtPayments;
+  if (!payments) {
+    return { error: refusal({ error: "not_available", resource: "debt payments" }) };
+  }
+  const resolved = resolveDebtForDelete(args, debts);
+  if ("error" in resolved) return { error: resolved.error };
+  const debt = resolved.debt;
+
+  let rows = payments.filter((row) => row.debt_id === debt.id);
+  if (args.amount !== undefined) {
+    rows = rows.filter((row) => Math.abs(Number(row.amount) - args.amount!) <= 0.5);
+  }
+  if (args.date) {
+    rows = rows.filter((row) => (row.payment_date ?? "").slice(0, 10) === args.date);
+  }
+  if (rows.length !== 1) return { error: noUniqueRow("debt payment", rows.length) };
+  const payment = rows[0];
+
+  const currency = normalizeCurrencyCodeStrict(debt.currency) ?? DEFAULT_CURRENCY;
+  const amountLabel = entities.money.format(Number(payment.amount) || 0, currency);
+  const paymentDate = (payment.payment_date ?? "").slice(0, 10);
+  const strings = pockyStrings[entities.language];
+  return {
+    card: {
+      kind: "debtPaymentDelete",
+      title: strings.debtPaymentDeleteActionTitle,
+      description: `${debt.name} - ${amountLabel}${paymentDate ? ` (${paymentDate})` : ""}\n${strings.undoableDeleteWarning}`,
+      details: [
+        { label: strings.editDebt, value: debt.name },
+        { label: strings.editAmount, value: amountLabel },
+        { label: strings.editPaymentDate, value: paymentDate || "-" },
+      ],
+      payload: {
+        targetId: payment.id,
+        name: debt.name.slice(0, 255),
+        amountLabel: amountLabel.slice(0, 120),
+        ...(paymentDate ? { dateLabel: paymentDate.slice(0, 120) } : {}),
+      },
+    },
+  };
+}
+
+// --- trade sell deletes ----------------------------------------------------
+
+/** One SELL trade reduced to what the delete card shows and matches on. */
+interface SellTradeDeleteCandidate {
+  id: string;
+  asset: string;
+  accountId: string;
+  currency: string | null;
+  amount: number;
+  quantityLabel: string;
+  tradeDate: string;
+}
+
+type TradeDeleteKind = "stockTradeDelete" | "cryptoTradeDelete" | "etfTradeDelete";
+
+/** Pool resource and refusal noun per trade delete kind. */
+const TRADE_DELETE_KINDS: Record<TradeDeleteKind, { resource: string; kind: string }> = {
+  stockTradeDelete: { resource: "stock trades", kind: "stock trade" },
+  cryptoTradeDelete: { resource: "crypto trades", kind: "crypto trade" },
+  etfTradeDelete: { resource: "etf trades", kind: "etf trade" },
+};
+
+/** Localized title and detail labels of one trade delete card. */
+function tradeDeleteLabels(
+  kind: TradeDeleteKind,
+  strings: (typeof pockyStrings)["id"],
+): { title: string; assetLabel: string; quantityLabel: string } {
+  switch (kind) {
+    case "stockTradeDelete":
+      return {
+        title: strings.stockTradeDeleteActionTitle,
+        assetLabel: strings.editTicker,
+        quantityLabel: strings.editShares,
+      };
+    case "cryptoTradeDelete":
+      return {
+        title: strings.cryptoTradeDeleteActionTitle,
+        assetLabel: strings.editCryptoSymbol,
+        quantityLabel: strings.editQuantity,
+      };
+    case "etfTradeDelete":
+      return {
+        title: strings.etfTradeDeleteActionTitle,
+        assetLabel: strings.editEtfTicker,
+        quantityLabel: strings.editQuantity,
+      };
+  }
+}
+
+/**
+ * Exactly one SELL trade after the asset/account/amount/date filters, or a
+ * refusal. The pool only ever holds sells: a deleted buy is restorable by
+ * re-creating it through the buy action, so it deliberately has no delete
+ * proposal (same as the deterministic builder).
+ */
+function resolveSellTrade(args: {
+  rows: SellTradeDeleteCandidate[] | undefined;
+  kind: string;
+  resource: string;
+  asset: string;
+  accountName?: string;
+  amount?: number;
+  date?: string;
+  accounts: ProposalAccount[];
+}): { trade: SellTradeDeleteCandidate } | { error: string } {
+  if (!args.rows) return { error: refusal({ error: "not_available", resource: args.resource }) };
+  const asset = args.asset.trim().toUpperCase();
+  let rows = args.rows.filter((row) => row.asset.trim().toUpperCase() === asset);
+  if (args.accountName) {
+    const account = matchUniqueAccount(args.accountName, args.accounts);
+    if (!account) return { error: noUnique("account", args.accountName) };
+    rows = rows.filter((row) => row.accountId === account.id);
+  }
+  if (args.amount !== undefined) {
+    rows = rows.filter((row) => Math.abs(row.amount - args.amount!) <= 0.5);
+  }
+  if (args.date) rows = rows.filter((row) => row.tradeDate === args.date);
+  if (rows.length !== 1) {
+    return {
+      error: refusal(
+        rows.length === 0
+          ? { error: "no_match", kind: args.kind, asset }
+          : { error: "ambiguous", kind: args.kind, asset, matches: rows.length },
+      ),
+    };
+  }
+  return { trade: rows[0] };
+}
+
+function buildTradeDeleteCard(args: {
+  kind: TradeDeleteKind;
+  trade: SellTradeDeleteCandidate;
+  entities: ProposalEntities;
+}): PockyActionCard {
+  const strings = pockyStrings[args.entities.language];
+  const labels = tradeDeleteLabels(args.kind, strings);
+  const account =
+    args.entities.accounts.find((entry) => entry.id === args.trade.accountId) ?? null;
+  const currency =
+    normalizeCurrencyCodeStrict(args.trade.currency ?? account?.currency) ?? DEFAULT_CURRENCY;
+  const amountLabel = args.entities.money.format(args.trade.amount, currency);
+  return {
+    kind: args.kind,
+    title: labels.title,
+    description: `${args.trade.asset} - ${amountLabel} (${args.trade.tradeDate})\n${strings.undoableDeleteWarning}`,
+    details: [
+      { label: labels.assetLabel, value: args.trade.asset },
+      { label: labels.quantityLabel, value: args.trade.quantityLabel },
+      { label: strings.editAmount, value: amountLabel },
+      ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+      { label: strings.editTradeDate, value: args.trade.tradeDate },
+    ],
+    payload: {
+      targetId: args.trade.id,
+      name: `${args.trade.asset} - ${amountLabel}`.slice(0, 255),
+      amountLabel: amountLabel.slice(0, 120),
+      dateLabel: args.trade.tradeDate.slice(0, 120),
+    },
+  };
+}
+
+const stockTradeDeleteSchema = z.object({
+  ticker: z.string().trim().min(1).max(20).describe('Stock code of the SELL trade, e.g. "BBCA".'),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Optional investment account name, to narrow the match."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact sale value, to narrow several sells of the same ticker."),
+  date: dateStringSchema
+    .optional()
+    .describe("Exact trade date YYYY-MM-DD, to narrow several sells of the same ticker."),
+});
+
+function buildStockTradeDeleteCard(
+  args: z.infer<typeof stockTradeDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  const rows = entities.stockTrades?.map((row) => ({
+    id: row.id,
+    asset: row.ticker,
+    accountId: row.account_id,
+    currency: row.currency,
+    amount: Number(row.net_amount) || 0,
+    quantityLabel: `${Number(row.shares) || 0} (${Number(row.lots) || 0} ${strings.editLots})`,
+    tradeDate: row.trade_date,
+  }));
+  const resolved = resolveSellTrade({
+    rows,
+    kind: TRADE_DELETE_KINDS.stockTradeDelete.kind,
+    resource: TRADE_DELETE_KINDS.stockTradeDelete.resource,
+    asset: args.ticker,
+    ...(args.accountName ? { accountName: args.accountName } : {}),
+    ...(args.amount !== undefined ? { amount: args.amount } : {}),
+    ...(args.date ? { date: args.date } : {}),
+    accounts: entities.accounts,
+  });
+  if ("error" in resolved) return { error: resolved.error };
+  return {
+    card: buildTradeDeleteCard({ kind: "stockTradeDelete", trade: resolved.trade, entities }),
+  };
+}
+
+const cryptoTradeDeleteSchema = z.object({
+  symbol: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .describe('Crypto symbol of the SELL trade, e.g. "BTC".'),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Optional investment account name, to narrow the match."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact sale value, to narrow several sells of the same symbol."),
+  date: dateStringSchema
+    .optional()
+    .describe("Exact trade date YYYY-MM-DD, to narrow several sells of the same symbol."),
+});
+
+function buildCryptoTradeDeleteCard(
+  args: z.infer<typeof cryptoTradeDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const rows = entities.cryptoTrades?.map((row) => ({
+    id: row.id,
+    asset: row.symbol,
+    accountId: row.account_id,
+    currency: row.currency,
+    amount: Number(row.gross_amount) || 0,
+    quantityLabel: String(Number(row.quantity) || 0),
+    tradeDate: row.trade_date,
+  }));
+  const resolved = resolveSellTrade({
+    rows,
+    kind: TRADE_DELETE_KINDS.cryptoTradeDelete.kind,
+    resource: TRADE_DELETE_KINDS.cryptoTradeDelete.resource,
+    asset: args.symbol,
+    ...(args.accountName ? { accountName: args.accountName } : {}),
+    ...(args.amount !== undefined ? { amount: args.amount } : {}),
+    ...(args.date ? { date: args.date } : {}),
+    accounts: entities.accounts,
+  });
+  if ("error" in resolved) return { error: resolved.error };
+  return {
+    card: buildTradeDeleteCard({ kind: "cryptoTradeDelete", trade: resolved.trade, entities }),
+  };
+}
+
+const etfTradeDeleteSchema = z.object({
+  ticker: z.string().trim().min(1).max(20).describe('ETF ticker of the SELL trade, e.g. "VOO".'),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Optional investment account name, to narrow the match."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact sale value, to narrow several sells of the same ticker."),
+  date: dateStringSchema
+    .optional()
+    .describe("Exact trade date YYYY-MM-DD, to narrow several sells of the same ticker."),
+});
+
+function buildEtfTradeDeleteCard(
+  args: z.infer<typeof etfTradeDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const rows = entities.etfTrades?.map((row) => ({
+    id: row.id,
+    asset: row.ticker,
+    accountId: row.account_id,
+    currency: row.currency,
+    amount: Number(row.gross_amount) || 0,
+    quantityLabel: String(Number(row.quantity) || 0),
+    tradeDate: row.trade_date,
+  }));
+  const resolved = resolveSellTrade({
+    rows,
+    kind: TRADE_DELETE_KINDS.etfTradeDelete.kind,
+    resource: TRADE_DELETE_KINDS.etfTradeDelete.resource,
+    asset: args.ticker,
+    ...(args.accountName ? { accountName: args.accountName } : {}),
+    ...(args.amount !== undefined ? { amount: args.amount } : {}),
+    ...(args.date ? { date: args.date } : {}),
+    accounts: entities.accounts,
+  });
+  if ("error" in resolved) return { error: resolved.error };
+  return {
+    card: buildTradeDeleteCard({ kind: "etfTradeDelete", trade: resolved.trade, entities }),
+  };
+}
+
+// --- transfer deletes ------------------------------------------------------
+
+const transferDeleteSchema = z.object({
+  fromAccountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Source account name, when the user names it."),
+  toAccountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Destination account name, when the user names it."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("Exact transfer amount, to narrow the match."),
+  description: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .describe("Words from the transfer description, to narrow the match."),
+  date: dateStringSchema
+    .optional()
+    .describe("Exact transfer date YYYY-MM-DD, to narrow the match."),
+});
+
+/**
+ * Exactly one recent transfer matching the amount, the named accounts, the
+ * description words and the date; an identifying signal is required so a bare
+ * delete never picks an arbitrary row (same rule as the deterministic finder).
+ */
+function resolveTransferTarget(args: {
+  rows: ProposalTransferRow[] | undefined;
+  tool: string;
+  fromAccountName?: string;
+  toAccountName?: string;
+  amount?: number;
+  description?: string;
+  date?: string;
+  accounts: ProposalAccount[];
+  investmentOnly: boolean;
+}): { row: ProposalTransferRow } | { error: string } {
+  if (!args.rows) return { error: refusal({ error: "not_available", resource: "transfers" }) };
+  if (
+    args.amount === undefined &&
+    !args.fromAccountName &&
+    !args.toAccountName &&
+    !args.description?.trim()
+  ) {
+    return { error: refusal({ error: "missing_target", tool: args.tool }) };
+  }
+
+  let from: ProposalAccount | null = null;
+  if (args.fromAccountName) {
+    from = matchUniqueAccount(args.fromAccountName, args.accounts);
+    if (!from) return { error: noUnique("account", args.fromAccountName) };
+  }
+  let to: ProposalAccount | null = null;
+  if (args.toAccountName) {
+    to = matchUniqueAccount(args.toAccountName, args.accounts);
+    if (!to) return { error: noUnique("account", args.toAccountName) };
+  }
+
+  const investmentIds = new Set(
+    args.accounts.filter((entry) => entry.type === "investment").map((entry) => entry.id),
+  );
+  const query = args.description ? normalizePockyText(args.description) : "";
+  const rows = args.rows.filter((row) => {
+    if (
+      args.investmentOnly &&
+      !investmentIds.has(row.from_account_id) &&
+      !investmentIds.has(row.to_account_id)
+    ) {
+      return false;
+    }
+    if (from && row.from_account_id !== from.id) return false;
+    if (to && row.to_account_id !== to.id) return false;
+    if (args.amount !== undefined && Math.abs(Number(row.amount) - args.amount) > 0.5) return false;
+    if (query && !normalizePockyText(row.description ?? "").includes(query)) return false;
+    if (args.date && row.transfer_date !== args.date) return false;
+    return true;
+  });
+  if (rows.length !== 1) {
+    return { error: noUniqueRow(args.investmentOnly ? "investment transfer" : "transfer", rows.length) };
+  }
+  return { row: rows[0] };
+}
+
+function buildTransferDeleteProposalCard(args: {
+  kind: "transferDelete" | "investmentCashTransferDelete";
+  row: ProposalTransferRow;
+  entities: ProposalEntities;
+}): PockyActionCard {
+  const strings = pockyStrings[args.entities.language];
+  const from = args.entities.accounts.find((entry) => entry.id === args.row.from_account_id) ?? null;
+  const to = args.entities.accounts.find((entry) => entry.id === args.row.to_account_id) ?? null;
+  const currency =
+    normalizeCurrencyCodeStrict(args.row.from_currency ?? from?.currency) ?? DEFAULT_CURRENCY;
+  const amountLabel = args.entities.money.format(Number(args.row.amount) || 0, currency);
+  const dateLabel = args.row.transfer_date;
+  const name = `${from?.name ?? "-"} → ${to?.name ?? "-"}`.slice(0, 255);
+  const description = args.row.description?.trim();
+  return {
+    kind: args.kind,
+    title:
+      args.kind === "transferDelete"
+        ? strings.transferDeleteActionTitle
+        : strings.investmentCashTransferDeleteActionTitle,
+    description: `${name} ${amountLabel}${description ? ` - ${description}` : ""}\n${strings.undoableDeleteWarning}`,
+    details: [
+      { label: strings.editFromAccount, value: from?.name ?? "-" },
+      { label: strings.editToAccount, value: to?.name ?? "-" },
+      { label: strings.editAmount, value: amountLabel },
+      { label: strings.editDate, value: dateLabel },
+    ],
+    payload: { targetId: args.row.id, name, amountLabel, dateLabel },
+  };
+}
+
+function buildTransferDeleteCard(
+  args: z.infer<typeof transferDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const resolved = resolveTransferTarget({
+    rows: entities.transfers,
+    tool: "proposeTransferDelete",
+    ...(args.fromAccountName ? { fromAccountName: args.fromAccountName } : {}),
+    ...(args.toAccountName ? { toAccountName: args.toAccountName } : {}),
+    ...(args.amount !== undefined ? { amount: args.amount } : {}),
+    ...(args.description ? { description: args.description } : {}),
+    ...(args.date ? { date: args.date } : {}),
+    accounts: entities.accounts,
+    investmentOnly: false,
+  });
+  if ("error" in resolved) return { error: resolved.error };
+  return {
+    card: buildTransferDeleteProposalCard({
+      kind: "transferDelete",
+      row: resolved.row,
+      entities,
+    }),
+  };
+}
+
+function buildInvestmentCashTransferDeleteCard(
+  args: z.infer<typeof transferDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const resolved = resolveTransferTarget({
+    rows: entities.transfers,
+    tool: "proposeInvestmentCashTransferDelete",
+    ...(args.fromAccountName ? { fromAccountName: args.fromAccountName } : {}),
+    ...(args.toAccountName ? { toAccountName: args.toAccountName } : {}),
+    ...(args.amount !== undefined ? { amount: args.amount } : {}),
+    ...(args.description ? { description: args.description } : {}),
+    ...(args.date ? { date: args.date } : {}),
+    accounts: entities.accounts,
+    investmentOnly: true,
+  });
+  if ("error" in resolved) return { error: resolved.error };
+  return {
+    card: buildTransferDeleteProposalCard({
+      kind: "investmentCashTransferDelete",
+      row: resolved.row,
+      entities,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Batch 5: module creates (budget, goal, recurring, account, debt, category)
+// ---------------------------------------------------------------------------
+
+/** `date` + N months, clamping the day to the target month's last day (builder parity). */
+function addMonthsClampedToDate(date: string, months: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const zeroBased = month - 1 + months;
+  const targetYear = year + Math.floor(zeroBased / 12);
+  const targetMonth = ((zeroBased % 12) + 12) % 12;
+  const daysInMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  return `${targetYear}-${String(targetMonth + 1).padStart(2, "0")}-${String(
+    Math.min(day, daysInMonth),
+  ).padStart(2, "0")}`;
+}
+
+/** Localized recurring-frequency label (same fallback as the builder). */
+function recurringFrequencyLabel(frequency: string, language: "id" | "en"): string {
+  const strings = pockyStrings[language];
+  switch (frequency) {
+    case "daily":
+      return strings.editFrequencyDaily;
+    case "weekly":
+      return strings.editFrequencyWeekly;
+    case "yearly":
+      return strings.editFrequencyYearly;
+    default:
+      return strings.editFrequencyMonthly;
+  }
+}
+
+const budgetSchema = z.object({
+  categoryName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe('Exact category name the budget is for, e.g. "Makan".'),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive budget amount."),
+  currency: currencyCodeSchema
+    .optional()
+    .describe("Optional ISO currency code; otherwise the named account's currency."),
+  period: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}(?:-\d{2})?$/, "Use YYYY-MM or YYYY-MM-DD")
+    .optional()
+    .describe(
+      "Optional budget period as YYYY-MM (or YYYY-MM-DD, only the month is used); defaults to this month.",
+    ),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe(
+      "Account name whose currency the budget uses; it does not create a per-account budget.",
+    ),
+});
+
+function buildBudgetCard(
+  args: z.infer<typeof budgetSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const category = resolveCategoryByName(args.categoryName, entities.categories);
+  if (!category) return { error: noUnique("category", args.categoryName) };
+
+  let currency: string | undefined = args.currency;
+  if (!currency && args.accountName) {
+    const account = matchUniqueAccount(args.accountName, entities.accounts);
+    if (!account) return { error: noUnique("account", args.accountName) };
+    currency = normalizeCurrencyCodeStrict(account.currency) ?? undefined;
+  }
+  if (!currency && entities.budgets) {
+    // Same rule as the deterministic builder: the category's budgets already
+    // use exactly one currency, so reuse it instead of guessing.
+    const currencies = new Set<string>();
+    for (const row of entities.budgets) {
+      if (row.category_id !== category.id) continue;
+      const code = normalizeCurrencyCodeStrict(row.currency);
+      if (code) currencies.add(code);
+    }
+    if (currencies.size === 1) currency = [...currencies][0];
+  }
+
+  const displayCurrency = currency ?? DEFAULT_CURRENCY;
+  const amount = entities.money.round(args.amount, displayCurrency);
+  if (!(amount > 0)) return { error: tooSmall(displayCurrency) };
+
+  // Budget periods are months: a full date keeps only its month, like the
+  // deterministic builder's first-of-month period.
+  const periodStartDate = args.period
+    ? `${args.period.slice(0, 7)}-01`
+    : `${entities.today.slice(0, 7)}-01`;
+  const formatted = entities.money.format(amount, displayCurrency);
+  const strings = pockyStrings[entities.language];
+  return {
+    card: {
+      kind: "budget",
+      title: strings.budgetActionTitle,
+      description: `${category.name} ${formatted}`,
+      details: [
+        { label: strings.editCategory, value: category.name },
+        { label: strings.editAmount, value: formatted },
+        { label: strings.editPeriod, value: periodStartDate },
+      ],
+      payload: {
+        categoryId: category.id,
+        amount,
+        periodStartDate,
+        ...(currency ? { currency } : {}),
+      },
+    },
+  };
+}
+
+const goalSchema = z.object({
+  name: z.string().trim().min(1).max(255).describe('Goal name, e.g. "Motor".'),
+  targetAmount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive target amount in the goal's currency."),
+  currency: currencyCodeSchema
+    .optional()
+    .describe("Optional ISO currency code; defaults to the user's preferred currency."),
+  targetDate: dateStringSchema
+    .optional()
+    .describe("Optional deadline YYYY-MM-DD; defaults to three months from today."),
+  notes: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe("Optional notes stored with the goal."),
+});
+
+function buildGoalCard(
+  args: z.infer<typeof goalSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const currency = args.currency ?? entities.preferredCurrency ?? DEFAULT_CURRENCY;
+  const targetAmount = entities.money.round(args.targetAmount, currency);
+  if (!(targetAmount > 0)) return { error: tooSmall(currency) };
+  // Same default deadline as the deterministic builder.
+  const targetDate = args.targetDate ?? addMonthsClampedToDate(entities.today, 3);
+  const formatted = entities.money.format(targetAmount, currency);
+  const strings = pockyStrings[entities.language];
+  return {
+    card: {
+      kind: "goal",
+      title: strings.goalActionTitle,
+      description: `${args.name} ${formatted}`,
+      details: [
+        { label: strings.editName, value: args.name },
+        { label: strings.editTarget, value: formatted },
+        { label: strings.editTargetDate, value: targetDate },
+      ],
+      payload: {
+        name: args.name,
+        targetAmount,
+        currency,
+        targetDate,
+        notes: args.notes?.trim() || null,
+      },
+    },
+  };
+}
+
+const recurringSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .describe('Schedule name, e.g. "Netflix".'),
+  amount: z.coerce.number().finite().positive().describe("Positive amount per occurrence."),
+  accountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact account name the schedule records against; its currency is used."),
+  categoryName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Optional category name (default: no category)."),
+  type: z.enum(["expense", "income"]).optional().describe('"expense" (default) or "income".'),
+  frequency: z
+    .enum(["daily", "weekly", "monthly", "yearly"])
+    .optional()
+    .describe('"daily", "weekly", "monthly" (default) or "yearly".'),
+  intervalCount: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Repeat every N periods; defaults to 1."),
+  startDate: dateStringSchema
+    .optional()
+    .describe("Optional first date YYYY-MM-DD; defaults to today."),
+  nextDueDate: dateStringSchema
+    .optional()
+    .describe("Optional next due date; defaults to startDate."),
+  endDate: dateStringSchema.optional().describe("Optional end date YYYY-MM-DD."),
+  isActive: z.boolean().optional().describe("Whether it starts active; defaults to true."),
+  autoProcess: z
+    .boolean()
+    .optional()
+    .describe("Whether occurrences post automatically; defaults to false."),
+  notes: z.string().trim().max(500).optional().describe("Optional notes."),
+});
+
+function buildRecurringCard(
+  args: z.infer<typeof recurringSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const account = matchUniqueAccount(args.accountName, entities.accounts);
+  if (!account) return { error: noUnique("account", args.accountName) };
+  const currency = normalizeCurrencyCodeStrict(account.currency);
+  if (!currency) {
+    return { error: refusal({ error: "account_without_currency", account: account.name }) };
+  }
+  let category: ProposalCategory | null = null;
+  if (args.categoryName) {
+    category = resolveCategoryByName(args.categoryName, entities.categories);
+    if (!category) return { error: noUnique("category", args.categoryName) };
+  }
+  const amount = entities.money.round(args.amount, currency);
+  if (!(amount > 0)) return { error: tooSmall(currency) };
+
+  const type = args.type ?? "expense";
+  const frequency = args.frequency ?? "monthly";
+  const startDate = args.startDate ?? entities.today;
+  const nextDueDate = args.nextDueDate ?? startDate;
+  const amountLabel = entities.money.format(amount, currency);
+  const strings = pockyStrings[entities.language];
+  return {
+    card: {
+      kind: "recurring",
+      title: strings.recurringActionTitle,
+      description: `${args.name} ${amountLabel}`,
+      details: [
+        { label: strings.editName, value: args.name },
+        { label: strings.editAccount, value: account.name },
+        { label: strings.editAmount, value: amountLabel },
+        { label: strings.editFrequency, value: recurringFrequencyLabel(frequency, entities.language) },
+        { label: strings.editNextDue, value: nextDueDate },
+      ],
+      payload: {
+        name: args.name,
+        type,
+        amount,
+        currency,
+        accountId: account.id,
+        categoryId: category?.id ?? null,
+        frequency,
+        intervalCount: args.intervalCount ?? 1,
+        startDate,
+        nextDueDate,
+        endDate: args.endDate ?? null,
+        isActive: args.isActive ?? true,
+        autoProcess: args.autoProcess ?? false,
+        notes: args.notes?.trim() || null,
+      },
+    },
+  };
+}
+
+const ACCOUNT_TYPES = ["bank", "cash", "ewallet", "credit_card", "investment"] as const;
+
+const accountSchema = z.object({
+  name: z.string().trim().min(1).max(120).describe('New account name, e.g. "BCA Utama".'),
+  type: z
+    .enum(ACCOUNT_TYPES)
+    .describe('Account type: "bank", "cash", "ewallet", "credit_card" or "investment".'),
+  currency: currencyCodeSchema
+    .optional()
+    .describe("Optional ISO currency code; defaults to IDR."),
+  initialBalance: z.coerce
+    .number()
+    .finite()
+    .min(0)
+    .optional()
+    .describe("Optional opening balance (>= 0); defaults to 0."),
+});
+
+function buildAccountCard(
+  args: z.infer<typeof accountSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const currency = args.currency ?? DEFAULT_CURRENCY;
+  const initialBalance = entities.money.round(args.initialBalance ?? 0, currency);
+  if (!(initialBalance >= 0)) return { error: tooSmall(currency) };
+  const balanceLabel = entities.money.format(initialBalance, currency);
+  const strings = pockyStrings[entities.language];
+  return {
+    card: {
+      kind: "account",
+      title: strings.accountActionTitle,
+      description: `${args.name} ${balanceLabel}`,
+      details: [
+        { label: strings.editName, value: args.name },
+        { label: strings.editAccountType, value: accountTypeLabel(args.type, entities.language) },
+        { label: strings.editCurrency, value: currency },
+        { label: strings.editInitialBalance, value: balanceLabel },
+      ],
+      payload: { name: args.name, type: args.type, currency, initialBalance },
+    },
+  };
+}
+
+const debtSchema = z.object({
+  counterpartyName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .describe('Counterparty name, e.g. "Budi" or "Kartu Kredit".'),
+  initialAmount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive initial amount in the record's currency."),
+  type: z
+    .enum(["debt", "receivable"])
+    .optional()
+    .describe('"debt" (utang, default) or "receivable" (piutang).'),
+  currency: currencyCodeSchema
+    .optional()
+    .describe("Optional ISO currency code; defaults to IDR."),
+  dueDate: dateStringSchema
+    .nullable()
+    .optional()
+    .describe("Optional due date YYYY-MM-DD, or null."),
+  notes: z.string().max(500).nullable().optional().describe("Optional notes, or null."),
+});
+
+function buildDebtCard(
+  args: z.infer<typeof debtSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const type = args.type ?? "debt";
+  const currency = args.currency ?? DEFAULT_CURRENCY;
+  const initialAmount = entities.money.round(args.initialAmount, currency);
+  if (!(initialAmount > 0)) return { error: tooSmall(currency) };
+  const amountLabel = entities.money.format(initialAmount, currency);
+  const strings = pockyStrings[entities.language];
+  const typeLabel =
+    type === "receivable" ? strings.editDebtTypeReceivable : strings.editDebtTypeDebt;
+  return {
+    card: {
+      kind: "debt",
+      title: strings.debtActionTitle,
+      description: `${args.counterpartyName} ${amountLabel}`,
+      details: [
+        { label: strings.editDebtType, value: typeLabel },
+        { label: strings.editCounterparty, value: args.counterpartyName },
+        { label: strings.editAmount, value: amountLabel },
+        { label: strings.editCurrency, value: currency },
+      ],
+      payload: {
+        type,
+        counterpartyName: args.counterpartyName,
+        initialAmount,
+        currency,
+        dueDate: args.dueDate ?? null,
+        notes: args.notes ?? null,
+      },
+    },
+  };
+}
+
+const categorySchema = z.object({
+  name: z.string().trim().min(1).max(255).describe('New category name, e.g. "Kopi".'),
+  type: z
+    .enum(["expense", "income"])
+    .optional()
+    .describe('"expense" (default) or "income".'),
+  icon: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .describe('Optional icon key, e.g. "Coffee"; defaults to "Tag".'),
+});
+
+function buildCategoryCard(
+  args: z.infer<typeof categorySchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const type = args.type ?? "expense";
+  const rawIcon = args.icon?.trim() || "Tag";
+  // Same cosmetic normalization as the deterministic builder.
+  const icon = rawIcon.charAt(0).toUpperCase() + rawIcon.slice(1);
+  const typeLabel = type === "income" ? pockyStrings[entities.language].editTypeIncome : pockyStrings[entities.language].editTypeExpense;
+  const strings = pockyStrings[entities.language];
+  return {
+    card: {
+      kind: "category",
+      title: strings.categoryActionTitle,
+      description: `${args.name} - ${typeLabel}`,
+      details: [
+        { label: strings.editName, value: args.name },
+        { label: strings.editCategoryType, value: typeLabel },
+        { label: strings.editIcon, value: icon },
+      ],
+      payload: { name: args.name, type, icon },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Batch 6: generic dispatcher for rare kinds
+// ---------------------------------------------------------------------------
+
+/**
+ * Kinds the generic `propose_action` may build: exactly the kinds the manifest
+ * marks `generic`. A specific kind is refused (the model already has its tool)
+ * and a builder-only kind is refused with the documented reason in the
+ * manifest, so the generic tool can never become a backdoor around a missing
+ * proposal.
+ */
+const GENERIC_PROPOSAL_KINDS = ["investmentCashTransfer"] as const;
+type GenericProposalKind = (typeof GENERIC_PROPOSAL_KINDS)[number];
+
+const genericInvestmentCashTransferSchema = z.object({
+  fromAccountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact name of the cash account the money leaves."),
+  toAccountName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe("Exact name of the active investment (RDN) account receiving it."),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .describe("Positive top-up amount in the shared account currency."),
+  description: z
+    .string()
+    .trim()
+    .max(255)
+    .optional()
+    .describe("Optional note stored with the transfer."),
+  date: dateStringSchema
+    .optional()
+    .describe("Optional transfer date YYYY-MM-DD; defaults to today."),
+});
+
+const GENERIC_PROPOSAL_SCHEMAS: Record<GenericProposalKind, z.ZodType> = {
+  investmentCashTransfer: genericInvestmentCashTransferSchema,
+};
+
+const proposeActionSchema = z.object({
+  kind: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .describe(
+      'Action kind from the manifest, e.g. "investmentCashTransfer". Only kinds without a specific propose tool are accepted.',
+    ),
+  args: z
+    .record(z.string(), z.unknown())
+    .describe("Arguments of that kind, as the tool description documents them."),
+});
+
+function buildInvestmentCashTransferProposalCard(
+  args: z.infer<typeof genericInvestmentCashTransferSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const source = matchUniqueAccount(args.fromAccountName, entities.accounts);
+  if (!source) return { error: noUnique("account", args.fromAccountName) };
+  const destination = matchUniqueAccount(args.toAccountName, entities.accounts);
+  if (!destination) return { error: noUnique("account", args.toAccountName) };
+  if (source.id === destination.id) {
+    return { error: refusal({ error: "same_account", account: source.name }) };
+  }
+  if (destination.type && destination.type !== "investment") {
+    return {
+      error: refusal({
+        error: "not_investment_account",
+        account: destination.name,
+        type: destination.type,
+      }),
+    };
+  }
+  if (destination.isActive === false) {
+    return { error: refusal({ error: "inactive_account", account: destination.name }) };
+  }
+  // "dari RDN" means the money leaves the investment account: not a top-up.
+  if (source.type === "investment") {
+    return { error: refusal({ error: "not_a_top_up", from: source.name }) };
+  }
+  const currency = normalizeCurrencyCodeStrict(source.currency);
+  if (!currency) {
+    return { error: refusal({ error: "account_without_currency", account: source.name }) };
+  }
+  const destinationCurrency = normalizeCurrencyCodeStrict(destination.currency);
+  if (destinationCurrency !== currency) {
+    return {
+      error: refusal({
+        error: "cross_currency_transfer",
+        from: source.name,
+        fromCurrency: currency,
+        to: destination.name,
+        toCurrency: destinationCurrency,
+      }),
+    };
+  }
+  const amount = entities.money.round(args.amount, currency);
+  if (!(amount > 0)) return { error: tooSmall(currency) };
+
+  const transferDate = args.date ?? entities.today;
+  const strings = pockyStrings[entities.language];
+  const amountLabel = entities.money.format(amount, currency);
+  return {
+    card: {
+      kind: "investmentCashTransfer",
+      title: strings.investmentCashTransferActionTitle,
+      description: `${source.name} → ${destination.name} ${amountLabel}`,
+      details: [
+        { label: strings.editFromAccount, value: source.name },
+        { label: strings.editToAccount, value: destination.name },
+        { label: strings.editAmount, value: amountLabel },
+        { label: strings.editDate, value: transferDate },
+      ],
+      payload: {
+        fromAccountId: source.id,
+        toAccountId: destination.id,
+        grossAmount: amount,
+        description: args.description?.trim() || strings.investmentCashTransferActionTitle,
+        transferDate,
+      },
+    },
+  };
+}
+
+function buildGenericProposalCard(
+  args: z.infer<typeof proposeActionSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const entry = actionManifestEntry(args.kind);
+  if (!entry) return { error: refusal({ error: "unknown_kind", kind: args.kind }) };
+  if (entry.proposal === "builder-only") {
+    return {
+      error: refusal({ error: "kind_is_builder_only", kind: entry.kind, reason: entry.reason ?? null }),
+    };
+  }
+  if (entry.proposal === "specific") {
+    return { error: refusal({ error: "kind_is_specific", kind: entry.kind }) };
+  }
+  if (!(GENERIC_PROPOSAL_KINDS as readonly string[]).includes(entry.kind)) {
+    return { error: refusal({ error: "kind_not_supported", kind: entry.kind }) };
+  }
+  const schema = GENERIC_PROPOSAL_SCHEMAS[entry.kind as GenericProposalKind];
+  if (!schema) return { error: refusal({ error: "kind_not_supported", kind: entry.kind }) };
+
+  const parsed = schema.safeParse(args.args ?? {});
+  if (!parsed.success) {
+    return {
+      error: refusal({
+        error: "invalid_args",
+        kind: entry.kind,
+        issues: parsed.error.issues.slice(0, 5).map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      }),
+    };
+  }
+
+  const built = buildInvestmentCashTransferProposalCard(
+    parsed.data as z.infer<typeof genericInvestmentCashTransferSchema>,
+    entities,
+  );
+  if ("error" in built) return built;
+  // Harness check: the built payload must pass the same schema the confirm
+  // path validates, so the generic dispatcher can never drift from it.
+  const confirm = POCKY_CARD_PAYLOAD_SCHEMAS[built.card.kind].safeParse(built.card.payload);
+  if (!confirm.success) {
+    return { error: refusal({ error: "invalid_payload", kind: built.card.kind }) };
+  }
+  return built;
+}
+
+// ---------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------
 
@@ -1255,6 +4239,373 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     schema: debtPaymentSchema,
     build: buildDebtPaymentCard,
   }),
+  defineProposalTool({
+    name: "proposeStockTrade",
+    domain: "wealth",
+    kind: "stockTrade",
+    needs: ["stockHoldings"],
+    description:
+      "Prepare a pending draft card for a stock buy or sell. Pass the ticker, side, lots and netAmount; name the funding investment (RDN) account for a buy (defaults to the default/only one). A sell needs exactly one matching holding, optionally scoped by account, and refuses more lots than held. Nothing is saved until the user confirms. Not for crypto (proposeCryptoTrade), ETFs (proposeEtfTrade), ordinary expenses (proposeTransaction) or transfers (proposeTransfer). If the ticker or account is ambiguous, ask the user instead of guessing.",
+    params: ["side", "ticker", "lots", "netAmount", "accountName?", "tradeDate?"],
+    schema: stockTradeSchema,
+    build: buildStockTradeCard,
+  }),
+  defineProposalTool({
+    name: "proposeCryptoTrade",
+    domain: "wealth",
+    kind: "cryptoTrade",
+    needs: ["cryptoHoldings"],
+    description:
+      "Prepare a pending draft card for a crypto buy or sell. Pass the symbol (or coin name), side, quantity and grossAmount or pricePerUnit (both must agree when both are given); name the funding investment (RDN) account for a buy. A sell needs exactly one matching holding and refuses more quantity than held. Nothing is saved until the user confirms. Not for stocks (proposeStockTrade), ETFs (proposeEtfTrade) or ordinary expenses (proposeTransaction). If the symbol or account is ambiguous, ask the user.",
+    params: [
+      "side",
+      "symbol",
+      "quantity",
+      "grossAmount?",
+      "pricePerUnit?",
+      "accountName?",
+      "tradeDate?",
+    ],
+    schema: cryptoTradeSchema,
+    build: buildCryptoTradeCard,
+  }),
+  defineProposalTool({
+    name: "proposeEtfTrade",
+    domain: "wealth",
+    kind: "etfTrade",
+    needs: ["etfHoldings"],
+    description:
+      "Prepare a pending draft card for an ETF buy or sell. Pass the ticker, side, quantity and grossAmount or pricePerUnit (both must agree when both are given); a buy needs the funding investment account, a sell uses the holding's account. A sell needs exactly one matching holding and refuses more quantity than held. Nothing is saved until the user confirms. Not for stocks (proposeStockTrade), crypto (proposeCryptoTrade) or ordinary expenses (proposeTransaction). If the ticker or account is ambiguous, ask the user.",
+    params: [
+      "side",
+      "ticker",
+      "quantity",
+      "grossAmount?",
+      "pricePerUnit?",
+      "accountName?",
+      "tradeDate?",
+    ],
+    schema: etfTradeSchema,
+    build: buildEtfTradeCard,
+  }),
+  defineProposalTool({
+    name: "proposeTagRuleCreate",
+    domain: "insight",
+    kind: "tagRule",
+    description:
+      "Prepare a pending draft card for a NEW tag rule: match transactions by description text, category NAME, account NAME or transaction type, then add 1-10 tags. Nothing is saved until the user confirms. Only when the user asked to create a rule: never to change an existing rule's status (proposeTagRuleToggle) or to merge/remove tags already on transactions. If a category or account name is ambiguous, ask the user which one.",
+    params: ["field", "value", "tags", "operator?", "isActive?"],
+    schema: tagRuleCreateSchema,
+    build: buildTagRuleCreateCard,
+  }),
+  defineProposalTool({
+    name: "proposeTagRuleToggle",
+    domain: "insight",
+    kind: "tagRuleToggle",
+    needs: ["tagRules"],
+    description:
+      "Prepare a pending draft card that activates or deactivates ONE existing tag rule, matched by its display name (category/account name or the value it matches). Nothing is saved until the user confirms. Only for an existing rule: never to create one (proposeTagRuleCreate) or delete it. If the rule name is ambiguous or the rule is already in the requested state, ask the user what they want.",
+    params: ["ruleName", "isActive"],
+    schema: tagRuleToggleSchema,
+    build: buildTagRuleToggleCard,
+  }),
+  defineProposalTool({
+    name: "proposeTagRuleDelete",
+    domain: "insight",
+    kind: "tagRuleDelete",
+    needs: ["tagRules"],
+    description:
+      "Prepare a pending draft card to delete ONE existing tag rule, matched by its display name (category/account name or the value it matches). Nothing is deleted until the user confirms. Only when the user explicitly asked to delete a rule: never to create one (proposeTagRuleCreate), toggle it (proposeTagRuleToggle) or remove a tag from transactions (proposeTagRemove). If the rule name is ambiguous, ask the user which rule they mean.",
+    params: ["ruleName"],
+    schema: tagRuleDeleteSchema,
+    build: buildTagRuleDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeAccountUpdate",
+    domain: "planning",
+    kind: "accountUpdate",
+    description:
+      "Prepare a pending draft card that updates ONE existing account's name, type or icon. Pass the CURRENT account name plus only the fields to change. Nothing is saved until the user confirms. Not for creating or deleting an account, and not for changing its balance, currency or transactions - and not for transactions paid from it (proposeTransaction). If the account name is ambiguous, ask the user which account they mean.",
+    params: ["accountName", "newName?", "newType?", "newIcon?"],
+    schema: accountUpdateSchema,
+    build: buildAccountUpdateCard,
+  }),
+  defineProposalTool({
+    name: "proposeCategoryUpdate",
+    domain: "planning",
+    kind: "categoryUpdate",
+    description:
+      "Prepare a pending draft card that updates ONE existing category's name or icon. Pass the CURRENT category name plus the fields to change. Nothing is saved until the user confirms. Not for creating or deleting a category and not for changing a transaction's category (proposeTransactionUpdate). If the category name is ambiguous, ask the user which one they mean.",
+    params: ["categoryName", "newName?", "newIcon?"],
+    schema: categoryUpdateSchema,
+    build: buildCategoryUpdateCard,
+  }),
+  defineProposalTool({
+    name: "proposeGoalUpdate",
+    domain: "planning",
+    kind: "goalUpdate",
+    needs: ["goals"],
+    description:
+      "Prepare a pending draft card that updates ONE savings goal's name, target amount or deadline. Pass the goal by its CURRENT name plus the new values. Nothing is saved until the user confirms. Not for creating a goal, depositing into it (proposeGoalDeposit) or deleting it. Challenge or paused goals may still be refused when confirmed; if the goal name is ambiguous, ask the user which goal they mean.",
+    params: ["goalName", "newName?", "targetAmount?", "targetDate?"],
+    schema: goalUpdateSchema,
+    build: buildGoalUpdateCard,
+  }),
+  defineProposalTool({
+    name: "proposeDebtUpdate",
+    domain: "planning",
+    kind: "debtUpdate",
+    description:
+      "Prepare a pending draft card that updates ONE debt/receivable header: counterparty name, due date or notes. Pass the debt by its CURRENT counterparty name plus the new values. Nothing is saved until the user confirms. Not for paying a debt (proposeDebtPayment), creating one, or deleting one. If the counterparty name is ambiguous, ask the user which debt they mean.",
+    params: ["debtName", "counterpartyName?", "dueDate?", "notes?"],
+    schema: debtUpdateSchema,
+    build: buildDebtUpdateCard,
+  }),
+  defineProposalTool({
+    name: "proposeTagMerge",
+    domain: "insight",
+    kind: "tagMerge",
+    description:
+      "Prepare a pending draft card that merges 1-10 old tags into ONE target tag across all transactions. Pass the old tags and the target tag. Nothing is changed until the user confirms. Not for removing a single tag everywhere (proposeTagRemove), creating a tag rule (proposeTagRuleCreate) or toggling one (proposeTagRuleToggle).",
+    params: ["sourceTags", "targetTag"],
+    schema: tagMergeSchema,
+    build: buildTagMergeCard,
+  }),
+  defineProposalTool({
+    name: "proposeTagRemove",
+    domain: "insight",
+    kind: "tagRemove",
+    description:
+      "Prepare a pending draft card that removes ONE tag from every transaction that carries it. Nothing is changed until the user confirms. Not for merging tags into another one (proposeTagMerge) and not for deleting a tag rule (the deterministic builder drafts that).",
+    params: ["tag"],
+    schema: tagRemoveSchema,
+    build: buildTagRemoveCard,
+  }),
+  defineProposalTool({
+    name: "proposePinnedTemplate",
+    domain: "ledger",
+    kind: "pinnedTemplate",
+    description:
+      "Prepare a pending draft card for a NEW pinned transaction template (quick-add shortcut). Pass the account and category by NAME, the type and amount; the name defaults to the description or category. Nothing is saved until the user confirms. Not for recording an actual transaction (proposeTransaction) or deleting a template (proposePinnedTemplateDelete). If an account or category name is ambiguous, ask the user which one they mean.",
+    params: ["accountName", "categoryName", "type", "amount", "name?", "description?"],
+    schema: pinnedTemplateSchema,
+    build: buildPinnedTemplateCard,
+  }),
+  defineProposalTool({
+    name: "proposePinnedTemplateDelete",
+    domain: "ledger",
+    kind: "pinnedTemplateDelete",
+    needs: ["pinnedTemplates"],
+    description:
+      "Prepare a pending draft card to delete ONE pinned transaction template, matched by its name or description. Nothing is deleted until the user confirms. Only when the user explicitly asked to delete/unpin a template: never to create one (proposePinnedTemplate) and never to delete a transaction. If several templates match, ask the user which one they mean.",
+    params: ["templateName"],
+    schema: pinnedTemplateDeleteSchema,
+    build: buildPinnedTemplateDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeRefreshPrices",
+    domain: "wealth",
+    kind: "refreshPrices",
+    description:
+      "Prepare a pending draft card that refreshes cached market data: scope \"assets\" for stock/crypto/ETF prices or \"forex\" for exchange rates. Nothing of the user's data changes - only caches are rewritten - but the card still waits for confirmation. Not for recording a trade (proposeStockTrade, proposeCryptoTrade, proposeEtfTrade) and not for setting a price manually.",
+    params: ["scope"],
+    schema: refreshPricesSchema,
+    build: buildRefreshPricesCard,
+  }),
+  defineProposalTool({
+    name: "proposeGoalDelete",
+    domain: "planning",
+    kind: "goalDelete",
+    needs: ["goals"],
+    description:
+      "Prepare a pending draft card to delete ONE savings goal by NAME. Nothing is deleted until the user confirms. A challenge or paused goal still drafts, but its card says Undo is unavailable and the confirm will refuse it - tell the user that instead of promising Undo. Only when the user explicitly asked to delete a goal: never to create one (proposeGoal), deposit into it (proposeGoalDeposit) or change it (proposeGoalUpdate). If the name is ambiguous, ask the user which goal they mean.",
+    params: ["goalName"],
+    schema: goalDeleteSchema,
+    build: buildGoalDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeGoalDepositDelete",
+    domain: "planning",
+    kind: "goalDepositDelete",
+    needs: ["goals", "goalDeposits"],
+    description:
+      "Prepare a pending draft card to delete ONE deposit/withdrawal of ONE savings goal. Pass the goal by NAME and narrow the deposit with amount and/or date when the goal has several. Nothing is deleted until the user confirms. A deposit of a paused goal still drafts, but its card says Undo is unavailable and the confirm will refuse it. Only for existing deposits: never to deposit (proposeGoalDeposit), delete the goal itself (proposeGoalDelete) or delete a transaction (proposeTransactionDelete). If zero or several deposits match, ask the user for the amount or date.",
+    params: ["goalName", "amount?", "date?"],
+    schema: goalDepositDeleteSchema,
+    build: buildGoalDepositDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeRecurringDelete",
+    domain: "planning",
+    kind: "recurringDelete",
+    needs: ["recurring"],
+    description:
+      "Prepare a pending draft card to delete ONE recurring schedule. Pass the schedule by NAME; amount and account NAME only narrow same-named schedules. Nothing is deleted until the user confirms. Only when the user explicitly asked to delete a schedule: never to create one (proposeRecurring) or pause/resume it (proposeRecurringPause). If the schedule is ambiguous, ask the user for its amount or account.",
+    params: ["recurringName", "amount?", "accountName?"],
+    schema: recurringDeleteSchema,
+    build: buildRecurringDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeDebtDelete",
+    domain: "planning",
+    kind: "debtDelete",
+    description:
+      "Prepare a pending draft card to delete ONE debt/receivable and its schedule. Pass the counterparty NAME and optionally type (debt or receivable). Nothing is deleted until the user confirms; the card warns that linked installment transactions are deleted too (Undo restores them). Only when the user explicitly asked to delete the record: never to pay it (proposeDebtPayment), create it (proposeDebt) or change it (proposeDebtUpdate). If the counterparty is ambiguous, ask the user which record they mean.",
+    params: ["debtName", "type?"],
+    schema: debtDeleteSchema,
+    build: buildDebtDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeDebtPaymentDelete",
+    domain: "planning",
+    kind: "debtPaymentDelete",
+    needs: ["debtPayments"],
+    description:
+      "Prepare a pending draft card to delete ONE payment of ONE debt/receivable. Pass the debt counterparty NAME and narrow the payment with amount and/or date when it has several. Nothing is deleted until the user confirms. Only for an existing payment: never to record one (proposeDebtPayment), delete the whole debt (proposeDebtDelete) or delete a transaction (proposeTransactionDelete). If zero or several payments match, ask the user for the amount or date.",
+    params: ["debtName", "amount?", "date?", "type?"],
+    schema: debtPaymentDeleteSchema,
+    build: buildDebtPaymentDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeStockTradeDelete",
+    domain: "wealth",
+    kind: "stockTradeDelete",
+    needs: ["stockTrades"],
+    description:
+      "Prepare a pending draft card to delete ONE stock SELL trade. Pass the ticker and narrow with account NAME, amount or date when the ticker sold more than once. Nothing is deleted until the user confirms. Only a sell can be deleted: a buy is corrected by recording the matching sell/buy through the trade tools instead. Not for crypto (proposeCryptoTradeDelete), ETFs (proposeEtfTradeDelete) or transfers (proposeTransferDelete). If several sells match, ask the user for the amount or date.",
+    params: ["ticker", "accountName?", "amount?", "date?"],
+    schema: stockTradeDeleteSchema,
+    build: buildStockTradeDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeCryptoTradeDelete",
+    domain: "wealth",
+    kind: "cryptoTradeDelete",
+    needs: ["cryptoTrades"],
+    description:
+      "Prepare a pending draft card to delete ONE crypto SELL trade. Pass the symbol and narrow with account NAME, amount or date when the symbol sold more than once. Nothing is deleted until the user confirms. Only a sell can be deleted. Not for stocks (proposeStockTradeDelete), ETFs (proposeEtfTradeDelete) or transfers (proposeTransferDelete). If several sells match, ask the user for the amount or date.",
+    params: ["symbol", "accountName?", "amount?", "date?"],
+    schema: cryptoTradeDeleteSchema,
+    build: buildCryptoTradeDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeEtfTradeDelete",
+    domain: "wealth",
+    kind: "etfTradeDelete",
+    needs: ["etfTrades"],
+    description:
+      "Prepare a pending draft card to delete ONE ETF SELL trade. Pass the ticker and narrow with account NAME, amount or date when the ticker sold more than once. Nothing is deleted until the user confirms. Only a sell can be deleted. Not for stocks (proposeStockTradeDelete), crypto (proposeCryptoTradeDelete) or transfers (proposeTransferDelete). If several sells match, ask the user for the amount or date.",
+    params: ["ticker", "accountName?", "amount?", "date?"],
+    schema: etfTradeDeleteSchema,
+    build: buildEtfTradeDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeTransferDelete",
+    domain: "ledger",
+    kind: "transferDelete",
+    needs: ["transfers"],
+    description:
+      "Prepare a pending draft card to delete ONE recent transfer between the user's own accounts. Pass at least one identifying detail - amount, from/to account NAME or description words - and optionally a date. Nothing is deleted until the user confirms. Only when the user explicitly asked to delete a transfer: never to create one (proposeTransfer), delete an investment top-up (proposeInvestmentCashTransferDelete) or delete a transaction (proposeTransactionDelete). If several transfers match, ask the user for the amount, accounts or date.",
+    params: ["fromAccountName?", "toAccountName?", "amount?", "description?", "date?"],
+    schema: transferDeleteSchema,
+    build: buildTransferDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeInvestmentCashTransferDelete",
+    domain: "wealth",
+    kind: "investmentCashTransferDelete",
+    needs: ["transfers"],
+    description:
+      "Prepare a pending draft card to delete ONE recent investment (RDN) cash top-up/withdrawal transfer. Pass at least one identifying detail - amount, the investment or cash account NAME or description words - and optionally a date. Nothing is deleted until the user confirms. Only when the user explicitly asked to delete an investment top-up: never to create one (propose_action with kind investmentCashTransfer) or delete a regular transfer (proposeTransferDelete). If several transfers match, ask the user for the amount, accounts or date.",
+    params: ["fromAccountName?", "toAccountName?", "amount?", "description?", "date?"],
+    schema: transferDeleteSchema,
+    build: buildInvestmentCashTransferDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeBudget",
+    domain: "planning",
+    kind: "budget",
+    needs: ["budgets"],
+    description:
+      "Prepare a pending draft card for a NEW monthly budget of ONE category. Pass the category by NAME and the amount; currency and period are optional (the period defaults to this month). Nothing is saved until the user confirms; an existing budget for the same category, currency and period is overwritten, and the card's Undo then restores the previous amount. Not for deleting a budget (proposeBudgetDelete) and not for an expense transaction (proposeTransaction). If the category is ambiguous, ask the user which one.",
+    params: ["categoryName", "amount", "currency?", "period?", "accountName?"],
+    schema: budgetSchema,
+    build: buildBudgetCard,
+  }),
+  defineProposalTool({
+    name: "proposeGoal",
+    domain: "planning",
+    kind: "goal",
+    description:
+      "Prepare a pending draft card for a NEW savings goal. Pass the name and target amount; currency defaults to the user's preferred one and the deadline to three months from today. Nothing is saved until the user confirms. Not for depositing into a goal (proposeGoalDeposit), changing it (proposeGoalUpdate) or deleting it (proposeGoalDelete), and not for savings-challenge goals (those stay on the goal form).",
+    params: ["name", "targetAmount", "currency?", "targetDate?", "notes?"],
+    schema: goalSchema,
+    build: buildGoalCard,
+  }),
+  defineProposalTool({
+    name: "proposeRecurring",
+    domain: "planning",
+    kind: "recurring",
+    description:
+      "Prepare a pending draft card for a NEW recurring schedule. Pass the name, amount and account NAME (its currency is used); category, frequency (default monthly), dates, active and autoProcess are optional. Nothing is saved until the user confirms. Not for pausing (proposeRecurringPause) or deleting (proposeRecurringDelete) an existing schedule, and not for an ordinary one-off expense (proposeTransaction). If the account is ambiguous, ask the user which one.",
+    params: [
+      "name",
+      "amount",
+      "accountName",
+      "categoryName?",
+      "type?",
+      "frequency?",
+      "intervalCount?",
+      "startDate?",
+      "nextDueDate?",
+      "endDate?",
+      "isActive?",
+      "autoProcess?",
+      "notes?",
+    ],
+    schema: recurringSchema,
+    build: buildRecurringCard,
+  }),
+  defineProposalTool({
+    name: "proposeAccount",
+    domain: "planning",
+    kind: "account",
+    description:
+      "Prepare a pending draft card for a NEW account. Pass the name, the type (bank, cash, ewallet, credit_card or investment), and optionally the currency (default IDR) and opening balance. Nothing is saved until the user confirms. Not for updating an existing account (proposeAccountUpdate) and not for a transaction (proposeTransaction).",
+    params: ["name", "type", "currency?", "initialBalance?"],
+    schema: accountSchema,
+    build: buildAccountCard,
+  }),
+  defineProposalTool({
+    name: "proposeDebt",
+    domain: "planning",
+    kind: "debt",
+    description:
+      "Prepare a pending draft card for a NEW debt or receivable contract (no ledger transaction). Pass the counterparty NAME and the initial amount; type defaults to debt (use receivable for piutang), currency to IDR, and due date/notes are optional. Nothing is saved until the user confirms. Not for paying it (proposeDebtPayment), changing it (proposeDebtUpdate) or deleting it (proposeDebtDelete).",
+    params: ["counterpartyName", "initialAmount", "type?", "currency?", "dueDate?", "notes?"],
+    schema: debtSchema,
+    build: buildDebtCard,
+  }),
+  defineProposalTool({
+    name: "proposeCategory",
+    domain: "planning",
+    kind: "category",
+    description:
+      "Prepare a pending draft card for a NEW category. Pass the name; type defaults to expense (use income for pemasukan) and the icon to Tag. Nothing is saved until the user confirms. Not for updating an existing category (proposeCategoryUpdate) and not for changing a transaction's category (proposeTransactionUpdate).",
+    params: ["name", "type?", "icon?"],
+    schema: categorySchema,
+    build: buildCategoryCard,
+  }),
+  defineProposalTool({
+    name: "propose_action",
+    domain: "wealth",
+    kind: "investmentCashTransfer",
+    description:
+      "Prepare a pending draft card for a rare action kind that has no specific propose tool. Pass kind (from the manifest) and its args object. Supported kind: investmentCashTransfer with { fromAccountName, toAccountName, amount, description?, date? } - a top-up from a cash account into an active investment (RDN) account of the same currency. Nothing is saved or moved until the user confirms. A kind that already has a specific propose tool, or a builder-only kind, is refused: use the specific tool or the deterministic path instead. Not for deleting an investment top-up (proposeInvestmentCashTransferDelete) or a regular transfer (proposeTransfer).",
+    params: ["kind", "args"],
+    schema: proposeActionSchema,
+    build: buildGenericProposalCard,
+  }),
 ];
 
 const PROPOSAL_TOOL_BY_NAME = new Map(POCKY_PROPOSAL_TOOLS.map((tool) => [tool.name, tool]));
@@ -1269,4 +4620,34 @@ export function findProposalTool(
 /** Stable names, for tests and the prompt/call wiring. */
 export function proposalToolNames(): string[] {
   return POCKY_PROPOSAL_TOOLS.map((tool) => tool.name);
+}
+
+/**
+ * Most proposal tools one turn may declare. The read side has its own cap
+ * (TOOL_SEARCH_MAX_TOTAL); orchestrate passes the remaining budget so the
+ * whole declaration set stays within the per-turn limit.
+ */
+export const POCKY_PROPOSAL_TOOLS_PER_TURN_MAX = 12;
+
+/**
+ * Proposal tools of the selected families, in registry order, capped at `max`
+ * and never above POCKY_PROPOSAL_TOOLS_PER_TURN_MAX. No family means no
+ * proposal tools: the model asks for the missing detail instead of seeing a
+ * catalog it cannot use.
+ */
+export function proposalToolsForFamilies(
+  families: readonly PockyActionFamily[],
+  max: number = POCKY_PROPOSAL_TOOLS_PER_TURN_MAX,
+): PockyProposalToolDefinition[] {
+  const requested = Math.floor(Number(max));
+  const cap = Math.min(
+    Number.isFinite(requested) && requested > 0 ? requested : 0,
+    POCKY_PROPOSAL_TOOLS_PER_TURN_MAX,
+  );
+  if (cap === 0 || families.length === 0) return [];
+  const wanted = new Set(families);
+  return POCKY_PROPOSAL_TOOLS.filter((tool) => {
+    const family = actionFamilyFor(tool.kind);
+    return family !== null && wanted.has(family);
+  }).slice(0, cap);
 }
