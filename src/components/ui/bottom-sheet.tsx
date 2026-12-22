@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { lockBodyScroll, unlockBodyScroll } from "@/lib/utils/scroll-lock";
+import { useKeyboardInset } from "@/lib/hooks/use-keyboard-inset";
 
 interface BottomSheetProps {
   isOpen: boolean;
@@ -54,6 +55,10 @@ export function BottomSheet({
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [isEntered, setIsEntered] = useState<boolean>(false);
   const [isEntering, setIsEntering] = useState<boolean>(false);
+  // iOS (Safari/PWA) keeps the layout viewport when the keyboard opens, so the
+  // sheet would stay anchored behind it. Lift the sheet by the keyboard inset;
+  // Android with `resizes-content` already shrinks the viewport (inset 0).
+  const keyboardInset = useKeyboardInset(isMounted);
 
   const startYRef = useRef<number>(0);
   const currentYRef = useRef<number>(0);
@@ -224,6 +229,7 @@ export function BottomSheet({
         "fixed inset-0 z-50 flex items-end justify-center md:items-center p-0 md:p-4",
         wrapperClassName,
       )}
+      style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}
     >
       {/* Backdrop */}
       <div
@@ -251,6 +257,13 @@ export function BottomSheet({
           transition: isClosing
             ? "transform 200ms ease-in"
             : undefined,
+          // With the keyboard open, `88dvh` is measured against the full
+          // layout viewport on iOS. Cap the panel to what is actually visible.
+          ...(keyboardInset > 0
+            ? {
+                maxHeight: `min(88dvh, calc(100dvh - ${keyboardInset}px - 8px))`,
+              }
+            : {}),
         }}
       >
         {/* Mobile handle indicator with generous touch target */}

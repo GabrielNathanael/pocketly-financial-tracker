@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/utils/scroll-lock'
+import { useKeyboardInset } from '@/lib/hooks/use-keyboard-inset'
 
 interface ModalProps {
   isOpen: boolean
@@ -37,6 +38,9 @@ export function Modal({
   const lockedByMeRef = useRef(false)
   const closeFrameRef = useRef<number | null>(null)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The mobileSheet presentation is a bottom sheet on small screens: lift it
+  // above the iOS keyboard (Android resizes the viewport, inset 0 there).
+  const keyboardInset = useKeyboardInset(isOpen && mobileSheet)
 
   useEffect(() => {
     if (closeFrameRef.current !== null) {
@@ -124,6 +128,11 @@ export function Modal({
         !isOpen && 'pointer-events-none',
         wrapperClassName
       )}
+      style={
+        mobileSheet && keyboardInset > 0
+          ? { paddingBottom: keyboardInset }
+          : undefined
+      }
     >
       {/* Crisp Solid Backdrop */}
       <div
@@ -151,6 +160,11 @@ export function Modal({
             'max-sm:max-w-none max-sm:max-h-[85dvh] max-sm:rounded-b-none max-sm:rounded-t-2xl',
           className
         )}
+        style={
+          mobileSheet && keyboardInset > 0
+            ? { maxHeight: `calc(100dvh - ${keyboardInset}px - 8px)` }
+            : undefined
+        }
       >
         {(title || description) && (
           <div className="flex items-center justify-between px-5 py-4 border-b border-border">
