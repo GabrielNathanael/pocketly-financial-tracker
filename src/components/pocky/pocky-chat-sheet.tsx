@@ -61,7 +61,6 @@ import { formatCurrency, roundMoney } from "@/lib/utils/currency";
 import { DEFAULT_CURRENCY, getCurrencyOptions } from "@/lib/constants/currencies";
 import { cn } from "@/lib/utils/cn";
 import { isMobileDevice } from "@/lib/utils/device";
-import { useKeyboardInset } from "@/lib/hooks/use-keyboard-inset";
 import { formatPockyReply } from "@/lib/pocky/format";
 import { decidePockyConsent } from "@/lib/pocky/consent";
 import { normalizeTag } from "@/lib/tags/tag-utils";
@@ -110,16 +109,17 @@ import {
 } from "@/actions/pocky-chat";
 import {
   addTrayItem,
+  attachTrayIds,
   beginTrayFlush,
   consumeTrayEvent,
   decideTraySend,
   editTrayItem,
   finishTrayFlush,
-  markTraySteered,
   mergeRestoredTrayItems,
   removeTrayItem,
   trayItem,
   type PockyTrayItem,
+  type PockyTrayMode,
   type TraySteeringDeletion,
 } from "@/lib/pocky/ai/steering";
 
@@ -198,6 +198,45 @@ const RATE_LIMIT_RE =
 
 function looksRateLimited(error?: string): boolean {
   return !!error && RATE_LIMIT_RE.test(error);
+}
+
+/**
+ * Height (px) of the on-screen keyboard overlapping the sheet, tracked through
+ * the visual viewport. With `interactiveWidget: "resizes-content"` (viewport
+ * export in app/layout.tsx) Android already shrinks the layout viewport, so the
+ * inset stays 0; iOS Safari does not resize it, so the composer and the newest
+ * bubble need this manual lift. Clamped to >= 0: the visual viewport can also
+ * be offset (panned) while the keyboard is open.
+ */
+function useKeyboardInset(active: boolean): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    if (!active || typeof window === "undefined") return;
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const next = Math.max(
+        0,
+        Math.round(window.innerHeight - viewport.height - viewport.offsetTop)
+      );
+      setInset((prev) => (prev === next ? prev : next));
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    viewport.addEventListener("resize", schedule);
+    viewport.addEventListener("scroll", schedule);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", schedule);
+      viewport.removeEventListener("scroll", schedule);
+      setInset(0);
+    };
+  }, [active]);
+  return inset;
 }
 
 /** One extra card of a sequential multi-action done event. */
@@ -4402,6 +4441,43 @@ export function PockyChatSheet({
     [applyTray]
   );
 
+  /**
+   * Adds text to the tray as a steering item and stores its pocky_steering row.
+   * Without a conversation id (the very first turn) there is nothing to steer,
+   * so it becomes a queue item instead. A failed row keeps the text in the tray
+   * (downgraded to queue): it is flushed as the next turn, never lost.
+   */
+  const steerTrayText = useCallback(
+    async (content: string) => {
+      if (!conversationId) {
+        queueTrayText(content);
+        return;
+      }
+      const localId = nextLocalId();
+      applyTray((items) =>
+        addTrayItem(items, trayItem({ localId, content, mode: "steer" }))
+      );
+      try {
+        const result = await steerPockyMessage(conversationId, content);
+        if (result.success) {
+          applyTray((items) =>
+            attachTrayIds(items, localId, { steeringId: result.steeringId })
+          );
+          return;
+        }
+        toast.error(result.error);
+      } catch {
+        // Downgraded below: the flush sends it after this turn instead.
+      }
+      applyTray((items) =>
+        items.map((item) =>
+          item.localId === localId ? { ...item, mode: "queue" } : item
+        )
+      );
+    },
+    [applyTray, conversationId, queueTrayText]
+  );
+
   // The context chip is keyed by the page context it describes: navigating to
   // another page (new key) shows it again, dismissing hides it until then.
   const contextKey = pageContext
@@ -4411,7 +4487,10 @@ export function PockyChatSheet({
     contextKey !== null && dismissedContextKey === contextKey;
 
   const handleSend = useCallback(
-    async (raw?: string, options?: { force?: boolean }): Promise<boolean> => {
+    async (
+      raw?: string,
+      options?: { force?: boolean; trayMode?: PockyTrayMode }
+    ): Promise<boolean> => {
       if (!consented) return false;
       // Pre-check the limits already shown above the composer: refusing here
       // keeps the typed text intact instead of clearing it for a request the
@@ -4462,11 +4541,15 @@ export function PockyChatSheet({
 
       if (pending && !options?.force) {
         // The composer stays usable while a turn runs: the text joins the TRAY
-        // above it instead of opening a second stream, and is sent as the next
-        // turn once this one ends. Steering the running turn is a per-item
-        // tray action, not a composer mode. Neither adds a chat bubble - the
-        // bubble appears on delivery.
-        queueTrayText(outgoing);
+        // above it instead of opening a second stream. Steer injects it into
+        // that turn at its next safe boundary; Queue waits for it to end.
+        // Neither adds a chat bubble - the bubble appears on delivery.
+        const mode = options?.trayMode ?? (conversationId ? "steer" : "queue");
+        if (mode === "steer" && conversationId) {
+          await steerTrayText(outgoing);
+        } else {
+          queueTrayText(outgoing);
+        }
         setInput("");
         setQuote(null);
         stopVoice();
@@ -4982,6 +5065,7 @@ export function PockyChatSheet({
       stopVoice,
       settleComposerAfterSend,
       patchMessage,
+      steerTrayText,
       queueTrayText,
       language,
       t,
@@ -5128,7 +5212,7 @@ export function PockyChatSheet({
   }, [pending, patchMessage, t]);
 
   // ---------------------------------------------------------------------
-  // Tray item actions (edit / delete / steer / send now)
+  // Tray item actions (edit / delete / send now)
   // ---------------------------------------------------------------------
 
   /** Inline edit of one tray item: the row is updated first when persisted. */
@@ -5186,38 +5270,6 @@ export function PockyChatSheet({
       if (trayEditingId === item.localId) cancelTrayEdit();
     },
     [applyTray, cancelTrayEdit, trayEditingId, t]
-  );
-
-  /**
-   * Tray Steer: persist this item as a pocky_steering row so the running turn
-   * picks it up at its next safe boundary, and switch its badge to "steering".
-   * Only possible while a turn runs in an existing conversation; an item that
-   * already has a row is only re-marked locally (a second row would risk a
-   * double delivery). The post-turn flush resolves the row before sending, so
-   * the text can never be delivered twice.
-   */
-  const handleTraySteer = useCallback(
-    async (item: PockyTrayItem) => {
-      if (!conversationId || !pending || trayFlushingRef.current) return;
-      const existingId = item.steeringId;
-      if (existingId) {
-        applyTray((items) => markTraySteered(items, item.localId, existingId));
-        return;
-      }
-      try {
-        const result = await steerPockyMessage(conversationId, item.content);
-        if (!result.success) {
-          toast.error(result.error);
-          return;
-        }
-        applyTray((items) =>
-          markTraySteered(items, item.localId, result.steeringId)
-        );
-      } catch {
-        toast.error(t.pocky.error);
-      }
-    },
-    [applyTray, conversationId, pending, t]
   );
 
   /**
@@ -6794,20 +6846,6 @@ export function PockyChatSheet({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void handleTraySteer(item)}
-                                  disabled={!pending || !conversationId}
-                                  aria-label={t.pocky.traySteer}
-                                  title={
-                                    !pending || !conversationId
-                                      ? t.pocky.traySteerUnavailable
-                                      : t.pocky.traySteer
-                                  }
-                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
-                                >
-                                  <CornerUpLeft className="h-3 w-3" aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
                                   onClick={() => void handleTraySendNow(item)}
                                   aria-label={t.pocky.traySendNow}
                                   title={t.pocky.traySendNow}
@@ -7019,7 +7057,48 @@ export function PockyChatSheet({
                           <Mic className="h-4 w-4" />
                         </button>
                       )}
-                      {pending && !input.trim() ? (
+                      {pending ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSend(undefined, { trayMode: "steer" })
+                            }
+                            disabled={!input.trim() || !conversationId}
+                            aria-label={t.pocky.steerLabel}
+                            title={t.pocky.steerHint}
+                            className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2.5 text-[11px] font-semibold text-foreground-secondary transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                          >
+                            <CornerUpLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="hidden sm:inline">{t.pocky.steerLabel}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSend(undefined, { trayMode: "queue" })
+                            }
+                            disabled={!input.trim()}
+                            aria-label={t.pocky.queueLabel}
+                            title={t.pocky.queueHint}
+                            className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2.5 text-[11px] font-semibold text-foreground-secondary transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="hidden sm:inline">{t.pocky.queueLabel}</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleSend()}
+                          disabled={!input.trim()}
+                          aria-label={t.pocky.send}
+                          title={t.pocky.send}
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                        >
+                          <Send className="h-4 w-4" />
+                        </button>
+                      )}
+                      {pending && (
                         <button
                           type="button"
                           onClick={handleStop}
@@ -7031,17 +7110,6 @@ export function PockyChatSheet({
                             className="h-3.5 w-3.5 fill-current"
                             aria-hidden="true"
                           />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleSend()}
-                          disabled={!input.trim()}
-                          aria-label={t.pocky.send}
-                          title={t.pocky.send}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
-                        >
-                          <Send className="h-4 w-4" />
                         </button>
                       )}
                     </div>
