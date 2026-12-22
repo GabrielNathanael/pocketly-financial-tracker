@@ -6166,6 +6166,9 @@ export function PockyChatSheet({
     t.pocky.chipDue,
   ];
 
+  // No messages and nothing running: the hero is guidance, not content.
+  const emptyThread = messages.length === 0 && !pending && !threadLoading;
+
   // Search results are only shown for the query they were fetched for.
   const searchQuery = historyQuery.trim();
   const historySearchItems =
@@ -6554,14 +6557,22 @@ export function PockyChatSheet({
                   onScroll={handleThreadScroll}
                   aria-busy={threadLoading}
                   style={
-                    keyboardInset > 0
+                    keyboardInset > 0 && !emptyThread
                       ? { paddingBottom: keyboardInset }
                       : undefined
                   }
-                  className="h-full space-y-4 overflow-y-auto overscroll-contain px-4 py-4"
+                  className={cn(
+                    "h-full space-y-4 px-4 py-4",
+                    // The empty hero must stay pinned: the keyboard inset
+                    // would otherwise turn the short empty thread into a
+                    // scrollable layer that can slide over the composer.
+                    emptyThread
+                      ? "overflow-hidden"
+                      : "overflow-y-auto overscroll-contain",
+                  )}
                 >
                   {threadLoading && <ThreadSkeleton />}
-                  {messages.length === 0 && !pending && !threadLoading && (
+                  {emptyThread && (
                     <div className="flex flex-col items-center pt-2 text-center">
                       <PockyAvatar
                         src="/mascot/pocky-chat-hero.svg"
