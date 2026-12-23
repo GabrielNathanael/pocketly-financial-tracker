@@ -116,7 +116,7 @@ test("a native attempt without text still falls back, and every attempt is count
     assert.equal(attempts.length, 2);
     assert.deepEqual(attempts, [
       "gemini-test-first",
-      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
     ]);
   } finally {
     restoreFetch();

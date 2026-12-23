@@ -629,9 +629,41 @@ async function runSearchTransactions(
   };
 }
 
+/** Period comparison of one currency in the spending summary. */
+export interface SpendingCurrencyComparison {
+  /**
+   * ok: the previous window was read completely;
+   * partial_previous: its scan was capped, so deltas are a lower bound;
+   * no_previous_data: nothing was recorded there, so no delta is claimed.
+   */
+  status: "ok" | "partial_previous" | "no_previous_data";
+  previous: {
+    income: number;
+    expense: number;
+    net: number;
+    transactionCount: number;
+  } | null;
+  delta: {
+    income: { amount: number; pct: number | null };
+    expense: { amount: number; pct: number | null };
+    /** Net can change sign: its percentage would mislead, always null. */
+    net: { amount: number; pct: null };
+  } | null;
+  /** Biggest absolute expense changes, category by category (max 3). */
+  expenseDrivers: Array<{
+    name: string;
+    current: number;
+    previous: number;
+    delta: number;
+    pct: number | null;
+  }>;
+}
+
 export interface SpendingSummaryResult {
   period: PockyPeriod | "custom";
   range: DateRange;
+  /** The equally-long window right before `range` (calendar-aligned). */
+  compareRange?: DateRange;
   byCurrency: Array<{
     currency: string;
     income: number;
@@ -639,9 +671,12 @@ export interface SpendingSummaryResult {
     net: number;
     transactionCount: number;
     topCategories: Array<{ name: string; amount: number }>;
+    comparison?: SpendingCurrencyComparison;
   }>;
   /** Expense totals of the canonical system categories (money movements). */
   systemCategories?: Array<{ name: string; currency: string; amount: number }>;
+  /** Totals are complete: the row scan behind them was not capped. */
+  totalsComplete?: boolean;
   truncated?: boolean;
 }
 
@@ -687,6 +722,90 @@ async function buildSystemCategories(
     .sort((a, b) => b.amount - a.amount);
 }
 
+/** One-decimal percentage change, or null when the previous figure is 0. */
+function changePct(delta: number, previous: number): number | null {
+  if (!(Math.abs(previous) > 0)) return null;
+  return Math.round((delta / previous) * 1000) / 10;
+}
+
+/**
+ * Compares one currency with the equally-long previous window: totals, deltas
+ * (percentages never for net, which can change sign) and the three biggest
+ * expense drivers. Everything is computed here in code from tool rows - the
+ * model only quotes it.
+ */
+async function buildSpendingComparison(args: {
+  supabase: PockySupabase;
+  userId: string;
+  currency: string;
+  current: CurrencyAggregate | undefined;
+  previous: CurrencyAggregate | undefined;
+  previousIncomplete: boolean;
+}): Promise<SpendingCurrencyComparison> {
+  const { currency } = args;
+  const current = args.current;
+  const previous = args.previous;
+  const previousIncome = previous?.income ?? 0;
+  const previousExpense = previous?.expense ?? 0;
+  const previousCount = previous?.count ?? 0;
+  const hasPrevious = previousCount > 0 || previousIncome !== 0 || previousExpense !== 0;
+  if (!hasPrevious) {
+    return { status: "no_previous_data", previous: null, delta: null, expenseDrivers: [] };
+  }
+  const currentIncome = current?.income ?? 0;
+  const currentExpense = current?.expense ?? 0;
+  const previousNet = roundMoney(previousIncome - previousExpense, currency);
+  const currentNet = roundMoney(currentIncome - currentExpense, currency);
+  const expenseDelta = roundMoney(currentExpense - previousExpense, currency);
+  const incomeDelta = roundMoney(currentIncome - previousIncome, currency);
+
+  const categoryIds = new Set([
+    ...(current?.categories.keys() ?? []),
+    ...(previous?.categories.keys() ?? []),
+  ]);
+  const drivers = Array.from(categoryIds)
+    .map((id) => ({
+      id,
+      current: current?.categories.get(id) ?? 0,
+      previous: previous?.categories.get(id) ?? 0,
+    }))
+    .map((row) => ({ ...row, delta: roundMoney(row.current - row.previous, currency) }))
+    .filter((row) => row.delta !== 0)
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+    .slice(0, 3);
+  const names = await fetchCategoryNames(
+    args.supabase,
+    args.userId,
+    drivers.map((row) => row.id),
+  );
+
+  return {
+    status: args.previousIncomplete ? "partial_previous" : "ok",
+    previous: {
+      income: previousIncome,
+      expense: previousExpense,
+      net: previousNet,
+      transactionCount: previousCount,
+    },
+    delta: {
+      income: { amount: incomeDelta, pct: changePct(incomeDelta, previousIncome) },
+      expense: {
+        amount: expenseDelta,
+        // A capped previous scan gives no trustworthy percentage.
+        pct: args.previousIncomplete ? null : changePct(expenseDelta, previousExpense),
+      },
+      net: { amount: roundMoney(currentNet - previousNet, currency), pct: null },
+    },
+    expenseDrivers: drivers.map((row) => ({
+      name: names.get(row.id) ?? "Other",
+      current: row.current,
+      previous: row.previous,
+      delta: row.delta,
+      pct: args.previousIncomplete ? null : changePct(row.delta, row.previous),
+    })),
+  };
+}
+
 async function runSpendingSummary(
   supabase: PockySupabase,
   userId: string,
@@ -705,25 +824,52 @@ async function runSpendingSummary(
     : resolvePeriodRange(period, today);
   const { rows, truncated } = await fetchTransactionsInRange(supabase, userId, range, timeZone);
   const aggregates = aggregateTransactions(rows);
+  // The equally-long previous window: the comparison the answer needs so the
+  // model never has to compute deltas itself.
+  const compareRange = previousRange(range);
+  const { rows: previousRows, truncated: previousTruncated } =
+    await fetchTransactionsInRange(supabase, userId, compareRange, timeZone);
+  const previousAggregates = aggregateTransactions(previousRows);
   const [topCategories, systemCategories] = await Promise.all([
     buildTopCategories(supabase, userId, aggregates),
     buildSystemCategories(supabase, userId, aggregates),
   ]);
 
+  const currencies = Array.from(
+    new Set([...aggregates.keys(), ...previousAggregates.keys()]),
+  );
+  const byCurrency: SpendingSummaryResult["byCurrency"] = [];
+  for (const currency of currencies) {
+    const aggregate = aggregates.get(currency);
+    const income = aggregate?.income ?? 0;
+    const expense = aggregate?.expense ?? 0;
+    byCurrency.push({
+      currency,
+      income,
+      expense,
+      net: roundMoney(income - expense, currency),
+      transactionCount: aggregate?.count ?? 0,
+      topCategories: topCategories.get(currency) ?? [],
+      comparison: await buildSpendingComparison({
+        supabase,
+        userId,
+        currency,
+        current: aggregate,
+        previous: previousAggregates.get(currency),
+        previousIncomplete: previousTruncated,
+      }),
+    });
+  }
+  byCurrency.sort((a, b) => b.expense - a.expense);
+
   return {
     period: isCustom ? "custom" : period,
     range,
-    byCurrency: Array.from(aggregates.values())
-      .map((aggregate) => ({
-        currency: aggregate.currency,
-        income: aggregate.income,
-        expense: aggregate.expense,
-        net: roundMoney(aggregate.income - aggregate.expense, aggregate.currency),
-        transactionCount: aggregate.count,
-        topCategories: topCategories.get(aggregate.currency) ?? [],
-      }))
-      .sort((a, b) => b.expense - a.expense),
+    compareRange,
+    byCurrency,
     ...(systemCategories.length > 0 ? { systemCategories } : {}),
+    // Totals are only complete when the scan behind them was not capped.
+    totalsComplete: !truncated,
     ...(truncated ? { truncated: true } : {}),
   };
 }
@@ -3741,6 +3887,175 @@ async function runWebSearch(
   return { ok: true, data: formatWebSearchForModel(payload) };
 }
 
+export interface FinancialHealthSnapshotResult {
+  balances: {
+    accountCount: number;
+    liquidByCurrency: CurrencyBreakdown[];
+    cardOutstandingByCurrency: CurrencyBreakdown[];
+  } | null;
+  cashflowThisMonth: {
+    range: DateRange;
+    compareRange?: DateRange;
+    byCurrency: SpendingSummaryResult["byCurrency"];
+    totalsComplete?: boolean;
+  } | null;
+  budgets: {
+    totalBudgets: number;
+    overCount: number;
+    nearCount: number;
+    byCurrency: BudgetStatusResult["byCurrency"];
+    top: BudgetStatusResult["budgets"];
+  } | null;
+  dueNext30Days: {
+    total: number;
+    overdueCount: number;
+    items: DueItem[];
+  } | null;
+  safeToSpend: SafeToSpendResult | null;
+  fixedCosts: {
+    byCurrency: Array<{
+      currency: string;
+      avgIncomePerMonth: number;
+      fixedTotalPerMonth: number;
+      ratioPct: number | null;
+    }>;
+  } | null;
+  debts: {
+    activeCount: number;
+    overdueCount: number;
+    byCurrency: DebtsSummaryResult["byCurrency"];
+    top: DebtsSummaryResult["debts"];
+  } | null;
+  goals: {
+    counts: GoalsSummaryResult["counts"];
+    byCurrency: GoalsSummaryResult["byCurrency"];
+    top: GoalsSummaryResult["goals"];
+  } | null;
+  creditCards: CreditCardStatusResult["cards"] | null;
+  partialModules?: string[];
+}
+
+/**
+ * 360-degree financial snapshot in a single tool call: reuses the existing
+ * per-module executors concurrently and trims each section so the combined
+ * JSON fits comfortably inside the model's function-response budget.
+ */
+async function runFinancialHealthSnapshot(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<FinancialHealthSnapshotResult> {
+  const settled = await Promise.allSettled([
+    runAccountBalances(supabase, userId),
+    runSpendingSummary(supabase, userId, { period: "this_month" }),
+    runBudgetStatus(supabase, userId),
+    runDueItems(supabase, userId, { days: 30 }),
+    runSafeToSpend(supabase, userId),
+    runFixedCostRatio(supabase, userId),
+    runDebtsSummary(supabase, userId),
+    runGoalsSummary(supabase, userId),
+    runCreditCardStatus(supabase, userId),
+  ]);
+
+  const moduleNames = [
+    "balances",
+    "cashflow",
+    "budgets",
+    "due",
+    "safeToSpend",
+    "fixedCosts",
+    "debts",
+    "goals",
+    "creditCards",
+  ] as const;
+  const partialModules: string[] = [];
+  const pick = <T,>(index: number): T | null => {
+    const entry = settled[index];
+    if (entry.status === "fulfilled") return entry.value as T;
+    partialModules.push(moduleNames[index]);
+    return null;
+  };
+
+  const balances = pick<AccountBalancesResult>(0);
+  const cashflow = pick<SpendingSummaryResult>(1);
+  const budgets = pick<BudgetStatusResult>(2);
+  const due = pick<DueItemsResult>(3);
+  const safeToSpend = pick<SafeToSpendResult>(4);
+  const fixedCosts = pick<FixedCostRatioResult>(5);
+  const debts = pick<DebtsSummaryResult>(6);
+  const goals = pick<GoalsSummaryResult>(7);
+  const cards = pick<CreditCardStatusResult>(8);
+
+  return {
+    balances: balances
+      ? {
+          accountCount: balances.accountCount,
+          liquidByCurrency: balances.liquidByCurrency.slice(0, 5),
+          cardOutstandingByCurrency: balances.cardOutstandingByCurrency.slice(0, 5),
+        }
+      : null,
+    cashflowThisMonth: cashflow
+      ? {
+          range: cashflow.range,
+          ...(cashflow.compareRange ? { compareRange: cashflow.compareRange } : {}),
+          byCurrency: cashflow.byCurrency.slice(0, 4),
+          ...(cashflow.totalsComplete !== undefined
+            ? { totalsComplete: cashflow.totalsComplete }
+            : {}),
+        }
+      : null,
+    budgets: budgets
+      ? {
+          totalBudgets: budgets.totalBudgets,
+          overCount: budgets.overCount,
+          nearCount: budgets.nearCount,
+          byCurrency: budgets.byCurrency.slice(0, 4),
+          top: budgets.budgets.slice(0, 5),
+        }
+      : null,
+    dueNext30Days: due
+      ? {
+          total: due.total,
+          overdueCount: due.overdueCount,
+          items: due.items.slice(0, 5),
+        }
+      : null,
+    safeToSpend: safeToSpend
+      ? {
+          monthEnd: safeToSpend.monthEnd,
+          daysLeft: safeToSpend.daysLeft,
+          byCurrency: safeToSpend.byCurrency.slice(0, 4),
+        }
+      : null,
+    fixedCosts: fixedCosts
+      ? {
+          byCurrency: fixedCosts.byCurrency.slice(0, 4).map((row) => ({
+            currency: row.currency,
+            avgIncomePerMonth: row.avgIncomePerMonth,
+            fixedTotalPerMonth: row.fixedTotalPerMonth,
+            ratioPct: row.ratioPct,
+          })),
+        }
+      : null,
+    debts: debts
+      ? {
+          activeCount: debts.activeCount,
+          overdueCount: debts.overdueCount,
+          byCurrency: debts.byCurrency.slice(0, 4),
+          top: debts.debts.slice(0, 3),
+        }
+      : null,
+    goals: goals
+      ? {
+          counts: goals.counts,
+          byCurrency: goals.byCurrency.slice(0, 4),
+          top: goals.goals.slice(0, 3),
+        }
+      : null,
+    creditCards: cards ? cards.cards.slice(0, 4) : null,
+    ...(partialModules.length > 0 ? { partialModules } : {}),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Dispatcher
 // ---------------------------------------------------------------------------
@@ -3801,6 +4116,8 @@ export async function executePockyTool(
         return await runLookupAssetPrice(args);
       case "getSplitBillsSummary":
         return { ok: true, data: await runSplitBillsSummary(supabase, userId) };
+      case "getFinancialHealthSnapshot":
+        return { ok: true, data: await runFinancialHealthSnapshot(supabase, userId) };
       case "getReportInsights":
         return { ok: true, data: await runReportInsights(supabase, userId, args) };
       case "getTagSummary":

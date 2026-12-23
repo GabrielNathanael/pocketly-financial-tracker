@@ -15,7 +15,8 @@
  * the proposal instead of guessing.
  *
  * Only the native agent loop (Gemini function calling) offers them; the
- * legacy JSON protocol (Gemma) has no tool declarations at all and keeps its
+ * legacy JSON protocol (a non-Gemini override) has no tool declarations at all
+ * and keeps its
  * deterministic drafts unchanged.
  *
  * Pure module: no Supabase, no server actions, no IO. The executor injects

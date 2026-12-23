@@ -72,6 +72,7 @@ import {
 } from "@/lib/goals/challenge";
 import {
   POCKY_LIMITS,
+  POCKY_SLASH_COMMANDS,
   sanitizeStoredActionCard,
   type PockyActionCard,
   type PockyActionReceipt,
@@ -80,6 +81,7 @@ import {
   type PockyFeedback,
   type PockyMemoryItem,
   type PockyPageContext,
+  type PockySlashCommand,
   type PockyStoredMessage,
   type PockyUsageInfo,
 } from "@/lib/pocky/ai/types";
@@ -495,17 +497,26 @@ const SLASH_COMMANDS: ReadonlyArray<{
   },
 ];
 
-function expandSlashCommand(text: string, language: "id" | "en"): string | null {
-  if (!text.startsWith("/")) return text;
+function expandSlashCommand(
+  text: string,
+  language: "id" | "en"
+): { text: string; slashCommand?: PockySlashCommand } | null {
+  if (!text.startsWith("/")) return { text };
   const [rawCommand, ...rest] = text.split(/\s+/);
   const found = SLASH_COMMANDS.find(
     (entry) => entry.command === rawCommand.toLowerCase()
   );
-  if (!found) return text;
+  if (!found) return { text };
   const arg = rest.join(" ").trim();
   if (found.needsText && !arg) return null;
   const base = found.expansion[language];
-  return found.needsText ? `${base} ${arg}` : base;
+  const expanded = found.needsText ? `${base} ${arg}` : base;
+  const slashCommand =
+    !found.needsText &&
+    (POCKY_SLASH_COMMANDS as readonly string[]).includes(found.command)
+      ? (found.command as PockySlashCommand)
+      : undefined;
+  return { text: expanded, ...(slashCommand ? { slashCommand } : {}) };
 }
 
 /** The message being quoted in the composer; text is already flattened/capped. */
@@ -4482,7 +4493,8 @@ export function PockyChatSheet({
         inputRef.current?.focus();
         return false;
       }
-      const message = expanded;
+      const message = expanded.text;
+      const slashCommand = expanded.slashCommand;
       if (!message) return false;
 
       // The quote travels as a markdown blockquote inside the message itself,
@@ -4591,6 +4603,10 @@ export function PockyChatSheet({
         setMessages((prev) =>
           prev.map((m) => {
             if (m.id !== id) return m;
+            // A tool call ends the round that streamed text before it: the
+            // final reply is a NEW round, and keeping the preamble would make
+            // the done event rewrite the bubble (it read as fake streaming).
+            const content = status === "started" ? "" : m.content;
             const live = [...(m.liveTools ?? [])];
             if (status === "started") {
               live.push({ name, status });
@@ -4607,7 +4623,7 @@ export function PockyChatSheet({
               // still show the outcome instead of losing it.
               if (!updated) live.push({ name, status });
             }
-            return { ...m, liveTools: live.slice(-LIVE_TOOLS_MAX) };
+            return { ...m, content, liveTools: live.slice(-LIVE_TOOLS_MAX) };
           })
         );
       };
@@ -4639,6 +4655,7 @@ export function PockyChatSheet({
         const requestBody: PockyChatInput = {
           message: outgoing,
           conversationId: conversationId ?? undefined,
+          ...(slashCommand ? { slashCommand } : {}),
           // The structured target is sent whenever a quote is attached - even
           // when its text was capped to zero - so the server can load that
           // bubble for "yang ini" / "ubah nominalnya" demands.

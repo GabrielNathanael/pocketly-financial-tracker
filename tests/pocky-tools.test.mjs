@@ -139,32 +139,36 @@ test("unknown tool names resolve to undefined", () => {
 
 test("each domain exposes its expected tools", () => {
   const counts = {
-    general: 7,
+    general: 11,
     ledger: 5,
     // 6 own planning tools plus webSearch shared from insight.
     planning: 7,
     // 5 own wealth tools plus webSearch shared from insight.
     wealth: 6,
     social: 1,
-    // 11 insight tools plus the ledger-owned queryTransactions shared with it.
-    insight: 12,
+    // 12 insight tools (incl. getFinancialHealthSnapshot) plus the ledger-owned queryTransactions shared with it.
+    insight: 13,
     help: 1,
   };
   for (const [domain, count] of Object.entries(counts)) {
     assert.equal(toolsForDomain(domain).length, count, domain);
   }
-  assert.equal(POCKY_TOOLS.length, 29);
+  assert.equal(POCKY_TOOLS.length, 30);
 });
 
 test("general exposes the core tools plus web search", () => {
   assert.deepEqual(
     toolsForDomain("general").map((tool) => tool.name),
     [
+      "getFinancialHealthSnapshot",
       "getAccountBalances",
       "getSpendingSummary",
       "getBudgetStatus",
       "getDueItems",
+      "getSafeToSpend",
+      "queryTransactions",
       "getCreditCardStatus",
+      "getDebtsSummary",
       "getAppHelp",
       "webSearch",
     ],

@@ -9,10 +9,12 @@ import {
   retryBackoffMs,
 } from "../src/lib/ocr/gemini.ts";
 
-test("the default chain is Lite then Gemma 4, without the legacy 2.5 models", () => {
+test("the default chain is all flash-lite Gemini models, no Gemma and no legacy 2.5", () => {
   const chain = getGeminiModelChain();
+  assert.ok(chain.includes("gemini-3.1-flash-lite"));
   assert.ok(chain.includes("gemini-3.5-flash-lite"));
-  assert.ok(chain.includes("gemma-4-31b-it"));
+  // Every default entry speaks native function calling.
+  assert.ok(!chain.includes("gemma-4-31b-it"));
   const override = process.env.GEMINI_MODEL?.trim();
   for (const legacy of ["gemini-2.5-flash", "gemini-2.5-flash-lite"]) {
     if (override === legacy) continue;

@@ -6,11 +6,13 @@ import { getUserTimeZone } from "@/lib/utils/timezone-server";
 import { orchestratePockyTurn } from "@/lib/pocky/ai/orchestrate";
 import { callPockyLiteJson } from "@/lib/pocky/ai/lite-model";
 import { maybeExtractAutoMemories } from "@/lib/pocky/ai/memory";
-import type {
-  PockyActionCard,
-  PockyActionStatus,
-  PockyChatInput,
-  PockyPageContext,
+import {
+  POCKY_SLASH_COMMANDS,
+  type PockyActionCard,
+  type PockyActionStatus,
+  type PockyChatInput,
+  type PockyPageContext,
+  type PockySlashCommand,
 } from "@/lib/pocky/ai/types";
 import {
   formatPockySseEvent,
@@ -186,6 +188,12 @@ function parsePockyChatInput(value: unknown): PockyChatInput | null {
   if (typeof body.replyToMessageId === "string") {
     const parsedReplyId = z.string().uuid().safeParse(body.replyToMessageId.trim());
     if (parsedReplyId.success) input.replyToMessageId = parsedReplyId.data;
+  }
+  if (
+    typeof body.slashCommand === "string" &&
+    (POCKY_SLASH_COMMANDS as readonly string[]).includes(body.slashCommand)
+  ) {
+    input.slashCommand = body.slashCommand as PockySlashCommand;
   }
 
   const page = body.pageContext;

@@ -12,7 +12,11 @@ function plan(text, candidates) {
 test("plans balances, budgets, due items and net worth", () => {
   assert.deepEqual(plan("saldo gue berapa"), { tool: "getAccountBalances", args: {} });
   assert.deepEqual(plan("what's my balance?"), { tool: "getAccountBalances", args: {} });
-  assert.deepEqual(plan("sisa budget makan"), { tool: "getBudgetStatus", args: {} });
+  // A named category is only understood when the pool carries it (as in prod).
+  assert.deepEqual(
+    plan("sisa budget makan", { categories: [{ id: "cat-makan", name: "Makan" }] }),
+    { tool: "getBudgetStatus", args: {} },
+  );
   assert.deepEqual(plan("tagihan jatuh tempo"), {
     tool: "getDueItems",
     args: { days: 30 },
@@ -32,7 +36,9 @@ test("plans exchange rates with optional currency codes", () => {
 });
 
 test("plans goals, debts, investments and split bills", () => {
-  assert.deepEqual(plan("progress goal motor"), { tool: "getGoalsSummary", args: {} });
+  // A goal NAME is not a filter the summary can apply: the model handles it.
+  assert.equal(plan("progress goal motor"), null);
+  assert.deepEqual(plan("progress goal gue"), { tool: "getGoalsSummary", args: {} });
   assert.deepEqual(plan("utang gue berapa"), { tool: "getDebtsSummary", args: {} });
   assert.deepEqual(plan("portfolio saham gue"), {
     tool: "getInvestmentSummary",
@@ -184,7 +190,10 @@ test("aggregate questions resolve account and category mentions", () => {
 
 test("aggregate phrasing never hijacks another module's rule", () => {
   assert.deepEqual(plan("total saldo gue"), { tool: "getAccountBalances", args: {} });
-  assert.deepEqual(plan("total budget makan"), { tool: "getBudgetStatus", args: {} });
+  assert.deepEqual(
+    plan("total budget makan", { categories: [{ id: "cat-makan", name: "Makan" }] }),
+    { tool: "getBudgetStatus", args: {} },
+  );
   assert.deepEqual(plan("total utang gue"), { tool: "getDebtsSummary", args: {} });
   assert.deepEqual(plan("total split bill gue"), {
     tool: "getSplitBillsSummary",
@@ -214,6 +223,18 @@ test("unknown filter content leaves the aggregate question to the model", () => 
   });
 });
 
+test("any rule declines when the message carries content it cannot filter", () => {
+  // A person, a goal name or a merchant is not silently ignored by a summary.
+  assert.equal(plan("utang ke budi berapa"), null);
+  assert.equal(plan("goal motor progress"), null);
+  assert.equal(
+    plan("transaksi kopi di BCA", { accounts: [{ id: "acc-bca", name: "BCA" }] }),
+    null,
+  );
+  // Known words still plan.
+  assert.deepEqual(plan("utang gue berapa"), { tool: "getDebtsSummary", args: {} });
+});
+
 test("action intents with a missing detail never plan a data summary", () => {
   // The draft builders could not complete these, so the model should ask for
   // the missing amount/account instead of getting an unrelated summary.
@@ -225,7 +246,7 @@ test("action intents with a missing detail never plan a data summary", () => {
   assert.equal(plan("transfer 500rb dari BCA ke Mandiri"), null);
   assert.equal(plan("tolong buat goal motor"), null);
   // Data questions with the same nouns still plan.
-  assert.deepEqual(plan("progress goal motor"), { tool: "getGoalsSummary", args: {} });
+  assert.deepEqual(plan("progress goal gue"), { tool: "getGoalsSummary", args: {} });
   assert.deepEqual(plan("portfolio saham gue"), { tool: "getInvestmentSummary", args: {} });
   assert.deepEqual(plan("transfer gue bulan ini"), {
     tool: "getTransfersSummary",

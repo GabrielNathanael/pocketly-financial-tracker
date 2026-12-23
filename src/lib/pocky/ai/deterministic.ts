@@ -181,6 +181,28 @@ function systemCategoriesNote(value: unknown, language: PockyLanguage): string |
   );
 }
 
+const SHORT_MONTHS: Record<PockyLanguage, readonly string[]> = {
+  id: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"],
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+};
+
+/** "2026-11-01".."2026-11-23" -> "1–23 Nov"; null when the range is unusable. */
+function shortRangeLabel(range: UnknownRecord | null, language: PockyLanguage): string | null {
+  if (!range) return null;
+  const dayMonth = (value: unknown): string | null => {
+    const date = asString(value);
+    if (!date) return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (!match) return date;
+    const month = SHORT_MONTHS[language][Number(match[2]) - 1];
+    return month ? `${Number(match[3])} ${month}` : null;
+  };
+  const from = dayMonth(range.startDate);
+  const to = dayMonth(range.endDate);
+  if (!from || !to) return from ?? to;
+  return `${from}–${to}`;
+}
+
 /** getSpendingSummary -> income/expense/net per currency plus top categories. */
 export function spendingReply(data: unknown, language: PockyLanguage): string {
   const record = asRecord(data);
@@ -214,6 +236,51 @@ export function spendingReply(data: unknown, language: PockyLanguage): string {
       .filter((line): line is string => line !== null);
     if (top.length > 0) {
       lines.push(`  ${text(language, "Terbesar", "Top")}: ${top.join(", ")}`);
+    }
+    // Period comparison computed by the tool (never by the model): direction,
+    // amount and percentage against the equally-long previous window. Only a
+    // complete pair of scans is compared - a capped one would show a delta of
+    // half a period as if it meant something.
+    const comparison = asRecord(row.comparison);
+    const status = asString(comparison?.status);
+    const expenseDelta = asRecord(asRecord(comparison?.delta)?.expense);
+    const deltaAmount = asNumber(expenseDelta?.amount);
+    const deltaPct = asNumber(expenseDelta?.pct);
+    if (
+      comparison &&
+      status === "ok" &&
+      record.totalsComplete !== false &&
+      deltaAmount !== null &&
+      deltaAmount !== 0
+    ) {
+      const direction =
+        deltaAmount > 0
+          ? text(language, "naik", "up")
+          : text(language, "turun", "down");
+      const percent = deltaPct !== null ? ` (${deltaPct}%)` : "";
+      const previousLabel =
+        shortRangeLabel(asRecord(record.compareRange), language) ??
+        text(language, "periode sebelumnya", "the previous period");
+      lines.push(
+        `  ${text(language, "Pengeluaran", "Expense")} ${direction} ${money(Math.abs(deltaAmount), currency)}${percent} ${text(language, "vs", "vs")} ${previousLabel}`,
+      );
+      const driver = asArray(comparison.expenseDrivers)
+        .map(asRecord)
+        .filter((entry): entry is UnknownRecord => entry !== null)
+        .map((entry) => ({ name: asString(entry.name), delta: asNumber(entry.delta) }))
+        .find(
+          (entry) =>
+            entry.name !== null &&
+            entry.delta !== null &&
+            entry.delta !== 0 &&
+            Math.sign(entry.delta) === Math.sign(deltaAmount),
+        );
+      if (driver?.name && driver.delta !== null) {
+        const sign = driver.delta > 0 ? "+" : "-";
+        lines.push(
+          `  ${text(language, "Pendorong", "Driver")}: ${driver.name} ${sign}${money(Math.abs(driver.delta), currency)}`,
+        );
+      }
     }
   }
 

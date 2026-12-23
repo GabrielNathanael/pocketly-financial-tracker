@@ -134,6 +134,16 @@ test("previousCalendarRange compares the same calendar span", () => {
     previousCalendarRange({ from: "2026-03-01", to: "2026-03-31" }),
     { from: "2026-02-01", to: "2026-02-28" },
   );
+  // Leap year: March compares against the 29-day February.
+  assert.deepEqual(
+    previousCalendarRange({ from: "2028-03-01", to: "2028-03-31" }),
+    { from: "2028-02-01", to: "2028-02-29" },
+  );
+  // January compares against December of the previous year.
+  assert.deepEqual(
+    previousCalendarRange({ from: "2026-01-01", to: "2026-01-31" }),
+    { from: "2025-12-01", to: "2025-12-31" },
+  );
   // Invalid or reversed ranges are rejected instead of collapsed.
   assert.equal(previousCalendarRange({ from: "2026-06-20", to: "2026-06-10" }), null);
   assert.equal(previousCalendarRange({ from: "kemarin", to: "hari ini" }), null);

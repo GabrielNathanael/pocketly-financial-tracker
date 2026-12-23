@@ -10,7 +10,8 @@
  * - native: Gemini function calling (tools declared by the API, zero or many
  *   calls per response, results fed back as functionResponse parts);
  * - json: the legacy text protocol (one `{"type":"tool"}` object per reply),
- *   kept for models without native tool support (Gemma) and as the fallback.
+ *   kept for models without native tool support (a non-Gemini override) and
+ *   as the fallback.
  *
  * Proposal tools (pending action drafts) exist only on the native protocol:
  * a successful proposal ends the loop immediately with its card - the card is
@@ -38,11 +39,12 @@ import type {
 export type PockyAccessMode = "ask" | "full";
 
 /**
- * Hard cap of model requests per user turn (agent plan phase 3): 3 in `ask`
- * mode, 4 in `full`. One request is one HTTP call to the model API; a round may
- * carry several parallel tool calls inside that single request.
+ * Hard cap of model requests per user turn (agent plan phase 3): 4 in `ask`
+ * mode, 5 in `full`. One request is one HTTP call to the model API; a round may
+ * carry several parallel tool calls inside that single request, and the loop
+ * stops as soon as the model answers without tool calls.
  */
-export const POCKY_AGENT_BUDGET = { ask: 3, full: 4 } as const;
+export const POCKY_AGENT_BUDGET = { ask: 4, full: 5 } as const;
 
 /** Budget of a turn; a missing mode is the safe `ask` default. */
 export function agentBudgetFor(mode: PockyAccessMode | null | undefined): number {
@@ -71,7 +73,7 @@ export type PockyToolProtocol = "native" | "json";
 
 /**
  * Which tool protocol a model id speaks: Gemini models use native function
- * calling, everything else (Gemma) keeps the JSON protocol. This is the one
+ * calling, everything else (a non-Gemini override) keeps the JSON protocol. This is the one
  * shared decision used by the provider and the orchestrator, so they can never
  * disagree about a model.
  */
@@ -150,6 +152,15 @@ const MONEY_DATA_KEYWORDS = [
   "add",
   "create",
   "berapa",
+  // Financial-condition words: "bagaimana kondisi keuangan aku" must keep
+  // the data tools (a health check needs them), not route to a tool-less
+  // general turn that can only ask the user for access.
+  "keuangan",
+  "finansial",
+  "financial",
+  "financially",
+  "cashflow",
+  "cash flow",
   // English data words a routed general/help turn still needs tools for:
   // "how much did i spend" has no digit and no currency mention.
   "spend",
@@ -184,15 +195,98 @@ function mentionsKeyword(normalized: string, keyword: string): boolean {
 }
 
 /**
+ * Pure social chit-chat (greetings, thanks, acknowledgements, small-talk
+ * banter) that genuinely needs no ledger/app tools. Everything else on the
+ * general domain keeps tools offered so casual phrasing ("gue lagi boncos
+ * nih, kenapa ya?") can investigate instead of guessing from balances alone.
+ */
+const CHITCHAT_PHRASES = new Set([
+  "hai",
+  "halo",
+  "hello",
+  "hi",
+  "hey",
+  "pocky",
+  "pagi",
+  "siang",
+  "sore",
+  "malam",
+  "selamat pagi",
+  "selamat siang",
+  "selamat sore",
+  "selamat malam",
+  "good morning",
+  "good afternoon",
+  "good evening",
+  "good night",
+  "bro",
+  "bang",
+  "kak",
+  "min",
+  "ya",
+  "yah",
+  "dong",
+  "apa kabar",
+  "how are you",
+  "how r u",
+  "makasih",
+  "terima kasih",
+  "thanks",
+  "thank you",
+  "tq",
+  "thx",
+  "sama sama",
+  "you re welcome",
+  "youre welcome",
+  "ok",
+  "oke",
+  "okay",
+  "siap",
+  "sip",
+  "mantap",
+  "keren",
+  "bagus",
+  "good",
+  "great",
+  "nice",
+  "cool",
+  "haha",
+  "hehe",
+  "wkwk",
+  "lol",
+  "bye",
+  "dadah",
+  "sampai jumpa",
+  "you re funny",
+  "youre funny",
+  "kamu lucu",
+  "siapa kamu",
+  "who are you",
+]);
+
+function isPureChitChat(normalized: string): boolean {
+  if (!normalized) return true;
+  if (CHITCHAT_PHRASES.has(normalized)) return true;
+  const tokens = normalized.split(" ").filter(Boolean);
+  if (tokens.length === 0) return true;
+  // Multi-word combinations of pure social tokens (e.g. "halo pocky",
+  // "makasih ya", "apa kabar bro"). Strip known multi-word phrases first.
+  let remaining = ` ${normalized} `;
+  for (const phrase of CHITCHAT_PHRASES) {
+    if (!phrase.includes(" ")) continue;
+    remaining = remaining.split(` ${phrase} `).join(" ");
+  }
+  const leftover = remaining.trim().split(/\s+/).filter(Boolean);
+  return leftover.every((word) => CHITCHAT_PHRASES.has(word));
+}
+
+/**
  * Whether a native turn should offer the domain tools at all.
  *
- * Conservative by design: tools are only withheld when they are clearly
- * unnecessary - a conversational chit-chat message (general domain) with no
- * digit, no currency mention, no money/data/action keyword and no action
- * intent. The help domain always keeps getAppHelp. Any doubt (a number, an
- * amount word, a routed finance domain) keeps today's behavior and offers
- * every domain tool. A skipped tool is a missed answer; an offered tool only
- * costs the model a chance to call it.
+ * Permissive by design: tools are only withheld for pure social chit-chat
+ * (greetings, thanks, banter) with no digits, currency mentions, or action
+ * intent. Any real question—even casual phrasing like "gue lagi boncos nih"—
+ * receives the tools so the agent can think and fetch data when needed.
  */
 export function shouldOfferAgentTools(args: {
   domain: PockyDomain;
@@ -200,15 +294,10 @@ export function shouldOfferAgentTools(args: {
   /** The orchestrator already decided the message asks for an action. */
   actionIntent?: boolean;
 }): boolean {
-  // The help domain always keeps its one help tool: a how-to question is
-  // exactly what getAppHelp answers, so withholding it would leave the
-  // domain's own tool unreachable.
   if (args.domain === "help") return true;
-  // Only purely conversational domains may skip tools.
   if (args.domain !== "general") return true;
 
   const message = String(args.message ?? "");
-  // Digits cover amounts, dates, counts, ids and exchange rates.
   if (/\d/.test(message)) return true;
   if (CURRENCY_MENTION_RE.test(message)) return true;
   if (args.actionIntent === true || isActionIntent(message)) return true;
@@ -218,10 +307,10 @@ export function shouldOfferAgentTools(args: {
     return true;
   }
 
-  // The shared router is the last net: anything it sends to a finance domain
-  // may need real data even when the message has no digit or listed keyword.
   const route = routePockyMessage(message);
-  return route.domain !== "general" && route.domain !== "help";
+  if (route.domain !== "general" && route.domain !== "help") return true;
+
+  return !isPureChitChat(normalized);
 }
 
 /** One function call requested by the model (args already a plain object). */

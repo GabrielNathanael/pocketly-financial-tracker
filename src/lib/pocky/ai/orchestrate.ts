@@ -37,7 +37,7 @@ import {
 } from "@/lib/pocky/ai/range";
 import { escapeRegExp, isNuancedMoneyQuestion, isPureGreeting } from "@/lib/pocky/ai/text";
 import { extractStreamedAnswerText } from "@/lib/pocky/ai/stream-text";
-import { composePockyPrompt, compactJson, wantsFinancialHealthCheck, wantsPortfolioCheck, isCreditCardQuestion, isDataQuestionClause, isPureHelpAsk, isQuestionShaped, readMemoryFactCommand, shouldHandOffSpendingTemplate, type ComposePockyKnownNames } from "@/lib/pocky/ai/prompt";
+import { composePockyPrompt, compactJson, wantsFinancialHealthCheck, isCreditCardQuestion, isDataQuestionClause, isPureHelpAsk, isQuestionShaped, readMemoryFactCommand, shouldHandOffSpendingTemplate, type ComposePockyKnownNames } from "@/lib/pocky/ai/prompt";
 import {
   buildSummaryPrompt,
   mergeSummary,
@@ -209,23 +209,25 @@ import {
   spendingReply,
   type PockyLanguage,
 } from "@/lib/pocky/ai/deterministic";
-import type {
-  PockyActionCard,
-  PockyChatInput,
-  PockyContextSlice,
-  PockyDomain,
-  PockyExtraAction,
-  PockyLlmDecision,
-  PockyMemoryItem,
-  PockyPageContext,
-  PockyReplySource,
-  PockySteeringEvent,
-  PockyToolActivity,
-  PockyToolCall,
-  PockyToolResult,
-  PockyUsageInfo,
+import {
+  POCKY_LIMITS,
+  POCKY_SLASH_COMMANDS,
+  type PockyActionCard,
+  type PockyChatInput,
+  type PockyContextSlice,
+  type PockyDomain,
+  type PockyExtraAction,
+  type PockyLlmDecision,
+  type PockyMemoryItem,
+  type PockyPageContext,
+  type PockyReplySource,
+  type PockySlashCommand,
+  type PockySteeringEvent,
+  type PockyToolActivity,
+  type PockyToolCall,
+  type PockyToolResult,
+  type PockyUsageInfo,
 } from "@/lib/pocky/ai/types";
-import { POCKY_LIMITS } from "@/lib/pocky/ai/types";
 import { parseTransactionTextWithGemini } from "@/actions/transaction-text-parse";
 import {
   applyModelLimitHints,
@@ -1935,6 +1937,7 @@ async function runLlmTurnInner(
     actionHint: args.actionHint,
     nativeTools,
     proposalTools: proposalTools.length > 0,
+    ...(args.accessMode ? { accessMode: args.accessMode } : {}),
     ...(knownNames ? { knownNames } : {}),
     toolSearch: toolSearchEnabled,
     webSearchAvailable,
@@ -2182,7 +2185,8 @@ async function runLlmTurn(args: LlmTurnArgs): Promise<LlmTurn> {
   const metrics: LlmTurnMetrics = { models: [], attemptedModels: [], requestCount: 0 };
   let turn = await runLlmTurnInner(args, metrics);
   // B1: when the whole native chain failed (nothing shown, not aborted), retry
-  // ONCE over the legacy JSON protocol with the full chain (Gemma included)
+  // ONCE over the legacy JSON protocol with the full chain (any JSON-capable
+  // override included)
   // and the JSON prompt. The provider already skips the models that answered
   // 429, so this is the remaining chain.
   if (
@@ -2734,6 +2738,79 @@ const DATA_TEMPLATE_INTENTS: ReadonlySet<string> = new Set([
   "due",
   "card",
 ]);
+
+/**
+ * Fast-path handler for explicit slash shortcuts (/saldo, /budget, /tagihan,
+ * /kartu, /help) only. Natural chat sentences never hit this path so the LLM
+ * agent can reason across tools instead of returning a static template.
+ */
+function resolveSlashCommand(
+  input: PockyChatInput | undefined,
+  message: string,
+): PockySlashCommand | null {
+  if (
+    input?.slashCommand &&
+    (POCKY_SLASH_COMMANDS as readonly string[]).includes(input.slashCommand)
+  ) {
+    return input.slashCommand;
+  }
+  const head = message.trim().toLowerCase();
+  return (POCKY_SLASH_COMMANDS as readonly string[]).includes(head)
+    ? (head as PockySlashCommand)
+    : null;
+}
+
+async function runSlashFastPath(
+  command: PockySlashCommand,
+  args: {
+    supabase: PockySupabase;
+    userId: string;
+    language: PockyLanguage;
+    hooks?: OrchestratePockyHooks;
+  },
+): Promise<{
+  reply: string;
+  source: PockyReplySource;
+  toolCalls: Record<string, unknown> | null;
+}> {
+  if (command === "/help") {
+    return { reply: helpReply(args.language), source: "deterministic", toolCalls: null };
+  }
+  const toolByCommand: Record<
+    Exclude<PockySlashCommand, "/help">,
+    { name: string; toolArgs: Record<string, unknown>; render: (data: unknown) => string }
+  > = {
+    "/saldo": {
+      name: "getAccountBalances",
+      toolArgs: {},
+      render: (data) => balancesReply(data, args.language),
+    },
+    "/budget": {
+      name: "getBudgetStatus",
+      toolArgs: {},
+      render: (data) => budgetReply(data, args.language),
+    },
+    "/tagihan": {
+      name: "getDueItems",
+      toolArgs: { days: 30 },
+      render: (data) => dueReply(data, args.language),
+    },
+    "/kartu": {
+      name: "getCreditCardStatus",
+      toolArgs: {},
+      render: (data) => cardReply(data, args.language),
+    },
+  };
+  const spec = toolByCommand[command];
+  const result = await withToolActivity(args.hooks, spec.name, spec.toolArgs, () =>
+    executePockyTool(args.supabase, args.userId, { name: spec.name, args: spec.toolArgs }),
+  );
+  return {
+    reply: spec.render(result.ok ? result.data : null),
+    source: "deterministic",
+    toolCalls: { [spec.name]: { args: spec.toolArgs, ok: result.ok } },
+  };
+}
 
 /**
  * Last-resort data template: only after the model path failed, only for an
@@ -8605,10 +8682,23 @@ export async function orchestratePockyTurn(
     }
   };
 
+  const explicitSlash = resolveSlashCommand(input, message);
+
   if (memoryReply) {
     reply = memoryReply;
     source = "deterministic";
     answerPath = "control";
+  } else if (explicitSlash) {
+    const slashResult = await runSlashFastPath(explicitSlash, {
+      supabase,
+      userId,
+      language: templateLanguage,
+      hooks,
+    });
+    reply = slashResult.reply;
+    source = slashResult.source;
+    toolCalls = slashResult.toolCalls;
+    answerPath = "template";
   } else {
     // Cross-invocation model cooldowns: seed the in-process hints from this
     // user's rows before any model is picked (best-effort, never blocks).
@@ -8756,14 +8846,9 @@ export async function orchestratePockyTurn(
             continuation ||
             deicticReply ||
             wantsFinancialHealthCheck(message),
-          // Comparison/advice questions skip the deterministic tool plan:
-          // the LLM can weigh periods and give suggestions, and it follows the
-          // language of the message instead of the app language.
-          skipPlan:
-            isComparisonOrAdvice(message) ||
-            deicticReply ||
-            wantsFinancialHealthCheck(message) ||
-            wantsPortfolioCheck(message),
+          // Natural chat questions never get intercepted by single-tool static
+          // templates: let the agent reason, combine tools, and drill down.
+          skipPlan: true,
           loadEntities,
         });
         // No model could answer: one marked template beats a bare provider

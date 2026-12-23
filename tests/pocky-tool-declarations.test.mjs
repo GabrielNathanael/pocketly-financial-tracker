@@ -190,5 +190,5 @@ test("declarations are pure: same input, same output, catalog untouched", () => 
   const first = JSON.stringify(toGeminiFunctionDeclarations(POCKY_TOOLS));
   const second = JSON.stringify(toGeminiFunctionDeclarations(POCKY_TOOLS));
   assert.equal(first, second);
-  assert.equal(POCKY_TOOLS.length, 29);
+  assert.equal(POCKY_TOOLS.length, 30);
 });

@@ -286,6 +286,16 @@ export function sanitizeStoredActionCard(value: unknown): PockyActionCard | null
   };
 }
 
+export const POCKY_SLASH_COMMANDS = [
+  "/saldo",
+  "/budget",
+  "/tagihan",
+  "/kartu",
+  "/help",
+] as const;
+
+export type PockySlashCommand = (typeof POCKY_SLASH_COMMANDS)[number];
+
 export interface PockyChatInput {
   message: string;
   conversationId?: string;
@@ -295,6 +305,8 @@ export interface PockyChatInput {
    * id, and is validated as a UUID before reaching the orchestrator.
    */
   replyToMessageId?: string;
+  /** Explicit fast-path slash shortcut (/saldo, /budget, /tagihan, /kartu, /help). */
+  slashCommand?: PockySlashCommand;
   pageContext?: PockyPageContext;
 }
 

@@ -439,6 +439,14 @@ export const POCKY_TOOLS: PockyToolDefinitionWithSchema[] = [
 
   // --------------------------------------------------------------- insight
   {
+    name: "getFinancialHealthSnapshot",
+    domain: "insight",
+    description:
+      "360-degree snapshot of the user's current finances in one call: liquid balances & credit-card debt, this month's cashflow with comparison vs last month & top drivers, budget status, bills due (30 days), safe-to-spend per day, fixed-cost ratio, active debts & savings goals, all grouped per currency. Use it for open financial-health or 'how am I doing' questions instead of calling each summary separately; drill down with queryTransactions or searchTransactions when you need specific rows.",
+    params: [],
+    schema: z.object({}),
+  },
+  {
     name: "getReportInsights",
     domain: "insight",
     description:
@@ -571,11 +579,15 @@ const TOOL_BY_NAME = new Map(POCKY_TOOLS.map((tool) => [tool.name, tool]));
  * ("berita terbaru ...") is exactly when the model needs the public web.
  */
 const GENERAL_TOOL_NAMES = [
+  "getFinancialHealthSnapshot",
   "getAccountBalances",
   "getSpendingSummary",
   "getBudgetStatus",
   "getDueItems",
+  "getSafeToSpend",
+  "queryTransactions",
   "getCreditCardStatus",
+  "getDebtsSummary",
   "getAppHelp",
   "webSearch",
 ] as const;

@@ -200,7 +200,7 @@ test("portfolio-shaped messages inject the portfolio playbook", () => {
   }
 });
 
-test("the portfolio playbook gathers evidence, stays general and adds one disclaimer", () => {
+test("the portfolio playbook gathers evidence, stays general and offers a refresh", () => {
   const prompt = composePockyPrompt({ ...PROMPT_BASE, message: "portfolio gw gimana" });
   assert.ok(prompt.includes("gather evidence with the available tools"));
   assert.ok(prompt.includes("investment summary"));
@@ -211,9 +211,10 @@ test("the portfolio playbook gathers evidence, stays general and adds one discla
   assert.ok(prompt.includes("liquidity"));
   assert.ok(prompt.includes("unrealized P/L only where cost and market currency match"));
   assert.ok(prompt.includes("never a specific buy/sell pick"));
-  assert.ok(prompt.includes("cached prices may be stale"));
-  assert.ok(prompt.includes("price-refresh action"));
-  assert.ok(prompt.includes("end with one disclaimer line"));
+  // A possible stale price is offered as a refresh, never explained as a cache.
+  assert.ok(prompt.includes("offer the price refresh in one short line"));
+  assert.equal(prompt.includes("cached prices may be stale"), false);
+  assert.equal(prompt.includes("end with one disclaimer line"), false);
 });
 
 test("plain and non-portfolio messages never pay for the playbook", () => {

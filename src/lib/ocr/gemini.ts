@@ -11,13 +11,14 @@
 
 import { modelLimitReason, rateLimitRetryMs } from "../pocky/ai/model-limits.ts";
 
-// Free-tier model chain, most capable first. gemini-2.5-flash was shut down
-// and gemini-2.5-flash-lite is legacy, so neither is worth a request anymore:
-// Lite is the high-quota workhorse and Gemma 4 the biggest-quota last resort.
+// Free-tier model chain, most capable first. Every entry is a Gemini model so
+// every turn speaks native function calling; the strict JSON protocol stays
+// only for an explicit override to a non-Gemini model (POCKY_AI_MODEL /
+// GEMINI_MODEL) or as the cross-protocol retry.
 const DEFAULT_MODELS = [
   process.env.GEMINI_MODEL || "",
+  "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
-  "gemma-4-31b-it",
 ].filter(
   (m): m is string =>
     Boolean(m) && !/gemini-(1\.|2\.0)/.test(m) && !/pro/i.test(m),

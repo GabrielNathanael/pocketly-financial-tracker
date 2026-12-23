@@ -25,7 +25,7 @@ import {
 import type { GeminiFunctionDeclaration } from "./tools.ts";
 import type { PockyLlmDecision } from "./types.ts";
 
-const MAX_OUTPUT_TOKENS = 1_024;
+const MAX_OUTPUT_TOKENS = 2_048;
 /** One cap for every answer text, whether it came from the schema or a fallback. */
 const MAX_ANSWER_CHARS = 4_000;
 const SAFE_ERROR = "Pocky AI is unavailable right now. Please try again later.";
@@ -179,7 +179,7 @@ function streamModels(): string[] {
  * Whether a failed native turn may be retried ONCE over the legacy JSON
  * protocol (B1): only when the native chain failed entirely - nothing reached
  * the user, the user did not abort - and at least one JSON-capable model
- * (Gemma) is left in the chain. The caller re-runs the JSON path with the JSON
+ * (a non-Gemini override) is left in the chain. The caller re-runs the JSON path with the JSON
  * prompt; the provider itself skips models that got a 429, so this is the
  * remaining chain.
  */

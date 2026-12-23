@@ -66,6 +66,12 @@ export interface PlannerRule {
   keywords: string[];
   /** Phrases that veto the rule (e.g. action phrasing). */
   unless?: string[];
+  /**
+   * The plan itself consumes the message's free text (web query, asset
+   * symbol, purchase keyword): unresolved words are its input, not ignored
+   * filters. Every other rule must decline when content is left over.
+   */
+  allowUnresolved?: boolean;
   plan: (context: PlannerContext) => PlannerOutcome;
 }
 
@@ -665,7 +671,7 @@ function aggregateType(normalized: string): "expense" | "income" | undefined {
 /**
  * True when the text still carries content the pure rule cannot resolve (an
  * item/merchant to filter by, an unknown adjective). The planner then stays
- * out: a broad aggregate without that filter would answer a different
+ * out: a broad summary without that filter would answer a different
  * question, so the model gets to pass its own args instead.
  */
 function hasUnresolvedAggregateContent(
@@ -679,6 +685,60 @@ function hasUnresolvedAggregateContent(
       (token) =>
         !AGGREGATE_FILLER_WORDS.has(token) &&
         !nameTokens.has(token) &&
+        !AGGREGATE_NUMBER_RE.test(token),
+    );
+}
+
+/** Lazily built: PLANNER_RULES is declared later in this module. */
+let ruleKeywordTokens: ReadonlySet<string> | null = null;
+
+/**
+ * Question/filler vocabulary shared by every rule: words that never name a
+ * filter by themselves. Kept separate from AGGREGATE_FILLER_WORDS so the
+ * aggregate rule's own contract does not change.
+ */
+const RULE_FILLER_WORDS: ReadonlySet<string> = new Set([
+  "gimana", "bagaimana", "apa", "apakah", "kenapa", "mengapa", "kapan", "mana",
+  "dimana", "siapa", "kok", "ya", "dong", "sih", "deh", "nih", "tuh", "kah", "lah",
+  "kalau", "kalo", "jika", "if",
+  "kinerja", "performance", "alokasi", "allocation",
+  "sisa", "progress", "status", "nomor", "top", "limit", "max", "maks", "masih",
+  "sudah", "udah", "belum", "sekarang", "saat",
+]);
+
+/**
+ * Every word any rule uses as a trigger: a message mentioning several rules'
+ * vocabulary ("tagihan kartu kredit") is still fully understood.
+ */
+function ruleKeywordTokenSet(): ReadonlySet<string> {
+  return (ruleKeywordTokens ??= new Set(
+    PLANNER_RULES.flatMap((rule) =>
+      rule.keywords.flatMap((keyword) => normalizePockyText(keyword).split(" ")),
+    ),
+  ));
+}
+
+/**
+ * True when the message carries a word that is not a rule trigger, a filler
+ * word, a known entity name, a currency code or a number - i.e. content the
+ * matched rule would silently ignore (a merchant, a category that was not
+ * loaded, a person's name). Those messages go to the model instead.
+ */
+function hasUnresolvedRuleContent(
+  normalized: string,
+  nameTokens: ReadonlySet<string>,
+): boolean {
+  const keywords = ruleKeywordTokenSet();
+  return normalized
+    .split(" ")
+    .filter((token) => token.length > 1)
+    .some(
+      (token) =>
+        !AGGREGATE_FILLER_WORDS.has(token) &&
+        !RULE_FILLER_WORDS.has(token) &&
+        !keywords.has(token) &&
+        !nameTokens.has(token) &&
+        !CURRENCY_CODES.has(token) &&
         !AGGREGATE_NUMBER_RE.test(token),
     );
 }
@@ -764,6 +824,8 @@ export const PLANNER_RULES: PlannerRule[] = [
       "cari online",
       "browse web",
     ],
+    // The leftover words ARE the search query.
+    allowUnresolved: true,
     plan: ({ text }) => {
       const query = text
         .replace(
@@ -969,6 +1031,8 @@ export const PLANNER_RULES: PlannerRule[] = [
       "kapan beli lagi",
       "tiap berapa lama",
     ],
+    // The leftover words ARE the item keyword.
+    allowUnresolved: true,
     plan: ({ normalized }) => {
       const keyword = extractPurchaseKeyword(normalized);
       return keyword
@@ -1063,6 +1127,8 @@ export const PLANNER_RULES: PlannerRule[] = [
     // lookup, never the user's holding summary. No symbol -> decline: the
     // investments rule below must not answer it with getInvestmentSummary.
     keywords: PRICE_QUERY_WORDS,
+    // The asset name/ticker is content the rule consumes itself.
+    allowUnresolved: true,
     plan: ({ text, normalized }) => {
       const asset = extractAssetSymbol(text, normalized);
       if (!asset) return PLANNER_DECLINE;
@@ -1148,7 +1214,16 @@ export function planToolCall(
     // A decline stops the chain: a broader rule must never answer what the
     // specific rule just refused.
     if (isPlannerDecline(call)) return null;
-    if (call) return call;
+    if (!call) continue;
+    // The message still carries content this rule cannot filter: a broad
+    // summary would answer a different question, so the model decides.
+    if (
+      rule.allowUnresolved !== true &&
+      hasUnresolvedRuleContent(normalized, candidateNameTokens(context.candidates))
+    ) {
+      return null;
+    }
+    return call;
   }
   return null;
 }

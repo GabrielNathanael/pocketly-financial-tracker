@@ -26,13 +26,13 @@ export const TOOL_SEARCH_MAX_RESULTS = 5;
  * everything loaded by searches. Proposal tools (action turns) are a separate
  * axis and do not count here.
  */
-export const TOOL_SEARCH_MAX_TOTAL = 12;
+export const TOOL_SEARCH_MAX_TOTAL = 18;
 
-/** Offered-tool count from which progressive disclosure kicks in (a small domain has at most 6). */
-export const TOOL_SEARCH_MIN_OFFERED = 7;
+/** Offered-tool count from which progressive disclosure kicks in (any non-empty domain with discoverable tools). */
+export const TOOL_SEARCH_MIN_OFFERED = 1;
 
 /** Most tools kept as core for the routed domain; the rest is discoverable. */
-export const TOOL_SEARCH_CORE_MAX = 5;
+export const TOOL_SEARCH_CORE_MAX = 8;
 
 /** Args of the search_tools meta-tool: one short keyword query. */
 export const searchToolsSchema = z.object({
@@ -155,6 +155,11 @@ export const TOOL_DOMAIN_KEYWORDS: Record<PockyDomain, readonly string[]> = {
     "cycle",
     "beli",
     "purchase",
+    "keuangan",
+    "finansial",
+    "financial",
+    "snapshot",
+    "overview",
   ],
   help: ["bantuan", "help", "cara", "how", "fitur", "feature", "halaman", "page", "panduan", "guide", "faq"],
 };
@@ -171,24 +176,52 @@ export const TOOL_DOMAIN_KEYWORDS: Record<PockyDomain, readonly string[]> = {
  */
 export const CORE_TOOL_PRIORITY: Record<PockyDomain, readonly string[]> = {
   general: [
+    "getFinancialHealthSnapshot",
     "getAccountBalances",
     "getSpendingSummary",
     "getBudgetStatus",
     "getDueItems",
+    "getSafeToSpend",
+    "queryTransactions",
     "webSearch",
     "getCreditCardStatus",
+    "getDebtsSummary",
     "getAppHelp",
   ],
-  ledger: ["getAccountBalances", "searchTransactions", "getSpendingSummary", "getTransfersSummary"],
-  planning: ["getBudgetStatus", "getDueItems", "getDebtsSummary", "getGoalsSummary", "webSearch"],
-  wealth: ["getNetWorthSummary", "getInvestmentSummary", "getExchangeRates", "webSearch"],
+  ledger: [
+    "getAccountBalances",
+    "searchTransactions",
+    "queryTransactions",
+    "getSpendingSummary",
+    "getTransfersSummary",
+  ],
+  planning: [
+    "getBudgetStatus",
+    "getDueItems",
+    "getDebtsSummary",
+    "getGoalsSummary",
+    "getCreditCardStatus",
+    "getRecurringSummary",
+    "webSearch",
+  ],
+  wealth: [
+    "getNetWorthSummary",
+    "getNetWorthHistory",
+    "getInvestmentSummary",
+    "getExchangeRates",
+    "lookupAssetPrice",
+    "webSearch",
+  ],
   social: ["getSplitBillsSummary"],
   insight: [
+    "getFinancialHealthSnapshot",
     "getReportInsights",
     "getSafeToSpend",
     "getSpendingPatterns",
     "getMicroSpending",
     "queryTransactions",
+    "getFixedCostRatio",
+    "getBudgetRatio",
   ],
   help: ["getAppHelp"],
 };

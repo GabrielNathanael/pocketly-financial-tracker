@@ -165,10 +165,19 @@ test("core selection keeps 1-5 real domain tools, the rest is discoverable", () 
   }
 });
 
-test("the insight core keeps the four everyday analysis tools plus the transaction query", () => {
+test("the insight core keeps the analysis tools and snapshot", () => {
   assert.deepEqual(
     selectCoreTools("insight", toolsForDomain("insight")).map((entry) => entry.name),
-    ["getReportInsights", "getSafeToSpend", "getSpendingPatterns", "getMicroSpending", "queryTransactions"],
+    [
+      "getFinancialHealthSnapshot",
+      "getReportInsights",
+      "getSafeToSpend",
+      "getSpendingPatterns",
+      "getMicroSpending",
+      "queryTransactions",
+      "getFixedCostRatio",
+      "getBudgetRatio",
+    ],
   );
 });
 
@@ -185,23 +194,29 @@ test("web search is core in general, wealth and planning", () => {
   }
   assert.deepEqual(
     selectCoreTools("general", toolsForDomain("general")).map((entry) => entry.name),
-    ["getAccountBalances", "getSpendingSummary", "getBudgetStatus", "getDueItems", "webSearch"],
+    [
+      "getFinancialHealthSnapshot",
+      "getAccountBalances",
+      "getSpendingSummary",
+      "getBudgetStatus",
+      "getDueItems",
+      "getSafeToSpend",
+      "queryTransactions",
+      "webSearch",
+    ],
   );
 });
 
-test("tool search is enabled only for big domains with something to discover", () => {
-  // One threshold: a small domain has at most 6 tools, so 7 offered is enough.
-  assert.equal(TOOL_SEARCH_MIN_OFFERED, 7);
+test("tool search is enabled for every non-empty domain with discoverable tools", () => {
+  assert.equal(TOOL_SEARCH_MIN_OFFERED, 1);
   assert.equal(shouldEnableToolSearch(10, 15), true);
   assert.equal(shouldEnableToolSearch(8, 1), true);
   assert.equal(shouldEnableToolSearch(TOOL_SEARCH_MIN_OFFERED, 5), true);
-  assert.equal(shouldEnableToolSearch(TOOL_SEARCH_MIN_OFFERED - 1, 5), false);
-  assert.equal(shouldEnableToolSearch(4, 5), false);
+  assert.equal(shouldEnableToolSearch(0, 5), false);
   assert.equal(shouldEnableToolSearch(10, 0), false); // nothing to discover
   assert.equal(shouldEnableToolSearch(0, 25), false); // no core set at all
 
-  // Real catalog: general (7 tools), planning (7) and insight (12) cross the
-  // threshold; wealth (6) stays just below it.
+  // Real catalog: every domain can discover the rest of the catalog.
   const enabled = ["general", "ledger", "planning", "wealth", "social", "insight", "help"].filter(
     (domain) =>
       shouldEnableToolSearch(
@@ -209,32 +224,40 @@ test("tool search is enabled only for big domains with something to discover", (
         POCKY_TOOLS.length - selectCoreTools(domain, toolsForDomain(domain)).length,
       ),
   );
-  assert.deepEqual(enabled, ["general", "planning", "insight"]);
+  assert.deepEqual(enabled, [
+    "general",
+    "ledger",
+    "planning",
+    "wealth",
+    "social",
+    "insight",
+    "help",
+  ]);
 });
 
 // ---------------------------------------------------------------------------
 // Declaration merge and the meta-tool definition
 // ---------------------------------------------------------------------------
 
-test("the declaration merge never exceeds the 12-tool cap", () => {
-  assert.equal(TOOL_SEARCH_MAX_TOTAL, 12);
-  const current = Array.from({ length: 12 }, (_, index) => `tool${index}`);
-  assert.deepEqual(mergeDiscoveredTools(current, ["tool12", "tool0"]), current);
+test("the declaration merge never exceeds the 18-tool cap", () => {
+  assert.equal(TOOL_SEARCH_MAX_TOTAL, 18);
+  const current = Array.from({ length: 18 }, (_, index) => `tool${index}`);
+  assert.deepEqual(mergeDiscoveredTools(current, ["tool18", "tool0"]), current);
 
-  const partial = mergeDiscoveredTools(current.slice(0, 10), ["a", "b", "c"]);
-  assert.equal(partial.length, 12);
-  assert.deepEqual(partial.slice(10), ["a", "b"]);
+  const partial = mergeDiscoveredTools(current.slice(0, 16), ["a", "b", "c"]);
+  assert.equal(partial.length, 18);
+  assert.deepEqual(partial.slice(16), ["a", "b"]);
 });
 
 test("real declarations merged with discoveries stay within the cap", () => {
-  const initial = POCKY_TOOLS.slice(0, 12).map((entry) => entry.name);
-  const merged = mergeDiscoveredTools(initial, [POCKY_TOOLS[12].name]);
-  assert.equal(merged.length, 12);
+  const initial = POCKY_TOOLS.slice(0, 18).map((entry) => entry.name);
+  const merged = mergeDiscoveredTools(initial, [POCKY_TOOLS[18].name]);
+  assert.equal(merged.length, 18);
   const declarations = toGeminiFunctionDeclarations(
     merged.map((name) => findPockyTool(name)),
   );
-  assert.equal(declarations.length, 12);
-  assert.equal(new Set(declarations.map((entry) => entry.name)).size, 12);
+  assert.equal(declarations.length, 18);
+  assert.equal(new Set(declarations.map((entry) => entry.name)).size, 18);
 });
 
 test("the search_tools meta-tool validates its query and is not an executor", () => {
@@ -428,7 +451,7 @@ test("a search with no match says so and loads nothing", async () => {
   assert.match(String(part.functionResponse.response.message), /try other words/i);
 });
 
-test("the per-turn cap holds across searches: 12 total, never a duplicate", async () => {
+test("the per-turn cap holds across searches: 18 total, never a duplicate", async () => {
   const catalog = Array.from({ length: 8 }, (_, index) =>
     tool(`alphaTool${index}`, "general", "Alpha rows."),
   );
@@ -437,7 +460,7 @@ test("the per-turn cap holds across searches: 12 total, never a duplicate", asyn
     { text: "", functionCalls: [{ name: "search_tools", args: { query: "alpha" } }] },
     { text: "Cukup.", functionCalls: [] },
   ];
-  const initial = Array.from({ length: 9 }, (_, index) => `core${index}`);
+  const initial = Array.from({ length: 15 }, (_, index) => `core${index}`);
   const offered = new Set([...initial, "search_tools"]);
   const loaded = [];
   const { callModel, calls } = fakeModel(responses);
@@ -458,10 +481,10 @@ test("the per-turn cap holds across searches: 12 total, never a duplicate", asyn
     },
   });
 
-  // 9 core + the meta-tool already count: only two slots were free.
+  // 15 core + the meta-tool already count: only two slots were free.
   assert.equal(loaded.length, 2);
   assert.equal(new Set(loaded).size, 2);
-  assert.ok(offered.size <= 12);
+  assert.ok(offered.size <= 18);
 
   // The LAST search of the third request (the first one is round 1's).
   const secondSearch = responsesOf(calls[2])

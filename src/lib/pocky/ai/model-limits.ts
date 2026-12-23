@@ -46,7 +46,7 @@ const PER_MINUTE_QUOTA_RE = /\b(?:rpm|requests?\s+per[\s_-]?minute|per[\s_-]?min
 
 /** UUID shape check (lenient on version bits: ids are opaque here). */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Gemini model ids: letters/digits plus . _ : - (e.g. gemma-4-31b-it). */
+/** Gemini model ids: letters/digits plus . _ : - (e.g. gemini-3.5-flash-lite). */
 const MODEL_ID_RE = /^[a-z0-9][a-z0-9._:-]*$/i;
 /** Stored timestamps must be ISO 8601, not any Date.parse-able prose. */
 const ISO_TIMESTAMP_RE =

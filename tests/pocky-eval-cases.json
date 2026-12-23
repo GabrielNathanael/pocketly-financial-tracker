@@ -181,7 +181,7 @@
     "turns": [
       {
         "message": "transfer ke mandiri",
-        "expect": { "planTool": "getTransfersSummary" }
+        "expect": { "planTool": null }
       },
       {
         "message": "10rb dari BCA",

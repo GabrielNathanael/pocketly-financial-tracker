@@ -29,10 +29,10 @@ import {
 import { TOOL_SEARCH_TOOL_NAME } from "../src/lib/pocky/ai/tool-search.ts";
 import { pocky } from "../src/lib/i18n/modules/pocky.ts";
 
-test("agent budget is 3 requests for ask and 4 for full", () => {
-  assert.deepEqual(POCKY_AGENT_BUDGET, { ask: 3, full: 4 });
-  assert.equal(agentBudgetFor("ask"), 3);
-  assert.equal(agentBudgetFor("full"), 4);
+test("agent budget is 4 requests for ask and 5 for full", () => {
+  assert.deepEqual(POCKY_AGENT_BUDGET, { ask: 4, full: 5 });
+  assert.equal(agentBudgetFor("ask"), 4);
+  assert.equal(agentBudgetFor("full"), 5);
 });
 
 test("a missing access mode defaults to the safe ask budget", () => {
@@ -200,6 +200,13 @@ test("money, data and action messages always offer tools", () => {
     { domain: "general", message: "buat budget makan" },
     { domain: "general", message: "berapa uang gue" },
     { domain: "general", message: "show me my money" },
+    // Health-check / financial-condition asks and casual money pain need the
+    // data tools even when the router sends them to the general domain.
+    { domain: "general", message: "bagaimana kondisi keuangan aku belakangan ini" },
+    { domain: "general", message: "cek kesehatan finansial" },
+    { domain: "general", message: "how am i doing financially" },
+    { domain: "general", message: "gue lagi boncos nih, kenapa ya?" },
+    { domain: "general", message: "kok bulan ini kerasa berat ya?" },
     { domain: "general", message: "pin transaksi kopi" },
     // An explicit action intent keeps tools even in a help turn.
     { domain: "help", message: "tolong lakukan sesuatu", actionIntent: true },
