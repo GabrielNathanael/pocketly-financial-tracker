@@ -531,5 +531,45 @@
         "expect": { "continuation": true, "templateLanguage": "en" }
       }
     ]
+  },
+  {
+    "id": "template-credit-card-status",
+    "language": "id",
+    "turns": [
+      {
+        "message": "status kartu kredit gue",
+        "expect": {
+          "domain": "planning",
+          "intent": "card",
+          "planTool": "getCreditCardStatus"
+        }
+      },
+      {
+        "message": "tagihan kartu kredit berapa",
+        "expect": { "planTool": "getCreditCardStatus" }
+      },
+      {
+        "message": "kartu debit gimana cara pakainya",
+        "expect": { "planTool": null }
+      }
+    ]
+  },
+  {
+    "id": "template-nuance-declines",
+    "language": "id",
+    "turns": [
+      {
+        "message": "saldo gue cukup ga buat beli laptop",
+        "expect": { "planTool": null }
+      },
+      {
+        "message": "budget gue sehat ga",
+        "expect": { "planTool": null }
+      },
+      {
+        "message": "saldo gue berapa",
+        "expect": { "planTool": "getAccountBalances" }
+      }
+    ]
   }
 ]

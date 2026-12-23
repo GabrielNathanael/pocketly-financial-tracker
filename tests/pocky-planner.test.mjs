@@ -349,3 +349,77 @@ test("action intent: spend verbs with an amount, with or without a lead-in", () 
   // Module words still work on their own.
   assert.equal(isActionIntent("buat goal liburan"), true);
 });
+
+test("transaction search keeps period, amount and limit filters", () => {
+  const candidates = { accounts: [{ id: "acc-bca", name: "BCA" }] };
+  assert.deepEqual(plan("transaksi BCA 3 bulan terakhir", candidates), {
+    tool: "searchTransactions",
+    args: { accountId: "acc-bca", from: "2026-09-19", to: TODAY },
+  });
+  assert.deepEqual(plan("transaksi BCA 500rb", candidates), {
+    tool: "searchTransactions",
+    args: { accountId: "acc-bca", query: "500rb" },
+  });
+  assert.deepEqual(plan("top 10 transaksi BCA", candidates), {
+    tool: "searchTransactions",
+    args: { accountId: "acc-bca", limit: 10 },
+  });
+  // An explicit period that cannot be parsed never collapses to a full list.
+  assert.equal(plan("transaksi BCA minggu lalu", candidates), null);
+});
+
+test("category search keeps the same filters", () => {
+  const candidates = { categories: [{ id: "cat-food", name: "Food" }] };
+  assert.deepEqual(plan("transaksi Food tahun lalu", candidates), {
+    tool: "searchTransactions",
+    args: { categoryId: "cat-food", from: "2025-01-01", to: "2025-12-31" },
+  });
+});
+
+test("asset price questions plan a quote lookup, not a holding summary", () => {
+  assert.deepEqual(plan("harga saham BBCA"), {
+    tool: "lookupAssetPrice",
+    args: { symbol: "BBCA" },
+  });
+  assert.deepEqual(plan("harga bitcoin"), {
+    tool: "lookupAssetPrice",
+    args: { symbol: "BTC", kind: "crypto" },
+  });
+  // All-caps sentences: "HARGA" is not a ticker.
+  assert.deepEqual(plan("HARGA BBCA"), {
+    tool: "lookupAssetPrice",
+    args: { symbol: "BBCA" },
+  });
+  // A price question without a symbol declines instead of showing holdings.
+  assert.equal(plan("harga saham"), null);
+  // Without a price word the holding summary still plans.
+  assert.deepEqual(plan("portfolio saham gue"), {
+    tool: "getInvestmentSummary",
+    args: {},
+  });
+});
+
+test("transfer safety questions never fall through to a transfer summary", () => {
+  assert.equal(plan("aman gak transfer 500rb"), null);
+  assert.equal(plan("aman gak transfer"), null);
+  // A plain transfer question keeps the summary.
+  assert.deepEqual(plan("transfer gue bulan ini"), {
+    tool: "getTransfersSummary",
+    args: { period: "this_month" },
+  });
+});
+
+test("a declined aggregate never falls back to the generic spending summary", () => {
+  // "kopi" is an unresolved item filter: the aggregate refuses, and spending
+  // must refuse too instead of totalling every expense.
+  assert.equal(plan("total pengeluaran kopi bulan ini"), null);
+  assert.equal(plan("pengeluaran kopi 3 bulan terakhir"), null);
+  // A named category the summary cannot filter also declines.
+  const candidates = { categories: [{ id: "cat-food", name: "Food" }] };
+  assert.equal(plan("pengeluaran Food 3 bulan terakhir", candidates), null);
+  // Plain spending without extra content still plans.
+  assert.deepEqual(plan("pengeluaran 3 bulan terakhir"), {
+    tool: "getSpendingSummary",
+    args: { from: "2026-09-19", to: TODAY },
+  });
+});

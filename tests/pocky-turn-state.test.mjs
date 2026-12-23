@@ -7,6 +7,7 @@ import {
   enqueueTurnTask,
   hasContinuationTokens,
   isContinuationMessage,
+  isPendingCardReply,
   isTurnStateCancelMessage,
   isTurnStateExpired,
   mergeContinuationText,
@@ -16,6 +17,7 @@ import {
   POCKY_TURN_STATE_VERSION,
   readTurnStateDomain,
   readTurnStateText,
+  resolvePendingCardTarget,
   turnStateExpiresAt,
   turnStateQueueNote,
 } from "../src/lib/pocky/ai/turn-state.ts";
@@ -341,4 +343,48 @@ test("queue note is a count only: the waiting texts never leak", () => {
   );
   assert.equal(two, "2 more queued tasks; only the active task is shown.");
   assert.equal(one.includes("rahasia"), false);
+});
+
+test("a pending card is answered by its buttons, never merged as a command", () => {
+  for (const text of ["iya", "oke", "makasih", "thanks ya"]) {
+    assert.equal(isPendingCardReply(text), true, text);
+  }
+  for (const text of ["10rb dari bca", "catat kopi", "batalin tugas"]) {
+    assert.equal(isPendingCardReply(text), false, text);
+  }
+  // With a pending card a short acknowledgment is not a continuation...
+  const args = {
+    state: state(),
+    message: "iya",
+    familyOf: () => null,
+    now: NOW,
+  };
+  assert.equal(isContinuationMessage({ ...args, hasPendingCard: false }), true);
+  assert.equal(isContinuationMessage({ ...args, hasPendingCard: true }), false);
+});
+
+test("a cancel targets the pending card of the task or the quoted bubble", () => {
+  assert.equal(resolvePendingCardTarget({ state: null }), null);
+  assert.equal(resolvePendingCardTarget({ state: state() }), null);
+  // The draft the checkpoint waits on.
+  assert.equal(
+    resolvePendingCardTarget({ state: state({ checkpoint: { steps: ["a"], completed: 0, pendingStep: "a", draftMessageId: "msg-1", lastError: null, savedAt: new Date(NOW).toISOString() } }) }),
+    "msg-1",
+  );
+  // A quoted pending card wins over the running task.
+  assert.equal(
+    resolvePendingCardTarget({
+      state: state({ draftMessageId: "msg-2" }),
+      replyTo: { messageId: "msg-quoted", cardStatus: "pending" },
+    }),
+    "msg-quoted",
+  );
+  // A quoted card that already ran is not a cancel target.
+  assert.equal(
+    resolvePendingCardTarget({
+      state: null,
+      replyTo: { messageId: "msg-quoted", cardStatus: "confirmed" },
+    }),
+    null,
+  );
 });

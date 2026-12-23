@@ -217,6 +217,21 @@ test("an uppercase ticker counts as investment only when it is not an account", 
   assert.deepEqual(selectActionFamilies({ message: "beli IDR 100rb" }), ["transaction"]);
 });
 
+test("common action phrases and lowercase tickers select their family", () => {
+  assert.deepEqual(selectActionFamilies({ message: "buat akun baru" }), ["account"]);
+  assert.deepEqual(
+    selectActionFamilies({ message: "bikin kategori liburan", categoryNames: ["Liburan"] }),
+    ["category"],
+  );
+  assert.deepEqual(selectActionFamilies({ message: "tambah kategori makan" }), ["category"]);
+  assert.deepEqual(selectActionFamilies({ message: "isi saldo 100rb" }), ["transfer"]);
+  assert.deepEqual(selectActionFamilies({ message: "pindahin 50rb ke mandiri" }), ["transfer"]);
+  // A lowercase ticker next to a nominal is an investment, not a transaction.
+  assert.deepEqual(selectActionFamilies({ message: "beli aapl 100rb" }), ["investment"]);
+  // An ordinary lowercase word with a nominal stays a transaction.
+  assert.deepEqual(selectActionFamilies({ message: "beli bakso 18rb" }), ["transaction"]);
+});
+
 test("an amount defaults to transaction and the routed domain is the last hint", () => {
   assert.deepEqual(selectActionFamilies({ message: "catat 50rb" }), ["transaction"]);
   assert.deepEqual(selectActionFamilies({ message: "jual 100rb", domain: "wealth" }), [

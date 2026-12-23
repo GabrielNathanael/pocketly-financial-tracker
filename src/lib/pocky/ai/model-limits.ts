@@ -34,8 +34,15 @@ const PACIFIC_TIME_ZONE = "America/Los_Angeles";
 const RETRY_DELAY_RE = /retryDelay\D{0,8}?(\d+(?:\.\d+)?)\s*s/i;
 /** `retry in 30s`, `Please retry in 12.3s`, ... from the 429 message. */
 const RETRY_IN_RE = /retry(?:\s+again)?\s+in\s+(\d+(?:\.\d+)?)\s*s(?:ec(?:onds?)?)?/i;
-/** The quota that only refills the next day. */
-const DAILY_QUOTA_RE = /\b(?:per\s+day|daily|RPD|requests?\s+per\s+day)\b/i;
+/**
+ * The quota that only refills the next day: the body must really name a daily
+ * quota (RPD / "requests per day", also the provider's "PerDay" quota ids).
+ * A bare "daily" or "per minute" is NOT enough - a per-minute 429 deserves a
+ * short retry, not a wait until midnight.
+ */
+const DAILY_QUOTA_RE = /\b(?:rpd|requests?\s+per[\s_-]?day|per[\s_-]?day)\b/i;
+/** A per-minute quota: its cooldown is never stretched to the daily reset. */
+const PER_MINUTE_QUOTA_RE = /\b(?:rpm|requests?\s+per[\s_-]?minute|per[\s_-]?minute)\b/i;
 
 /** UUID shape check (lenient on version bits: ids are opaque here). */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -106,9 +113,11 @@ export function msUntilNextPacificMidnight(now: number = Date.now()): number {
 /**
  * How long a model that answered 429 should be skipped.
  *
- * - a daily-quota hint ("per day", "daily", "RPD", ...) waits until the next
- *   Pacific midnight, even when a short retryDelay is also present - retrying a
- *   daily quota in 30s is pointless;
+ * - a daily-quota hint ("per day", "RPD", the provider's "PerDay" ids) waits
+ *   until the next Pacific midnight, even when a short retryDelay is also
+ *   present - retrying a daily quota in 30s is pointless;
+ * - a per-minute hint (RPM / "per minute") is kept short: at most one minute,
+ *   never the daily reset;
  * - otherwise a parsed retryDelay ("30s", "retry in 12.3s") plus a small
  *   jitter so concurrent requests do not retry in lockstep;
  * - otherwise one minute.
@@ -135,6 +144,11 @@ export function rateLimitRetryMs(
         // Small jitter: at most one extra second.
         delayMs = seconds * 1_000 + Math.round(random() * 1_000);
       }
+    }
+    // A per-minute quota refills within a minute: never stretch its cooldown
+    // to a long retry hint (that would only skip a healthy model).
+    if (PER_MINUTE_QUOTA_RE.test(text)) {
+      delayMs = Math.min(delayMs, MODEL_LIMIT_DEFAULT_MS);
     }
   }
 

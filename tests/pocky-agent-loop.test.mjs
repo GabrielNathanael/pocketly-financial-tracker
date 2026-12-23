@@ -15,6 +15,7 @@ import {
   isUnfinishedTaskFragment,
   parseNativeReply,
   pockyToolProtocolFor,
+  readBestTextFromError,
   readExecutedFromError,
   runPockyAgentLoop,
   shapeFunctionResponse,
@@ -23,7 +24,9 @@ import {
   shouldGuardBareConfirmation,
   shouldOfferAgentTools,
   shouldSaveUnfinishedTaskState,
+  TOOL_SEARCH_ALREADY_LOADED_MESSAGE,
 } from "../src/lib/pocky/ai/agent-loop.ts";
+import { TOOL_SEARCH_TOOL_NAME } from "../src/lib/pocky/ai/tool-search.ts";
 import { pocky } from "../src/lib/i18n/modules/pocky.ts";
 
 test("agent budget is 3 requests for ask and 4 for full", () => {
@@ -166,18 +169,25 @@ test("native replies are plain text, with the legacy envelope tolerated", () => 
 // shouldOfferAgentTools: conservative tool gating
 // ---------------------------------------------------------------------------
 
-test("chit-chat and help turns offer no tools", () => {
-  const cases = [
+test("chit-chat turns offer no tools, help turns keep the help tool", () => {
+  const chitChat = [
     { domain: "general", message: "halo pocky" },
     { domain: "general", message: "apa kabar?" },
     { domain: "general", message: "makasih ya" },
     { domain: "general", message: "you're funny" },
+  ];
+  for (const entry of chitChat) {
+    assert.equal(shouldOfferAgentTools(entry), false, JSON.stringify(entry));
+  }
+  // The help domain always keeps getAppHelp: a how-to question is exactly
+  // what that tool answers, so it must never be withheld.
+  const help = [
     { domain: "help", message: "bisa apa aja?" },
     { domain: "help", message: "gimana cara pakai pocketly?" },
     { domain: "help", message: "what can you do" },
   ];
-  for (const entry of cases) {
-    assert.equal(shouldOfferAgentTools(entry), false, JSON.stringify(entry));
+  for (const entry of help) {
+    assert.equal(shouldOfferAgentTools(entry), true, JSON.stringify(entry));
   }
 });
 
@@ -348,6 +358,34 @@ test("one failing round is repaid once, then the answer ends the turn", async ()
   assert.equal(outcome.text, "Ini tagihanmu.");
   assert.equal(outcome.exhausted, false);
   assert.deepEqual(outcome.executed, { getDueItems: { args: { days: "x" }, ok: false } });
+});
+
+test("a failure on the last tool round still gets a repair before the final answer", async () => {
+  const { callModel, calls } = fakeCaller([
+    (round) =>
+      round < 4
+        ? { text: "", functionCalls: [{ name: "getDueItems", args: { round } }] }
+        : { text: "Tagihan berhasil dibaca.", functionCalls: [] },
+  ]);
+  let runs = 0;
+  const outcome = await runPockyAgentLoop({
+    prompt: "tagihan",
+    budget: 3,
+    callModel,
+    executeTool: async () => {
+      runs += 1;
+      return runs === 2
+        ? { ok: false, error: "temporary failure" }
+        : { ok: true, data: {} };
+    },
+    isToolOffered: () => true,
+  });
+  // The failed round would have been the last one with tools: one extra
+  // request keeps the repair, and the reserved final answer still happens.
+  assert.equal(calls.length, 4);
+  assert.equal(calls.at(-1).finalAnswer, true);
+  assert.equal(outcome.text, "Tagihan berhasil dibaca.");
+  assert.equal(outcome.exhausted, false);
 });
 
 test("an aborted turn starts no further call", async () => {
@@ -940,3 +978,57 @@ test("a short fragment continues an unfinished task, a new topic does not", () =
   assert.equal(isUnfinishedTaskFragment({ ...base, message: "batal", cancelsTask: true }), false);
 });
 
+
+test("partial text of earlier rounds survives a later failing request", async () => {
+  const { callModel } = fakeCaller([
+    {
+      text: "Saldo BCA Rp 100.000.",
+      functionCalls: [{ name: "getAccountBalances", args: {} }],
+    },
+    () => {
+      throw new Error("provider down");
+    },
+  ]);
+  await assert.rejects(
+    runPockyAgentLoop({
+      prompt: "saldo",
+      budget: 3,
+      callModel,
+      executeTool: async () => ({ ok: true, data: {} }),
+      isToolOffered: () => true,
+    }),
+    (error) => {
+      // The orchestrator keeps this as the partial answer instead of dropping it.
+      assert.equal(readBestTextFromError(error), "Saldo BCA Rp 100.000.");
+      return true;
+    },
+  );
+});
+
+test("searching an already loaded tool says so instead of blaming the cap", async () => {
+  const catalog = [
+    { name: "getAccountBalances", domain: "ledger", description: "Balances of every account" },
+    { name: "getDueItems", domain: "planning", description: "Upcoming bills" },
+  ];
+  const { callModel, calls } = fakeCaller([
+    { text: "", functionCalls: [{ name: TOOL_SEARCH_TOOL_NAME, args: { query: "saldo akun" } }] },
+    { text: "Saldo aman.", functionCalls: [] },
+  ]);
+  const outcome = await runPockyAgentLoop({
+    prompt: "saldo",
+    budget: 3,
+    callModel,
+    executeTool: async () => ({ ok: true }),
+    isToolOffered: (name) => name === "getAccountBalances",
+    toolSearch: {
+      catalog,
+      initialDomain: "ledger",
+      initialToolNames: ["getAccountBalances"],
+    },
+  });
+  assert.equal(outcome.text, "Saldo aman.");
+  const second = calls[1].contents;
+  const part = second[second.length - 1].parts.at(-1);
+  assert.equal(part.functionResponse.name, TOOL_SEARCH_TOOL_NAME);
+  assert.equal(part.functionResponse.response.message, TOOL_SEARCH_ALREADY_LOADED_MESSAGE);
+});

@@ -15,6 +15,7 @@ import { matchNamedCandidate } from "./entities.ts";
 import type { NamedCandidate } from "./entities.ts";
 import { hasExplicitRange, parseSpendingRange } from "./range.ts";
 import { normalizePockyText } from "./router.ts";
+import { isNuancedMoneyQuestion } from "./text.ts";
 
 export interface PlannerCandidates {
   accounts?: NamedCandidate[];
@@ -24,6 +25,26 @@ export interface PlannerCandidates {
 export interface PlannedToolCall {
   tool: string;
   args: Record<string, unknown>;
+}
+
+/**
+ * Explicit "matched, but must not answer" outcome. `null` keeps its old
+ * meaning - "not this rule, try the next one" - while a decline stops the
+ * chain, so a broader rule can never answer the question a more specific rule
+ * just refused (an aggregate with an unresolved item filter must not become a
+ * generic spending total, a transfer safety question must not become a
+ * transfer summary).
+ */
+export interface PlannerDecline {
+  declined: true;
+}
+
+export const PLANNER_DECLINE: PlannerDecline = { declined: true };
+
+export type PlannerOutcome = PlannedToolCall | PlannerDecline | null;
+
+function isPlannerDecline(value: unknown): value is PlannerDecline {
+  return typeof value === "object" && value !== null && "declined" in value;
 }
 
 /** Everything a rule may look at. */
@@ -45,7 +66,7 @@ export interface PlannerRule {
   keywords: string[];
   /** Phrases that veto the rule (e.g. action phrasing). */
   unless?: string[];
-  plan: (context: PlannerContext) => PlannedToolCall | null;
+  plan: (context: PlannerContext) => PlannerOutcome;
 }
 
 /** Questions about the app itself never turn into data tool calls. */
@@ -395,6 +416,83 @@ function inclusiveDayCount(from: string, to: string): number {
 }
 
 // ---------------------------------------------------------------------------
+// Transaction search filters (searchTransactions)
+// ---------------------------------------------------------------------------
+
+/** Amount with a unit ("500rb", "1,5jt") or an explicit rupiah amount. */
+const AMOUNT_QUERY_RE = /(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta|m)\b|rp\.?\s*\d[\d.,]*/i;
+
+/**
+ * The amount the user mentioned, as the free-text query the search tool
+ * matches against description/items ("kopi 18rb"). A bare number without a
+ * unit or currency prefix is not an amount ("3 bulan terakhir", "2025").
+ */
+function extractAmountQuery(text: string): string | null {
+  const match = AMOUNT_QUERY_RE.exec(text ?? "");
+  if (!match) return null;
+  const value = match[0]
+    .replace(/^rp\.?\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return value.length > 0 ? value : null;
+}
+
+/** Explicit row count: "10 transaksi terakhir", "top 5 transactions". */
+const SEARCH_LIMIT_RE =
+  /\b(?:top|limit|max|maks)\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:transaksi|transaction|transactions|rows?|baris)\b/i;
+
+function extractSearchLimit(text: string): number | null {
+  const match = SEARCH_LIMIT_RE.exec(text ?? "");
+  if (!match) return null;
+  const value = Number(match[1] ?? match[2]);
+  return Number.isFinite(value) && value >= 1 ? Math.min(value, 20) : null;
+}
+
+/**
+ * Optional filters for the transaction search rules: an explicit period
+ * (from/to), a mentioned amount (query) and a row limit. An explicit period
+ * that cannot be parsed declines instead of listing every row - an unfiltered
+ * list would answer a different question.
+ */
+function searchTransactionArgs(
+  text: string,
+  today: string,
+): Record<string, unknown> | PlannerDecline {
+  const args: Record<string, unknown> = {};
+  const limit = extractSearchLimit(text);
+  const rangeText = limit ? text.replace(SEARCH_LIMIT_RE, " ") : text;
+  const range = parseSpendingRange(rangeText, today);
+  if (range) {
+    args.from = range.from;
+    args.to = range.to;
+  } else if (
+    hasExplicitRange(limit ? rangeText.replace(/\bterakhir\b/gi, " ") : rangeText)
+  ) {
+    // "10 transaksi terakhir" names a row count, not a period; any other
+    // explicit period we cannot parse must not collapse to "everything".
+    return PLANNER_DECLINE;
+  }
+  const amount = extractAmountQuery(text);
+  if (amount) args.query = amount;
+  if (limit) args.limit = limit;
+  return args;
+}
+
+/** Every normalized name word of the known accounts/categories. */
+function candidateNameTokens(candidates: PlannerCandidates): Set<string> {
+  return new Set(
+    [...(candidates.accounts ?? []), ...(candidates.categories ?? [])].flatMap((entry) =>
+      normalizePockyText(entry.name)
+        .split(" ")
+        .filter(Boolean),
+    ),
+  );
+}
+
+/** No entity names are trusted: every name word counts as unresolved content. */
+const NO_NAME_TOKENS: ReadonlySet<string> = new Set();
+
+// ---------------------------------------------------------------------------
 // Aggregate ledger questions (queryTransactions)
 // ---------------------------------------------------------------------------
 
@@ -506,6 +604,13 @@ const AGGREGATE_FILLER_WORDS = new Set([
   "deh", "itu", "that", "apa", "aja", "saja", "the", "a", "an", "is", "are", "was", "ada", "punya",
   "which", "what", "mana", "yang", "dan", "and", "or", "atau", "dengan", "with", "pakai", "using",
   "via", "lewat", "buat", "untuk",
+  // spending-question words that carry no filter meaning
+  "habis", "boros", "hemat", "wajar", "normal", "banyak", "sedikit", "lebih", "kurang", "terlalu",
+  "banget", "bgt", "gak", "ga", "nggak", "enggak", "tidak", "not", "apakah", "kok",
+  "naik", "turun", "tinggi", "rendah", "keseluruhan", "semuanya", "overall",
+  // display verbs: asking to see a number is not a filter
+  "show", "tampilkan", "tampil", "lihat", "lihatin", "kasih", "display", "see", "check", "cek",
+  "minta", "info", "detail",
 ]);
 
 /** A token that is a number or an amount ("3", "50rb", "1,5jt"), never a keyword. */
@@ -578,6 +683,71 @@ function hasUnresolvedAggregateContent(
     );
 }
 
+// ---------------------------------------------------------------------------
+// Asset price questions (lookupAssetPrice)
+// ---------------------------------------------------------------------------
+
+/** Phrases that make an investment question a quote lookup, not a summary. */
+const PRICE_QUERY_WORDS = ["harga", "price", "quote"];
+
+/**
+ * Asset names/tickers unambiguous enough to map to a quote symbol.
+ * Deliberately short: a wrong guess is worse than asking.
+ */
+const KNOWN_ASSET_SYMBOLS: ReadonlyArray<{
+  words: readonly string[];
+  symbol: string;
+  kind?: "stock" | "etf" | "crypto";
+}> = [
+  { words: ["bitcoin", "btc"], symbol: "BTC", kind: "crypto" },
+  { words: ["ethereum", "eth"], symbol: "ETH", kind: "crypto" },
+  { words: ["solana"], symbol: "SOL", kind: "crypto" },
+  { words: ["dogecoin", "doge"], symbol: "DOGE", kind: "crypto" },
+  { words: ["bnb"], symbol: "BNB", kind: "crypto" },
+  { words: ["xrp"], symbol: "XRP", kind: "crypto" },
+];
+
+/**
+ * Uppercase words that look like tickers but are never an asset symbol:
+ * all-caps sentences still start with ordinary words ("HARGA BTC").
+ */
+const NON_SYMBOL_WORDS = new Set([
+  "ETF", "FAQ", "ATM", "AI", "OK",
+  "HARGA", "PRICE", "QUOTE", "SAHAM", "STOCK", "CRYPTO", "KRIPTO", "COIN", "KOIN",
+  "GUE", "GW", "AKU", "SAYA", "BERAPA", "BULAN", "INI", "ITU", "DAN", "YANG",
+  "RP", "THE", "OF", "DI", "KE", "DARI",
+]);
+
+/**
+ * The asset a quote question is about: a known name/ticker first, then an
+ * explicit uppercase ticker in the raw text ("BBCA", "BBCA.JK", "AAPL").
+ * Currency codes are never symbols - "harga usd" is a rate question.
+ */
+function extractAssetSymbol(
+  text: string,
+  normalized: string,
+): { symbol: string; kind?: "stock" | "etf" | "crypto" } | null {
+  for (const entry of KNOWN_ASSET_SYMBOLS) {
+    if (entry.words.some((word) => containsPhrase(normalized, word))) {
+      return { symbol: entry.symbol, ...(entry.kind ? { kind: entry.kind } : {}) };
+    }
+  }
+  const tickers = String(text ?? "").match(/\b[A-Z]{2,6}(?:\.[A-Z]{2})?\b/g) ?? [];
+  const ticker = tickers.find(
+    (token) => !CURRENCY_CODES.has(token.toLowerCase()) && !NON_SYMBOL_WORDS.has(token),
+  );
+  if (!ticker) return null;
+  const kind = containsPhrase(normalized, "etf")
+    ? "etf"
+    : containsPhrase(normalized, "crypto") ||
+        containsPhrase(normalized, "kripto") ||
+        containsPhrase(normalized, "koin") ||
+        containsPhrase(normalized, "coin")
+      ? "crypto"
+      : undefined;
+  return { symbol: ticker, ...(kind ? { kind } : {}) };
+}
+
 /**
  * Ordered most specific first: the first rule that matches and resolves its
  * arguments wins. Entity-scoped searches come before generic keywords, and
@@ -617,20 +787,18 @@ export const PLANNER_RULES: PlannerRule[] = [
       const range = parseSpendingRange(text, today);
       // Same rule as the spending fix: an explicit period we cannot parse
       // ("minggu lalu", a month name) must not silently become this month.
-      if (!range && hasExplicitRange(text)) return null;
+      if (!range && hasExplicitRange(text)) return PLANNER_DECLINE;
       const from = range?.from ?? `${today.slice(0, 7)}-01`;
       const to = range?.to ?? today;
 
       const account = matchNamedCandidate(text, candidates.accounts ?? []);
       const category = matchNamedCandidate(text, candidates.categories ?? []);
-      const nameTokens = new Set(
-        [...(candidates.accounts ?? []), ...(candidates.categories ?? [])].flatMap((entry) =>
-          normalizePockyText(entry.name)
-            .split(" ")
-            .filter(Boolean),
-        ),
-      );
-      if (hasUnresolvedAggregateContent(normalized, nameTokens)) return null;
+      // Unresolved content (an item/merchant, an unknown adjective) declines
+      // the whole chain: the generic spending rule must not answer without
+      // the filter this question asked for.
+      if (hasUnresolvedAggregateContent(normalized, candidateNameTokens(candidates))) {
+        return PLANNER_DECLINE;
+      }
 
       const type = aggregateType(normalized);
       const groupBy = aggregateGroupBy(normalized);
@@ -652,21 +820,23 @@ export const PLANNER_RULES: PlannerRule[] = [
   {
     id: "transactions-by-account",
     keywords: ["transaksi", "transaction", "transactions"],
-    plan: ({ text, candidates }) => {
+    plan: ({ text, today, candidates }) => {
       const account = matchNamedCandidate(text, candidates.accounts ?? []);
-      return account
-        ? { tool: "searchTransactions", args: { accountId: account.id } }
-        : null;
+      if (!account) return null;
+      const filters = searchTransactionArgs(text, today);
+      if (isPlannerDecline(filters)) return filters;
+      return { tool: "searchTransactions", args: { accountId: account.id, ...filters } };
     },
   },
   {
     id: "transactions-by-category",
     keywords: ["transaksi", "transaction", "transactions"],
-    plan: ({ text, candidates }) => {
+    plan: ({ text, today, candidates }) => {
       const category = matchNamedCandidate(text, candidates.categories ?? []);
-      return category
-        ? { tool: "searchTransactions", args: { categoryId: category.id } }
-        : null;
+      if (!category) return null;
+      const filters = searchTransactionArgs(text, today);
+      if (isPlannerDecline(filters)) return filters;
+      return { tool: "searchTransactions", args: { categoryId: category.id, ...filters } };
     },
   },
   {
@@ -702,6 +872,16 @@ export const PLANNER_RULES: PlannerRule[] = [
     id: "transfers",
     keywords: ["transfer", "transfers"],
     plan: ({ normalized }) => {
+      // A safety/feasibility question or a named amount ("aman gak transfer
+      // 500rb") is not a transfer summary: the summary has no amount filter,
+      // so decline instead of letting a broader rule answer it.
+      if (
+        /\d/.test(normalized) ||
+        containsPhrase(normalized, "aman") ||
+        containsPhrase(normalized, "safe")
+      ) {
+        return PLANNER_DECLINE;
+      }
       const period = resolveTransferPeriod(normalized);
       return period ? { tool: "getTransfersSummary", args: { period } } : null;
     },
@@ -799,7 +979,20 @@ export const PLANNER_RULES: PlannerRule[] = [
   {
     id: "spending",
     keywords: ["pengeluaran", "spending", "habis berapa", "keluar berapa", "boros", "expense"],
-    plan: ({ text, today }) => {
+    plan: ({ text, normalized, today, candidates }) => {
+      // getSpendingSummary cannot filter by account/category: when one is
+      // named, the broad total would be a different question.
+      if (
+        matchNamedCandidate(text, candidates.accounts ?? []) ||
+        matchNamedCandidate(text, candidates.categories ?? [])
+      ) {
+        return PLANNER_DECLINE;
+      }
+      // Same unresolved-content check as the aggregate rule: an item/merchant
+      // ("pengeluaran kopi") must not be answered with the unfiltered total.
+      if (hasUnresolvedAggregateContent(normalized, NO_NAME_TOKENS)) {
+        return PLANNER_DECLINE;
+      }
       const range = parseSpendingRange(text, today);
       if (range) {
         return { tool: "getSpendingSummary", args: { from: range.from, to: range.to } };
@@ -807,26 +1000,77 @@ export const PLANNER_RULES: PlannerRule[] = [
       // An explicit period we cannot parse ("kemarin", "minggu lalu",
       // "januari", "sejak ...") must not collapse to this month: no plan, so
       // the model can pass from/to instead of showing the wrong numbers.
-      if (hasExplicitRange(text)) return null;
+      if (hasExplicitRange(text)) return PLANNER_DECLINE;
       return { tool: "getSpendingSummary", args: { period: "this_month" } };
     },
   },
   {
+    id: "credit-card",
+    // Credit-card status phrasing (the router's card intent, now a normal
+    // read-only plan so a template only ever renders a real tool result).
+    // Before balances/due: "saldo kartu kredit" is card status, not a wallet.
+    keywords: ["kartu kredit", "credit card", "tagihan kartu"],
+    unless: [
+      "debit",
+      "atm",
+      "e wallet",
+      "ewallet",
+      "gopay",
+      "ovo",
+      "dana",
+      "shopeepay",
+      // A spending/transaction question about the card keeps its own rule.
+      "pengeluaran",
+      "spending",
+      "belanja",
+      "transaksi",
+      "transaction",
+    ],
+    plan: ({ text }) =>
+      isNuancedMoneyQuestion(text)
+        ? PLANNER_DECLINE
+        : { tool: "getCreditCardStatus", args: {} },
+  },
+  {
     id: "account-balances",
     keywords: ["saldo", "balance", "dompet", "wallet"],
-    plan: () => ({ tool: "getAccountBalances", args: {} }),
+    plan: ({ text }) =>
+      isNuancedMoneyQuestion(text)
+        ? PLANNER_DECLINE
+        : { tool: "getAccountBalances", args: {} },
   },
   {
     id: "budget-status",
     keywords: ["budget", "anggaran"],
-    plan: () => ({ tool: "getBudgetStatus", args: {} }),
+    plan: ({ text }) =>
+      isNuancedMoneyQuestion(text)
+        ? PLANNER_DECLINE
+        : { tool: "getBudgetStatus", args: {} },
   },
   {
     id: "due-items",
     keywords: ["tagihan", "jatuh tempo", "due", "bill", "bills", "tenggat"],
     // "split bill" belongs to the split-bill rule (or nowhere when it is an action).
     unless: ["split bill", "splitbill", "patungan", "shared bill"],
-    plan: () => ({ tool: "getDueItems", args: { days: 30 } }),
+    plan: ({ text }) =>
+      isNuancedMoneyQuestion(text)
+        ? PLANNER_DECLINE
+        : { tool: "getDueItems", args: { days: 30 } },
+  },
+  {
+    id: "asset-price",
+    // A quote question ("harga bitcoin", "price of AAPL") is a public price
+    // lookup, never the user's holding summary. No symbol -> decline: the
+    // investments rule below must not answer it with getInvestmentSummary.
+    keywords: PRICE_QUERY_WORDS,
+    plan: ({ text, normalized }) => {
+      const asset = extractAssetSymbol(text, normalized);
+      if (!asset) return PLANNER_DECLINE;
+      return {
+        tool: "lookupAssetPrice",
+        args: { symbol: asset.symbol, ...(asset.kind ? { kind: asset.kind } : {}) },
+      };
+    },
   },
   {
     id: "investments",
@@ -901,6 +1145,9 @@ export function planToolCall(
     if (!rule.keywords.some((keyword) => containsPhrase(normalized, keyword))) continue;
     if (rule.unless?.some((keyword) => containsPhrase(normalized, keyword))) continue;
     const call = rule.plan(context);
+    // A decline stops the chain: a broader rule must never answer what the
+    // specific rule just refused.
+    if (isPlannerDecline(call)) return null;
     if (call) return call;
   }
   return null;

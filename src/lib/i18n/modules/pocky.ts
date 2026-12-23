@@ -183,6 +183,10 @@ export const pocky = {
     taskCancelledNext: "Oke, tugas itu gue batalkan. Lanjut ke tugas berikutnya: {text}",
     taskQueueFull: "Antrian tugas penuh (maksimal 3), jadi tugas baru ini tidak gue antrikan.",
     noPendingAction: "Tidak ada aksi yang menunggu konfirmasi. Mau catat atau ubah apa?",
+    pendingCardReply:
+      "Kartunya masih menunggu konfirmasi: tekan tombol di kartu itu, atau kirim aksi baru.",
+    cardCancelled: "Oke, kartu itu gue batalkan.",
+    quickSummaryPrefix: "Ringkasan cepat:",
     unbackedActionClaim:
       "Tidak ada aksi yang tercatat. Kalau mau, sebutkan aksi dan detailnya, nanti aku siapkan kartunya.",
     categoryActionTitle: "Buat kategori",
@@ -620,6 +624,10 @@ export const pocky = {
     taskCancelledNext: "Okay, I cancelled that task. Next task: {text}",
     taskQueueFull: "The task queue is full (max 3), so this new task wasn't queued.",
     noPendingAction: "Nothing is waiting for your confirmation. What would you like to record or change?",
+    pendingCardReply:
+      "That card is still waiting for confirmation: use its buttons, or send a new action.",
+    cardCancelled: "Okay, I cancelled that card.",
+    quickSummaryPrefix: "Quick summary:",
     unbackedActionClaim:
       "No action was recorded. If you want, name the action and its details and I'll prepare the card for you.",
     categoryActionTitle: "Create category",

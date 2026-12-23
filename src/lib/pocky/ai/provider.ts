@@ -176,6 +176,25 @@ function streamModels(): string[] {
 }
 
 /**
+ * Whether a failed native turn may be retried ONCE over the legacy JSON
+ * protocol (B1): only when the native chain failed entirely - nothing reached
+ * the user, the user did not abort - and at least one JSON-capable model
+ * (Gemma) is left in the chain. The caller re-runs the JSON path with the JSON
+ * prompt; the provider itself skips models that got a 429, so this is the
+ * remaining chain.
+ */
+export function canRetryWithJsonProtocol(args: {
+  nativeTools: boolean;
+  aborted: boolean;
+  emittedText: boolean;
+  isAbort?: boolean;
+}): boolean {
+  if (!args.nativeTools || args.aborted || args.isAbort === true) return false;
+  if (args.emittedText) return false;
+  return streamModels().some((model) => pockyToolProtocolFor(model) !== "native");
+}
+
+/**
  * Read a Gemini SSE body and hand each `data:` payload to `onEvent`.
  * Handles CRLF, multi-line data fields and a final event without a blank line.
  */

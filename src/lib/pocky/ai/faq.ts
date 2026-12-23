@@ -8,8 +8,10 @@
  * It is deliberately NOT a FAQ when it looks like a question about the
  * user's own data, so the FAQ short-circuit can never hijack a data question
  * that should go through the router + tools. Negative rules (any one rejects):
- *   - a hard data marker: "berapa", "total", "list", "belum dibayar",
- *     "punya gue", "bulan ini", "saldo";
+ *   - a hard data marker (see HARD_DATA_MARKERS): "berapa", "total", "saldo",
+ *     ownership words ("gue", "punya", "milik"), period words ("bulan ini",
+ *     "kemarin", "bulan lalu", "terakhir"), "status", "nomor";
+ *   - an amount-like number ("500rb", "1,5jt", "Rp 500.000");
  *   - a 4-digit year (1900-2099), e.g. "split bill 2024";
  *   - the message ends with "?" AND contains a question data word
  *     ("transaksi", "akun", "rekening", "tagihan", "kemarin", "terakhir",
@@ -102,7 +104,9 @@ const TOPIC_PATTERNS: ReadonlyArray<{ topic: FaqTopic; keywords: readonly string
 
 /**
  * Hard data markers: the message is about the user's own numbers, never a
- * how-to, even when it also contains a how-to word.
+ * how-to, even when it also contains a how-to word. Ownership words, period
+ * words, "status"/"nomor" and amount-like numbers all point at real data
+ * ("status kartu kredit gue", "split bill bulan lalu", "import 500rb").
  */
 const HARD_DATA_MARKERS: readonly string[] = [
   "berapa",
@@ -112,7 +116,38 @@ const HARD_DATA_MARKERS: readonly string[] = [
   "punya gue",
   "bulan ini",
   "saldo",
+  // ownership
+  "gue",
+  "gw",
+  "aku",
+  "saya",
+  "punya",
+  "milik",
+  // status/identity
+  "status",
+  "nomor",
+  // periods
+  "kemarin",
+  "tadi",
+  "terakhir",
+  "bulan lalu",
+  "minggu ini",
+  "minggu lalu",
+  "tahun ini",
+  "tahun lalu",
+  "hari ini",
+  "this month",
+  "last month",
+  "this week",
+  "last week",
+  "this year",
+  "last year",
+  "yesterday",
+  "today",
 ];
+
+/** Amount-like numbers ("500rb", "1,5jt", "Rp 500.000") are data, not tutorial. */
+const AMOUNT_MARKER_RE = /(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta|m)\b|rp\.?\s*\d/i;
 
 /**
  * Softer data words: only decisive when the message ends with "?" (a bare
@@ -154,6 +189,7 @@ export function matchFaqQuestion(text: string): FaqTopic | null {
 
   // Negative rules: data questions are never FAQ.
   if (/\b(?:19|20)\d{2}\b/.test(normalized)) return null;
+  if (AMOUNT_MARKER_RE.test(normalized)) return null;
   if (containsAny(normalized, HARD_DATA_MARKERS)) return null;
   if (text.trim().endsWith("?") && containsAny(normalized, QUESTION_DATA_WORDS)) {
     return null;

@@ -286,6 +286,7 @@ export type ProposalNeed =
   | "etfTrades"
   | "transfers"
   | "tagRules"
+  | "tags"
   | "pinnedTemplates";
 
 /**
@@ -318,6 +319,8 @@ export interface ProposalEntities {
   etfTrades?: ProposalEtfTradeRow[];
   transfers?: ProposalTransferRow[];
   tagRules?: ProposalTagRuleRow[];
+  /** The tags that really exist on the user's transactions (merge guard). */
+  tags?: string[];
   pinnedTemplates?: ProposalPinnedTemplateRow[];
   /**
    * Exact recent-transaction resolution, injected by the orchestrator for
@@ -457,6 +460,27 @@ function plausibleMatches(
   });
 }
 
+/**
+ * Candidates that plausibly match a refused name for kinds without a
+ * dedicated matcher (goals, recurring items, debts, holdings, rules,
+ * templates): the same substring/mention heuristics as categories.
+ */
+function plausibleGenericMatches(
+  name: string,
+  pool: readonly NamedCandidate[],
+): NamedCandidate[] {
+  const wanted = normalizePockyText(name);
+  if (!wanted) return [];
+  return pool.filter((entry) => {
+    const candidate = normalizePockyText(entry.name);
+    if (!candidate) return false;
+    if (candidate === wanted || candidate.includes(wanted) || wanted.includes(candidate)) {
+      return true;
+    }
+    return extractMentionedCandidates(name, [entry]).length > 0;
+  });
+}
+
 function noUnique(
   kind:
     | "account"
@@ -471,13 +495,16 @@ function noUnique(
     | "pinned template",
   name: string,
   /**
-   * The user's pool for account/category refusals: the error then says whether
+   * The user's pool for the refused kind: the error then says whether
    * nothing matched (bounded list of valid names) or several did (matches).
    */
   pool?: readonly NamedCandidate[],
 ): string {
-  if ((kind === "account" || kind === "category") && pool) {
-    const matches = plausibleMatches(kind, name, pool);
+  if (pool && pool.length > 0) {
+    const matches =
+      kind === "account" || kind === "category"
+        ? plausibleMatches(kind, name, pool)
+        : plausibleGenericMatches(name, pool);
     if (matches.length > 0) {
       return refusal({
         error: "ambiguous",
@@ -486,8 +513,18 @@ function noUnique(
         matches: boundedCandidateNames(matches),
       });
     }
+    if (kind === "account" || kind === "category") {
+      return refusal({
+        error: `unknown_${kind}`,
+        name,
+        available: boundedCandidateNames(pool),
+      });
+    }
+    // Other kinds keep the existing ambiguous error (their tools only match
+    // by name) but now carry the valid names so the model can retry.
     return refusal({
-      error: `unknown_${kind}`,
+      error: "ambiguous",
+      kind,
       name,
       available: boundedCandidateNames(pool),
     });
@@ -1188,7 +1225,7 @@ function buildGoalDepositCard(
         }),
       };
     }
-    return { error: noUnique("goal", args.goalName) };
+    return { error: noUnique("goal", args.goalName, entities.goals) };
   }
 
   const currency = normalizeCurrencyCodeStrict(goal.currency);
@@ -1253,7 +1290,7 @@ function buildRecurringPauseCard(
     return { error: refusal({ error: "not_available", resource: "recurring" }) };
   }
   const row = matchUniqueNamedEntity(args.recurringName, rows);
-  if (!row) return { error: noUnique("recurring schedule", args.recurringName) };
+  if (!row) return { error: noUnique("recurring schedule", args.recurringName, entities.recurring) };
   const desiredActive = args.action === "resume";
   if (row.is_active === desiredActive) {
     return { error: recurringStateError(row, desiredActive) };
@@ -1334,7 +1371,7 @@ function buildDebtPaymentCard(
         }),
       };
     }
-    return { error: noUnique("debt", args.debtName) };
+    return { error: noUnique("debt", args.debtName, entities.debts) };
   }
 
   const currency = normalizeCurrencyCodeStrict(debt.currency);
@@ -1519,7 +1556,14 @@ function buildStockTradeCard(
     }
     const scoped = account ? holdings.filter((row) => row.account_id === account?.id) : holdings;
     holding = matchUniqueRowByName(scoped, (row) => [row.ticker], args.ticker);
-    if (!holding) return { error: noUnique("stock holding", args.ticker) };
+    if (!holding)
+      return {
+        error: noUnique(
+          "stock holding",
+          args.ticker,
+          scoped.map((row) => ({ id: row.id, name: row.ticker })),
+        ),
+      };
     const availableLots = Number(holding.lots) || (Number(holding.total_shares) || 0) / 100;
     if (args.lots > availableLots + 0.0001) {
       return {
@@ -1659,7 +1703,14 @@ function buildCryptoTradeCard(
     }
     const scoped = account ? holdings.filter((row) => row.account_id === account?.id) : holdings;
     holding = matchUniqueRowByName(scoped, (row) => [row.symbol, row.name], args.symbol);
-    if (!holding) return { error: noUnique("crypto holding", args.symbol) };
+    if (!holding)
+      return {
+        error: noUnique(
+          "crypto holding",
+          args.symbol,
+          scoped.map((row) => ({ id: row.id, name: row.symbol })),
+        ),
+      };
     if (args.quantity > Number(holding.quantity) + 1e-9) {
       return {
         error: refusal({
@@ -1802,7 +1853,14 @@ function buildEtfTradeCard(
     }
     const scoped = account ? holdings.filter((row) => row.account_id === account?.id) : holdings;
     holding = matchUniqueRowByName(scoped, (row) => [row.ticker], args.ticker);
-    if (!holding) return { error: noUnique("etf holding", args.ticker) };
+    if (!holding)
+      return {
+        error: noUnique(
+          "etf holding",
+          args.ticker,
+          scoped.map((row) => ({ id: row.id, name: row.ticker })),
+        ),
+      };
     if (args.quantity > Number(holding.quantity) + 1e-9) {
       return {
         error: refusal({
@@ -2034,7 +2092,17 @@ function buildTagRuleToggleCard(
   const row = matchUniqueNamedRow(args.ruleName, rows, (rule) =>
     tagRuleDisplayName(rule, entities),
   );
-  if (!row) return { error: noUnique("tag rule", args.ruleName) };
+  if (!row)
+    return {
+      error: noUnique(
+        "tag rule",
+        args.ruleName,
+        entities.tagRules?.map((rule) => ({
+          id: rule.id,
+          name: tagRuleDisplayName(rule, entities),
+        })),
+      ),
+    };
 
   const displayName = tagRuleDisplayName(row, entities);
   if (row.is_active === args.isActive) {
@@ -2093,7 +2161,17 @@ function buildTagRuleDeleteCard(
   const row = matchUniqueNamedRow(args.ruleName, rows, (rule) =>
     tagRuleDisplayName(rule, entities),
   );
-  if (!row) return { error: noUnique("tag rule", args.ruleName) };
+  if (!row)
+    return {
+      error: noUnique(
+        "tag rule",
+        args.ruleName,
+        entities.tagRules?.map((rule) => ({
+          id: rule.id,
+          name: tagRuleDisplayName(rule, entities),
+        })),
+      ),
+    };
 
   const displayName = tagRuleDisplayName(row, entities);
   const strings = pockyStrings[entities.language];
@@ -2353,7 +2431,7 @@ function buildGoalUpdateCard(
   }
   // The deterministic update finder does not filter by status; neither does this.
   const goal = matchUniqueNamedEntity(args.goalName, goals);
-  if (!goal) return { error: noUnique("goal", args.goalName) };
+  if (!goal) return { error: noUnique("goal", args.goalName, entities.goals) };
 
   const language = entities.language;
   const strings = pockyStrings[language];
@@ -2454,7 +2532,7 @@ function buildDebtUpdateCard(
     return { error: refusal({ error: "not_available", resource: "debts" }) };
   }
   const debt = matchUniqueNamedEntity(args.debtName, debts);
-  if (!debt) return { error: noUnique("debt", args.debtName) };
+  if (!debt) return { error: noUnique("debt", args.debtName, entities.debts) };
 
   const strings = pockyStrings[entities.language];
   const currentDue = storedDate(debt.dueDate);
@@ -2525,6 +2603,21 @@ function buildTagMergeCard(
   // not already the target.
   if (sourceTags.length === 0) {
     return { error: refusal({ error: "no_source_tag", targetTag }) };
+  }
+  // With the real tag pool loaded, a merge that would change nothing is
+  // refused: none of the source tags exists on any transaction.
+  const pool = entities.tags;
+  if (pool && pool.length > 0) {
+    const known = sourceTags.filter((tag) => pool.includes(tag));
+    if (known.length === 0) {
+      return {
+        error: refusal({
+          error: "unknown_tag",
+          tags: sourceTags.slice(0, RESOLUTION_NAMES_MAX),
+          available: pool.slice(0, RESOLUTION_NAMES_MAX),
+        }),
+      };
+    }
   }
 
   const strings = pockyStrings[entities.language];
@@ -2678,7 +2771,17 @@ function buildPinnedTemplateDeleteCard(
     (entry) => [entry.name, entry.description],
     args.templateName,
   );
-  if (!row) return { error: noUnique("pinned template", args.templateName) };
+  if (!row)
+    return {
+      error: noUnique(
+        "pinned template",
+        args.templateName,
+        entities.pinnedTemplates?.map((template) => ({
+          id: template.id,
+          name: template.name ?? template.description ?? "",
+        })),
+      ),
+    };
 
   const account = entities.accounts.find((entry) => entry.id === row.account_id) ?? null;
   const category = entities.categories.find((entry) => entry.id === row.category_id) ?? null;
@@ -2768,7 +2871,7 @@ function buildGoalDeleteCard(
   if (!goals) return { error: refusal({ error: "not_available", resource: "goals" }) };
   // The deterministic delete finder does not filter by status; neither does this.
   const goal = matchUniqueNamedEntity(args.goalName, goals);
-  if (!goal) return { error: noUnique("goal", args.goalName) };
+  if (!goal) return { error: noUnique("goal", args.goalName, entities.goals) };
 
   const currency = normalizeCurrencyCodeStrict(goal.currency) ?? DEFAULT_CURRENCY;
   const currentLabel = entities.money.format(storedNumber(goal.currentAmount) ?? 0, currency);
@@ -2838,7 +2941,7 @@ function buildGoalDepositDeleteCard(
     return { error: refusal({ error: "not_available", resource: "goal deposits" }) };
   }
   const goal = matchUniqueNamedEntity(args.goalName, goals);
-  if (!goal) return { error: noUnique("goal", args.goalName) };
+  if (!goal) return { error: noUnique("goal", args.goalName, entities.goals) };
 
   let rows = deposits.filter((row) => row.goal_id === goal.id);
   if (args.amount !== undefined) {
@@ -2920,7 +3023,7 @@ function buildRecurringDeleteCard(
   const rows = entities.recurring;
   if (!rows) return { error: refusal({ error: "not_available", resource: "recurring" }) };
   const row = matchUniqueNamedEntity(args.recurringName, rows);
-  if (!row) return { error: noUnique("recurring schedule", args.recurringName) };
+  if (!row) return { error: noUnique("recurring schedule", args.recurringName, entities.recurring) };
   if (args.amount !== undefined && Math.abs(Number(row.amount) - args.amount) > 0.5) {
     return {
       error: refusal({
@@ -3010,7 +3113,7 @@ function resolveDebtForDelete(
       }),
     };
   }
-  return { error: noUnique("debt", args.debtName) };
+  return { error: noUnique("debt", args.debtName, debts) };
 }
 
 function buildDebtDeleteCard(
@@ -4445,6 +4548,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
       "Prepare a pending draft card that merges 1-10 old tags into ONE target tag across all transactions. Pass the old tags and the target tag. Nothing is changed until the user confirms. Not for removing a single tag everywhere (proposeTagRemove), creating a tag rule (proposeTagRuleCreate) or toggling one (proposeTagRuleToggle).",
     params: ["sourceTags", "targetTag"],
     schema: tagMergeSchema,
+    needs: ["tags"],
     build: buildTagMergeCard,
   }),
   defineProposalTool({
@@ -4706,10 +4810,12 @@ export function proposalToolNames(): string[] {
 export const POCKY_PROPOSAL_TOOLS_PER_TURN_MAX = 12;
 
 /**
- * Proposal tools of the selected families, in registry order, capped at `max`
- * and never above POCKY_PROPOSAL_TOOLS_PER_TURN_MAX. No family means no
- * proposal tools: the model asks for the missing detail instead of seeing a
- * catalog it cannot use.
+ * Proposal tools of the selected families, capped at `max` and never above
+ * POCKY_PROPOSAL_TOOLS_PER_TURN_MAX. The cap is shared fairly: every selected
+ * family keeps at least one tool (in selection order) when the cap allows,
+ * then the remaining slots fill in registry order - a small cap must never
+ * starve the second family entirely. No family means no proposal tools: the
+ * model asks for the missing detail instead of seeing a catalog it cannot use.
  */
 export function proposalToolsForFamilies(
   families: readonly PockyActionFamily[],
@@ -4722,8 +4828,25 @@ export function proposalToolsForFamilies(
   );
   if (cap === 0 || families.length === 0) return [];
   const wanted = new Set(families);
-  return POCKY_PROPOSAL_TOOLS.filter((tool) => {
+  const matching = POCKY_PROPOSAL_TOOLS.filter((tool) => {
     const family = actionFamilyFor(tool.kind);
     return family !== null && wanted.has(family);
-  }).slice(0, cap);
+  });
+  if (matching.length <= cap) return matching.slice(0, cap);
+
+  // Guarantee one tool per family first (most specific family first), then
+  // fill the rest in registry order.
+  const selected = new Set<PockyProposalToolDefinition>();
+  for (const family of families) {
+    if (selected.size >= cap) break;
+    const first = matching.find(
+      (tool) => !selected.has(tool) && actionFamilyFor(tool.kind) === family,
+    );
+    if (first) selected.add(first);
+  }
+  for (const tool of matching) {
+    if (selected.size >= cap) break;
+    selected.add(tool);
+  }
+  return matching.filter((tool) => selected.has(tool));
 }

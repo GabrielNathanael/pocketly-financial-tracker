@@ -27,10 +27,11 @@ test("action claims are detected when nothing backs them", () => {
   }
 });
 
-test("a real card or a confirmed action backs the claim", () => {
+test("only a confirmed action backs the claim - a pending card does not", () => {
+  // A pending draft card is work to come, never proof that a write happened.
   assert.equal(
     unbackedActionClaim("Sudah aku catat.", { hasCard: true, actionConfirmed: false }),
-    false,
+    true,
   );
   assert.equal(
     unbackedActionClaim("Sudah dijalankan.", { hasCard: false, actionConfirmed: true }),
@@ -55,6 +56,12 @@ test("read answers, references, questions, negations and conditionals never matc
     "Kalau sudah dibayar, bilang ya.",
     "Aksi gagal dibatalkan: koneksi putus.",
     "Nothing was saved.",
+    // Second-person narration of the user's past data is not a claim about
+    // this turn: the model is quoting the ledger, not confirming a write.
+    "Kamu sudah membayar 3 tagihan bulan ini.",
+    "You have already saved 12 transactions this month.",
+    // Quoted names/descriptions are data being referenced, not a claim.
+    'Transaksi "Sudah dibayar" berhasil ditemukan.',
     "",
   ];
   for (const reply of replies) {

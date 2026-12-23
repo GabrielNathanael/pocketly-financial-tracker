@@ -16,6 +16,8 @@ import {
   readTurnCheckpoint,
   readTurnStateText,
   resumeTurnCheckpoint,
+  shouldKeepTurnState,
+  checkpointStepCommands,
   turnCheckpointHint,
   turnStateExpiresAtFor,
   turnStateTtlMs,
@@ -306,4 +308,50 @@ test("hint is short, bounded and says nothing when the plan is empty", () => {
     40,
   );
   assert.equal(Array.from(long).length, 40);
+});
+
+test("checkpoint steps are resumable commands, never card labels", () => {
+  // One card: the original command.
+  assert.deepEqual(
+    checkpointStepCommands({ cardCount: 1, clauses: ["catat kopi 25rb"], fallback: "catat kopi 25rb" }),
+    ["catat kopi 25rb"],
+  );
+  // Several cards of a sequential message: its clauses, one command each.
+  assert.deepEqual(
+    checkpointStepCommands({
+      cardCount: 2,
+      clauses: ["catat kopi 25rb", "transfer 100rb ke bca"],
+      fallback: "catat kopi 25rb lalu transfer 100rb ke bca",
+    }),
+    ["catat kopi 25rb", "transfer 100rb ke bca"],
+  );
+  // Clauses that do not line up with the cards: the whole command, no invention.
+  assert.deepEqual(
+    checkpointStepCommands({
+      cardCount: 2,
+      clauses: ["catat kopi 25rb"],
+      fallback: "catat kopi 25rb lalu transfer",
+    }),
+    ["catat kopi 25rb lalu transfer"],
+  );
+  assert.deepEqual(
+    checkpointStepCommands({ cardCount: 0, clauses: [], fallback: "x" }),
+    [],
+  );
+});
+
+test("unfinished work keeps its turn state, a finished turn does not", () => {
+  assert.equal(shouldKeepTurnState(null), false);
+  assert.equal(shouldKeepTurnState(state()), false);
+  assert.equal(shouldKeepTurnState(state({ draftMessageId: "msg-1" })), true);
+  assert.equal(
+    shouldKeepTurnState(state({ queue: [{ intent: "budget", text: "buat budget makan" }] })),
+    true,
+  );
+  assert.equal(
+    shouldKeepTurnState(
+      writeTurnCheckpoint(state(), { steps: ["catat kopi 25rb"] }, NOW),
+    ),
+    true,
+  );
 });

@@ -45,7 +45,9 @@ const PATTERNS: readonly PockyRoutePattern[] = [
   {
     domain: "planning",
     intent: "card",
-    keywords: ["kartu kredit", "credit card", "tagihan kartu", "kartu", "card"],
+    // Credit-card phrasing only: a bare "kartu" would hijack debit/ATM
+    // questions ("kartu debit gimana") that have nothing to do with credit.
+    keywords: ["kartu kredit", "credit card", "tagihan kartu", "tagihan kartu kredit"],
   },
   {
     domain: "social",

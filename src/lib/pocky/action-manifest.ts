@@ -530,8 +530,9 @@ const DEBT_WORD_RE =
 const ACCOUNT_WORD_RE = /\b(?:akun|accounts?)\b/;
 const CATEGORY_WORD_RE = /\b(?:kategori|categories|category)\b/;
 const MUTATION_VERB_RE =
-  /\b(?:hapus|delete|ubah|edit|ganti|rename|update|aktifkan|nonaktifkan|enable|disable|matikan|pause|resume|jeda)\b/;
-const TRANSFER_WORD_RE = /\b(?:transfer|kirim|pindah(?:kan)?|top\s?up|topup)\b/;
+  /\b(?:hapus|delete|ubah|edit|ganti|rename|update|aktifkan|nonaktifkan|enable|disable|matikan|pause|resume|jeda|buat|bikin|tambah)\b/;
+const TRANSFER_WORD_RE =
+  /\b(?:transfer|kirim|pindah(?:kan|in)?|top\s?up|topup|isi(?:\s+saldo)?)\b/;
 const TRANSACTION_WORD_RE =
   /\b(?:transaksi|transactions?|catat|record|pengeluaran|pemasukan|expenses?|income)\b/;
 
@@ -562,6 +563,23 @@ const TICKER_FALSE_POSITIVES = new Set([
 
 const TICKER_TOKEN_RE = /^[A-Z]{2,6}\d?$/;
 
+/**
+ * Lowercase tokens commonly used as tickers. A lowercase ticker is only read
+ * as investment evidence next to an amount ("beli aapl 100rb"): an ordinary
+ * lowercase word ("beli bakso 18rb") must stay a transaction, and guessing
+ * from shape alone would turn every 2-6 letter noun into a stock.
+ */
+const KNOWN_LOWERCASE_TICKERS = new Set([
+  // crypto
+  "btc", "eth", "sol", "doge", "bnb", "xrp", "usdt", "usdc", "ada", "dot",
+  "avax", "link", "matic", "shib",
+  // US stocks/ETFs
+  "aapl", "msft", "goog", "googl", "amzn", "tsla", "nvda", "meta", "nflx",
+  "voo", "spy", "qqq",
+  // IDX blue chips
+  "bbca", "bbri", "bmri", "bbni", "tlkm", "asii", "goto", "antm", "unvr",
+]);
+
 /** Whether a token starts one of the known entity names ("BCA" of "BCA Utama"). */
 function startsKnownName(token: string, names: readonly string[]): boolean {
   const lowered = token.toLowerCase();
@@ -584,9 +602,14 @@ function hasTickerCue(
   categoryNames: readonly string[],
 ): boolean {
   if (!TRADE_VERB_RE.test(message.toLowerCase())) return false;
+  const amount = hasAmountCue(message);
   for (const raw of message.split(/[^A-Za-z0-9]+/)) {
-    if (!TICKER_TOKEN_RE.test(raw)) continue;
-    if (TICKER_FALSE_POSITIVES.has(raw)) continue;
+    const uppercaseTicker = TICKER_TOKEN_RE.test(raw);
+    // A lowercase ticker only counts next to a nominal: "beli aapl 100rb" is
+    // an investment, "beli bakso 18rb" stays a transaction.
+    const lowercaseTicker = amount && KNOWN_LOWERCASE_TICKERS.has(raw.toLowerCase());
+    if (!uppercaseTicker && !lowercaseTicker) continue;
+    if (TICKER_FALSE_POSITIVES.has(raw.toUpperCase())) continue;
     if (startsKnownName(raw, accountNames) || startsKnownName(raw, categoryNames)) continue;
     return true;
   }

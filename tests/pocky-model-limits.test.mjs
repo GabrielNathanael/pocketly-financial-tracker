@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  MODEL_LIMIT_DEFAULT_MS,
   MODEL_LIMIT_MAX_MS,
   MODEL_LIMIT_MIN_MS,
   MODEL_LIMIT_REASON_MAX,
@@ -92,9 +93,12 @@ test("the delay is clamped to 15s..24h", () => {
     rateLimitRetryMs('"retryDelay":"90000s"', now, NO_JITTER),
     MODEL_LIMIT_MAX_MS,
   );
-  // Daily reset 10s before midnight is also clamped up.
+  // A real daily quota 10s before midnight is also clamped up to the floor.
   const nearMidnight = Date.parse("2026-06-16T06:59:50.000Z"); // 23:59:50 PDT
-  assert.equal(rateLimitRetryMs("daily quota", nearMidnight, NO_JITTER), MODEL_LIMIT_MIN_MS);
+  assert.equal(rateLimitRetryMs("RPD limit", nearMidnight, NO_JITTER), MODEL_LIMIT_MIN_MS);
+  // A bare "daily" names no daily quota: it keeps the one-minute default
+  // instead of waiting for midnight (only RPD / "per day" means a day).
+  assert.equal(rateLimitRetryMs("daily quota", nearMidnight, NO_JITTER), MODEL_LIMIT_DEFAULT_MS);
 });
 
 // ---------------------------------------------------------------------------

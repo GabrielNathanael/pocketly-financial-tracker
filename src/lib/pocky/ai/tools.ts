@@ -588,10 +588,15 @@ export function findPockyTool(name: string): PockyToolDefinitionWithSchema | und
  * Read tools shared with a second domain. A tool has one catalog domain (it
  * lives in one section of POCKY_TOOLS), but an analysis tool can be exactly
  * what another domain's turn needs: `queryTransactions` is a ledger query and
- * also the aggregation tool of spending-insight questions.
+ * also the aggregation tool of spending-insight questions, and `webSearch` is
+ * an insight tool that general, wealth and planning questions may need too
+ * (news, current rates, public facts).
  */
 const SHARED_DOMAIN_TOOL_NAMES: Partial<Record<PockyDomain, readonly string[]>> = {
   insight: ["queryTransactions"],
+  general: ["webSearch"],
+  wealth: ["webSearch"],
+  planning: ["webSearch"],
 };
 
 export function toolsForDomain(domain: PockyDomain): PockyToolDefinitionWithSchema[] {

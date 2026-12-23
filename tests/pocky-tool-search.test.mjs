@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CORE_TOOL_PRIORITY,
+  TOOL_SEARCH_CORE_MAX,
   TOOL_SEARCH_MAX_RESULTS,
   TOOL_SEARCH_MAX_TOTAL,
   TOOL_SEARCH_MIN_OFFERED,
@@ -143,11 +144,11 @@ test("every domain has a documented core priority list", () => {
   }
 });
 
-test("core selection keeps 1-4 real domain tools, the rest is discoverable", () => {
+test("core selection keeps 1-5 real domain tools, the rest is discoverable", () => {
   for (const domain of Object.keys(CORE_TOOL_PRIORITY)) {
     const domainTools = toolsForDomain(domain);
     const core = selectCoreTools(domain, domainTools);
-    assert.ok(core.length >= 1 && core.length <= 4, `${domain}: ${core.length}`);
+    assert.ok(core.length >= 1 && core.length <= TOOL_SEARCH_CORE_MAX, `${domain}: ${core.length}`);
     const coreNames = new Set(core.map((entry) => entry.name));
     for (const entry of core) {
       assert.ok(
@@ -164,10 +165,27 @@ test("core selection keeps 1-4 real domain tools, the rest is discoverable", () 
   }
 });
 
-test("the insight core keeps the four everyday analysis tools", () => {
+test("the insight core keeps the four everyday analysis tools plus the transaction query", () => {
   assert.deepEqual(
     selectCoreTools("insight", toolsForDomain("insight")).map((entry) => entry.name),
-    ["getReportInsights", "getSafeToSpend", "getSpendingPatterns", "getMicroSpending"],
+    ["getReportInsights", "getSafeToSpend", "getSpendingPatterns", "getMicroSpending", "queryTransactions"],
+  );
+});
+
+test("web search is core in general, wealth and planning", () => {
+  // A web/news question in these domains must not need a search round first.
+  for (const domain of ["general", "wealth", "planning"]) {
+    const core = selectCoreTools(domain, toolsForDomain(domain)).map((entry) => entry.name);
+    assert.ok(core.includes("webSearch"), `${domain}: ${core.join(", ")}`);
+  }
+  // ...and nowhere else: the remaining domains have no web tool in core.
+  for (const domain of ["ledger", "social", "insight", "help"]) {
+    const core = selectCoreTools(domain, toolsForDomain(domain)).map((entry) => entry.name);
+    assert.ok(!core.includes("webSearch"), `${domain}: ${core.join(", ")}`);
+  }
+  assert.deepEqual(
+    selectCoreTools("general", toolsForDomain("general")).map((entry) => entry.name),
+    ["getAccountBalances", "getSpendingSummary", "getBudgetStatus", "getDueItems", "webSearch"],
   );
 });
 
@@ -182,7 +200,8 @@ test("tool search is enabled only for big domains with something to discover", (
   assert.equal(shouldEnableToolSearch(10, 0), false); // nothing to discover
   assert.equal(shouldEnableToolSearch(0, 25), false); // no core set at all
 
-  // Real catalog: general (7 tools) and insight (11 tools) cross the threshold.
+  // Real catalog: general (7 tools), planning (7) and insight (12) cross the
+  // threshold; wealth (6) stays just below it.
   const enabled = ["general", "ledger", "planning", "wealth", "social", "insight", "help"].filter(
     (domain) =>
       shouldEnableToolSearch(
@@ -190,7 +209,7 @@ test("tool search is enabled only for big domains with something to discover", (
         POCKY_TOOLS.length - selectCoreTools(domain, toolsForDomain(domain)).length,
       ),
   );
-  assert.deepEqual(enabled, ["general", "insight"]);
+  assert.deepEqual(enabled, ["general", "planning", "insight"]);
 });
 
 // ---------------------------------------------------------------------------

@@ -32,7 +32,7 @@ export const TOOL_SEARCH_MAX_TOTAL = 12;
 export const TOOL_SEARCH_MIN_OFFERED = 7;
 
 /** Most tools kept as core for the routed domain; the rest is discoverable. */
-export const TOOL_SEARCH_CORE_MAX = 4;
+export const TOOL_SEARCH_CORE_MAX = 5;
 
 /** Args of the search_tools meta-tool: one short keyword query. */
 export const searchToolsSchema = z.object({
@@ -175,14 +175,21 @@ export const CORE_TOOL_PRIORITY: Record<PockyDomain, readonly string[]> = {
     "getSpendingSummary",
     "getBudgetStatus",
     "getDueItems",
+    "webSearch",
     "getCreditCardStatus",
     "getAppHelp",
   ],
   ledger: ["getAccountBalances", "searchTransactions", "getSpendingSummary", "getTransfersSummary"],
-  planning: ["getBudgetStatus", "getDueItems", "getDebtsSummary", "getGoalsSummary"],
-  wealth: ["getNetWorthSummary", "getInvestmentSummary", "getExchangeRates"],
+  planning: ["getBudgetStatus", "getDueItems", "getDebtsSummary", "getGoalsSummary", "webSearch"],
+  wealth: ["getNetWorthSummary", "getInvestmentSummary", "getExchangeRates", "webSearch"],
   social: ["getSplitBillsSummary"],
-  insight: ["getReportInsights", "getSafeToSpend", "getSpendingPatterns", "getMicroSpending"],
+  insight: [
+    "getReportInsights",
+    "getSafeToSpend",
+    "getSpendingPatterns",
+    "getMicroSpending",
+    "queryTransactions",
+  ],
   help: ["getAppHelp"],
 };
 

@@ -14,7 +14,9 @@ process.env.GEMINI_API_KEY = "test-key";
 process.env.GEMINI_MODEL = "gemini-test-first";
 delete process.env.POCKY_AI_MODEL;
 
-const { callPockyModel, callPockyModelWithTools } = await import("../src/lib/pocky/ai/provider.ts");
+const { callPockyModel, callPockyModelWithTools, canRetryWithJsonProtocol } = await import(
+  "../src/lib/pocky/ai/provider.ts"
+);
 const { clearModelExhausted, isModelExhausted } = await import(
   "../src/lib/ocr/gemini.ts"
 );
@@ -247,4 +249,28 @@ test("an unusable envelope becomes the safe retry copy, never the raw JSON", asy
   } finally {
     restoreFetch();
   }
+});
+
+test("the cross-protocol retry is refused for aborts, emitted text and JSON turns", () => {
+  assert.equal(
+    canRetryWithJsonProtocol({ nativeTools: false, aborted: false, emittedText: false }),
+    false,
+  );
+  assert.equal(
+    canRetryWithJsonProtocol({ nativeTools: true, aborted: true, emittedText: false }),
+    false,
+  );
+  assert.equal(
+    canRetryWithJsonProtocol({ nativeTools: true, aborted: false, emittedText: true }),
+    false,
+  );
+  assert.equal(
+    canRetryWithJsonProtocol({
+      nativeTools: true,
+      aborted: false,
+      emittedText: false,
+      isAbort: true,
+    }),
+    false,
+  );
 });

@@ -3,7 +3,39 @@ import assert from "node:assert/strict";
 import {
   compactJson,
   composePockyPrompt,
+  readMemoryFactCommand,
+  wantsFinancialHealthCheck,
 } from "../src/lib/pocky/ai/prompt.ts";
+
+test("health-check asks are recognized, plain data questions are not", () => {
+  assert.equal(wantsFinancialHealthCheck("gimana keuangan gw"), true);
+  assert.equal(
+    wantsFinancialHealthCheck("menurutmu aku harus gimana bagaimana skor cashflowku apakah aku boros"),
+    true,
+  );
+  assert.equal(wantsFinancialHealthCheck("how am I doing financially"), true);
+  assert.equal(wantsFinancialHealthCheck("cek kesehatan finansial"), true);
+  // Plain lookups keep their normal path.
+  assert.equal(wantsFinancialHealthCheck("berapa saldo ku"), false);
+  assert.equal(wantsFinancialHealthCheck("pengeluaran 3 bulan terakhir"), false);
+  assert.equal(wantsFinancialHealthCheck("hai pocky"), false);
+});
+
+test("a memory command only stores a factual statement, never a question", () => {
+  assert.equal(readMemoryFactCommand("ingat suka kopi susu"), "suka kopi susu");
+  assert.equal(
+    readMemoryFactCommand("remember my salary is 10jt"),
+    "my salary is 10jt",
+  );
+  // Questions reach the normal path instead of storing garbage.
+  assert.equal(readMemoryFactCommand("ingat apa yang tadi gue tanya?"), null);
+  assert.equal(readMemoryFactCommand("ingat kenapa saldo gue turun"), null);
+  // A single word is not a fact.
+  assert.equal(readMemoryFactCommand("ingat kopi"), null);
+  assert.equal(readMemoryFactCommand("ingat"), null);
+  // Not a memory command at all.
+  assert.equal(readMemoryFactCommand("halo pocky"), null);
+});
 
 const BASE = {
   language: "id",
@@ -528,6 +560,12 @@ const KNOWN_NAMES = {
   ],
   expenseCategories: ["Makan", "Transport"],
   incomeCategories: ["Gaji"],
+  goals: ["Dana Darurat"],
+  debts: ["KPR Rumah"],
+  recurring: ["Netflix"],
+  tagRules: ["kopi -> jajan"],
+  pinnedTemplates: ["Kopi pagi"],
+  tags: ["jajan", "kuliner"],
 };
 
 test("known names appear only on a proposal turn, as one compact line per list", () => {
@@ -542,12 +580,19 @@ test("known names appear only on a proposal turn, as one compact line per list",
   assert.ok(withProposals.includes("accounts: Mandiri (IDR), BCA (IDR)"));
   assert.ok(withProposals.includes("expense categories: Makan, Transport"));
   assert.ok(withProposals.includes("income categories: Gaji"));
+  // Every entity kind a propose tool can reference gets its own line.
+  assert.ok(withProposals.includes("goals: Dana Darurat"));
+  assert.ok(withProposals.includes("debts: KPR Rumah"));
+  assert.ok(withProposals.includes("recurring/subscriptions: Netflix"));
+  assert.ok(withProposals.includes("tag rules: kopi -> jajan"));
+  assert.ok(withProposals.includes("pinned templates: Kopi pagi"));
+  assert.ok(withProposals.includes("tags: jajan, kuliner"));
   // Inactive accounts are never offered.
   assert.ok(!withProposals.includes("Kartu Lama"));
   // One instruction line, tied to the block.
   assert.ok(
     withProposals.includes(
-      "For propose tools use EXACT names from known names (accounts/categories); if a needed name is missing, ask the user instead of inventing one.",
+      "For propose tools use EXACT names from known names (accounts, categories, goals, debts, recurring items, templates, tags); if a needed name is missing, ask the user instead of inventing one.",
     ),
   );
   // The block lives in the context tier, before the volatile history.

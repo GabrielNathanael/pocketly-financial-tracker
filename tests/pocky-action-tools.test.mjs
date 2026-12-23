@@ -1912,6 +1912,24 @@ test("proposeTagMerge refuses invalid tags and a merge with no distinct source",
   expectError(propose("proposeTagMerge", { sourceTags: [], targetTag: "coffee" }), /Invalid arguments/);
 });
 
+test("proposeTagMerge refuses a merge that changes nothing against the real tag pool", () => {
+  const entities = baseEntities({ tags: ["kopi", "coffee"] });
+  expectError(
+    propose("proposeTagMerge", { sourceTags: ["teh"], targetTag: "minuman" }, entities),
+    { error: "unknown_tag", tags: ["teh"], available: ["kopi", "coffee"] },
+  );
+  // One real source is enough: the merge still changes something.
+  const card = expectCard(
+    propose(
+      "proposeTagMerge",
+      { sourceTags: ["kopi", "teh"], targetTag: "minuman" },
+      entities,
+    ),
+    "tagMerge",
+  );
+  assert.deepEqual(card.payload, { sourceTags: ["kopi", "teh"], targetTag: "minuman" });
+});
+
 test("proposeTagRemove normalizes one tag and refuses invalid input", () => {
   const card = expectCard(propose("proposeTagRemove", { tag: "#Kopi" }), "tagRemove");
   assert.equal(card.title, "Hapus tag");
@@ -3121,6 +3139,14 @@ test("family gating offers only the selected families' proposal tools", () => {
   assert.equal(proposalToolsForFamilies(["investment", "tag"]).length, 11);
   assert.deepEqual(proposalToolsForFamilies([]), []);
   assert.equal(proposalToolsForFamilies(["investment", "tag"], 2).length, 2);
+  // A small cap never starves the second family: one tool each.
+  assert.deepEqual(
+    proposalToolsForFamilies(["investment", "tag"], 2).map(
+      (tool) =>
+        POCKY_ACTION_MANIFEST_ENTRIES.find((entry) => entry.kind === tool.kind)?.family,
+    ),
+    ["investment", "tag"],
+  );
   assert.equal(proposalToolsForFamilies(["investment", "tag"], 0).length, 0);
   assert.equal(
     proposalToolsForFamilies(["investment", "tag"], 999).length,

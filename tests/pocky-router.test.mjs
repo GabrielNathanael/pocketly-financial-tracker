@@ -196,3 +196,18 @@ test("more specific patterns win over broader keywords", () => {
     intent: "balances",
   });
 });
+
+test("a bare 'kartu' is not a credit-card intent", () => {
+  // "kartu" alone hijacked debit/ATM questions; only credit-card phrasing
+  // routes to planning/card.
+  assert.deepEqual(routePockyMessage("kartu debit gimana"), fallback);
+  assert.deepEqual(routePockyMessage("kartu atm"), fallback);
+  assert.deepEqual(routePockyMessage("kartu kredit gimana"), {
+    domain: "planning",
+    intent: "card",
+  });
+  assert.deepEqual(routePockyMessage("tagihan kartu"), {
+    domain: "planning",
+    intent: "card",
+  });
+});

@@ -150,6 +150,23 @@ const MONEY_DATA_KEYWORDS = [
   "add",
   "create",
   "berapa",
+  // English data words a routed general/help turn still needs tools for:
+  // "how much did i spend" has no digit and no currency mention.
+  "spend",
+  "spent",
+  "spending",
+  "expense",
+  "expenses",
+  "earn",
+  "earned",
+  "income",
+  "balance",
+  "cost",
+  "paid",
+  "worth",
+  "owe",
+  "owed",
+  "how much",
   // Web-search requests must keep the tools (webSearch lives in general):
   // "cari berita terbaru di internet" is not chit-chat.
   "internet",
@@ -170,11 +187,12 @@ function mentionsKeyword(normalized: string, keyword: string): boolean {
  * Whether a native turn should offer the domain tools at all.
  *
  * Conservative by design: tools are only withheld when they are clearly
- * unnecessary - a conversational chit-chat/help message with no digit, no
- * currency mention, no money/data/action keyword and no action intent. Any
- * doubt (a number, an amount word, a routed finance domain) keeps today's
- * behavior and offers every domain tool. A skipped tool is a missed answer;
- * an offered tool only costs the model a chance to call it.
+ * unnecessary - a conversational chit-chat message (general domain) with no
+ * digit, no currency mention, no money/data/action keyword and no action
+ * intent. The help domain always keeps getAppHelp. Any doubt (a number, an
+ * amount word, a routed finance domain) keeps today's behavior and offers
+ * every domain tool. A skipped tool is a missed answer; an offered tool only
+ * costs the model a chance to call it.
  */
 export function shouldOfferAgentTools(args: {
   domain: PockyDomain;
@@ -182,8 +200,12 @@ export function shouldOfferAgentTools(args: {
   /** The orchestrator already decided the message asks for an action. */
   actionIntent?: boolean;
 }): boolean {
+  // The help domain always keeps its one help tool: a how-to question is
+  // exactly what getAppHelp answers, so withholding it would leave the
+  // domain's own tool unreachable.
+  if (args.domain === "help") return true;
   // Only purely conversational domains may skip tools.
-  if (args.domain !== "general" && args.domain !== "help") return true;
+  if (args.domain !== "general") return true;
 
   const message = String(args.message ?? "");
   // Digits cover amounts, dates, counts, ids and exchange rates.
@@ -521,6 +543,8 @@ function shapeMetaToolResponse(
 /** Notes kept short and actionable: the model reads them as the tool result. */
 export const TOOL_SEARCH_CAP_MESSAGE =
   "The tool limit for this turn is reached; use the tools already available.";
+export const TOOL_SEARCH_ALREADY_LOADED_MESSAGE =
+  "Already loaded and callable this turn: use them directly instead of searching again.";
 export const TOOL_SEARCH_ROUND_MESSAGE =
   "Only one tool search per round: use the loaded tools, or search again in the next round.";
 export const TOOL_SEARCH_QUERY_ERROR = "query must be 1-120 characters";
@@ -588,8 +612,24 @@ function runToolSearch(args: {
   }
 
   if (hits.length === 0) {
+    // Nothing new matched. Two very different reasons: the query only matches
+    // tools already offered this turn (tell the model to just call them), or
+    // it matches nothing at all (plain empty result).
+    const alreadyLoaded = searchTools(parsed.data.query, args.search.catalog, {
+      initialDomain: args.search.initialDomain,
+      limit: TOOL_SEARCH_MAX_RESULTS,
+    }).filter((hit) => currentNames.has(hit.name));
     return {
-      part: shapeMetaToolResponse(TOOL_SEARCH_TOOL_NAME, formatToolSearchHits([])),
+      part: shapeMetaToolResponse(
+        TOOL_SEARCH_TOOL_NAME,
+        alreadyLoaded.length > 0
+          ? {
+              ok: true,
+              tools: alreadyLoaded.map((hit) => hit.name),
+              message: TOOL_SEARCH_ALREADY_LOADED_MESSAGE,
+            }
+          : formatToolSearchHits([]),
+      ),
       ok: true,
       loaded: [],
     };
@@ -620,6 +660,20 @@ export function readExecutedFromError(
 ): Record<string, unknown> | null {
   if (!error || typeof error !== "object") return null;
   return executedByError.get(error) ?? null;
+}
+
+/**
+ * Best partial answer text attached to a loop error: the model may have said
+ * something useful in an earlier round before a later request failed, and the
+ * orchestrator keeps it as the partial reply instead of dropping it.
+ */
+const bestTextByError = new WeakMap<object, string>();
+
+/** The best partial text attached to a loop error, if any. */
+export function readBestTextFromError(error: unknown): string | null {
+  if (!error || typeof error !== "object") return null;
+  const text = bestTextByError.get(error);
+  return typeof text === "string" && text.trim() ? text : null;
 }
 
 /**
@@ -665,8 +719,12 @@ export async function runPockyAgentLoop(
   const loadedTools: string[] = [];
   let bestText = "";
   let repairs = 0;
+  // One extra request is allowed when the LAST tool round fails: the next
+  // request is reserved for the final answer, so without it the model could
+  // only explain the failure, never repair it.
+  let budget = args.budget;
 
-  for (let request = 0; request < args.budget; request += 1) {
+  for (let request = 0; request < budget; request += 1) {
     if (args.signal?.aborted) {
       return { text: bestText, executed, exhausted: true, stopped: true };
     }
@@ -678,7 +736,7 @@ export async function runPockyAgentLoop(
     // The last request of the budget is the final answer: every earlier
     // request returned its text and ended the loop, so reaching this one means
     // the budget's tool rounds are spent (request 0 has no earlier round).
-    const finalAnswer = request === args.budget - 1 && request > 0;
+    const finalAnswer = request === budget - 1 && request > 0;
 
     // Steering is injected between rounds only: request > 0 means a previous
     // round already ran, and this iteration is a round that still remains.
@@ -718,9 +776,13 @@ export async function runPockyAgentLoop(
         ...(args.onDelta ? { onDelta: args.onDelta } : {}),
       });
     } catch (error) {
-      // The tools of earlier rounds already ran: keep their record on the
-      // error so an aborted/failed turn still reports them instead of `null`.
-      if (error && typeof error === "object") executedByError.set(error, executed);
+      // The tools of earlier rounds already ran and earlier rounds may have
+      // said something useful: keep both on the error so an aborted/failed
+      // turn still reports them instead of `null`/nothing.
+      if (error && typeof error === "object") {
+        executedByError.set(error, executed);
+        if (bestText) bestTextByError.set(error, bestText);
+      }
       throw error;
     }
 
@@ -854,6 +916,9 @@ export async function runPockyAgentLoop(
     if (outcomes.some((outcome) => !outcome.ok)) {
       repairs += 1;
       if (repairs > 1) return { text: bestText, executed, exhausted: true };
+      // The failed round was the last one with tools: give the repair its own
+      // request before the final answer (never more than one extra).
+      if (request === budget - 2 && budget === args.budget) budget += 1;
     }
   }
 
@@ -924,12 +989,13 @@ export function shouldGuardBareConfirmation(args: {
  * What backs an action claim in one turn: a draft card the reply shows, or an
  * action that really ran (undo, server-owned auto-confirm). The two are
  * separate because a pending draft backs a "here is the card" reply without
- * ever being an executed action.
+ * ever being an executed action - only a confirmed/undone action may excuse
+ * an "already recorded" claim.
  */
 export interface ActionClaimContext {
-  /** This turn produced a draft card (deterministic or proposed). */
+  /** This turn produced a draft card, still pending (backs no execution). */
   hasCard: boolean;
-  /** An action really executed this turn (undo, auto-confirm). */
+  /** An action really executed this turn (undo, auto-confirm, confirmed card). */
   actionConfirmed: boolean;
 }
 
@@ -1041,15 +1107,28 @@ const CLAIM_CONDITIONAL_RE =
  */
 const CLAIM_ARTIFACT_RE =
   /\b(?:kartu|card|pesan|message|kutip(?:an)?|quote[d]?)\b/i;
+/**
+ * Second-person narration of the user's own history ("kamu sudah membayar 3
+ * tagihan bulan ini") reads like a claim but reports past data, not an action
+ * of this turn: only a first-person or impersonal claim is about the turn.
+ */
+const CLAIM_SECOND_PERSON_RE =
+  /\b(?:kamu|kau|anda|you|your)\s+(?:sudah|udah|telah|already|have|has|had|pernah|punya)\b/i;
+/**
+ * Quoted names/descriptions ("Sudah dibayar" as a transaction title) are data
+ * being referenced, never a first-person claim about this turn.
+ */
+const CLAIM_QUOTED_DATA_RE = /["“”][^"“”]{2,}["“”]|`[^`]{2,}`|'[^']{3,}'/;
 
 /**
  * Whether a reply claims an action already ran while nothing backs it.
  *
  * Only sentences pairing a completion marker ("sudah", "berhasil", "already",
  * "successfully", "I've", "has been"...) with a write verb count; questions,
- * negated/failed sentences and conditionals are ignored. A card shown this
- * turn or an action that really ran backs any claim, so those turns are never
- * rewritten.
+ * negated/failed sentences, conditionals, quoted data and second-person
+ * narration of past data are ignored. Only an action that really ran (or a
+ * confirmed/undone card) backs a claim: a pending draft card shows work to
+ * come, it never means the write happened.
  *
  * Pure: the caller passes the composed reply and the turn facts, and swaps the
  * text for its own localized honest copy when this returns true.
@@ -1058,7 +1137,7 @@ export function unbackedActionClaim(
   reply: string,
   context: ActionClaimContext,
 ): boolean {
-  if (context.hasCard || context.actionConfirmed) return false;
+  if (context.actionConfirmed) return false;
   const text = String(reply ?? "");
   if (!text.trim()) return false;
   for (const raw of text.split(CLAIM_SENTENCE_SPLIT_RE)) {
@@ -1068,6 +1147,8 @@ export function unbackedActionClaim(
     if (CLAIM_NEGATION_RE.test(sentence)) continue;
     if (CLAIM_CONDITIONAL_RE.test(sentence)) continue;
     if (CLAIM_ARTIFACT_RE.test(sentence)) continue;
+    if (CLAIM_SECOND_PERSON_RE.test(sentence)) continue;
+    if (CLAIM_QUOTED_DATA_RE.test(sentence)) continue;
     if (ID_CLAIM_RE.test(sentence) || EN_CLAIM_RE.test(sentence)) return true;
   }
   return false;

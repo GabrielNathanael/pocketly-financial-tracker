@@ -66,3 +66,13 @@ test("the first matching topic wins for compound phrasing", () => {
   // privacy is more specific than pocky.
   assert.equal(matchFaqQuestion("how does pocky handle privacy"), "privacy");
 });
+
+test("data/status questions with ownership, periods, status or amounts are never FAQ", () => {
+  assert.equal(matchFaqQuestion("gimana cara cek status kartu kredit"), null);
+  assert.equal(matchFaqQuestion("gimana cara split bill bulan lalu"), null);
+  assert.equal(matchFaqQuestion("gimana cara import data 500rb"), null);
+  assert.equal(matchFaqQuestion("apa itu kartu kredit gue"), null);
+  assert.equal(matchFaqQuestion("cara lihat nomor kartu kredit"), null);
+  // A pure tutorial still matches.
+  assert.equal(matchFaqQuestion("apa itu kartu kredit"), "creditCards");
+});

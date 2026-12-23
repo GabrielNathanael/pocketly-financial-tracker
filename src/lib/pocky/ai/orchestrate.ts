@@ -35,9 +35,9 @@ import {
   isComparisonOrAdvice,
   parseSpendingRange,
 } from "@/lib/pocky/ai/range";
-import { escapeRegExp } from "@/lib/pocky/ai/text";
+import { escapeRegExp, isNuancedMoneyQuestion, isPureGreeting } from "@/lib/pocky/ai/text";
 import { extractStreamedAnswerText } from "@/lib/pocky/ai/stream-text";
-import { composePockyPrompt, compactJson, type ComposePockyKnownNames } from "@/lib/pocky/ai/prompt";
+import { composePockyPrompt, compactJson, wantsFinancialHealthCheck, wantsPortfolioCheck, isCreditCardQuestion, isDataQuestionClause, isPureHelpAsk, isQuestionShaped, readMemoryFactCommand, shouldHandOffSpendingTemplate, type ComposePockyKnownNames } from "@/lib/pocky/ai/prompt";
 import {
   buildSummaryPrompt,
   mergeSummary,
@@ -87,22 +87,25 @@ import { templateLanguageFor } from "@/lib/pocky/ai/reply-language";
 import {
   advanceTurnCheckpoint,
   advanceTurnQueue,
+  checkpointStepCommands,
   clearTurnCheckpoint,
   decodeTurnState,
   encodeTurnState,
   enqueueTurnTask,
   isContinuationMessage,
+  isPendingCardReply,
   isResumeMessage,
   isTurnStateCancelMessage,
   isTurnStateExpired,
   mergeContinuationText,
   POCKY_CHECKPOINT_STEPS_MAX,
-  POCKY_CHECKPOINT_STEP_MAX,
   POCKY_TURN_STATE_QUEUE_MAX,
   POCKY_TURN_STATE_TEXT_MAX,
   readTurnStateDomain,
   readTurnStateText,
+  resolvePendingCardTarget,
   resumeTurnCheckpoint,
+  shouldKeepTurnState,
   turnStateExpiresAtFor,
   turnStateQueueNote,
   writeTurnCheckpoint,
@@ -129,6 +132,7 @@ import {
 } from "@/lib/pocky/ai/entities";
 import { extractEntityQueryTerms } from "@/lib/pocky/ai/entity-search";
 import { splitSequentialActionClauses } from "@/lib/pocky/ai/multi-action";
+import { extractRecurringInterval, extractStartDate } from "@/lib/pocky/ai/schedule-text";
 import { parseTransactionUpdateValues } from "@/lib/pocky/ai/transaction-update";
 import {
   isAccountUpdateType,
@@ -149,7 +153,7 @@ import { detectPriceRefreshScope } from "@/lib/pocky/ai/price-refresh";
 import {
   isActionIntent,
   planToolCall,
-  type PlannerCandidates,
+  type PlannedToolCall,
 } from "@/lib/pocky/ai/planner";
 import { matchFaqQuestion, type FaqTopic } from "@/lib/pocky/ai/faq";
 import { detectUndoIntent } from "@/lib/pocky/ai/undo-intent";
@@ -176,7 +180,7 @@ import {
   upsertPockyMemory,
 } from "@/lib/pocky/ai/memory";
 import { pocky as pockyStrings } from "@/lib/i18n/modules/pocky";
-import { callPockyModel, callPockyModelStream, callPockyModelWithTools } from "@/lib/pocky/ai/provider";
+import { callPockyModel, callPockyModelStream, callPockyModelWithTools, canRetryWithJsonProtocol } from "@/lib/pocky/ai/provider";
 import {
   agentBudgetFor,
   isUnfinishedTaskFragment,
@@ -184,6 +188,7 @@ import {
   POCKY_AGENT_TURN_MARGIN_MS,
   POCKY_CHAT_ROUTE_MAX_DURATION_MS,
   pockyToolProtocolFor,
+  readBestTextFromError,
   readExecutedFromError,
   runPockyAgentLoop,
   shouldGuardBareConfirmation,
@@ -330,17 +335,13 @@ function conversationTitle(message: string): string {
 }
 
 /**
- * "ingat ..." / "ingat bahwa ..." / "remember ..." is a memory command, not a
- * chat message: it is handled deterministically and never spends AI quota.
- * `\b` keeps "ingatkan" (remind me) and "remembering" on the normal path.
+ * The fact of a memory command ("ingat ..." / "remember ..."), capped like a
+ * stored memory value. Only a factual statement counts: readMemoryFactCommand
+ * rejects questions and single words, so "ingat apa yang tadi gue tanya?"
+ * reaches the normal path instead of storing a garbage memory.
  */
-const MEMORY_COMMAND_RE = /^\s*(?:ingat(?:\s+bahwa)?|remember)\b[\s,:.!;–—-]*/i;
-
-/** The fact text after the memory verb, capped like a stored memory value. */
 function readMemoryCommand(message: string): string | null {
-  const match = MEMORY_COMMAND_RE.exec(message);
-  if (!match) return null;
-  const value = message.slice(match[0].length).trim();
+  const value = readMemoryFactCommand(message);
   if (!value) return null;
   return Array.from(value).slice(0, MAX_MEMORY_VALUE_LENGTH).join("");
 }
@@ -1038,6 +1039,26 @@ async function persistModelLimitEvents(
 }
 
 /**
+ * Cancels a still-pending card by id (the same RPC the card's own Cancel
+ * button uses) and drops its resume checkpoint. False when it was no longer
+ * pending - the caller then falls back to the ordinary chat undo.
+ */
+async function cancelPendingCardAction(
+  supabase: PockySupabase,
+  userId: string,
+  messageId: string,
+): Promise<boolean> {
+  const rpc = supabase.rpc.bind(supabase) as unknown as (
+    fn: string,
+    params: Record<string, unknown>,
+  ) => Promise<{ data: unknown; error: unknown }>;
+  const { data, error } = await rpc("cancel_pocky_action", { p_message_id: messageId });
+  if (error || !data) return false;
+  await recordPockyCheckpointEvent(supabase, userId, messageId, "cancelled");
+  return true;
+}
+
+/**
  * Keeps the resume checkpoint of a conversation in step with a draft's
  * lifecycle: confirming a card completes one step (the row is cleared once the
  * plan is done, or the queue head takes over), cancelling drops the plan.
@@ -1695,6 +1716,12 @@ interface LlmTurnArgs {
   steeringSince?: string;
   /** Wall-clock instant the whole turn must stay under (route budget). */
   deadlineAt?: number;
+  /**
+   * Internal retry flag (B1): forces the legacy JSON protocol even when the
+   * leading model speaks native function calling. Set only by runLlmTurn's
+   * one-shot retry after the whole native chain failed.
+   */
+  forceJsonProtocol?: boolean;
   hooks?: OrchestratePockyHooks;
 }
 
@@ -1736,7 +1763,9 @@ async function runLlmTurnInner(
   // decision, also used by the provider, so the prompt and the wire protocol
   // can never disagree. A prefetched tool keeps the legacy phrasing path.
   const nativeTools =
-    !args.prefetchedTool && pockyToolProtocolFor(resolvePockyProtocolModel()) === "native";
+    !args.prefetchedTool &&
+    !args.forceJsonProtocol &&
+    pockyToolProtocolFor(resolvePockyProtocolModel()) === "native";
 
   // Conservative tool gating (native only): a clearly conversational turn
   // with nothing money/data/action-shaped gets no declarations at all, so the
@@ -1837,6 +1866,22 @@ async function runLlmTurnInner(
   let knownNames: ComposePockyKnownNames | null = null;
   if (proposalTools.length > 0 && args.loadEntities) {
     const entities = await args.loadEntities();
+    const families = new Set(actionFamilies);
+    // Extra pools only for the selected families: the prompt shows the names
+    // a proposal may reference, and an unrelated family never pays a query.
+    const [tags, goals, recurring, tagRules, pinnedTemplates] = await Promise.all([
+      families.has("tag") ? loadUserTags(supabase, userId) : Promise.resolve(null),
+      families.has("goal") ? loadGoalRows(supabase, userId) : Promise.resolve(null),
+      families.has("recurring") ? loadRecurringRows(supabase, userId) : Promise.resolve(null),
+      families.has("tag") ? loadTagRuleRows(supabase, userId) : Promise.resolve(null),
+      families.has("template")
+        ? loadPinnedTemplateRows(supabase, userId)
+        : Promise.resolve(null),
+    ]);
+    const categoryName = (id: string) =>
+      entities.categories.find((entry) => entry.id === id)?.name ?? id;
+    const accountName = (id: string) =>
+      entities.accounts.find((entry) => entry.id === id)?.name ?? id;
     knownNames = {
       accounts: entities.accounts.map((entry) => ({
         name: entry.name,
@@ -1849,6 +1894,28 @@ async function runLlmTurnInner(
       incomeCategories: entities.categories
         .filter((entry) => entry.type === "income")
         .map((entry) => entry.name),
+      ...(goals ? { goals: goals.map((row) => row.name) } : {}),
+      ...(entities.debts.length > 0 ? { debts: entities.debts.map((row) => row.name) } : {}),
+      ...(recurring ? { recurring: recurring.map((row) => row.name) } : {}),
+      ...(tagRules
+        ? {
+            tagRules: tagRules.map((rule) =>
+              rule.field === "category"
+                ? categoryName(rule.value)
+                : rule.field === "account"
+                  ? accountName(rule.value)
+                  : rule.value,
+            ),
+          }
+        : {}),
+      ...(pinnedTemplates
+        ? {
+            pinnedTemplates: pinnedTemplates
+              .map((row) => row.name ?? row.description ?? "")
+              .filter((name) => name.length > 0),
+          }
+        : {}),
+      ...(tags ? { tags } : {}),
     };
   }
 
@@ -2059,12 +2126,15 @@ async function runLlmTurnInner(
         ...executedFromLoop,
       };
     }
+    // Text said in an earlier round survives a later failed request.
+    const bestFromLoop = readBestTextFromError(error) ?? "";
     // A real user abort (stop button / client gone): keep the partial text and
     // mark the reply stopped.
     if (args.hooks?.signal?.aborted || isAbortError(error)) {
+      const partial = accumulated.shown || bestFromLoop;
       return {
-        reply: accumulated.shown,
-        source: accumulated.shown.trim() ? "llm" : "fallback",
+        reply: partial,
+        source: partial.trim() ? "llm" : "fallback",
         toolCalls: executedToolCalls,
         providerFailed: false,
         stopped: true,
@@ -2078,7 +2148,8 @@ async function runLlmTurnInner(
     const partialRaw = (error as { partialText?: string } | null)?.partialText;
     const shown =
       accumulated.shown ||
-      (typeof partialRaw === "string" ? extractStreamedAnswerText(partialRaw) : "");
+      (typeof partialRaw === "string" ? extractStreamedAnswerText(partialRaw) : "") ||
+      bestFromLoop;
     if (shown.trim()) {
       console.warn("[pocky-chat] stream failed after partial text, keeping it", error);
       return {
@@ -2109,7 +2180,24 @@ async function runLlmTurnInner(
  */
 async function runLlmTurn(args: LlmTurnArgs): Promise<LlmTurn> {
   const metrics: LlmTurnMetrics = { models: [], attemptedModels: [], requestCount: 0 };
-  const turn = await runLlmTurnInner(args, metrics);
+  let turn = await runLlmTurnInner(args, metrics);
+  // B1: when the whole native chain failed (nothing shown, not aborted), retry
+  // ONCE over the legacy JSON protocol with the full chain (Gemma included)
+  // and the JSON prompt. The provider already skips the models that answered
+  // 429, so this is the remaining chain.
+  if (
+    turn.providerFailed &&
+    canRetryWithJsonProtocol({
+      nativeTools:
+        !args.prefetchedTool &&
+        !args.forceJsonProtocol &&
+        pockyToolProtocolFor(resolvePockyProtocolModel()) === "native",
+      aborted: args.hooks?.signal?.aborted === true,
+      emittedText: false,
+    })
+  ) {
+    turn = await runLlmTurnInner({ ...args, forceJsonProtocol: true }, metrics);
+  }
   const models = Array.from(new Set(metrics.models));
   const attemptedModels = Array.from(new Set(metrics.attemptedModels));
   return {
@@ -2183,6 +2271,7 @@ async function loadProposalEntities(args: {
     etfTradeRows,
     transferRows,
     tagRuleRows,
+    tagRows,
     pinnedTemplateRows,
   ] = await Promise.all([
     needs.has("transactions")
@@ -2221,6 +2310,7 @@ async function loadProposalEntities(args: {
       ? loadTransferRows(args.supabase, args.userId, args.timeZone)
       : Promise.resolve(null),
     needs.has("tagRules") ? loadTagRuleRows(args.supabase, args.userId) : Promise.resolve(null),
+    needs.has("tags") ? loadUserTags(args.supabase, args.userId) : Promise.resolve(null),
     needs.has("pinnedTemplates")
       ? loadPinnedTemplateRows(args.supabase, args.userId)
       : Promise.resolve(null),
@@ -2277,6 +2367,7 @@ async function loadProposalEntities(args: {
     ...(etfTradeRows ? { etfTrades: etfTradeRows } : {}),
     ...(transferRows ? { transfers: transferRows } : {}),
     ...(tagRuleRows ? { tagRules: tagRuleRows } : {}),
+    ...(tagRows ? { tags: tagRows } : {}),
     ...(pinnedTemplateRows ? { pinnedTemplates: pinnedTemplateRows } : {}),
     // The app's real money helpers: the same formatting and rounding the
     // deterministic builders use.
@@ -2524,8 +2615,17 @@ async function runDeterministicIntent(
     message: string;
     today: string;
   },
+  options: {
+    /**
+     * Data templates (balances/spending/budget/due/card) are OFF on the main
+     * path: they only render a real tool result there. They run as the last
+     * resort when no model can answer (see runFallbackDataTemplate).
+     */
+    dataTemplates?: boolean;
+  } = {},
 ): Promise<DeterministicTurn | null> {
   const { supabase, userId, language } = args;
+  const dataTemplates = options.dataTemplates === true;
 
   const toolReply = async (
     name: string,
@@ -2538,20 +2638,27 @@ async function runDeterministicIntent(
 
   switch (intent) {
     case "greeting":
-      return { reply: greetingReply(language), source: "deterministic" };
+      // A greeting that carries a real question ("hai, cashflow 3 bulan
+      // terakhir") must not be answered with the canned greeting.
+      return isPureGreeting(args.message)
+        ? { reply: greetingReply(language), source: "deterministic" }
+        : null;
     case "help":
       return { reply: helpReply(language), source: "deterministic" };
     case "guide":
       // Only generic "what can you do" questions are templated; a real how-to
-      // ("gimana cara pakai split bill") is better answered by the LLM.
-      return /^(help|bantuan|bisa apa|fitur|kemampuan|what can you do)\b/.test(
-        normalizePockyText(args.message),
-      )
+      // ("gimana cara pakai split bill") is better answered by the LLM, and a
+      // mixed "help kenapa data gue kosong" is a data question.
+      return isPureHelpAsk(args.message)
         ? { reply: helpReply(language), source: "deterministic" }
         : null;
     case "balances":
+      if (!dataTemplates) return null;
+      // "saldo gue cukup ga buat X" needs judgment, not a balance dump.
+      if (isNuancedMoneyQuestion(args.message)) return null;
       return toolReply("getAccountBalances", {}, (data) => balancesReply(data, language));
     case "spending": {
+      if (!dataTemplates) return null;
       // An explicit range ("3 bulan terakhir", "tahun lalu", "2025") is parsed
       // deterministically and answered with real from/to - never this month's
       // numbers. Ranged phrasings we cannot parse skip the template and go to
@@ -2560,6 +2667,21 @@ async function runDeterministicIntent(
       // Comparison or advice ("bulan ini vs bulan lalu", "kasih saran hemat")
       // needs both periods and judgment, never a single-month template.
       if (isComparisonOrAdvice(normalized)) return null;
+      // Named account/category/currency filters are ignored by the plain
+      // period total, so hand those to the model (which can filter).
+      const [accountRows, categoryRows] = await Promise.all([
+        args.supabase.from("accounts").select("name").eq("user_id", args.userId).limit(100),
+        args.supabase.from("categories").select("name").eq("user_id", args.userId).limit(200),
+      ]);
+      if (
+        shouldHandOffSpendingTemplate({
+          message: args.message,
+          accountNames: (accountRows.data ?? []).map((row) => row.name),
+          categoryNames: (categoryRows.data ?? []).map((row) => row.name),
+        })
+      ) {
+        return null;
+      }
       // A more specific analysis ("pola belanja", "micro spending", ...) is
       // planned later in the main planner path - do not answer it with the
       // generic this-month summary first.
@@ -2579,10 +2701,21 @@ async function runDeterministicIntent(
       );
     }
     case "budget":
+      if (!dataTemplates) return null;
+      // The budget template only knows this month, and a judgment question
+      // ("budget gue sehat ga") needs reasoning.
+      if (hasExplicitRange(normalizePockyText(args.message)) || isNuancedMoneyQuestion(args.message)) {
+        return null;
+      }
       return toolReply("getBudgetStatus", {}, (data) => budgetReply(data, language));
     case "due":
+      if (!dataTemplates) return null;
+      if (isNuancedMoneyQuestion(args.message)) return null;
       return toolReply("getDueItems", { days: 30 }, (data) => dueReply(data, language));
     case "card":
+      if (!dataTemplates) return null;
+      // Debit/ATM/e-wallet and "kartu gue kenapa" are not credit-card status.
+      if (!isCreditCardQuestion(args.message) || isNuancedMoneyQuestion(args.message)) return null;
       return toolReply("getCreditCardStatus", {}, (data) => cardReply(data, language));
     default:
       return null;
@@ -2592,6 +2725,87 @@ async function runDeterministicIntent(
 // ---------------------------------------------------------------------------
 // Deterministic FAQ & planner replies (no LLM, no quota)
 // ---------------------------------------------------------------------------
+
+/** Intents whose data template may answer only when no model can. */
+const DATA_TEMPLATE_INTENTS: ReadonlySet<string> = new Set([
+  "balances",
+  "spending",
+  "budget",
+  "due",
+  "card",
+]);
+
+/**
+ * Last-resort data template: only after the model path failed, only for an
+ * intent a template really understands, and always marked as a quick summary
+ * so it never poses as a full agent answer.
+ */
+async function runFallbackDataTemplate(
+  intent: string,
+  args: {
+    supabase: PockySupabase;
+    userId: string;
+    language: PockyLanguage;
+    message: string;
+    today: string;
+  },
+): Promise<DeterministicTurn | null> {
+  if (!DATA_TEMPLATE_INTENTS.has(intent)) return null;
+  const template = await runDeterministicIntent(intent, args, { dataTemplates: true });
+  if (!template) return null;
+  return {
+    ...template,
+    reply: `${pockyStrings[args.language].quickSummaryPrefix} ${template.reply}`,
+  };
+}
+
+/** One short-path decision: conversational template, tool plan, or model. */
+type PockyShortPathDecision =
+  | { kind: "reply"; reply: string; source: PockyReplySource }
+  | { kind: "plan"; plan: PlannedToolCall; entities: PockyEntityContext }
+  | { kind: "model"; entities: PockyEntityContext };
+
+/**
+ * The single decision point before the model: a conversational template
+ * (greeting/help/guide) or one read-only tool plan, never both. Data templates
+ * are not decided here - they only render a real tool result
+ * (plannedToolTemplate) or run as the last resort (runFallbackDataTemplate).
+ */
+async function decideShortPath(args: {
+  intent: string;
+  message: string;
+  today: string;
+  supabase: PockySupabase;
+  userId: string;
+  language: PockyLanguage;
+  /** An action/continuation/health ask: no conversational template. */
+  skipTemplates: boolean;
+  /** Comparison/advice/nuance: no single-tool plan. */
+  skipPlan: boolean;
+  loadEntities: () => Promise<PockyEntityContext>;
+}): Promise<PockyShortPathDecision> {
+  if (!args.skipTemplates) {
+    const template = await runDeterministicIntent(args.intent, {
+      supabase: args.supabase,
+      userId: args.userId,
+      language: args.language,
+      message: args.message,
+      today: args.today,
+    });
+    if (template) {
+      return { kind: "reply", reply: template.reply, source: template.source };
+    }
+  }
+  const entities = await args.loadEntities();
+  const plan = args.skipPlan
+    ? null
+    : planToolCall(args.message, {
+        today: args.today,
+        candidates: { accounts: entities.accounts, categories: entities.categories },
+      });
+  if (plan && findPockyTool(plan.tool)) return { kind: "plan", plan, entities };
+  return { kind: "model", entities };
+}
 
 /**
  * Chat undo ("batalkan aksi tadi", "undo", or a reply asking to undo one
@@ -2901,6 +3115,15 @@ const TAG_REMOVE_VERBS = [
  */
 const OTHER_PERIOD_RE =
   /\b(bulan depan|next month|minggu depan|next week|tahun depan|next year|bulan lalu|last month|tahun lalu|last year|besok|tomorrow|kemarin|yesterday)\b/i;
+
+/**
+ * A message that names an explicit period while its draft builder has no date
+ * parser: defaulting to today would silently draft the wrong date, so the
+ * message falls through to the model (which can ask or pass the date).
+ */
+function namesUnparsedPeriod(text: string): boolean {
+  return hasExplicitRange(text) || OTHER_PERIOD_RE.test(text);
+}
 
 /**
  * The message minus a leading verb (detected on the same normalized text as
@@ -3315,7 +3538,7 @@ async function buildBudgetDraft(context: DraftContext): Promise<PockyActionCard 
   const normalized = normalizePockyText(context.message);
   if (!startsWithVerb(normalized, BUDGET_VERBS)) return null;
   const rest = stripVerbPrefix(context.message, BUDGET_VERBS);
-  if (!rest || OTHER_PERIOD_RE.test(rest)) return null;
+  if (!rest || namesUnparsedPeriod(rest)) return null;
 
   const amountToken = extractDraftAmount(rest);
   if (!amountToken) return null;
@@ -3373,7 +3596,7 @@ async function buildGoalDraft(context: DraftContext): Promise<PockyActionCard | 
   const normalized = normalizePockyText(context.message);
   if (!startsWithVerb(normalized, GOAL_VERBS)) return null;
   const rest = stripVerbPrefix(context.message, GOAL_VERBS);
-  if (!rest || OTHER_PERIOD_RE.test(rest)) return null;
+  if (!rest || namesUnparsedPeriod(rest)) return null;
 
   const challenge = parseGoalChallenge(rest);
   if (challenge) {
@@ -3523,9 +3746,19 @@ async function buildRecurringDraft(context: DraftContext): Promise<PockyActionCa
   const amount = roundMoney(amountToken.amount, currency);
   if (!(amount > 0)) return null;
 
-  const { frequency, word: frequencyWord } = extractRecurringFrequency(rest);
+  const interval = extractRecurringInterval(rest);
+  const { frequency, word: frequencyWord } = interval ?? extractRecurringFrequency(rest);
+  const intervalCount = interval?.intervalCount ?? 1;
+  // A named start date is honored; a start phrase we cannot parse hands the
+  // message to the model instead of silently starting today.
+  const startDate = extractStartDate(rest, context.today);
+  if (!startDate && /\b(?:mulai|start|tanggal|tgl)\b/.test(normalizePockyText(rest))) {
+    return null;
+  }
   let name = nameWithoutAmount(rest, amountToken);
   if (frequencyWord) name = stripPhrase(name, frequencyWord);
+  if (startDate) name = stripPhrase(name, startDate.word);
+  name = stripPhrase(name, "mulai");
   name = cleanDraftName(stripPhrase(name, account.name)).slice(0, 255);
   // Users often name only part of the account ("BCA" for "BCA Utama");
   // strip the longest matching prefix so it does not leak into the name.
@@ -3550,7 +3783,7 @@ async function buildRecurringDraft(context: DraftContext): Promise<PockyActionCa
       { label: strings.editAccount, value: account.name },
       { label: strings.editAmount, value: amountLabel },
       { label: strings.editFrequency, value: recurringFrequencyLabel(frequency, context.language) },
-      { label: strings.editNextDue, value: context.today },
+      { label: strings.editNextDue, value: startDate?.date ?? context.today },
     ],
     payload: {
       name,
@@ -3560,9 +3793,9 @@ async function buildRecurringDraft(context: DraftContext): Promise<PockyActionCa
       accountId: account.id,
       categoryId: null,
       frequency,
-      intervalCount: 1,
-      startDate: context.today,
-      nextDueDate: context.today,
+      intervalCount,
+      startDate: startDate?.date ?? context.today,
+      nextDueDate: startDate?.date ?? context.today,
       isActive: true,
       autoProcess: false,
       notes: null,
@@ -3579,7 +3812,7 @@ async function buildDebtPaymentDraft(context: DraftContext): Promise<PockyAction
   const normalized = normalizePockyText(context.message);
   if (!startsWithVerb(normalized, DEBT_PAYMENT_VERBS)) return null;
   const rest = stripVerbPrefix(context.message, DEBT_PAYMENT_VERBS);
-  if (!rest) return null;
+  if (!rest || namesUnparsedPeriod(rest)) return null;
 
   const amountToken = extractDraftAmount(rest);
   if (!amountToken) return null;
@@ -3792,7 +4025,7 @@ async function buildTransferDraft(context: DraftContext): Promise<PockyActionCar
   const normalized = normalizePockyText(context.message);
   if (!startsWithVerb(normalized, TRANSFER_VERBS)) return null;
   const rest = stripVerbPrefix(context.message, TRANSFER_VERBS);
-  if (!rest) return null;
+  if (!rest || namesUnparsedPeriod(rest)) return null;
 
   const amountToken =
     extractDraftAmount(rest) ??
@@ -3894,6 +4127,9 @@ async function buildInvestmentCashTransferDraft(
   if (!/\b(?:top\s?up|topup|isi|tambah|deposit|setor|transfer|pindah)\b/.test(normalized)) {
     return null;
   }
+  // The transfer date defaults to today: a named period it cannot parse must
+  // not silently draft today.
+  if (namesUnparsedPeriod(context.message)) return null;
 
   const amountToken =
     extractDraftAmount(context.message) ??
@@ -3984,7 +4220,7 @@ async function buildGoalDepositDraft(context: DraftContext): Promise<PockyAction
   const normalized = normalizePockyText(context.message);
   if (!startsWithVerb(normalized, GOAL_DEPOSIT_VERBS)) return null;
   const rest = stripVerbPrefix(context.message, GOAL_DEPOSIT_VERBS);
-  if (!rest) return null;
+  if (!rest || namesUnparsedPeriod(rest)) return null;
 
   const amountToken = extractDraftAmount(rest);
   if (!amountToken) return null;
@@ -4461,7 +4697,7 @@ async function buildStockTradeDraft(context: DraftContext): Promise<PockyActionC
   const isSell = !isBuy && startsWithVerb(normalized, STOCK_SELL_VERBS);
   if (!isBuy && !isSell) return null;
   const rest = stripVerbPrefix(context.message, isBuy ? STOCK_BUY_VERBS : STOCK_SELL_VERBS);
-  if (!rest) return null;
+  if (!rest || namesUnparsedPeriod(rest)) return null;
 
   const entities = await context.loadEntities();
   const mentionedAccount = matchUniqueAccount(context.message, entities.accounts);
@@ -4789,7 +5025,7 @@ async function buildCryptoTradeDraft(context: DraftContext): Promise<PockyAction
   const isSell = !isBuy && startsWithVerb(normalized, CRYPTO_SELL_VERBS);
   if (!isBuy && !isSell) return null;
   const rest = stripVerbPrefix(context.message, isBuy ? CRYPTO_BUY_VERBS : CRYPTO_SELL_VERBS);
-  if (!rest) return null;
+  if (!rest || namesUnparsedPeriod(rest)) return null;
 
   const entities = await context.loadEntities();
   const mentionedAccount = matchUniqueAccount(context.message, entities.accounts);
@@ -4916,7 +5152,7 @@ async function buildEtfTradeDraft(context: DraftContext): Promise<PockyActionCar
   const isSell = !isBuy && startsWithVerb(normalized, ETF_SELL_VERBS);
   if (!isBuy && !isSell) return null;
   const rest = stripVerbPrefix(context.message, isBuy ? ETF_BUY_VERBS : ETF_SELL_VERBS);
-  if (!rest) return null;
+  if (!rest || namesUnparsedPeriod(rest)) return null;
 
   const entities = await context.loadEntities();
   const mentionedAccount = matchUniqueAccount(context.message, entities.accounts);
@@ -5091,8 +5327,9 @@ async function buildTagRuleDraft(context: DraftContext): Promise<PockyActionCard
     : null;
   const conditional = /^(kalau|jika|if)\b/.test(normalized);
   if (!verbRest && !conditional) return null;
-  // A question ("kalau kategori ... tag apa?") is not a rule request.
-  if (!verbRest && /\?\s*$/.test(context.message)) return null;
+  // A question ("kalau kategori ... tag apa") is not a rule request - check
+  // the whole message, not only a trailing question mark.
+  if (isQuestionShaped(context.message)) return null;
 
   const parsed = parseTagRuleText(verbRest ?? context.message);
   if (!parsed) return null;
@@ -5519,6 +5756,52 @@ async function loadTagRuleRows(
     is_active: row.is_active !== false,
     priority: row.priority,
   }));
+}
+
+/**
+ * The tags that really exist on the user's transactions, normalized and
+ * sorted like the app's tag manager. Uses the migration-038 aggregation RPC
+ * when available and a bounded scan otherwise; a failure yields an empty pool
+ * so the tag draft skips the pool guard instead of failing the turn.
+ */
+async function loadUserTags(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<string[]> {
+  try {
+    const rpc = supabase.rpc.bind(supabase) as unknown as (
+      fn: string,
+    ) => Promise<{ data: unknown; error: unknown }>;
+    const { data, error } = await rpc("get_distinct_user_tags");
+    if (!error && Array.isArray(data)) {
+      const tags = new Set<string>();
+      for (const row of data) {
+        const tag = normalizeTag((row as { tag?: unknown } | null)?.tag);
+        if (tag) tags.add(tag);
+      }
+      return Array.from(tags).sort();
+    }
+  } catch {
+    // Fall through to the bounded scan.
+  }
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("tags")
+    .eq("user_id", userId)
+    .not("tags", "is", null)
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load tags", error);
+    return [];
+  }
+  const tags = new Set<string>();
+  for (const row of data ?? []) {
+    for (const raw of Array.isArray(row.tags) ? row.tags : []) {
+      const tag = normalizeTag(raw);
+      if (tag) tags.add(tag);
+    }
+  }
+  return Array.from(tags).sort();
 }
 
 /** The user's pinned templates for the delete proposal (empty on failure). */
@@ -7726,6 +8009,14 @@ async function buildActionDraft(context: DraftContext): Promise<PockyActionCard 
 async function buildActionDrafts(context: DraftContext): Promise<PockyActionCard[]> {
   const clauses = splitSequentialActionClauses(context.message);
   if (clauses.length >= 2) {
+    // A data question inside a sequential message is never melted into one
+    // action draft ("catat kopi 20rb lalu berapa saldo gue" would swallow the
+    // question into a transaction): hand both parts to the model instead.
+    // A clause that starts an action ("bisa transfer ...") is not a question.
+    const hasQuestion = clauses.some(
+      (clause) => isDataQuestionClause(clause) && !isActionIntent(clause),
+    );
+    if (hasQuestion) return [];
     const cards: PockyActionCard[] = [];
     for (const clause of clauses) {
       const card = await buildActionDraft({ ...context, message: clause });
@@ -7747,14 +8038,6 @@ async function buildActionDrafts(context: DraftContext): Promise<PockyActionCard
  * deterministic builders and the native proposal loop, which reuses exactly
  * the same copy for the card the model proposed.
  */
-/**
- * One bounded checkpoint step label for a draft card: the localized title plus
- * what the card will do (the description already carries the amount/entity).
- */
-function checkpointStepFor(card: PockyActionCard): string {
-  const detail = card.description?.trim() || card.title;
-  return `${card.title}: ${detail}`.slice(0, POCKY_CHECKPOINT_STEP_MAX);
-}
 
 function draftIntroFor(card: PockyActionCard, language: PockyLanguage): string {
   const strings = pockyStrings[language];
@@ -8035,6 +8318,8 @@ async function logPockyTurn(
     requestCount: number;
     toolNames: string[];
     outcome: PockyTurnOutcome;
+    /** Which short path answered (migration 086); null when unknown. */
+    answerPath?: string | null;
     durationMs: number;
   },
 ): Promise<void> {
@@ -8053,6 +8338,7 @@ async function logPockyTurn(
       request_count: row.requestCount,
       tool_names: row.toolNames,
       outcome: row.outcome,
+      answer_path: row.answerPath ?? null,
       duration_ms: row.durationMs,
     });
     if (error) console.error("[pocky-chat] failed to write the turn log", error);
@@ -8203,11 +8489,23 @@ export async function orchestratePockyTurn(
   const unfinishedFollowUp = isUnfinishedTaskFragment({
     message,
     hasTask: activeState !== null && readTurnStateText(activeState) !== null,
-    hasPendingAction: Boolean(activeState?.checkpoint || activeState?.draftMessageId),
+    // A checkpoint bound to a draft card waits for a button, but a clarify
+    // checkpoint (no draft yet) waits for a slot - a fragment IS its answer.
+    hasPendingAction: Boolean(
+      activeState?.draftMessageId || activeState?.checkpoint?.draftMessageId,
+    ),
     family: messageFamily,
     domain: baseRoute.domain,
     intent: baseRoute.intent,
     cancelsTask: isTurnStateCancelMessage(message),
+  });
+  // The card a short reply or cancel would target: the quoted pending card
+  // first, else the draft the running checkpoint waits on.
+  const pendingCardTarget = resolvePendingCardTarget({
+    state: activeState,
+    replyTo: replyTarget
+      ? { messageId: replyTarget.messageId, cardStatus: replyTarget.cardStatus }
+      : null,
   });
   const continuation =
     resume !== null ||
@@ -8215,6 +8513,9 @@ export async function orchestratePockyTurn(
       state: activeState,
       message,
       familyOf: draftFamilyOf,
+      // A pending card is answered by its own buttons: a short "iya"/"oke"
+      // must never be merged into the command and rebuild the draft.
+      hasPendingCard: pendingCardTarget !== null,
     }) ||
     unfinishedFollowUp;
   const effectiveMessage = resume
@@ -8281,6 +8582,9 @@ export async function orchestratePockyTurn(
   let actionConfirmed = false;
   /** The turn state was already advanced/cleared inside the reply chain. */
   let turnStateHandled = false;
+  /** Which short path answered (telemetry only, migration 086). */
+  let answerPath: "control" | "card" | "faq" | "template" | "planner" | "model" | "fallback" =
+    "model";
 
   // Turn metrics for pocky_turn_log (migration 080): the parser budget is
   // shared by every draft builder of this message, and the LLM metrics come
@@ -8304,6 +8608,7 @@ export async function orchestratePockyTurn(
   if (memoryReply) {
     reply = memoryReply;
     source = "deterministic";
+    answerPath = "control";
   } else {
     // Cross-invocation model cooldowns: seed the in-process hints from this
     // user's rows before any model is picked (best-effort, never blocks).
@@ -8344,6 +8649,14 @@ export async function orchestratePockyTurn(
       // The intro is shared with a model-proposed card (see draftIntroFor).
       reply = draftIntroFor(actionCard, templateLanguage).trim();
       source = "deterministic";
+      answerPath = "card";
+    } else if (pendingCardTarget && isPendingCardReply(message)) {
+      // A short "iya/oke/makasih" answers the pending card itself: never
+      // re-run the builder behind it, point at the card's own buttons.
+      reply = pockyStrings[templateLanguage].pendingCardReply;
+      source = "deterministic";
+      answerPath = "control";
+      turnStateHandled = true;
     } else if (
       shouldGuardBareConfirmation({
         message,
@@ -8357,6 +8670,7 @@ export async function orchestratePockyTurn(
       // The running task row, if any, is left untouched.
       reply = pockyStrings[templateLanguage].noPendingAction;
       source = "deterministic";
+      answerPath = "control";
       turnStateHandled = true;
     } else if (cancelRunningTask && activeState) {
       // Explicit cancel: the queue head takes over, or the row is dropped.
@@ -8374,21 +8688,34 @@ export async function orchestratePockyTurn(
         reply = strings.taskCancelled;
       }
       source = "deterministic";
+      answerPath = "control";
       turnStateHandled = true;
     } else if (detectUndoIntent(message)) {
       // Delete drafts already had their chance above: an undo phrase that did
-      // not name a concrete row targets the last Pocky action. Answered
-      // deterministically - one undo per message, never an LLM call.
-      const undo = await runChatUndoIntent({
-        supabase,
-        userId,
-        language: templateLanguage,
-        conversationId,
-        replyToMessageId: input?.replyToMessageId,
-      });
-      reply = undo.reply;
-      source = undo.source;
-      actionConfirmed = undo.actionRan === true;
+      // not name a concrete row targets the last Pocky action. A still-pending
+      // card is that last action: "batalkan/yang ini" cancels IT instead of
+      // undoing an older receipt. Answered deterministically, never an LLM call.
+      const cancelledCard = pendingCardTarget
+        ? await cancelPendingCardAction(supabase, userId, pendingCardTarget)
+        : false;
+      if (cancelledCard) {
+        reply = pockyStrings[templateLanguage].cardCancelled;
+        source = "deterministic";
+        answerPath = "control";
+        turnStateHandled = true;
+      } else {
+        const undo = await runChatUndoIntent({
+          supabase,
+          userId,
+          language: templateLanguage,
+          conversationId,
+          replyToMessageId: input?.replyToMessageId,
+        });
+        reply = undo.reply;
+        source = undo.source;
+        answerPath = "control";
+        actionConfirmed = undo.actionRan === true;
+      }
     } else if (
       replyTarget &&
       isTargetedReplyMessage(message) &&
@@ -8399,47 +8726,76 @@ export async function orchestratePockyTurn(
       // a delete demand): ask instead of guessing.
       reply = copy(COPY.replyTargetClarify, templateLanguage);
       source = "deterministic";
+      answerPath = "control";
       clarify = true;
     } else {
-      const faqTopic = matchFaqQuestion(message);
+      // A health-check ask is a data question, never a tutorial: faq.ts
+      // already vetoes ownership/period/status/amount questions itself.
+      const faqTopic = wantsFinancialHealthCheck(message)
+        ? null
+        : matchFaqQuestion(message);
       if (faqTopic) {
         // The Guide is authoritative for how-to questions: no LLM call.
         reply = faqReply(faqTopic, templateLanguage);
         source = "deterministic";
+        answerPath = "faq";
       } else {
         // An action request that produced no draft is missing a detail
         // (amount, account, ...): never answer it with a data summary - the
         // model asks for what is missing instead. A continuation of a running
         // task is an action request even when the fragment alone is not.
-        const deterministic =
-          isActionIntent(message) || continuation || deicticReply
-            ? null
-            : await runDeterministicIntent(activeRoute.intent, {
-                supabase,
-                userId,
-                language: templateLanguage,
-                message,
-                today,
-              });
-        if (deterministic) {
-          reply = deterministic.reply;
-          source = deterministic.source;
+        const decision = await decideShortPath({
+          intent: activeRoute.intent,
+          message,
+          today,
+          supabase,
+          userId,
+          language: templateLanguage,
+          skipTemplates:
+            isActionIntent(message) ||
+            continuation ||
+            deicticReply ||
+            wantsFinancialHealthCheck(message),
+          // Comparison/advice questions skip the deterministic tool plan:
+          // the LLM can weigh periods and give suggestions, and it follows the
+          // language of the message instead of the app language.
+          skipPlan:
+            isComparisonOrAdvice(message) ||
+            deicticReply ||
+            wantsFinancialHealthCheck(message) ||
+            wantsPortfolioCheck(message),
+          loadEntities,
+        });
+        // No model could answer: one marked template beats a bare provider
+        // error, but only when no tool already ran (its numbers would be a
+        // second, unrelated read).
+        const applyQuickSummary = async (): Promise<void> => {
+          if (toolCalls) return;
+          const quick = await runFallbackDataTemplate(activeRoute.intent, {
+            supabase,
+            userId,
+            language: templateLanguage,
+            message,
+            today,
+          });
+          if (!quick) return;
+          reply = quick.reply;
+          source = quick.source;
+          answerPath = "fallback";
+        };
+        if (decision.kind === "reply") {
+          reply = decision.reply;
+          source = decision.source;
+          answerPath = "template";
         } else {
-          const entities = await loadEntities();
-          const candidates: PlannerCandidates = {
-            accounts: entities.accounts,
-            categories: entities.categories,
-          };
+          const entities = decision.entities;
           const resolvedEntities: ResolvedPockyEntities = {
             accounts: extractMentionedCandidates(effectiveMessage, entities.accounts),
             categories: extractMentionedCandidates(effectiveMessage, entities.categories),
           };
-          // Comparison/advice questions skip the deterministic tool template:
-          // the LLM can weigh periods and give suggestions, and it follows the
-          // language of the message instead of the app language.
-          const plan = isComparisonOrAdvice(message) || deicticReply
-            ? null
-            : planToolCall(effectiveMessage, { today, candidates });
+          // decideShortPath already applied the plan guards (comparison,
+          // deictic, health, portfolio): null means the model answers instead.
+          const plan = decision.kind === "plan" ? decision.plan : null;
 
           if (plan && findPockyTool(plan.tool)) {
             // Deterministic tool choice: run it once, then use a template or
@@ -8455,10 +8811,15 @@ export async function orchestratePockyTurn(
                 }),
             );
             toolCalls = { [plan.tool]: { args: plan.args, ok: toolResult.ok } };
-            const template = plannedToolTemplate(plan.tool, toolResult, templateLanguage);
+            // A failed tool has no data to render: the model explains the
+            // error instead of a template dumping an empty result.
+            const template = toolResult.ok
+              ? plannedToolTemplate(plan.tool, toolResult, templateLanguage)
+              : null;
             if (template) {
               reply = template;
               source = "deterministic";
+              answerPath = "template";
             } else {
               const llm = await runLlmTurn({
                 supabase,
@@ -8487,11 +8848,13 @@ export async function orchestratePockyTurn(
               recordLlmTurn(llm);
               reply = llm.reply;
               source = llm.source;
+              answerPath = "planner";
               toolCalls = llm.toolCalls ?? toolCalls;
               actionCard = llm.actionCard ?? actionCard;
               providerFailed = llm.providerFailed;
               stopped = llm.stopped === true;
               clarify = llm.clarify === true;
+              if (llm.providerFailed) await applyQuickSummary();
             }
           } else {
             const llm = await runLlmTurn({
@@ -8528,6 +8891,7 @@ export async function orchestratePockyTurn(
             providerFailed = llm.providerFailed;
             stopped = llm.stopped === true;
             clarify = llm.clarify === true;
+            if (llm.providerFailed) await applyQuickSummary();
           }
         }
       }
@@ -8654,9 +9018,17 @@ export async function orchestratePockyTurn(
     };
     // The plan of this turn: every card of a sequential multi-action reply is
     // one checkpoint step (max 3), and a single pending draft is one too.
-    const planSteps = (actionCard ? [actionCard, ...extraCards] : [])
-      .slice(0, POCKY_CHECKPOINT_STEPS_MAX)
-      .map((card) => checkpointStepFor(card));
+    const planCards = (actionCard ? [actionCard, ...extraCards] : []).slice(
+      0,
+      POCKY_CHECKPOINT_STEPS_MAX,
+    );
+    // Steps are resumable COMMANDS, never human card labels: a later "lanjut"
+    // feeds the pending step back into the draft builders.
+    const planSteps = checkpointStepCommands({
+      cardCount: planCards.length,
+      clauses: splitSequentialActionClauses(effectiveMessage),
+      fallback: effectiveMessage,
+    });
 
     if (enqueueResult) {
       // New action while another task was active: the old active task and the
@@ -8753,7 +9125,9 @@ export async function orchestratePockyTurn(
         ...baseState,
         expiresAt: turnStateExpiresAtFor(baseState),
       });
-    } else if (!activeState || activeState.queue.length === 0) {
+    } else if (!shouldKeepTurnState(activeState)) {
+      // An unrelated turn clears the row - but never a resumable checkpoint, a
+      // pending draft or waiting tasks: those are unfinished work.
       await clearTurnState(supabase, userId, conversationId);
     }
     // Else: an unrelated turn with tasks still waiting. Never drop the queue,
@@ -8784,6 +9158,7 @@ export async function orchestratePockyTurn(
         : source === "llm"
           ? "llm"
           : "fallback",
+    answerPath,
     durationMs: Date.now() - turnStartedAt,
   });
 

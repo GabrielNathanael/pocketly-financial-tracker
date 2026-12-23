@@ -273,12 +273,27 @@ export function hasContinuationTokens(message: string): boolean {
 }
 
 /**
+ * Whole messages that only acknowledge a pending card ("iya", "oke",
+ * "makasih"). They answer the card, never extend the command behind it.
+ */
+const THANKS_RE = /^(?:makasih|terima kasih|thanks|thank you|tq|thx)(?: ya| banyak| a lot)?$/;
+
+export function isPendingCardReply(message: string): boolean {
+  const normalized = normalizeWords(message);
+  if (!normalized) return false;
+  if (THANKS_RE.test(normalized)) return true;
+  return CONFIRM_PHRASES.has(normalized);
+}
+
+/**
  * Whether the new message continues the running task instead of starting a
  * new one:
  * - no state, an expired state or no accumulated text -> false;
  * - a message that starts an action verb belongs to that verb's family: it
  *   continues only when it is the SAME family as the state (a "catat ..."
  *   never merges into a pending transfer);
+ * - with a pending draft card, a short acknowledgment answers the card and is
+ *   never merged into the command (the card's own buttons confirm/cancel it);
  * - otherwise the message must be short and carry a slot-ish token.
  */
 export function isContinuationMessage(args: {
@@ -287,6 +302,8 @@ export function isContinuationMessage(args: {
   /** Action family of a message, or null when it does not start one. */
   familyOf: (text: string) => string | null;
   now?: number;
+  /** A draft card is waiting for the user's confirmation. */
+  hasPendingCard?: boolean;
 }): boolean {
   const { state, familyOf } = args;
   const now = args.now ?? Date.now();
@@ -294,6 +311,7 @@ export function isContinuationMessage(args: {
   if (!readTurnStateText(state)) return false;
   const text = String(args.message ?? "").trim();
   if (!text) return false;
+  if (args.hasPendingCard === true && isPendingCardReply(text)) return false;
 
   const family = familyOf(text);
   if (family) return state.intent !== null && family === state.intent;
@@ -553,6 +571,40 @@ export function advanceTurnQueue(
 }
 
 /**
+ * Whether a turn with no new plan must KEEP the stored state: a resumable
+ * checkpoint, a pending draft or waiting tasks are unfinished work - an
+ * unrelated message must never clear them before they are really done.
+ */
+export function shouldKeepTurnState(
+  state:
+    | Pick<PockyTurnState, "queue" | "checkpoint" | "draftMessageId">
+    | null
+    | undefined,
+): boolean {
+  if (!state) return false;
+  if (state.checkpoint) return true;
+  if (state.draftMessageId) return true;
+  return state.queue.length > 0;
+}
+
+/**
+ * The pending card a cancel message targets: the quoted bubble when it is a
+ * pending card, otherwise the draft the running checkpoint waits on (or the
+ * legacy draft link). Null when nothing is pending.
+ */
+export function resolvePendingCardTarget(args: {
+  state: PockyTurnState | null;
+  /** Quoted bubble, when the user replied to one. */
+  replyTo?: { messageId: string; cardStatus: string | null } | null;
+}): string | null {
+  const replyTo = args.replyTo;
+  if (replyTo && replyTo.cardStatus === "pending" && replyTo.messageId) {
+    return replyTo.messageId;
+  }
+  return args.state?.checkpoint?.draftMessageId ?? args.state?.draftMessageId ?? null;
+}
+
+/**
  * Explicit cancel of the running task ("batal tugas", "gak jadi", "never
  * mind"). A bare "batalkan" is NOT a task cancel: it stays the chat undo of
  * the last executed action.
@@ -642,6 +694,30 @@ export function clearTurnCheckpoint(
   now = Date.now(),
 ): PockyTurnState {
   return { ...state, checkpoint: null, expiresAt: turnStateExpiresAt(now) };
+}
+
+/**
+ * Checkpoint steps for the cards of one reply. Steps are RESUMABLE COMMANDS,
+ * never human card labels: a later "lanjut" feeds the pending step back into
+ * the draft builders, which cannot parse "Catat transaksi: Kopi 25rb".
+ *
+ * One card -> the original command. Several cards of a sequential message ->
+ * its clauses (one command per card). When the clauses do not line up with the
+ * cards, the whole command is kept as one step instead of inventing steps.
+ */
+export function checkpointStepCommands(args: {
+  cardCount: number;
+  clauses: readonly string[];
+  fallback: string;
+}): string[] {
+  if (args.cardCount <= 0) return [];
+  const fallback = collapse(args.fallback).slice(0, POCKY_CHECKPOINT_STEP_MAX);
+  if (args.cardCount === 1) return fallback ? [fallback] : [];
+  const clauses = args.clauses
+    .map((clause) => collapse(clause).slice(0, POCKY_CHECKPOINT_STEP_MAX))
+    .filter(Boolean);
+  if (clauses.length === args.cardCount) return clauses;
+  return fallback ? [fallback] : [];
 }
 
 /** Identity of the step (or draft card) a checkpoint advance is about. */
@@ -791,8 +867,14 @@ export function resumeTurnCheckpoint(
 
   const family = options.familyOf?.(pending) ?? null;
   const current = readTurnStateText(state) ?? "";
+  // The step is already the authoritative command: when it is contained in
+  // the accumulated text (same command, possibly with an earlier fragment),
+  // replace instead of duplicating it.
+  const alreadyThere =
+    current.length > 0 &&
+    collapse(current).toLowerCase().includes(collapse(pending).toLowerCase());
   const text = (
-    !current || family
+    !current || family || alreadyThere
       ? pending
       : mergeContinuationText(current, pending)
   ).slice(0, POCKY_TURN_STATE_TEXT_MAX);

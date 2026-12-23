@@ -141,8 +141,10 @@ test("each domain exposes its expected tools", () => {
   const counts = {
     general: 7,
     ledger: 5,
-    planning: 6,
-    wealth: 5,
+    // 6 own planning tools plus webSearch shared from insight.
+    planning: 7,
+    // 5 own wealth tools plus webSearch shared from insight.
+    wealth: 6,
     social: 1,
     // 11 insight tools plus the ledger-owned queryTransactions shared with it.
     insight: 12,
@@ -170,13 +172,32 @@ test("general exposes the core tools plus web search", () => {
 });
 
 test("domain filtering never leaks another domain (except general and shared tools)", () => {
-  // queryTransactions is a ledger tool deliberately shared with insight.
-  const shared = new Set(["queryTransactions"]);
+  // Deliberate one-way sharing: queryTransactions is a ledger tool also useful
+  // to insight, webSearch is an insight tool also useful to wealth and planning.
+  const shared = {
+    insight: new Set(["queryTransactions"]),
+    wealth: new Set(["webSearch"]),
+    planning: new Set(["webSearch"]),
+  };
   for (const domain of ["ledger", "planning", "wealth", "social", "insight", "help"]) {
     for (const tool of toolsForDomain(domain)) {
-      if (shared.has(tool.name)) continue;
+      if (shared[domain]?.has(tool.name)) continue;
       assert.equal(tool.domain, domain, `${tool.name} in ${domain}`);
     }
+  }
+  // The sharing never spreads: webSearch stays out of ledger/social/help and
+  // queryTransactions out of everything but ledger and insight.
+  for (const domain of ["ledger", "social", "help"]) {
+    assert.ok(
+      !toolsForDomain(domain).some((tool) => tool.name === "webSearch"),
+      `webSearch leaked into ${domain}`,
+    );
+  }
+  for (const domain of ["planning", "wealth", "social", "help"]) {
+    assert.ok(
+      !toolsForDomain(domain).some((tool) => tool.name === "queryTransactions"),
+      `queryTransactions leaked into ${domain}`,
+    );
   }
 });
 
