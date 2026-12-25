@@ -53,6 +53,16 @@ sheet. You can also describe a transaction in a sentence and let Pocketly
 turn it into an editable draft, or queue several drafts and review them
 before saving.
 
+**Import bank mutations.**
+Download a mutation CSV from your bank or e-wallet and import it into an
+account. Pocketly auto-detects the columns (with a manual mapping fallback
+for unknown formats), parses Indonesian and English amount/date spellings,
+checks the running-balance chain when present, and flags rows that look
+already recorded. Rows mentioning transfer/TRSF/BI-FAST are suggested as
+transfers between your own accounts in the preview — you pick the
+counterparty account or switch them back to income/expense before anything
+is saved. Re-importing the same file is safe: imported lines are skipped.
+
 **Scan receipts.**
 Snap a photo of a receipt and Pocketly extracts the merchant, date, items,
 discounts, and charges into a draft. Crop the receipt first if you like,

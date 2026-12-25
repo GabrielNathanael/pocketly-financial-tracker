@@ -48,7 +48,7 @@ src/
   types/          # Database and domain types (e.g. split-bill)
   proxy.ts        # Request entry -> session/auth middleware helper
 supabase/
-  migrations/     # Ordered SQL migrations (001..086)
+  migrations/     # Ordered SQL migrations (001..087)
   functions/      # Edge Functions (e.g. fetch-exchange-rate)
 public/           # Static assets
 ```
@@ -111,6 +111,7 @@ public/           # Static assets
   - `/audit-log`
   - `/guide`
   - `/settings`
+  - `/settings/import-mutation` (bank/e-wallet mutation CSV import: account + file → column mapping → preview with duplicate/transfer hints → import)
 
 ### 5.3 API routes (background/cron)
 - `GET /api/cron/daily`: bearer-secret protected (when configured), `force-dynamic`, admin client; refreshes forex rates and asset prices, performs per-user timezone-aware recurring auto-processing catch-up (effective zone = manual Settings choice -> last detected device zone -> legacy column -> UTC; cron cannot read cookies), processes credit card statements (closing snapshots, FIFO payment allocation, interest/late fees on overdue statements; statement dates are calendar dates so the UTC cron day is used), and snapshots net worth per active user using a canonical UTC snapshot date
@@ -159,6 +160,7 @@ Server Actions are the primary mutation/query boundary. Common conventions:
 | `export.ts` | Backup JSON (raw rows per table, formatVersion + counts + manifest, paginated) and CSV reports (converted amounts, per-section files, CSV manifest, structured split legs); section/date filters, cached market valuation enrichment |
 | `import-backup.ts` | Restores a JSON backup into an EMPTY account (empty-account gate, id remapping, FK-safe insert order, split legs reconciled against the auto-created default leg, final balance/debt reconciliation to the exported snapshot, compensating rollback on failure); pure helpers in `lib/import/backup-mapping.ts` |
 | `import-backup.ts` | JSON backup restore into an empty account: id remapping, category reconciliation, transaction legs rewritten after parent insert, rollback on failure, balance/debt reconciliation |
+| `bank-mutation-import.ts` | Bank/e-wallet mutation CSV import (migration 087): preview hints (`getMutationImportHints` — already-imported keys, probable duplicate transactions, existing-transfer counterparts) + `importMutationRows`, which re-checks duplicates server-side, then executes each confirmed line through `createTransaction`/`createTransfer` in date order and records a `mutation_import_refs` dedupe row per created record. Pure parsing lives in `src/lib/import/mutation-csv.ts` (delimiter/header detection per bank format, manual column-mapping fallback, ID/EN amount and date spellings, running-balance chain check, transfer-keyword hints). Cross-currency transfer lines are rejected (same-currency counterparties only) |
 | `receipt-ai.ts` | Gemini receipt scan → transaction draft (`ParsedReceipt` incl. per-item discounts netted into line subtotals and bill-level tax/service/discount/other charges) |
 | `transaction-text-parse.ts` | Free-form sentence(s) → Quick Add draft(s) (read-only; single + bulk variants, bulk segmentation via prompt cues with per-item `sourceText` fed to the shared resolver; Zod-validated model output resolved deterministically to the user's account/category IDs, currency from account/explicit textual evidence, per-field attention flags) |
 | `split-bill-scan.ts` | Gemini receipt scan → structured split-bill draft (items/charges/totals) |
@@ -279,7 +281,7 @@ Pocky is the in-app companion (presence/mood under `lib/pocky/*`) with a chat sh
 
 ## 10. Database and migrations (`supabase/migrations`)
 
-Migrations are ordered `001`-`086` and represent the authoritative schema evolution. They are applied manually to Supabase; the repo has no migration runner.
+Migrations are ordered `001`-`087` and represent the authoritative schema evolution. They are applied manually to Supabase; the repo has no migration runner.
 
 ### 10.1 Evolution highlights
 - **001-005:** base schema (accounts/categories/transactions/transfers/budgets/debts/debt_payments/audit_logs/exchange_rates), RLS and core triggers, multi-currency adjustments, universal audit triggers/fixes
@@ -303,6 +305,8 @@ Migrations are ordered `001`-`086` and represent the authoritative schema evolut
 - **065:** credit card accounts as real liabilities — card-only settings on `accounts` (`credit_limit`, `statement_day`, `due_day`, `interest_rate_monthly`, `min_payment_pct`, `late_fee_pct`, `late_fee_cap`) and the `credit_card_statements` table (closing snapshot, minimum, due date, paid/interest/fee tracking, status; owner-scoped RLS + audit trigger, unique per `(account_id, period_end)`). No non-negative CHECK is added (see 032): a card balance is debt and may be negative by design. The migration is written in-repo but must be applied manually to Supabase before the feature works live
 - **066:** Pocky AI chat tables (`pocky_conversations`, `pocky_messages`, `pocky_memories`, `pocky_usage`), each owner-scoped `auth.uid() = user_id` RLS. Conversations and memories carry the universal audit trigger; messages/usage are deliberately unaudited (high-volume child/telemetry rows, messages cascade with their conversation). Indexed by `(user_id, updated_at DESC)` and `(conversation_id, created_at ASC)`
 - **067-085:** Pocky follow-ups - 067 per-message telemetry (`source`/`tool_name`/`duration_ms`) + `pocky_feedback`; 068 pg_trgm conversation search; 069 `user_settings.pocky_access_mode` (`ask`/`auto`/`full`, narrowed to `ask`/`full` in 077); 070 `pocky_action_receipts` undo bookkeeping; 071 `audit_logs.source`/`pocky_action_id` filled by column defaults from per-request headers (no session GUC, no FK); 072 pg_trgm entity-name indexes + `search_pocky_entity_names` (SECURITY INVOKER, `auth.uid()`-scoped); 073/074 receipts gain `action` (create/update/delete) + `snapshot JSONB` so update and delete receipts restore through the domain action; 075/076 exact snapshot-restore RPCs for debt/payments and sell trades (SECURITY DEFINER, `auth.uid()`-checked, verify the derived numbers before committing); 077 drops the `auto` access mode (existing rows become `ask`, constraint narrowed to `ask`/`full`); 078 atomic Pocky action claim/release/cancel/card-edit RPCs (SECURITY INVOKER, user-scoped); 079 `user_settings.pocky_consent_at` (consent follows the account instead of localStorage; the route does not enforce it yet while legacy clients still carry the local flag); 080 `pocky_turn_state` (one row per conversation: active task, FIFO follow-up queue, 24h resume checkpoint) + `pocky_turn_log` (per-turn model/tool/outcome telemetry for RPD accounting, no message content; both unaudited operational rows); 081 conversation working memory on `pocky_conversations` (`context_summary`, `context_summary_through`, `context_summary_updated_at`, `memory_extraction_at`) for compaction and the automatic memory-extraction cadence; 082 `pocky_model_limits` cross-invocation model cooldown hints (per-user optimization only, never a hard block; Gemini quota is per project); 083 `pocky_steering` (messages typed during a running turn, injected between agent rounds, cascades with the turn); 084 `pocky_web_search_cache` (per user + normalized query hash, 7-day TTL, owner RLS, cascades with the account); 085 the universal audit trigger skips UPDATEs whose only change is `updated_at` (chat turns no longer log identical "Updated Pocky conversation" rows); 086 adds `pocky_turn_log.answer_path` (which short path answered the turn, so the template share is measurable)
+
+- **087:** `mutation_import_refs` — dedupe registry for bank/e-wallet mutation CSV imports (deterministic row key per imported line + the created transaction/transfer id, owner-scoped RLS; intentionally unaudited like the Pocky operational tables because the financial records themselves carry audit rows). The import action degrades gracefully when the table is absent (pre-migration), falling back to transaction/transfer matching.
 
 ### 10.2 Important DB behaviors
 - RLS is owner-scoped for user data (with parent-ownership patterns for child records and storage objects)

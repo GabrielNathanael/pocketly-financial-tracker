@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ExportDataCard } from "@/components/settings/export-data-card";
 import { ImportDataCard } from "@/components/settings/import-data-card";
+import { MutationImportCard } from "@/components/settings/mutation-import-card";
 import { AppLockCard } from "@/components/settings/app-lock-card";
 import { PushNotificationsCard } from "@/components/settings/push-notifications-card";
 import { PockyPresenceCard } from "@/components/settings/pocky-presence-card";
@@ -644,6 +645,7 @@ export function SettingsView({
             </p>
             <ExportDataCard />
             <ImportDataCard />
+            <MutationImportCard />
           </div>
         </div>
       </section>

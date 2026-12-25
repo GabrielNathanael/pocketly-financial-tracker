@@ -1453,6 +1453,42 @@ export interface Database {
           updated_at?: string;
         };
       };
+      mutation_import_refs: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          row_key: string;
+          account_id: string;
+          record_kind: string;
+          record_id: string;
+          tx_date: string;
+          amount: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          row_key: string;
+          account_id: string;
+          record_kind: string;
+          record_id: string;
+          tx_date: string;
+          amount: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          row_key?: string;
+          account_id?: string;
+          record_kind?: string;
+          record_id?: string;
+          tx_date?: string;
+          amount?: number;
+          created_at?: string;
+        };
+      };
       push_subscriptions: {
         Relationships: [];
         Row: {
