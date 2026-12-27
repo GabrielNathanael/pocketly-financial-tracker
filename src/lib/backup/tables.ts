@@ -22,6 +22,9 @@ export const JSON_GROUP_MEMBERS: Record<string, string[]> = {
     "cryptoTrades",
     "etfHoldings",
     "etfTrades",
+    "legacyInvestmentIncomes",
+    "investmentAssets",
+    "investmentAssetEvents",
   ],
   splitBills: [
     "splitBills",
@@ -70,6 +73,9 @@ export const BACKUP_TABLES: Record<
   cryptoTrades: { table: "crypto_trades", order: "trade_date" },
   etfHoldings: { table: "etf_holdings", order: "id" },
   etfTrades: { table: "etf_trades", order: "trade_date" },
+  investmentAssets: { table: "investment_assets", order: "created_at" },
+  investmentAssetEvents: { table: "investment_asset_events", order: "event_date" },
+  legacyInvestmentIncomes: { table: "legacy_investment_incomes", order: "income_date" },
   splitBills: { table: "split_bills", order: "created_at" },
   splitBillContacts: { table: "split_bill_contacts", order: "created_at" },
   splitBillParticipants: { table: "split_bill_participants", order: "id" },
@@ -106,6 +112,8 @@ export const RANGED_TABLE_KEYS = new Set([
   "stockTrades",
   "cryptoTrades",
   "etfTrades",
+  "investmentAssetEvents",
+  "legacyInvestmentIncomes",
 ]);
 
 /** Kolom tanggal untuk filter rentang per tabel ranged. */
@@ -115,6 +123,8 @@ export const RANGED_TABLE_DATE_COLUMN: Record<string, string> = {
   stockTrades: "trade_date",
   cryptoTrades: "trade_date",
   etfTrades: "trade_date",
+  investmentAssetEvents: "event_date",
+  legacyInvestmentIncomes: "income_date",
 };
 
 /**
@@ -133,6 +143,8 @@ export const JSON_DEPENDENCIES: Record<string, string[]> = {
   cryptoTrades: ["accounts"],
   etfHoldings: ["accounts"],
   etfTrades: ["accounts"],
+  investmentAssetEvents: ["investmentAssets"],
+  legacyInvestmentIncomes: ["accounts"],
   goalDeposits: ["goals"],
   debtPayments: ["debts"],
   debtInstallments: ["debts"],
@@ -168,6 +180,9 @@ export const BACKUP_TABLES_ORDER: string[] = [
   "cryptoTrades",
   "etfHoldings",
   "etfTrades",
+  "legacyInvestmentIncomes",
+  "investmentAssets",
+  "investmentAssetEvents",
   "splitBills",
   "splitBillContacts",
   "splitBillParticipants",

@@ -59,6 +59,10 @@ import { createTransfer, deleteTransfer } from "@/actions/transfers";
 import { createInvestmentCashTransfer, deleteCryptoTrade } from "@/actions/crypto";
 import { deleteEtfTrade } from "@/actions/etf";
 import { deleteStockTrade } from "@/actions/investments";
+import {
+  deleteInvestmentAsset,
+  deleteInvestmentAssetEvent,
+} from "@/actions/investment-assets";
 import { createTagRule, deleteTagRule, setTagRuleActive } from "@/actions/tag-rules";
 import { restoreTransactionTags } from "@/actions/tag-manager";
 import { sanitizeStoredActionCard } from "@/lib/pocky/ai/types";
@@ -1547,6 +1551,10 @@ async function deleteCreatedEntity(
       return deleteCryptoTrade(entityId);
     case "etfTrade":
       return deleteEtfTrade(entityId);
+    case "investmentAsset":
+      return deleteInvestmentAsset(entityId);
+    case "investmentAssetEvent":
+      return deleteInvestmentAssetEvent(entityId);
     case "tagRule":
       return deleteTagRule(entityId);
     case "pinnedTemplate":

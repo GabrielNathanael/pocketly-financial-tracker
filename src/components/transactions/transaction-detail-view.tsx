@@ -94,7 +94,8 @@ export function TransactionDetailView({
   const isInvestmentTx = !!(
     transaction.stock_trade_id ||
     transaction.crypto_trade_id ||
-    transaction.etf_trade_id
+    transaction.etf_trade_id ||
+    transaction.investment_asset_event_id
   );
   const isGoalTx = !!goalId;
   const isTransferTx = !!transaction.transfer_id;

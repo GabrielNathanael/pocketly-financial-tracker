@@ -12,8 +12,61 @@ import { convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { cn } from "@/lib/utils/cn";
 import { formatInstantInTimeZone } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
-
+import { AssetCardShell } from "./cards/asset-card-shell";
 import { AssetActions, AssetLogo, formatCryptoQuantity } from "./portfolio-widgets";
+
+type Quote = { price: number; currency: string; fetchedAt: string };
+
+function useShared() {
+  const { t, language } = useLanguage();
+  const isEn = language === "en";
+  const displayCurrency = usePreferredCurrency();
+  const timeZone = useTimeZone();
+  const rateUnavailable = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
+  const marketPriceLabel = isEn ? "Market price" : "Harga pasar";
+  return { t, language, isEn, displayCurrency, timeZone, rateUnavailable, marketPriceLabel };
+}
+
+function Money({
+  amount,
+  currency,
+  rates,
+  displayCurrency,
+  className,
+  approxClassName = "text-[10px]",
+  showSign,
+}: {
+  amount: number;
+  currency: string;
+  rates?: ForexRatesMap;
+  displayCurrency: string;
+  className?: string;
+  approxClassName?: string;
+  showSign?: boolean;
+}) {
+  return (
+    <MoneyWithConversion
+      amount={amount}
+      currency={currency}
+      displayCurrency={displayCurrency}
+      rates={rates}
+      showSign={showSign}
+      className="items-end text-right"
+      amountClassName={cn("text-xs font-bold", className)}
+      approxClassName={approxClassName}
+    />
+  );
+}
+
+function formatMarketDate(quote: Quote | undefined, timeZone: string, isEn: boolean) {
+  if (!quote?.fetchedAt) return "";
+  return formatInstantInTimeZone(
+    quote.fetchedAt,
+    timeZone,
+    { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: isEn },
+    isEn ? "en-US" : "id-ID",
+  );
+}
 
 export function EtfCard({
   holding,
@@ -24,156 +77,46 @@ export function EtfCard({
   isRefreshing,
   onBuy,
   onSell,
+  onIncome,
 }: {
   holding: EnrichedEtfHolding;
-  quote?: { price: number; currency: string; fetchedAt: string };
+  quote?: Quote;
   marketValue?: number | null;
   costIdr: number | null;
   rates?: ForexRatesMap;
   isRefreshing?: boolean;
   onBuy: () => void;
   onSell: () => void;
+  onIncome?: () => void;
 }) {
-  const { t, language } = useLanguage();
+  const { t, isEn, displayCurrency, timeZone, rateUnavailable, marketPriceLabel } = useShared();
   const i18n = t.investments;
-  const isEn = language === "en";
-  const displayCurrency = usePreferredCurrency();
-  const timeZone = useTimeZone();
   const settlementCurrency = holding.currency || holding.account?.currency || "IDR";
   const cost = Number(holding.total_cost) || 0;
   const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
   const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
-  // Replace legacy convertAmount->0 with convertAmountSafe.
-  // null = FX rate missing -> render rateUnavailable instead of silent-0.
   const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
-  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
-  const marketDate = quote?.fetchedAt
-    ? formatInstantInTimeZone(
-        quote.fetchedAt,
-        timeZone,
-        {
-          day: "numeric",
-          month: "short",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: isEn,
-        },
-        isEn ? "en-US" : "id-ID",
-      )
-    : "";
+  const marketDate = formatMarketDate(quote, timeZone, isEn);
+
   return (
-    <div className="overflow-hidden glass rounded-2xl">
-      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <AssetLogo kind="etf" symbol={holding.ticker} />
-          <div className="min-w-0">
-            <p className="font-black text-sm text-foreground">{holding.ticker}</p>
-            <p className="truncate text-[10px] text-foreground-secondary">{isEn ? "US ETF" : "ETF AS"}</p>
-          </div>
-        </div>
-        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
-          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "Broker"} ({settlementCurrency})</span>
-          {marketNative != null ? (
-            <>
-              <MoneyWithConversion
-                amount={marketNative}
-                currency={settlementCurrency}
-                displayCurrency={displayCurrency}
-                rates={rates}
-                className="items-end text-right"
-                amountClassName="text-sm font-black text-foreground"
-                approxClassName="text-[10px]"
-              />
-              {pnlPct !== null ? (
-                <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
-                  {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-                </span>
-              ) : (
-                <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
-              )}
-            </>
-          ) : marketVal !== undefined ? (
-            <span className="text-[10px] text-foreground-secondary font-normal">{rateUnavailableLabel}</span>
-          ) : null}
-        </div>
-      </div>
-      <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
-          <span className="font-mono text-xs font-bold tnum">{holding.quantity} shares</span>
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <MoneyWithConversion
-            amount={cost}
-            currency={settlementCurrency}
-            displayCurrency={displayCurrency}
-            rates={rates}
-            className="items-end text-right"
-            amountClassName="text-xs font-bold"
-            approxClassName="text-[10px]"
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Unit"}</span>
-          {Number(holding.avg_buy_price) > 0 ? (
-            <MoneyWithConversion
-              amount={Number(holding.avg_buy_price)}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              className="items-end text-right"
-              amountClassName="text-xs font-bold"
-              approxClassName="text-[10px]"
-            />
-          ) : (
-            <span className="font-mono text-xs font-bold tnum">—</span>
-          )}
-        </div>
-        {pnlNative != null && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
-            <MoneyWithConversion
-              amount={pnlNative}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              showSign
-              className="items-end text-right"
-              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
-              approxClassName="text-[10px]"
-            />
-          </div>
-        )}
-        {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">
-              {isEn ? "Market price" : "Harga pasar"}
-              {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
-            </span>
-            {isRefreshing ? (
-              <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
-            ) : (
-              quote && (
-                <MoneyWithConversion
-                  amount={quote.price}
-                  currency={quote.currency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-xs font-bold"
-                  approxClassName="text-[10px]"
-                />
-              )
-            )}
-          </div>
-        )}
-      </div>
-      <div className="px-4 pb-4">
-        <AssetActions onBuy={onBuy} onSell={onSell} />
-      </div>
-    </div>
+    <AssetCardShell
+      icon={<AssetLogo kind="etf" symbol={holding.ticker} />}
+      title={holding.ticker}
+      subtitle={<span>{isEn ? "US ETF" : "ETF AS"}</span>}
+      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "Broker"} ({settlementCurrency})</span>}
+      headerValue={marketNative != null ? <Money amount={marketNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} className="text-sm font-black text-foreground" /> : (marketVal !== undefined ? <span className="text-[10px] font-normal text-foreground-secondary">{rateUnavailable}</span> : <span className="text-sm font-black text-foreground">—</span>)}
+      pnlLabel={!isRefreshing && pnlPct !== null ? "pnl" : undefined}
+      pnlValue={!isRefreshing && pnlPct !== null ? <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</span> : (!isRefreshing && marketVal === null && quote ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : (!isRefreshing && marketNative != null ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : undefined))}
+      metrics={[
+        { label: i18n.quantityLabel, value: <span className="font-mono text-xs font-bold tnum">{holding.quantity} shares</span> },
+        { label: i18n.capitalLabel, value: <Money amount={cost} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} /> },
+        { label: isEn ? "Avg Price / Share" : "Harga Rata-rata / Unit", value: Number(holding.avg_buy_price) > 0 ? <Money amount={Number(holding.avg_buy_price)} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} /> : <span className="font-mono text-xs font-bold tnum">—</span> },
+        ...(pnlNative != null ? [{ label: isEn ? "Unrealized P&L" : "P&L Belum Realisasi", value: <Money amount={pnlNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} showSign className={cn(pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")} />, tone: (pnlIdr !== null && pnlIdr >= 0 ? "positive" : "negative") as "positive" | "negative" }] : []),
+        ...((isRefreshing || quote) ? [{ label: `${marketPriceLabel}${!isRefreshing && marketDate ? ` · ${marketDate}` : ""}`, value: isRefreshing ? <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" /> : (quote ? <Money amount={quote.price} currency={quote.currency} rates={rates} displayCurrency={displayCurrency} /> : "—") }] : []),
+      ]}
+      footer={<AssetActions onBuy={onBuy} onSell={onSell} onIncome={onIncome} incomeLabel={isEn ? "Dividend" : "Dividen"} />}
+    />
   );
 }
 
@@ -186,21 +129,20 @@ export function StockCard({
   isRefreshing,
   onBuy,
   onSell,
+  onIncome,
 }: {
   holding: EnrichedStockHolding;
-  quote?: { price: number; currency: string; fetchedAt: string };
+  quote?: Quote;
   marketValue?: number | null;
   costIdr: number | null;
   rates?: ForexRatesMap;
   isRefreshing?: boolean;
   onBuy: () => void;
   onSell: () => void;
+  onIncome?: () => void;
 }) {
-  const { t, language } = useLanguage();
+  const { t, isEn, displayCurrency, timeZone, rateUnavailable, marketPriceLabel } = useShared();
   const i18n = t.investments;
-  const isEn = language === "en";
-  const displayCurrency = usePreferredCurrency();
-  const timeZone = useTimeZone();
   const settlementCurrency = holding.currency || holding.account?.currency || "IDR";
   const lots = Number(holding.lots) || Number(holding.total_shares) / 100;
   const cost = Number(holding.total_cost) || 0;
@@ -208,141 +150,29 @@ export function StockCard({
   const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
   const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
-  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
-  const marketDate = quote?.fetchedAt
-    ? formatInstantInTimeZone(
-        quote.fetchedAt,
-        timeZone,
-        {
-          day: "numeric",
-          month: "short",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: isEn,
-        },
-        isEn ? "en-US" : "id-ID",
-      )
-    : "";
+  const marketDate = formatMarketDate(quote, timeZone, isEn);
 
   return (
-    <div className="overflow-hidden glass rounded-2xl">
-      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <AssetLogo kind="stock" symbol={holding.ticker} />
-          <div className="min-w-0">
-            <p className="font-black text-sm text-foreground">{holding.ticker}</p>
-            <p className="truncate text-[10px] text-foreground-secondary">{isEn ? "IDX Stocks" : "Saham IDX"}</p>
-          </div>
-        </div>
-        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
-          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "RDN"} ({settlementCurrency})</span>
-          {isRefreshing ? (
-            <div className="flex flex-col items-end gap-1">
-              <span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" />
-              <span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" />
-            </div>
-          ) : (
-            marketNative != null && (
-              <>
-                <MoneyWithConversion
-                  amount={marketNative}
-                  currency={settlementCurrency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-sm font-black text-foreground"
-                  approxClassName="text-[10px]"
-                />
-                {pnlPct !== null ? (
-                  <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
-                    {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-                  </span>
-                ) : (
-                  <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
-                )}
-              </>
-            )
-          )}
-        </div>
-      </div>
-      <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
-          <span className="font-mono text-xs font-bold tnum">{lots} lot</span>
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <MoneyWithConversion
-            amount={cost}
-            currency={settlementCurrency}
-            displayCurrency={displayCurrency}
-            rates={rates}
-            className="items-end text-right"
-            amountClassName="text-xs font-bold"
-            approxClassName="text-[10px]"
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{isEn ? "Avg Price / Share" : "Harga Rata-rata / Lembar"}</span>
-          {Number(holding.avg_buy_price) > 0 ? (
-            <MoneyWithConversion
-              amount={Number(holding.avg_buy_price)}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              className="items-end text-right"
-              amountClassName="text-xs font-bold"
-              approxClassName="text-[10px]"
-            />
-          ) : (
-            <span className="font-mono text-xs font-bold tnum">—</span>
-          )}
-        </div>
-        {pnlNative != null && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
-            <MoneyWithConversion
-              amount={pnlNative}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              showSign
-              className="items-end text-right"
-              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
-              approxClassName="text-[10px]"
-            />
-          </div>
-        )}
-        {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">
-              {isEn ? "Market price" : "Harga pasar"}
-              {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
-            </span>
-            {isRefreshing ? (
-              <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
-            ) : (
-              quote && (
-                <MoneyWithConversion
-                  amount={quote.price}
-                  currency={quote.currency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-xs font-bold"
-                  approxClassName="text-[10px]"
-                />
-              )
-            )}
-          </div>
-        )}
-      </div>
-      <div className="px-4 pb-4">
-        <AssetActions onBuy={onBuy} onSell={onSell} />
-      </div>
-    </div>
+    <AssetCardShell
+      icon={<AssetLogo kind="stock" symbol={holding.ticker} />}
+      title={holding.ticker}
+      subtitle={<span>{isEn ? "Stocks" : "Saham"}</span>}
+      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "RDN"} ({settlementCurrency})</span>}
+      headerValue={isRefreshing ? <div className="flex flex-col items-end gap-1"><span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" /><span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" /></div> : marketNative != null ? <Money amount={marketNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} className="text-sm font-black text-foreground" /> : <span className="text-[11px] font-bold text-foreground-secondary">{quote ? rateUnavailable : "—"}</span>}
+      pnlLabel={!isRefreshing && pnlPct !== null ? "pnl" : undefined}
+      pnlValue={!isRefreshing && pnlPct !== null ? <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</span> : (!isRefreshing && marketVal === null && quote ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : (!isRefreshing && marketNative != null ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : undefined))}
+      metrics={[
+        { label: i18n.quantityLabel, value: <span className="font-mono text-xs font-bold tnum">{lots} lot</span> },
+        { label: i18n.capitalLabel, value: <Money amount={cost} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} /> },
+        { label: isEn ? "Avg Price / Share" : "Harga Rata-rata / Lembar", value: Number(holding.avg_buy_price) > 0 ? <Money amount={Number(holding.avg_buy_price)} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} /> : <span className="font-mono text-xs font-bold tnum">—</span> },
+        ...(pnlNative != null ? [{ label: isEn ? "Unrealized P&L" : "P&L Belum Realisasi", value: <Money amount={pnlNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} showSign className={cn(pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")} />, tone: (pnlIdr !== null && pnlIdr >= 0 ? "positive" : "negative") as "positive" | "negative" }] : []),
+        ...((isRefreshing || quote) ? [{ label: `${marketPriceLabel}${!isRefreshing && marketDate ? ` · ${marketDate}` : ""}`, value: isRefreshing ? <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" /> : (quote ? <Money amount={quote.price} currency={quote.currency} rates={rates} displayCurrency={displayCurrency} /> : "—") }] : []),
+      ]}
+      footer={<AssetActions onBuy={onBuy} onSell={onSell} onIncome={onIncome} incomeLabel={isEn ? "Dividend" : "Dividen"} />}
+    />
   );
 }
+
 export function CryptoCard({
   holding,
   quote,
@@ -352,159 +182,45 @@ export function CryptoCard({
   isRefreshing,
   onBuy,
   onSell,
+  onIncome,
 }: {
   holding: EnrichedCryptoHolding;
-  quote?: { price: number; currency: string; fetchedAt: string };
+  quote?: Quote;
   marketValue?: number | null;
   costIdr: number | null;
   rates?: ForexRatesMap;
   isRefreshing?: boolean;
   onBuy: () => void;
   onSell: () => void;
+  onIncome?: () => void;
 }) {
-  const { t, language } = useLanguage();
+  const { t, isEn, displayCurrency, timeZone, rateUnavailable, marketPriceLabel } = useShared();
   const i18n = t.investments;
-  const isEn = language === "en";
-  const displayCurrency = usePreferredCurrency();
-  const timeZone = useTimeZone();
   const settlementCurrency = holding.price_currency || "IDR";
   const cost = Number(holding.cost_basis) || 0;
   const pnlIdr = marketVal != null && costIdr !== null ? marketVal - costIdr : null;
   const pnlPct = costIdr !== null && costIdr > 0 && pnlIdr !== null ? (pnlIdr / costIdr) * 100 : null;
   const marketNative = marketVal != null ? convertAmountSafe(marketVal, "IDR", settlementCurrency, rates) : null;
   const pnlNative = pnlIdr !== null ? convertAmountSafe(pnlIdr, "IDR", settlementCurrency, rates) : null;
-  const rateUnavailableLabel = isEn ? "Rate unavailable" : "Kurs tidak tersedia";
-  const marketDate = quote?.fetchedAt
-    ? formatInstantInTimeZone(
-        quote.fetchedAt,
-        timeZone,
-        {
-          day: "numeric",
-          month: "short",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: isEn,
-        },
-        isEn ? "en-US" : "id-ID",
-      )
-    : "";
+  const marketDate = formatMarketDate(quote, timeZone, isEn);
 
   return (
-    <div className="overflow-hidden glass rounded-2xl">
-      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <AssetLogo kind="crypto" symbol={holding.symbol} />
-          <div className="min-w-0">
-            <p className="font-black text-sm text-foreground">{holding.symbol}</p>
-            <p className="truncate text-[10px] text-foreground-secondary">{i18n.cryptoAsset}</p>
-          </div>
-        </div>
-        <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-0.5 text-right">
-          <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || i18n.accountFallback} ({settlementCurrency})</span>
-          {isRefreshing ? (
-            <div className="flex flex-col items-end gap-1">
-              <span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" />
-              <span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" />
-            </div>
-          ) : (
-            marketNative != null && (
-              <>
-                <MoneyWithConversion
-                  amount={marketNative}
-                  currency={settlementCurrency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-sm font-black text-foreground"
-                  approxClassName="text-[10px]"
-                />
-                {pnlPct !== null ? (
-                  <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>
-                    {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%
-                  </span>
-                ) : (
-                  <span className="text-[10px] text-foreground-secondary">{rateUnavailableLabel}</span>
-                )}
-              </>
-            )
-          )}
-        </div>
-      </div>
-      <div className="flex flex-col divide-y divide-secondary px-4 py-1">
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.quantityLabel}</span>
-          <span className="font-mono text-xs font-bold tnum break-all">{formatCryptoQuantity(holding.quantity)} {holding.symbol}</span>
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{i18n.capitalLabel}</span>
-          <MoneyWithConversion
-            amount={cost}
-            currency={settlementCurrency}
-            displayCurrency={displayCurrency}
-            rates={rates}
-            className="items-end text-right"
-            amountClassName="text-xs font-bold"
-            approxClassName="text-[10px]"
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span className="text-xs text-foreground-secondary">{isEn ? `Avg Buy Price / ${holding.symbol}` : `Harga Rata-rata / ${holding.symbol}`}</span>
-          {Number(holding.average_buy_price) > 0 ? (
-            <MoneyWithConversion
-              amount={Number(holding.average_buy_price)}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              className="items-end text-right"
-              amountClassName="text-xs font-bold"
-              approxClassName="text-[10px]"
-            />
-          ) : (
-            <span className="font-mono text-xs font-bold tnum">—</span>
-          )}
-        </div>
-        {pnlNative != null && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">{isEn ? "Unrealized P&L" : "P&L Belum Realisasi"}</span>
-            <MoneyWithConversion
-              amount={pnlNative}
-              currency={settlementCurrency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              showSign
-              className="items-end text-right"
-              amountClassName={cn("text-xs font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}
-              approxClassName="text-[10px]"
-            />
-          </div>
-        )}
-        {(isRefreshing || quote) && (
-          <div className="flex items-center justify-between gap-3 py-2">
-            <span className="text-xs text-foreground-secondary">
-              {isEn ? "Market price" : "Harga pasar"}
-              {!isRefreshing && marketDate ? ` · ${marketDate}` : ""}
-            </span>
-            {isRefreshing ? (
-              <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
-            ) : (
-              quote && (
-                <MoneyWithConversion
-                  amount={quote.price}
-                  currency={quote.currency}
-                  displayCurrency={displayCurrency}
-                  rates={rates}
-                  className="items-end text-right"
-                  amountClassName="text-xs font-bold"
-                  approxClassName="text-[10px]"
-                />
-              )
-            )}
-          </div>
-        )}
-      </div>
-      <div className="px-4 pb-4">
-        <AssetActions onBuy={onBuy} onSell={onSell} />
-      </div>
-    </div>
+    <AssetCardShell
+      icon={<AssetLogo kind="crypto" symbol={holding.symbol} />}
+      title={holding.symbol}
+      subtitle={<span>{i18n.cryptoAsset}</span>}
+      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || i18n.accountFallback} ({settlementCurrency})</span>}
+      headerValue={isRefreshing ? <div className="flex flex-col items-end gap-1"><span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" /><span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" /></div> : marketNative != null ? <Money amount={marketNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} className="text-sm font-black text-foreground" /> : <span className="text-[11px] font-bold text-foreground-secondary">{quote ? rateUnavailable : "—"}</span>}
+      pnlLabel={!isRefreshing && pnlPct !== null ? "pnl" : undefined}
+      pnlValue={!isRefreshing && pnlPct !== null ? <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</span> : (!isRefreshing && marketVal === null && quote ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : (!isRefreshing && marketNative != null ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : undefined))}
+      metrics={[
+        { label: i18n.quantityLabel, value: <span className="font-mono text-xs font-bold tnum break-all">{formatCryptoQuantity(holding.quantity)} {holding.symbol}</span> },
+        { label: i18n.capitalLabel, value: <Money amount={cost} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} /> },
+        { label: isEn ? `Avg Buy Price / ${holding.symbol}` : `Harga Rata-rata / ${holding.symbol}`, value: Number(holding.average_buy_price) > 0 ? <Money amount={Number(holding.average_buy_price)} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} /> : <span className="font-mono text-xs font-bold tnum">—</span> },
+        ...(pnlNative != null ? [{ label: isEn ? "Unrealized P&L" : "P&L Belum Realisasi", value: <Money amount={pnlNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} showSign className={cn(pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")} />, tone: (pnlIdr !== null && pnlIdr >= 0 ? "positive" : "negative") as "positive" | "negative" }] : []),
+        ...((isRefreshing || quote) ? [{ label: `${marketPriceLabel}${!isRefreshing && marketDate ? ` · ${marketDate}` : ""}`, value: isRefreshing ? <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" /> : (quote ? <Money amount={quote.price} currency={quote.currency} rates={rates} displayCurrency={displayCurrency} /> : "—") }] : []),
+      ]}
+      footer={<AssetActions onBuy={onBuy} onSell={onSell} onIncome={onIncome} incomeLabel={isEn ? "Reward" : "Reward"} />}
+    />
   );
 }

@@ -141,7 +141,9 @@ export type PockyActionKind =
   | "tagMerge"
   | "tagRemove"
   | "pinnedTemplate"
-  | "pinnedTemplateDelete";
+  | "pinnedTemplateDelete"
+  | "investmentAsset"
+  | "investmentAssetEvent";
 
 /** A draft the user must confirm before anything is written to the ledger. */
 export interface PockyActionCard {
@@ -204,6 +206,8 @@ export const POCKY_ACTION_KINDS = [
   "tagRemove",
   "pinnedTemplate",
   "pinnedTemplateDelete",
+  "investmentAsset",
+  "investmentAssetEvent",
 ] as const satisfies readonly PockyActionKind[];
 
 /** Bounds applied to any card read back from storage or the client. */

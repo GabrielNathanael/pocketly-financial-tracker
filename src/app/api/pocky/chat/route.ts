@@ -62,6 +62,8 @@ const AUTO_CONFIRMABLE_KINDS = new Set<PockyActionCard["kind"]>([
   "stockTrade",
   "cryptoTrade",
   "etfTrade",
+  "investmentAsset",
+  "investmentAssetEvent",
   "pinnedTemplate",
   "tagRule",
 ]);

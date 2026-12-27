@@ -3,9 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { refreshAssetPrices, getAssetPrices } from "@/lib/net-worth/prices";
+import { refreshAssetPrices, getAssetPrices, type PriceRefreshScope } from "@/lib/net-worth/prices";
 
-export async function refreshAssetPricesAction() {
+export async function refreshAssetPricesAction(scope: PriceRefreshScope = "all") {
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
@@ -20,6 +20,7 @@ export async function refreshAssetPricesAction() {
     const result = await refreshAssetPrices(
       admin as unknown as Parameters<typeof refreshAssetPrices>[0],
       user.id,
+      scope,
     );
     revalidatePath("/investments");
     revalidatePath("/net-worth");
@@ -41,10 +42,18 @@ export async function getHeldAssetPricesAction() {
   } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" as const, prices: [] };
 
-  const [stocksRes, cryptoRes, etfRes] = await Promise.all([
+  const [stocksRes, cryptoRes, etfRes, goldRes] = await Promise.all([
     supabase.from("stock_holdings").select("ticker").eq("user_id", user.id),
     supabase.from("crypto_holdings").select("symbol").eq("user_id", user.id),
     supabase.from("etf_holdings").select("ticker").eq("user_id", user.id),
+    supabase
+      .from("investment_assets")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("asset_class", "gold")
+      .eq("valuation_mode", "spot_auto")
+      .eq("status", "active")
+      .limit(1),
   ]);
 
   const symbols = Array.from(
@@ -59,6 +68,7 @@ export async function getHeldAssetPricesAction() {
         ...((etfRes.data ?? []) as Array<{ ticker?: string | null }>).map((r) =>
           String(r.ticker || "").toUpperCase(),
         ),
+        ...(!goldRes.error && (goldRes.data ?? []).length > 0 ? ["XAU"] : []),
       ].filter(Boolean),
     ),
   );

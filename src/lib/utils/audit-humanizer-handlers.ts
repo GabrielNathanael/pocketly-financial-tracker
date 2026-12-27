@@ -3856,6 +3856,61 @@ export function handleGenericTransactions(
   };
 }
 
+export function handleInvestmentAssetEvents(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "investment_asset_events") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const eventType = String(newVal.event_type || oldVal.event_type || "buy");
+  const eventLabels: Record<string, { id: string; en: string }> = {
+    buy: { id: "Beli / Buka Aset", en: "Buy / Open Asset" },
+    sell: { id: "Jual / Cairkan Aset", en: "Sell / Redeem Asset" },
+    income: { id: "Kupon / Bunga / Dividen", en: "Investment Income" },
+    revalue: { id: "Update Harga / Valuasi", en: "Valuation Update" },
+    rollover: { id: "Perpanjang (ARO)", en: "Deposit Rollover" },
+  };
+  const label = eventLabels[eventType]?.[isId ? "id" : "en"] ?? eventType;
+  const gross = Number(newVal.gross_amount ?? oldVal.gross_amount ?? 0);
+  const net = Number(newVal.net_amount ?? oldVal.net_amount ?? 0);
+  const currency =
+    resolveAuditCurrency(
+      newVal.currency,
+      oldVal.currency,
+      (log as any).metadata?.currency,
+    ) ?? "IDR";
+  const amountText = formatCurrency(net > 0 ? net : gross, currency);
+
+  return {
+    moduleName: isId ? "Aset Investasi Lainnya" : "Other Investment Assets",
+    title: `${label} (${amountText})`,
+    summary: isId
+      ? `${label} senilai ${amountText}`
+      : `${label} totaling ${amountText}`,
+    changes: [
+      { field: isId ? "Tipe Kejadian" : "Event Type", to: label },
+      { field: isId ? "Nominal" : "Amount", to: amountText },
+    ],
+    badgeType:
+      log.action === "INSERT"
+        ? "create"
+        : log.action === "DELETE"
+          ? "delete"
+          : "update",
+    badgeLabel:
+      log.action === "INSERT"
+        ? isId
+          ? "Dicatat"
+          : "Recorded"
+        : log.action === "DELETE"
+          ? isId
+            ? "Dihapus"
+            : "Deleted"
+          : isId
+            ? "Diubah"
+            : "Updated",
+  };
+}
+
 /** Entity handlers in the original dispatch order; generic handler last. */
 export const auditHumanizerHandlers: AuditHumanizerHandler[] = [
   handleStockTrades,
@@ -3864,6 +3919,7 @@ export const auditHumanizerHandlers: AuditHumanizerHandler[] = [
   handleCryptoHoldings,
   handleEtfTrades,
   handleEtfHoldings,
+  handleInvestmentAssetEvents,
   handleTransfers,
   handleDebts,
   handleDebtPayments,

@@ -119,7 +119,12 @@ import {
   type PatternRow,
 } from "@/lib/utilities/spending-patterns";
 import { summarizeTagRows } from "@/lib/utilities/tag-summary";
-import { getCurrencyMinorUnit, roundMoney } from "@/lib/utils/currency";
+import { convertAmountSafe, getCurrencyMinorUnit, roundMoney } from "@/lib/utils/currency";
+import {
+  computeAssetValuation,
+  getMaturityDaysLeft,
+  type GeneralizedAssetClass,
+} from "@/lib/investments/asset-math";
 import {
   DEFAULT_TIME_ZONE,
   diffDateStrings,
@@ -1824,14 +1829,30 @@ export interface InvestmentSummaryResult {
   }>;
   /** Cost and market value per asset class and currency (never summed across currencies). */
   byAssetClass: Array<{
-    kind: "stock" | "crypto" | "etf";
+    kind: "stock" | "crypto" | "etf" | "mutual_fund" | "bond" | "deposit" | "gold" | "other";
     currency: string;
     cost: number;
     market: number;
   }>;
+  /** Passive income (interest/coupons/dividends) from generalized assets, per currency. */
+  passiveIncomeByCurrency?: CurrencyBreakdown[];
+  /** Deposit/bond positions maturing within 30 days (or overdue), soonest first. */
+  upcomingMaturities?: Array<{
+    name: string;
+    kind: "deposit" | "bond";
+    maturityDate: string;
+    daysLeft: number;
+    currency: string;
+    principal: number;
+  }>;
   holdings: Array<{
     name: string;
-    kind: "stock" | "crypto" | "etf";
+    kind: "stock" | "crypto" | "etf" | "mutual_fund" | "bond" | "deposit" | "gold" | "other";
+    /** Generalized rows only: maturity date + days left (negative = overdue). */
+    maturityDate?: string | null;
+    daysToMaturity?: number | null;
+    /** Generalized rows only: how the market value was derived. */
+    valuationSource?: "spot_auto" | "manual" | "par" | "cost_fallback" | null;
     quantity: number;
     cost: number;
     costCurrency: string;
@@ -1847,14 +1868,27 @@ export interface InvestmentSummaryResult {
   }>;
 }
 
+type SummaryHoldingKind =
+  | "stock"
+  | "crypto"
+  | "etf"
+  | "mutual_fund"
+  | "bond"
+  | "deposit"
+  | "gold"
+  | "other";
+
 interface RawHolding {
   name: string;
-  kind: "stock" | "crypto" | "etf";
+  kind: SummaryHoldingKind;
   quantity: number;
   cost: number;
   costCurrency: string;
   marketValue: number | null;
   marketCurrency: string | null;
+  maturityDate?: string | null;
+  daysToMaturity?: number | null;
+  valuationSource?: "spot_auto" | "manual" | "par" | "cost_fallback" | null;
 }
 
 function buildHolding(
@@ -1882,7 +1916,8 @@ async function runInvestmentSummary(
   supabase: PockySupabase,
   userId: string,
 ): Promise<InvestmentSummaryResult> {
-  const [stocksResult, cryptoResult, etfResult] = await Promise.all([
+  const [stocksResult, cryptoResult, etfResult, generalizedResult, incomeEventsResult] =
+    await Promise.all([
     supabase
       .from("stock_holdings")
       .select("ticker, currency, total_cost, total_shares, lots")
@@ -1895,17 +1930,38 @@ async function runInvestmentSummary(
       .eq("user_id", userId)
       .gt("quantity", 0)
       .limit(100),
-    supabase
-      .from("etf_holdings")
-      .select("ticker, quantity, total_cost, currency")
-      .eq("user_id", userId)
-      .gt("total_cost", 0)
-      .limit(100),
-  ]);
+      supabase
+        .from("etf_holdings")
+        .select("ticker, quantity, total_cost, currency")
+        .eq("user_id", userId)
+        .gt("total_cost", 0)
+        .limit(100),
+      supabase
+        .from("investment_assets")
+        .select(
+          "id, asset_class, name, currency, quantity, cost_basis, valuation_mode, current_unit_price, current_value, price_updated_at, principal_amount, maturity_date, status",
+        )
+        .eq("user_id", userId)
+        .neq("status", "closed")
+        .limit(100),
+      supabase
+        .from("investment_asset_events")
+        .select("asset_id, net_amount")
+        .eq("user_id", userId)
+        .eq("event_type", "income")
+        .limit(500),
+    ]);
   // A failed holdings read must not look like an empty portfolio.
   if (stocksResult.error) throw stocksResult.error;
   if (cryptoResult.error) throw cryptoResult.error;
   if (etfResult.error) throw etfResult.error;
+  // Generalized tables may not exist yet on older deployments: degrade to
+  // legacy-only instead of failing the whole summary.
+  const generalizedRows = generalizedResult.error ? [] : (generalizedResult.data ?? []);
+  const incomeRows = incomeEventsResult.error ? [] : (incomeEventsResult.data ?? []);
+  const hasSpotGold = generalizedRows.some(
+    (row) => row.asset_class === "gold" && row.valuation_mode === "spot_auto",
+  );
 
   const symbols = Array.from(
     new Set(
@@ -1913,6 +1969,7 @@ async function runInvestmentSummary(
         ...(stocksResult.data ?? []).map((row) => String(row.ticker || "").toUpperCase()),
         ...(cryptoResult.data ?? []).map((row) => String(row.symbol || "").toUpperCase()),
         ...(etfResult.data ?? []).map((row) => String(row.ticker || "").toUpperCase()),
+        ...(hasSpotGold ? ["XAU"] : []),
       ].filter(Boolean),
     ),
   );
@@ -1962,6 +2019,88 @@ async function runInvestmentSummary(
       ),
     );
   }
+
+  // Generalized assets (mutual funds, bonds/SBN, deposits, gold, other):
+  // valued with the same pure math engine as the investments page.
+  const generalizedCurrencies = new Set<string>(
+    generalizedRows.map((row) => normalizeCurrencyCode(row.currency)),
+  );
+  if (hasSpotGold) generalizedCurrencies.add("USD");
+  const generalizedForex =
+    generalizedCurrencies.size > 0
+      ? await getLatestForexRatesAdminWithMeta(
+          supabase as never,
+          Array.from(generalizedCurrencies),
+        )
+      : null;
+  const generalizedRates = generalizedForex?.rates;
+  const spotGold = prices.get("commodity:XAU");
+  const userTimeZone = await resolveUserTimeZone({ supabase: supabase as never, userId });
+  const todayDate = getTodayDateStringInTimeZone(userTimeZone);
+  const assetCurrencyById = new Map<string, string>();
+  for (const row of generalizedRows) {
+    assetCurrencyById.set(String(row.id), normalizeCurrencyCode(row.currency));
+    const valuation = computeAssetValuation(
+      {
+        asset_class: row.asset_class as GeneralizedAssetClass,
+        currency: normalizeCurrencyCode(row.currency),
+        quantity: Number(row.quantity) || 0,
+        cost_basis: Number(row.cost_basis) || 0,
+        valuation_mode: row.valuation_mode,
+        current_unit_price:
+          row.current_unit_price !== null ? Number(row.current_unit_price) : null,
+        current_value: Number(row.current_value) || 0,
+        price_updated_at: row.price_updated_at,
+        principal_amount: row.principal_amount !== null ? Number(row.principal_amount) : null,
+      },
+      {
+        spotGoldUsdPerOz:
+          spotGold && spotGold.currency === "USD" ? spotGold.price : null,
+        spotGoldFetchedAt: spotGold?.fetchedAt ?? null,
+        convertCurrency: (amount, from, to) =>
+          from === to ? amount : convertAmountSafe(amount, from, to, generalizedRates),
+      },
+    );
+    const currency = normalizeCurrencyCode(row.currency);
+    const daysToMaturity = getMaturityDaysLeft(row.maturity_date, todayDate);
+    rawHoldings.push({
+      name: String(row.name || row.asset_class),
+      kind: row.asset_class as SummaryHoldingKind,
+      quantity: Number(row.quantity) || 0,
+      cost: Number(row.cost_basis) || 0,
+      costCurrency: currency,
+      marketValue:
+        valuation.valuationSource === "cost_fallback" ? null : valuation.marketValueNative,
+      marketCurrency: valuation.valuationSource === "cost_fallback" ? null : currency,
+      maturityDate: row.maturity_date,
+      daysToMaturity,
+      valuationSource: valuation.valuationSource,
+    });
+  }
+  const passiveTotals = new Map<string, number>();
+  for (const row of incomeRows) {
+    const currency = assetCurrencyById.get(String(row.asset_id));
+    if (!currency) continue;
+    passiveTotals.set(currency, (passiveTotals.get(currency) ?? 0) + (Number(row.net_amount) || 0));
+  }
+  const upcomingMaturities = generalizedRows
+    .filter(
+      (row) =>
+        (row.asset_class === "deposit" || row.asset_class === "bond") &&
+        row.maturity_date &&
+        row.status === "active",
+    )
+    .map((row) => ({
+      name: String(row.name || row.asset_class),
+      kind: row.asset_class as "deposit" | "bond",
+      maturityDate: String(row.maturity_date),
+      daysLeft: getMaturityDaysLeft(row.maturity_date, todayDate) ?? 9999,
+      currency: normalizeCurrencyCode(row.currency),
+      principal: Number(row.principal_amount ?? row.cost_basis) || 0,
+    }))
+    .filter((item) => item.daysLeft <= 30)
+    .sort((a, b) => a.daysLeft - b.daysLeft)
+    .slice(0, 10);
 
   // Allocation and P/L are pure math on the raw values (allocation is always
   // within one currency; P/L only when cost and market share it).
@@ -2018,6 +2157,8 @@ async function runInvestmentSummary(
     byMarketCurrency: toCurrencyList(marketTotals),
     byCurrency,
     byAssetClass: summarizePortfolioByClass(rawHoldings),
+    passiveIncomeByCurrency: toCurrencyList(passiveTotals),
+    upcomingMaturities,
     holdings: holdings
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
       .slice(0, MAX_INVESTMENT_HOLDINGS),

@@ -281,6 +281,9 @@ export const stockTradeCardPayloadSchema = z.object({
   lots: z.number().finite().positive(),
   netAmount: z.number().finite().positive(),
   tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+}).superRefine((v, ctx) => {
+  if (v.side === "buy" && !v.accountId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["accountId"], message: "accountId is required for buy" });
+  if (v.side === "sell" && !v.holdingId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["holdingId"], message: "holdingId is required for sell" });
 });
 
 export const cryptoTradeCardPayloadSchema = z.object({
@@ -293,6 +296,9 @@ export const cryptoTradeCardPayloadSchema = z.object({
   grossAmount: z.number().finite().positive(),
   pricePerUnit: z.number().finite().positive(),
   tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+}).superRefine((v, ctx) => {
+  if (v.side === "buy" && !v.accountId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["accountId"], message: "accountId is required for buy" });
+  if (v.side === "sell" && !v.holdingId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["holdingId"], message: "holdingId is required for sell" });
 });
 
 export const etfTradeCardPayloadSchema = z.object({
@@ -321,6 +327,56 @@ export const tagMergeCardPayloadSchema = z.object({
 
 export const tagRemoveCardPayloadSchema = z.object({
   tag: z.string().trim().min(1).max(40),
+});
+
+const pockyDateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const pockyOptionalDateSchema = pockyDateStringSchema.nullable().optional();
+
+export const investmentAssetCardPayloadSchema = z.object({
+  assetClass: z.enum(["mutual_fund", "bond", "deposit", "gold", "other"]),
+  subType: z.string().trim().max(64).nullable().optional(),
+  name: z.string().trim().min(1).max(160),
+  code: z.string().trim().max(64).nullable().optional(),
+  institution: z.string().trim().max(120).nullable().optional(),
+  currency: z.string().regex(/^[A-Za-z]{3}$/).optional(),
+  accountId: z.string().uuid().nullable().optional(),
+  skipCashImpact: z.boolean().optional(),
+  valuationMode: z.enum(["spot_auto", "manual_unit", "manual_value", "par_value"]).optional(),
+  quantity: z.number().finite().nonnegative().optional(),
+  unitPrice: z.number().finite().nonnegative().optional(),
+  grossAmount: z.number().finite().positive(),
+  feeAmount: z.number().finite().nonnegative().optional(),
+  currentUnitPrice: z.number().finite().nonnegative().nullable().optional(),
+  currentValue: z.number().finite().nonnegative().optional(),
+  principalAmount: z.number().finite().nonnegative().nullable().optional(),
+  interestRate: z.number().finite().min(0).max(1000).nullable().optional(),
+  taxRate: z.number().finite().min(0).max(100).nullable().optional(),
+  startDate: pockyOptionalDateSchema,
+  maturityDate: pockyOptionalDateSchema,
+  payoutFrequency: z
+    .enum(["monthly", "quarterly", "semiannual", "annual", "at_maturity"])
+    .nullable()
+    .optional(),
+  isAro: z.boolean().optional(),
+  eventDate: pockyDateStringSchema.optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+export const investmentAssetEventCardPayloadSchema = z.object({
+  assetId: z.string().uuid(),
+  // Rollover is deliberately excluded from chat drafts: undoing it through
+  // event deletion would not restore the previous contract dates exactly.
+  eventType: z.enum(["buy", "sell", "income", "revalue"]),
+  accountId: z.string().uuid().nullable().optional(),
+  skipCashImpact: z.boolean().optional(),
+  quantityDelta: z.number().finite().optional(),
+  unitPrice: z.number().finite().min(0).optional(),
+  grossAmount: z.number().finite().min(0).optional(),
+  feeAmount: z.number().finite().min(0).optional(),
+  taxAmount: z.number().finite().min(0).optional(),
+  sellFraction: z.number().finite().min(0).max(1).optional(),
+  eventDate: pockyDateStringSchema.optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
 });
 
 /** Payload schema every action kind must pass before it can execute. */
@@ -367,4 +423,6 @@ export const POCKY_CARD_PAYLOAD_SCHEMAS = {
   tagRemove: tagRemoveCardPayloadSchema,
   pinnedTemplate: pinnedTemplateCardPayloadSchema,
   pinnedTemplateDelete: entityDeleteCardPayloadSchema,
+  investmentAsset: investmentAssetCardPayloadSchema,
+  investmentAssetEvent: investmentAssetEventCardPayloadSchema,
 } as const satisfies Record<PockyActionKind, z.ZodType>;

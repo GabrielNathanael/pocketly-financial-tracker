@@ -1,0 +1,303 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  addMonthsToIsoDate,
+  computeAssetValuation,
+  computeGoldPricePerGram,
+  estimateBondCoupon,
+  estimateDepositInterest,
+  getMaturityDaysLeft,
+  isManualPriceStale,
+  replayAssetEvents,
+  TROY_OUNCE_IN_GRAMS,
+} from "../src/lib/investments/asset-math.ts";
+
+test("mutual_fund: DCA weighted average + partial sell + revalue", () => {
+  const result = replayAssetEvents("mutual_fund", [
+    {
+      id: "e1",
+      event_type: "buy",
+      quantity_delta: 1000,
+      unit_price: 1000,
+      gross_amount: 1_000_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 1_000_000,
+      event_date: "2026-01-10T05:00:00Z",
+    },
+    {
+      id: "e2",
+      event_type: "buy",
+      quantity_delta: 1000,
+      unit_price: 1200,
+      gross_amount: 1_200_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 1_200_000,
+      event_date: "2026-02-10T05:00:00Z",
+    },
+    {
+      id: "e3",
+      event_type: "sell",
+      quantity_delta: -500,
+      unit_price: 1300,
+      gross_amount: 650_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 650_000,
+      event_date: "2026-03-10T05:00:00Z",
+    },
+    {
+      id: "e4",
+      event_type: "revalue",
+      quantity_delta: 0,
+      unit_price: 1350,
+      gross_amount: 1350,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 0,
+      event_date: "2026-04-01T05:00:00Z",
+    },
+  ]);
+
+  assert.equal(result.error, null);
+  assert.equal(result.quantity, 1500);
+  // Total cost before sell = 2,200,000 for 2000 UP (avg 1100). Sold 500 UP -> cost 550,000.
+  assert.equal(result.cost_basis, 1_650_000);
+  assert.equal(result.avg_unit_cost, 1100);
+  assert.equal(result.total_realized_pnl, 100_000); // 650k - 550k
+  assert.equal(result.current_unit_price, 1350);
+  assert.equal(result.current_value, 1500 * 1350);
+  assert.equal(result.status, "active");
+});
+
+test("replayAssetEvents rejects chronological oversell", () => {
+  const result = replayAssetEvents("gold", [
+    {
+      id: "g1",
+      event_type: "buy",
+      quantity_delta: 5,
+      unit_price: 1_400_000,
+      gross_amount: 7_000_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 7_000_000,
+      event_date: "2026-02-01T05:00:00Z",
+    },
+    {
+      id: "g-bad",
+      event_type: "sell",
+      quantity_delta: -6,
+      unit_price: 1_500_000,
+      gross_amount: 9_000_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 9_000_000,
+      event_date: "2026-03-01T05:00:00Z",
+    },
+  ]);
+  assert.ok(result.error);
+});
+
+test("deposit: interest estimation with PPh 20% + ARO rollover capitalization + close", () => {
+  const est = estimateDepositInterest({
+    principal: 50_000_000,
+    annualRatePct: 5,
+    taxRatePct: 20,
+    startDate: "2026-01-01",
+    maturityDate: "2027-01-01",
+  });
+  assert.equal(est.totalDays, 365);
+  assert.equal(Math.round(est.grossTotal), 2_500_000);
+  assert.equal(Math.round(est.taxTotal), 500_000);
+  assert.equal(Math.round(est.netTotal), 2_000_000);
+
+  const rolloverReplay = replayAssetEvents("deposit", [
+    {
+      id: "d1",
+      event_type: "buy",
+      quantity_delta: 1,
+      unit_price: 50_000_000,
+      gross_amount: 50_000_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 50_000_000,
+      event_date: "2026-01-01T05:00:00Z",
+    },
+    {
+      id: "d2",
+      event_type: "rollover",
+      skip_cash_impact: true,
+      quantity_delta: 0,
+      unit_price: 0,
+      gross_amount: 2_500_000,
+      fee_amount: 0,
+      tax_amount: 500_000,
+      net_amount: 2_000_000,
+      event_date: "2027-01-01T05:00:00Z",
+      metadata: {
+        newStartDate: "2027-01-01",
+        newMaturityDate: "2028-01-01",
+        newInterestRate: 5.25,
+      },
+    },
+  ]);
+
+  assert.equal(rolloverReplay.error, null);
+  assert.equal(rolloverReplay.principal_amount, 52_000_000);
+  assert.equal(rolloverReplay.cost_basis, 52_000_000);
+  assert.equal(rolloverReplay.total_passive_income, 2_000_000);
+  assert.equal(rolloverReplay.latestRollover?.maturity_date, "2028-01-01");
+});
+
+test("bond: coupon calculation with PPh 10% and secondary market partial sell", () => {
+  const coupon = estimateBondCoupon({
+    faceValue: 12_000_000,
+    couponRatePct: 6,
+    taxRatePct: 10,
+    payoutFrequency: "monthly",
+  });
+  assert.equal(coupon.periodsPerYear, 12);
+  assert.equal(Math.round(coupon.grossPerPeriod), 60_000);
+  assert.equal(Math.round(coupon.taxPerPeriod), 6_000);
+  assert.equal(Math.round(coupon.netPerPeriod), 54_000);
+
+  const replay = replayAssetEvents("bond", [
+    {
+      id: "b1",
+      event_type: "buy",
+      quantity_delta: 10_000_000,
+      unit_price: 98,
+      gross_amount: 9_800_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 9_800_000,
+      event_date: "2026-01-05T05:00:00Z",
+    },
+    {
+      id: "b2",
+      event_type: "income",
+      quantity_delta: 0,
+      unit_price: 0,
+      gross_amount: 50_000,
+      fee_amount: 0,
+      tax_amount: 5_000,
+      net_amount: 45_000,
+      event_date: "2026-02-15T05:00:00Z",
+    },
+    {
+      id: "b3",
+      event_type: "sell",
+      quantity_delta: -5_000_000,
+      unit_price: 101,
+      gross_amount: 5_050_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 5_050_000,
+      event_date: "2026-03-15T05:00:00Z",
+    },
+  ]);
+
+  assert.equal(replay.error, null);
+  assert.equal(replay.principal_amount, 5_000_000);
+  assert.equal(replay.cost_basis, 4_900_000);
+  assert.equal(replay.total_realized_pnl, 150_000);
+  assert.equal(replay.total_passive_income, 45_000);
+});
+
+test("gold spot valuation converts USD/oz to IDR/gram and supports manual fallback", () => {
+  const perGramIdr = computeGoldPricePerGram(
+    2650,
+    "IDR",
+    (amount, from, to) => (from === "USD" && to === "IDR" ? amount * 16_000 : null),
+  );
+  assert.ok(perGramIdr);
+  const expected = (2650 / TROY_OUNCE_IN_GRAMS) * 16_000;
+  assert.ok(Math.abs(perGramIdr - expected) < 0.01);
+
+  const val = computeAssetValuation(
+    {
+      asset_class: "gold",
+      currency: "IDR",
+      quantity: 10,
+      cost_basis: 12_000_000,
+      valuation_mode: "spot_auto",
+      current_unit_price: 1_300_000,
+      current_value: 13_000_000,
+      price_updated_at: "2026-12-01T00:00:00Z",
+      principal_amount: null,
+    },
+    {
+      spotGoldUsdPerOz: 2650,
+      spotGoldFetchedAt: "2026-12-26T00:00:00Z",
+      convertCurrency: (amount, from, to) =>
+        from === "USD" && to === "IDR" ? amount * 16_000 : null,
+    },
+  );
+  assert.equal(val.valuationSource, "spot_auto");
+  assert.ok(Math.abs(val.marketValueNative - expected * 10) < 1);
+});
+
+test("other asset: partial liquidation + revalue + date helpers", () => {
+  const replay = replayAssetEvents("other", [
+    {
+      id: "o1",
+      event_type: "buy",
+      quantity_delta: 1,
+      unit_price: 100_000_000,
+      gross_amount: 100_000_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 100_000_000,
+      event_date: "2026-01-01T05:00:00Z",
+    },
+    {
+      id: "o2",
+      event_type: "revalue",
+      quantity_delta: 0,
+      unit_price: 0,
+      gross_amount: 120_000_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 0,
+      event_date: "2026-06-01T05:00:00Z",
+    },
+    {
+      id: "o3",
+      event_type: "sell",
+      quantity_delta: -0.5,
+      unit_price: 65_000_000,
+      gross_amount: 65_000_000,
+      fee_amount: 0,
+      tax_amount: 0,
+      net_amount: 65_000_000,
+      event_date: "2026-09-01T05:00:00Z",
+      metadata: { sellFraction: 0.5 },
+    },
+  ]);
+
+  assert.equal(replay.error, null);
+  assert.equal(replay.cost_basis, 50_000_000);
+  assert.equal(replay.current_value, 60_000_000);
+  assert.equal(replay.total_realized_pnl, 15_000_000);
+
+  assert.equal(addMonthsToIsoDate("2026-01-31", 1), "2026-02-28");
+  assert.equal(isManualPriceStale("2026-11-01T00:00:00Z", "2026-12-26", 30), true);
+  assert.equal(getMaturityDaysLeft("2027-01-05", "2026-12-26"), 10);
+});
+
+test("replay derives valuation_mode (bond manual revalue, gold default)", () => {
+  const bond = replayAssetEvents("bond", [
+    { id: "b1", event_type: "buy", quantity_delta: 1000000, unit_price: 100, gross_amount: 1000000, fee_amount: 0, tax_amount: 0, net_amount: 1000000, event_date: "2026-01-01T00:00:00Z" },
+    { id: "b2", event_type: "revalue", quantity_delta: 0, unit_price: 102.5, gross_amount: 0, fee_amount: 0, tax_amount: 0, net_amount: 0, event_date: "2026-06-01T00:00:00Z" },
+  ]);
+  assert.equal(bond.error, null);
+  assert.equal(bond.valuation_mode, "manual_unit");
+  assert.equal(bond.current_unit_price, 102.5);
+
+  const gold = replayAssetEvents("gold", [
+    { id: "g1", event_type: "buy", quantity_delta: 2, unit_price: 1000000, gross_amount: 2000000, fee_amount: 0, tax_amount: 0, net_amount: 2000000, event_date: "2026-01-01T00:00:00Z" },
+  ], { valuationMode: "spot_auto" });
+  assert.equal(gold.error, null);
+  assert.equal(gold.valuation_mode, "spot_auto");
+});

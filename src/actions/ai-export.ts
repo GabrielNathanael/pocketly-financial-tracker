@@ -100,7 +100,7 @@ export async function exportAiCashflowData(
   let txQuery = supabase
     .from("transactions")
     .select(
-      "id, transaction_date, type, amount, currency, description, tags, items, created_at, account_id, category_id, transfer_id, crypto_trade_id, stock_trade_id, etf_trade_id, account:accounts(name,currency,type), category:categories(name,type), payments:transaction_splits(amount, currency, sort_order, account_id, account:accounts(name))",
+      "id, transaction_date, type, amount, currency, description, tags, items, created_at, account_id, category_id, transfer_id, crypto_trade_id, stock_trade_id, etf_trade_id, investment_asset_event_id, account:accounts(name,currency,type), category:categories(name,type), payments:transaction_splits(amount, currency, sort_order, account_id, account:accounts(name))",
     )
     .eq("user_id", user.id)
     .order("transaction_date", { ascending: true });
@@ -357,6 +357,12 @@ export async function exportAiCashflowData(
   const { cashflowAdjusted, operatingIncome, operatingExpense, operatingNet, operatingSavingsRate } =
     computeCashflowAdjusted(txRows, trRows);
 
+  const { data: genAssetsRaw } = await supabase.from("investment_assets" as never).select("id,asset_class,currency,quantity,cost_basis,valuation_mode,current_unit_price,current_value,status") as unknown as { data: any[] | null };
+  const generalizedAssetsSnap = (genAssetsRaw || []).filter((a:any)=>a.status==='active');
+  const { data: genEventsRaw } = await supabase.from("investment_asset_events" as never).select("id,asset_id,event_type,quantity_delta,unit_price,gross_amount,fee_amount,tax_amount,net_amount,realized_pnl,cost_basis_before,cost_basis_after,quantity_before,quantity_after,event_date,notes,skip_cash_impact,currency,account_id") .order("event_date", { ascending: false }) as unknown as { data: any[] | null };
+  const generalizedEventsSnap = (genEventsRaw || []);
+  const { data: legacyIncomeRaw } = await supabase.from("legacy_investment_incomes" as never).select("id,asset_kind,holding_id,symbol,amount,currency,income_date,notes,account_id,skip_cash_impact,transaction_id,created_at").order("income_date", { ascending: false }) as unknown as { data: any[] | null };
+  const legacyInvestmentIncomesSnap = (legacyIncomeRaw || []);
   const {
     cashAndBankNormalized,
     uninvestedBrokerageCashNormalized,
@@ -374,7 +380,7 @@ export async function exportAiCashflowData(
     allocationPct,
     hasMissingNetWorthRate,
     netWorthKpi,
-  } = computeNetWorthSnapshot(accountsSnapRaw, holdingsSnap, debtsSnap, baseCurrency, rates);
+  } = computeNetWorthSnapshot(accountsSnapRaw, holdingsSnap, debtsSnap, baseCurrency, rates, generalizedAssetsSnap, goalsSnap);
 
   const portfolioPerformance = computePortfolioPerformance(tradeRows, {
     baseCurrency,
@@ -598,6 +604,9 @@ export async function exportAiCashflowData(
     budgetsSnap,
     goalsSnap,
     recurringSnap,
+    generalizedAssetsSnap,
+    generalizedEventsSnap,
+    legacyInvestmentIncomesSnap,
     budgetCaveat,
   });
 

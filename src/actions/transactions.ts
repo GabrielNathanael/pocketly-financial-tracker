@@ -858,6 +858,7 @@ async function getManagedTxKind(
     stock_trade_id?: string | null;
     crypto_trade_id?: string | null;
     etf_trade_id?: string | null;
+    investment_asset_event_id?: string | null;
   },
 ): Promise<ManagedTxKind | null> {
   const desc = tx.description ?? "";
@@ -880,7 +881,7 @@ async function getManagedTxKind(
   // generated rows pointing at nothing, so verify the template still exists.
   if (tx.recurring_id && (await ownerExists("recurring_transactions", tx.recurring_id)))
     return "recurring";
-  if (tx.stock_trade_id || tx.crypto_trade_id || tx.etf_trade_id) return "investment";
+  if (tx.stock_trade_id || tx.crypto_trade_id || tx.etf_trade_id || tx.investment_asset_event_id) return "investment";
   if (tx.transfer_id) return "transfer";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data } = await (supabase.from("debt_payments") as any)
@@ -989,6 +990,7 @@ export async function updateTransaction(
     stock_trade_id?: string | null;
     crypto_trade_id?: string | null;
     etf_trade_id?: string | null;
+    investment_asset_event_id?: string | null;
   };
 
   const managedKind = await getManagedTxKind(supabase, user.id, { id, ...oldTx });
@@ -1191,6 +1193,7 @@ export async function deleteTransaction(id: string) {
     stock_trade_id?: string | null;
     crypto_trade_id?: string | null;
     etf_trade_id?: string | null;
+    investment_asset_event_id?: string | null;
     account: { id?: string; current_balance: number | string; name?: string; currency?: string; type?: AccountType } | null;
   };
 

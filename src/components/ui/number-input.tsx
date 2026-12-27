@@ -35,6 +35,7 @@ function stripCurrencyPrefix(formatted: string, currencyCode: string): string {
 interface NumberInputProps {
   id?: string;
   label?: string;
+  labelExtra?: ReactNode;
   value: string;
   onValueChange: (value: string) => void;
   currency?: string;
@@ -67,6 +68,7 @@ interface NumberInputProps {
 export function NumberInput({
   id,
   label,
+  labelExtra,
   value,
   onValueChange,
   currency,
@@ -246,9 +248,12 @@ export function NumberInput({
   return (
     <div className="flex w-full flex-col gap-1.5">
       {label && (
-        <label className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {label}
-        </label>
+        <div className="flex items-center gap-1.5">
+          <label className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {label}
+          </label>
+          {labelExtra}
+        </div>
       )}
       <button
         id={id}

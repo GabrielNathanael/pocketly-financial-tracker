@@ -8,6 +8,7 @@ import { normalizeCurrencyCode } from '@/lib/constants/currencies'
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string
+  labelExtra?: React.ReactNode
   error?: string
   leftIcon?: React.ReactNode
   rightIcon?: React.ReactNode
@@ -19,7 +20,7 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ className, label, error, leftIcon, rightIcon, id, ...props }, ref) => {
+  ({ className, label, labelExtra, error, leftIcon, rightIcon, id, ...props }, ref) => {
     const inputId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined)
 
     if (props.type === 'number') {
@@ -58,6 +59,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         <NumberInput
           id={inputId}
           label={label}
+          labelExtra={labelExtra}
           value={stringValue}
           onValueChange={(nextValue) => {
             onChange?.({
@@ -88,12 +90,15 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full flex flex-col gap-1.5">
         {label && (
-          <label
-            htmlFor={inputId}
-            className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary"
-          >
-            {label}
-          </label>
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor={inputId}
+              className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary"
+            >
+              {label}
+            </label>
+            {labelExtra}
+          </div>
         )}
         <div className="relative flex items-center">
           {leftIcon && (

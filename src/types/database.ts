@@ -211,6 +211,7 @@ export interface Database {
           crypto_trade_id: string | null;
           stock_trade_id: string | null;
           etf_trade_id: string | null;
+          investment_asset_event_id: string | null;
           type: TransactionType;
           amount: number;
           currency: CurrencyCode;
@@ -232,6 +233,7 @@ export interface Database {
           crypto_trade_id?: string | null;
           stock_trade_id?: string | null;
           etf_trade_id?: string | null;
+          investment_asset_event_id?: string | null;
           type: TransactionType;
           amount: number;
           currency?: CurrencyCode;
@@ -252,6 +254,7 @@ export interface Database {
           crypto_trade_id?: string | null;
           stock_trade_id?: string | null;
           etf_trade_id?: string | null;
+          investment_asset_event_id?: string | null;
           type?: TransactionType;
           amount?: number;
           currency?: CurrencyCode;
@@ -1195,6 +1198,180 @@ export interface Database {
           created_at?: string;
         };
       };
+      investment_assets: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          account_id: string | null;
+          asset_class: "mutual_fund" | "bond" | "deposit" | "gold" | "other";
+          sub_type: string | null;
+          name: string;
+          code: string | null;
+          institution: string | null;
+          currency: CurrencyCode;
+          quantity: number;
+          cost_basis: number;
+          avg_unit_cost: number;
+          valuation_mode: "spot_auto" | "manual_unit" | "manual_value" | "par_value";
+          current_unit_price: number | null;
+          current_value: number;
+          price_updated_at: string | null;
+          principal_amount: number | null;
+          interest_rate: number | null;
+          tax_rate: number | null;
+          start_date: string | null;
+          maturity_date: string | null;
+          payout_frequency:
+            | "monthly"
+            | "quarterly"
+            | "semiannual"
+            | "annual"
+            | "at_maturity"
+            | null;
+          is_aro: boolean;
+          status: "active" | "matured" | "closed";
+          metadata: Json;
+          notes: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          account_id?: string | null;
+          asset_class: "mutual_fund" | "bond" | "deposit" | "gold" | "other";
+          sub_type?: string | null;
+          name: string;
+          code?: string | null;
+          institution?: string | null;
+          currency?: CurrencyCode;
+          quantity?: number;
+          cost_basis?: number;
+          avg_unit_cost?: number;
+          valuation_mode?: "spot_auto" | "manual_unit" | "manual_value" | "par_value";
+          current_unit_price?: number | null;
+          current_value?: number;
+          price_updated_at?: string | null;
+          principal_amount?: number | null;
+          interest_rate?: number | null;
+          tax_rate?: number | null;
+          start_date?: string | null;
+          maturity_date?: string | null;
+          payout_frequency?:
+            | "monthly"
+            | "quarterly"
+            | "semiannual"
+            | "annual"
+            | "at_maturity"
+            | null;
+          is_aro?: boolean;
+          status?: "active" | "matured" | "closed";
+          metadata?: Json;
+          notes?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          account_id?: string | null;
+          asset_class?: "mutual_fund" | "bond" | "deposit" | "gold" | "other";
+          sub_type?: string | null;
+          name?: string;
+          code?: string | null;
+          institution?: string | null;
+          currency?: CurrencyCode;
+          quantity?: number;
+          cost_basis?: number;
+          avg_unit_cost?: number;
+          valuation_mode?: "spot_auto" | "manual_unit" | "manual_value" | "par_value";
+          current_unit_price?: number | null;
+          current_value?: number;
+          price_updated_at?: string | null;
+          principal_amount?: number | null;
+          interest_rate?: number | null;
+          tax_rate?: number | null;
+          start_date?: string | null;
+          maturity_date?: string | null;
+          payout_frequency?:
+            | "monthly"
+            | "quarterly"
+            | "semiannual"
+            | "annual"
+            | "at_maturity"
+            | null;
+          is_aro?: boolean;
+          status?: "active" | "matured" | "closed";
+          metadata?: Json;
+          notes?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      investment_asset_events: {
+        Relationships: [];
+        Row: {
+          id: string;
+          user_id: string;
+          asset_id: string;
+          account_id: string | null;
+          event_type: "buy" | "sell" | "income" | "revalue" | "rollover";
+          skip_cash_impact: boolean;
+          quantity_delta: number;
+          unit_price: number;
+          gross_amount: number;
+          fee_amount: number;
+          tax_amount: number;
+          net_amount: number;
+          cost_basis_delta: number;
+          realized_pnl: number;
+          event_date: string;
+          metadata: Json;
+          notes: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          asset_id: string;
+          account_id?: string | null;
+          event_type: "buy" | "sell" | "income" | "revalue" | "rollover";
+          skip_cash_impact?: boolean;
+          quantity_delta?: number;
+          unit_price?: number;
+          gross_amount?: number;
+          fee_amount?: number;
+          tax_amount?: number;
+          net_amount?: number;
+          cost_basis_delta?: number;
+          realized_pnl?: number;
+          event_date?: string;
+          metadata?: Json;
+          notes?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          asset_id?: string;
+          account_id?: string | null;
+          event_type?: "buy" | "sell" | "income" | "revalue" | "rollover";
+          skip_cash_impact?: boolean;
+          quantity_delta?: number;
+          unit_price?: number;
+          gross_amount?: number;
+          fee_amount?: number;
+          tax_amount?: number;
+          net_amount?: number;
+          cost_basis_delta?: number;
+          realized_pnl?: number;
+          event_date?: string;
+          metadata?: Json;
+          notes?: string | null;
+          created_at?: string;
+        };
+      };
       tag_rules: {
         Relationships: [];
         Row: {
@@ -1568,7 +1745,7 @@ export interface Database {
         Relationships: [];
         Row: {
           id: string;
-          kind: "stock" | "crypto" | "etf";
+          kind: "stock" | "crypto" | "etf" | "commodity";
           symbol: string;
           price: number;
           currency: string;
@@ -1577,7 +1754,7 @@ export interface Database {
         };
         Insert: {
           id?: string;
-          kind: "stock" | "crypto" | "etf";
+          kind: "stock" | "crypto" | "etf" | "commodity";
           symbol: string;
           price: number;
           currency?: string;
@@ -1586,7 +1763,7 @@ export interface Database {
         };
         Update: {
           id?: string;
-          kind?: "stock" | "crypto" | "etf";
+          kind?: "stock" | "crypto" | "etf" | "commodity";
           symbol?: string;
           price?: number;
           currency?: string;
@@ -2059,6 +2236,8 @@ export type PinnedTemplateDB = Tables<"pinned_templates">;
 export type TagRule = Tables<"tag_rules">;
 export type NetWorthSnapshot = Tables<"net_worth_snapshots">;
 export type AssetPrice = Tables<"asset_prices">;
+export type InvestmentAsset = Tables<"investment_assets">;
+export type InvestmentAssetEvent = Tables<"investment_asset_events">;
 export type UserSettings = Tables<"user_settings">;
 export type UserMascotStats = Tables<"user_mascot_stats">;
 export type Currency = Tables<"currencies">;

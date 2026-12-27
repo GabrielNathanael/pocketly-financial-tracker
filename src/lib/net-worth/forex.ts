@@ -46,8 +46,9 @@ async function getActiveFinancialCurrencies(supabase: AnyClient): Promise<string
       .gt("quantity", 0)
       .gt("cost_basis", 0),
     supabase.from("etf_holdings").select("currency").gt("total_cost", 0),
+    supabase.from("investment_assets").select("currency, asset_class, valuation_mode").eq("status", "active"),
   ]);
-  const failed = results.find((result) => result.error);
+  const failed = results.slice(0, 7).find((result) => result.error);
   if (failed?.error) {
     throw new Error(`Failed to read active financial currencies: ${String(failed.error)}`);
   }
@@ -66,6 +67,14 @@ async function getActiveFinancialCurrencies(supabase: AnyClient): Promise<string
   addRows(results[4].data, "currency");
   addRows(results[5].data, "price_currency");
   addRows(results[6].data, "currency");
+  if (!results[7].error) {
+    addRows(results[7].data, "currency");
+    for (const row of results[7].data ?? []) {
+      if (row.asset_class === "gold" && row.valuation_mode === "spot_auto") {
+        currencies.add("USD");
+      }
+    }
+  }
   return Array.from(currencies);
 }
 

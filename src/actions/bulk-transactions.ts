@@ -47,6 +47,7 @@ interface SelectedTransaction {
   stock_trade_id?: string | null;
   crypto_trade_id?: string | null;
   etf_trade_id?: string | null;
+  investment_asset_event_id?: string | null;
   account: { id: string; name: string; currency: string; current_balance: number; type: AccountType } | null;
   /** Split-payment legs (migration 056); absent pre-migration. */
   payments?: Array<{ account_id: string; amount: number; currency?: string }> | null;
@@ -116,6 +117,7 @@ function isManagedTx(
     stock_trade_id?: string | null;
     crypto_trade_id?: string | null;
     etf_trade_id?: string | null;
+    investment_asset_event_id?: string | null;
   },
   debtLinkedIds: Set<string>,
   splitBillLinkedIds: Set<string> | undefined,
@@ -131,6 +133,7 @@ function isManagedTx(
     !!tx.stock_trade_id ||
     !!tx.crypto_trade_id ||
     !!tx.etf_trade_id ||
+    !!tx.investment_asset_event_id ||
     debtLinkedIds.has(tx.id) ||
     (splitBillLinkedIds?.has(tx.id) ?? false)
   );
@@ -195,7 +198,7 @@ export async function bulkUpdateCategory(ids: string[], categoryId: string) {
 
   const { data, error } = await supabase
     .from("transactions")
-    .select("id, type, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id")
+    .select("id, type, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, investment_asset_event_id")
     .eq("user_id", user.id)
     .in("id", ids);
 
@@ -268,7 +271,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
   let { data, error } = await supabase
     .from("transactions")
     .select(
-      "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance, type), payments:transaction_splits(account_id, amount, currency)",
+      "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, investment_asset_event_id, account:accounts(id, name, currency, current_balance, type), payments:transaction_splits(account_id, amount, currency)",
     )
     .eq("user_id", user.id)
     .in("id", ids);
@@ -278,7 +281,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
     const retry = await supabase
       .from("transactions")
       .select(
-        "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, account:accounts(id, name, currency, current_balance, type)",
+        "id, type, amount, account_id, transaction_date, description, recurring_id, transfer_id, stock_trade_id, crypto_trade_id, etf_trade_id, investment_asset_event_id, account:accounts(id, name, currency, current_balance, type)",
       )
       .eq("user_id", user.id)
       .in("id", ids);

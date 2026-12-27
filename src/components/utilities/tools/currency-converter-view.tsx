@@ -28,7 +28,7 @@ import {
 } from "@/components/utilities/tool-ui";
 import { Input } from "@/components/ui/input";
 import { usePersistentState } from "../use-persistent-state";
-import { KNOWN_CURRENCY_CODES } from "@/lib/constants/currencies";
+import { getCurrencyPickerOptions, isValidCurrencyCodeFormat } from "@/lib/constants/currencies";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { parseNumberInput } from "@/lib/utilities/tool-math";
 import { formatNaturalForexRate, roundMoney } from "@/lib/utils/currency";
@@ -56,14 +56,13 @@ export function CurrencyConverterView({
     "currency-converter-pair",
     { from: "USD", to: "IDR" },
   );
+  const allowed = new Set(getCurrencyPickerOptions().map((c) => c.code));
   const from =
-    typeof pair?.from === "string" &&
-    (KNOWN_CURRENCY_CODES as readonly string[]).includes(pair.from)
+    typeof pair?.from === "string" && isValidCurrencyCodeFormat(pair.from) && (allowed.has(pair.from) || pair.from.length === 3)
       ? pair.from
       : "USD";
   const to =
-    typeof pair?.to === "string" &&
-    (KNOWN_CURRENCY_CODES as readonly string[]).includes(pair.to)
+    typeof pair?.to === "string" && isValidCurrencyCodeFormat(pair.to) && (allowed.has(pair.to) || pair.to.length === 3)
       ? pair.to
       : "IDR";
   const [isSyncing, setIsSyncing] = useState(false);

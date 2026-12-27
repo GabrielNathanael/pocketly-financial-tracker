@@ -1,4 +1,4 @@
-import React from "react";
+﻿import React from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function InvestmentsLoading() {
@@ -8,17 +8,18 @@ export default function InvestmentsLoading() {
       aria-busy="true"
       aria-live="polite"
     >
-      {/* Header */}
+      {/* Header: mirrors portfolio-investment-view header */}
       <div className="glass-strong rounded-2xl p-3.5 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-56 items-center gap-2.5">
             <div className="min-w-0">
-              <Skeleton className="h-7.5 w-56 max-w-full rounded-md sm:h-9 sm:w-72 glass" />
-              <Skeleton className="mt-1 h-5 w-44 max-w-full rounded-md sm:w-48 glass" />
+              <Skeleton className="h-8 w-56 max-w-full rounded-md sm:h-9 sm:w-72 glass" />
+              <Skeleton className="mt-1 h-5 w-44 max-w-full rounded-md sm:w-56 glass" />
             </div>
           </div>
+          {/* Actions: refresh (text + chevron) + add asset */}
           <div className="grid w-full shrink-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-1.5">
-            <Skeleton className="min-h-11 rounded-xl glass sm:h-11 sm:w-11 sm:rounded-full" />
+            <Skeleton className="min-h-11 rounded-xl glass sm:h-11 sm:w-28 sm:rounded-full" />
             <Skeleton className="min-h-11 rounded-xl glass sm:h-11 sm:w-36 sm:rounded-full" />
           </div>
         </div>
@@ -50,7 +51,7 @@ export default function InvestmentsLoading() {
         </div>
       </div>
 
-      {/* Segmented tabs */}
+      {/* Segmented tabs (Portfolio / Trade Book / Reports) */}
       <div className="glass-soft grid w-full grid-cols-3 gap-1 rounded-2xl p-1 sm:max-w-md lg:max-w-none">
         {[1, 2, 3].map((i) => (
           <Skeleton
@@ -60,10 +61,16 @@ export default function InvestmentsLoading() {
         ))}
       </div>
 
-      {/* Portfolio holdings grid */}
+      {/* Holdings filter: class select + search (matches HoldingsFilterBar) */}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Skeleton className="h-10 w-full rounded-xl glass sm:w-56" />
+        <Skeleton className="h-10 w-full rounded-xl glass sm:flex-1" />
+      </div>
+
+      {/* Holdings grid (matches AssetCardShell layout) */}
       <div className="grid gap-3 sm:grid-cols-2">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="overflow-hidden glass rounded-2xl">
+          <div key={i} className="flex h-full flex-col overflow-hidden glass rounded-2xl">
             <div className="flex items-center justify-between gap-3 px-4 py-3.5">
               <div className="flex min-w-0 items-center gap-2.5">
                 <Skeleton className="h-8 w-8 shrink-0 rounded-full sm:h-9 sm:w-9 glass-strong" />
@@ -79,7 +86,7 @@ export default function InvestmentsLoading() {
               </div>
             </div>
 
-            <div className="flex flex-col divide-y divide-secondary px-4 py-1">
+            <div className="flex flex-1 flex-col divide-y divide-secondary px-4 py-1">
               {[1, 2, 3, 4].map((row) => (
                 <div key={row} className="flex items-center justify-between gap-3 py-2">
                   <Skeleton className="h-3 w-20 max-w-full rounded-md glass-strong" />
@@ -88,10 +95,11 @@ export default function InvestmentsLoading() {
               ))}
             </div>
 
-            <div className="px-4 pb-4">
-              <div className="mt-3.5 flex gap-2 border-t border-border pt-3 dark:border-border sm:mt-4">
-                <Skeleton className="min-h-10 flex-1 rounded-xl sm:min-h-11 glass-strong" />
-                <Skeleton className="min-h-10 flex-1 rounded-xl sm:min-h-11 glass-strong" />
+            <div className="mt-3 border-t border-border px-4 pb-4 pt-3 dark:border-border sm:mt-4">
+              <div className="flex gap-2">
+                <Skeleton className="min-h-10 flex-1 rounded-xl glass-strong sm:min-h-11" />
+                <Skeleton className="min-h-10 flex-1 rounded-xl glass-strong sm:min-h-11" />
+                <Skeleton className="min-h-10 flex-1 rounded-xl glass-strong sm:min-h-11" />
               </div>
             </div>
           </div>
@@ -100,3 +108,4 @@ export default function InvestmentsLoading() {
     </div>
   );
 }
+

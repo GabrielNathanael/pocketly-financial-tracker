@@ -53,6 +53,7 @@ export interface TxRow {
   stock_trade_id: string | null;
   crypto_trade_id: string | null;
   etf_trade_id: string | null;
+  investment_asset_event_id?: string | null;
   created_at: string;
   /** Primary-leg account id (transactions.account_id); see payment_splits for all legs. */
   account_id: string;
@@ -290,8 +291,8 @@ export function localDayKeysBetween(startYmd: string, endYmdInclusive: string): 
   }
   return out;
 }
-export function isTradeLinkedTx(r: Pick<TxRow, "related_trade_ref" | "stock_trade_id" | "crypto_trade_id" | "etf_trade_id">) {
-  return !!(r.related_trade_ref || r.stock_trade_id || r.crypto_trade_id || r.etf_trade_id);
+export function isTradeLinkedTx(r: Pick<TxRow, "related_trade_ref" | "stock_trade_id" | "crypto_trade_id" | "etf_trade_id" | "investment_asset_event_id">) {
+  return !!(r.related_trade_ref || r.stock_trade_id || r.crypto_trade_id || r.etf_trade_id || r.investment_asset_event_id);
 }
 export function normalizeToBase(amount: number, currency: string, baseCurrency: string, rates: ForexRatesMap) {
   return round2(convertAmountSafe(amount || 0, currency || "IDR", baseCurrency, rates));
@@ -470,7 +471,7 @@ export function mapTxRows(
       ...(item.subtotal != null ? { subtotal: item.subtotal } : {}),
     }));
     // Reconciliation: related_trade_ref references the actual <trade_id> for trade-linked mirror rows
-    const tradeId = t.stock_trade_id || t.crypto_trade_id || t.etf_trade_id || null;
+    const tradeId = t.stock_trade_id || t.crypto_trade_id || t.etf_trade_id || t.investment_asset_event_id || null;
     const paymentSplits: TxPaymentSplit[] = (Array.isArray(t.payments) ? [...t.payments] : [])
       .sort((a, b) => (Number(a?.sort_order) || 0) - (Number(b?.sort_order) || 0))
       .map((leg) => ({
@@ -511,6 +512,7 @@ export function mapTxRows(
       stock_trade_id: t.stock_trade_id || null,
       crypto_trade_id: t.crypto_trade_id || null,
       etf_trade_id: t.etf_trade_id || null,
+      investment_asset_event_id: t.investment_asset_event_id || null,
       created_at: t.created_at || "",
       account_id: t.account_id || "",
       category_id: t.category_id || null,
@@ -1384,6 +1386,10 @@ export function computeNetWorthSnapshot(
   debtsSnap: any[],
   baseCurrency: string,
   rates: ForexRatesMap,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  generalizedAssetsRaw: any[] = [],
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  goalsRaw: any[] = [],
 ) {
   // ---- Net worth & portfolio (from real app data) ----
   const isCashAndBankAccount = (type: string | null | undefined) => ["bank", "cash", "ewallet"].includes(String(type || ""));
@@ -1438,6 +1444,42 @@ export function computeNetWorthSnapshot(
     }
   }
   const totalInvestedMarket = round2(totalInvestedMarketNum) ?? 0;
+  // Generalized investment assets (mutual fund/bond/deposit/gold/other)
+  let generalizedMarketNum = 0;
+  let generalizedCostNum = 0;
+  for (const a of generalizedAssetsRaw) {
+    const cur = String(a.currency || "IDR");
+    const qty = Number(a.quantity) || 0;
+    const cost = Number(a.cost_basis) || 0;
+    const unit = a.current_unit_price !== null && a.current_unit_price !== undefined ? Number(a.current_unit_price) : null;
+    const currentValue = Number(a.current_value) || 0;
+    const marketNative = (a.valuation_mode === "manual_value")
+      ? currentValue
+      : (unit !== null && Number.isFinite(unit) ? qty * unit : currentValue || cost);
+    const mv = convertAmountSafe(marketNative, cur, baseCurrency, rates);
+    const costNorm = convertAmountSafe(cost, cur, baseCurrency, rates);
+    if (mv === null || costNorm === null) { hasMissingNetWorthRate = true; continue; }
+    generalizedMarketNum += mv;
+    generalizedCostNum += costNorm;
+    totalInvestedMarketNum += mv;
+    totalCostBasisNum += costNorm;
+    totalUnrealizedNum += (mv - costNorm);
+    if (qty > 0 || mv !== 0) activeHoldingsCount++;
+    const cls = String(a.asset_class || "other");
+    investedMarketByClass[cls] = (investedMarketByClass[cls] || 0) + mv;
+    costByClass[cls] = (costByClass[cls] || 0) + costNorm;
+  }
+
+  // Savings goals (count as assets, like canonical net worth)
+  let savingsGoalsNum = 0;
+  for (const g of goalsRaw) {
+    const amt = Number(g.current_amount ?? g.amount ?? 0) || 0;
+    const cur = String(g.currency || "IDR");
+    const val = convertAmountSafe(amt, cur, baseCurrency, rates);
+    if (val === null) { hasMissingNetWorthRate = true; continue; }
+    savingsGoalsNum += val;
+  }
+
   const totalCostBasis = round2(totalCostBasisNum) ?? 0;
   const totalUnrealized = round2(totalUnrealizedNum) ?? 0;
   if (hasMissingNetWorthRate) {
@@ -1450,7 +1492,7 @@ export function computeNetWorthSnapshot(
   if (debtRateMissingCount > 0) hasMissingNetWorthRate = true;
   const totalLiabilitiesNormalized = round2(sum(liabilityKnown.map((d) => Number(d.remaining_normalized) || 0)));
   const totalReceivablesNormalized = round2(sum(receivableKnown.map((d) => Number(d.remaining_normalized) || 0)));
-  const totalAssetsNormalized = round2(totalLiquidCashNormalized + totalInvestedMarket + totalReceivablesNormalized);
+  const totalAssetsNormalized = round2(totalLiquidCashNormalized + totalInvestedMarket + totalReceivablesNormalized + savingsGoalsNum);
   const netWorthNormalized = round2(totalAssetsNormalized - totalLiabilitiesNormalized);
   const allocBase = totalAssetsNormalized || 0;
   const allocationPct = {
@@ -1841,7 +1883,7 @@ export function buildAiExportDefinitions(args: {
       trade_cash_effect: "net_amount_original is a best-effort cash-effect approximation derived from real trade fields: stock buy ≈ net_amount+stamp_duty, stock sell ≈ net_amount-stamp_duty; crypto/etf buy ≈ gross_amount+fee_amount, sell ≈ gross_amount-fee_amount. Gross/fee/stamp_duty/realized fields reflect actual stored/derived trade data where available.",
       holdings_valuation: "Holdings market values prefer cached asset_prices converted via USD-base rates; if no cached price or invalid quantity, market_value falls back to cost basis (valuation_source indicates fallback).",
       cashflow_adjusted: args.cashflowAdjustedBasis,
-      supported_investment_data: "Real app investment data only: stock, etf, crypto holdings/trades (buy/sell). No mutual fund or dividend/staking reward records.",
+      supported_investment_data: "Real app investment data: stock/etf/crypto holdings & trades, generalized investment assets (mutual fund/bond/deposit/gold/other) in net-worth snapshot, and legacy income records. Dividend/staking are represented as legacy income records when present.",
     },
   };
 }
@@ -2336,6 +2378,12 @@ export function buildAiExportContextAndFiles(args: {
   goalsSnap: any[];
   recurringSnap: RecurringSnapshotRow[];
   budgetCaveat: Awaited<ReturnType<typeof fetchBudgetSnapshot>>["budgetCaveat"];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  generalizedAssetsSnap?: any[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  generalizedEventsSnap?: any[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  legacyInvestmentIncomesSnap?: any[];
 }) {
   const { manifest, kpi, definitions } = args;
   // Only serialize the context payload when it will actually be one of
@@ -2352,6 +2400,9 @@ export function buildAiExportContextAndFiles(args: {
       budgets: args.budgetsSnap,
       goals: args.goalsSnap,
       recurring: args.recurringSnap,
+      generalized_assets: args.generalizedAssetsSnap ?? [],
+      generalized_asset_events: args.generalizedEventsSnap ?? [],
+      legacy_investment_incomes: args.legacyInvestmentIncomesSnap ?? [],
       budget_caveat: args.budgetCaveat,
     },
     fx: kpi.fx,

@@ -34,20 +34,26 @@ type CryptoLedgerEntry = {
   id: string;
   type: string;
   quantity: number | string;
+  gross_amount?: number | string;
+  fee_amount?: number | string;
+  cost_basis?: number | string;
   trade_date: string;
   created_at: string;
 };
 
-/** Chronological replay: a sell may never exceed the position held on its date. */
-function validateCryptoLedger(trades: CryptoLedgerEntry[]): string | null {
-  const ordered = [...trades].sort(
+function sortCryptoLedger(trades: CryptoLedgerEntry[]) {
+  return [...trades].sort(
     (a, b) =>
       String(a.trade_date).localeCompare(String(b.trade_date)) ||
       String(a.created_at).localeCompare(String(b.created_at)) ||
       String(a.id).localeCompare(String(b.id)),
   );
+}
+
+/** Chronological replay: a sell may never exceed the position held on its date. */
+function validateCryptoLedger(trades: CryptoLedgerEntry[]): string | null {
   let quantity = 0;
-  for (const trade of ordered) {
+  for (const trade of sortCryptoLedger(trades)) {
     const qty = Number(trade.quantity) || 0;
     if (trade.type === "sell") {
       if (qty > quantity + 1e-9) {
@@ -61,11 +67,35 @@ function validateCryptoLedger(trades: CryptoLedgerEntry[]): string | null {
   return null;
 }
 
+// #16: proportional cost basis from chronological position at candidate sell.
+function cryptoSellCostBasisAtDate(trades: CryptoLedgerEntry[], candidateId: string): number | null {
+  let quantity = 0;
+  let totalCost = 0;
+  for (const trade of sortCryptoLedger(trades)) {
+    const qty = Number(trade.quantity) || 0;
+    if (trade.id === candidateId) {
+      if (trade.type !== "sell") return 0;
+      if (qty <= 0 || quantity <= 1e-9) return 0;
+      return (qty / quantity) * totalCost;
+    }
+    if (trade.type === "sell") {
+      const costOut = quantity > 1e-9 ? (qty / quantity) * totalCost : 0;
+      quantity = Math.max(0, quantity - qty);
+      totalCost = Math.max(0, totalCost - costOut);
+    } else {
+      const buyCost = Number(trade.gross_amount || 0) + Number(trade.fee_amount || 0);
+      quantity += qty;
+      totalCost += buyCost;
+    }
+  }
+  return null;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function fetchCryptoLedgerTrades(supabase: any, userId: string, accountId: string, symbol: string): Promise<CryptoLedgerEntry[]> {
   const { data, error } = await supabase
     .from("crypto_trades")
-    .select("id, type, quantity, trade_date, created_at")
+    .select("id, type, quantity, gross_amount, fee_amount, cost_basis, trade_date, created_at")
     .eq("user_id", userId)
     .eq("account_id", accountId)
     .ilike("symbol", cleanSymbol(symbol));
@@ -339,7 +369,7 @@ async function recordCryptoTrade(input: {
   if (account.type !== "investment") {
     return { error: "Trade kripto hanya boleh dari akun investment." };
   }
-  if (input.type === "buy" && account.is_active === false) {
+  if (account.is_active === false) {
     return { error: "Akun investment tidak aktif." };
   }
 
@@ -357,6 +387,7 @@ async function recordCryptoTrade(input: {
   // Chronological ledger validation for sells (backdates included): the
   // position on the sell date — not today's snapshot — must cover it.
   const earlyTradeDate = normalizeISODate(input.tradeDate, await getUserTimeZone());
+  let historicalSellCostBasis: number | null = null;
   if (input.type === "sell") {
     try {
       const ledgerTrades = await fetchCryptoLedgerTrades(supabase, user.id, account.id, symbol);
@@ -364,11 +395,15 @@ async function recordCryptoTrade(input: {
         id: "__new_sell__",
         type: "sell",
         quantity,
+        gross_amount: grossAmount,
+        fee_amount: feeAmount,
         trade_date: earlyTradeDate,
         created_at: new Date().toISOString(),
       };
-      const ledgerError = validateCryptoLedger([...ledgerTrades, candidate]);
+      const ledgerWithCandidate = [...ledgerTrades, candidate];
+      const ledgerError = validateCryptoLedger(ledgerWithCandidate);
       if (ledgerError) return { error: ledgerError };
+      historicalSellCostBasis = cryptoSellCostBasisAtDate(ledgerWithCandidate, "__new_sell__");
     } catch (error) {
       return { error: error instanceof Error ? error.message : "Gagal memvalidasi riwayat kripto." };
     }
@@ -380,111 +415,54 @@ async function recordCryptoTrade(input: {
     .eq("id", input.holdingId || "")
     .eq("user_id", user.id)
     .maybeSingle();
-  const costBasis =
+  const snapshotCostBasis =
     input.type === "sell" && existing
       ? (quantity / Number(existing.quantity)) * Number(existing.cost_basis)
+      : 0;
+  const costBasis =
+    input.type === "sell"
+      ? (historicalSellCostBasis ?? snapshotCostBasis)
       : input.type === "buy"
         ? grossAmount + feeAmount
         : 0;
   const realizedPnl =
     input.type === "sell" ? grossAmount - feeAmount - costBasis : 0;
 
-  let createBalOk: boolean;
-  try {
-    createBalOk = await casUpdateAccountBalance(
-      supabase,
-      account.id,
-      user.id,
-      balance,
-      input.type === "buy" ? balance - cashEffect : balance + cashEffect,
-      account.currency || "IDR",
-    );
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
+  let feeCategoryId: string | null = null;
+  let feeDescription: string | null = null;
+  if (feeAmount > 0) {
+    const category = await getCryptoFeeCategory(supabase, user.id);
+    if (!category) return { error: "Gagal menyiapkan kategori biaya kripto; transaksi dibatalkan." };
+    feeCategoryId = category.id;
+    feeDescription = `Biaya trading kripto ${symbol} (${account.name})`;
   }
-  if (!createBalOk) return { error: BALANCE_CONFLICT_ERROR };
 
   const tradeDate = earlyTradeDate;
-  const { data: trade, error: tradeError } = await supabase
-    .from("crypto_trades")
-    .insert({
-      user_id: user.id,
-      account_id: account.id,
-      holding_id: input.holdingId || null,
-      symbol,
-      type: input.type,
-      quantity,
-      requested_amount: requestedAmount,
-      gross_amount: grossAmount,
-      fee_amount: feeAmount,
-      fee_currency: account.currency as CurrencyCode,
-      currency: account.currency as CurrencyCode,
-      price_per_unit: pricePerUnit,
-      cost_basis: costBasis,
-      realized_pnl: realizedPnl,
-      notes: input.notes?.trim() || null,
-      trade_date: tradeDate,
-    })
-    .select("id")
-    .single();
+  const { error: tradeError } = await (supabase.rpc as unknown as {
+    (name: string, args: Record<string, unknown>): Promise<{ data: string | null; error: { message?: string } | null }>;
+  })("atomic_create_crypto_trade", {
+    p_user_id: user.id,
+    p_account_id: account.id,
+    p_symbol: symbol,
+    p_currency: (account.currency as CurrencyCode) || "IDR",
+    p_fee_currency: (account.currency as CurrencyCode) || "IDR",
+    p_type: input.type,
+    p_quantity: quantity,
+    p_requested_amount: requestedAmount,
+    p_gross_amount: grossAmount,
+    p_fee_amount: feeAmount,
+    p_price_per_unit: pricePerUnit,
+    p_cost_basis: costBasis,
+    p_realized_pnl: realizedPnl,
+    p_notes: input.notes?.trim() || null,
+    p_trade_date: tradeDate,
+    p_fee_category_id: feeCategoryId,
+    p_fee_description: feeDescription,
+  });
   if (tradeError) {
-    await supabase
-      .from("accounts")
-      .update({ current_balance: balance })
-      .eq("id", account.id)
-      .eq("user_id", user.id);
-    return { error: tradeError.message };
-  }
-
-  if (feeAmount > 0 && trade) {
-    let category: Awaited<ReturnType<typeof getCryptoFeeCategory>> | null = null;
-    try {
-      category = await getCryptoFeeCategory(supabase, user.id);
-    } catch (categoryError) {
-      console.error("Failed to prepare crypto fee category:", categoryError);
-    }
-    if (!category) {
-      await supabase
-        .from("crypto_trades")
-        .delete()
-        .eq("id", trade.id)
-        .eq("user_id", user.id);
-      await supabase
-        .from("accounts")
-        .update({ current_balance: balance })
-        .eq("id", account.id)
-        .eq("user_id", user.id);
-      return { error: "Gagal menyiapkan kategori biaya kripto; transaksi dibatalkan." };
-    }
-    if (category) {
-      const { error: feeError } = await supabase.from("transactions").insert({
-        user_id: user.id,
-        account_id: account.id,
-        category_id: category.id,
-        crypto_trade_id: trade.id,
-        type: "expense",
-        amount: feeAmount,
-        currency: account.currency,
-        description: `Biaya trading kripto ${symbol} (${account.name})`,
-        transaction_date: tradeDate,
-      });
-      if (feeError) {
-        console.error("Failed to record crypto fee:", feeError);
-        await supabase
-          .from("crypto_trades")
-          .delete()
-          .eq("id", trade.id)
-          .eq("user_id", user.id);
-        await supabase
-          .from("accounts")
-          .update({ current_balance: balance })
-          .eq("id", account.id)
-          .eq("user_id", user.id);
-        return {
-          error: "Gagal mencatat biaya trading kripto; transaksi dibatalkan.",
-        };
-      }
-    }
+    const msg = tradeError.message || "";
+    if (msg.toLowerCase().includes("insufficient balance")) return { error: "Saldo akun tidak mencukupi" };
+    return { error: msg || "Gagal mencatat transaksi kripto" };
   }
 
   try {
@@ -523,14 +501,6 @@ export async function deleteCryptoTrade(id: string) {
   if (fetchError || !trade)
     return { error: "Transaksi kripto tidak ditemukan" };
 
-  const account = trade.account as unknown as {
-    id: string;
-    current_balance: number;
-    currency?: string;
-  } | null;
-  const cashEffect = Number(trade.gross_amount) || 0;
-  const feeAmount = Number(trade.fee_amount) || 0;
-
   // Deleting a buy that later sells depend on must be rejected BEFORE any
   // balance moves (deleting a sell is always ledger-safe).
   if (trade.type === "buy") {
@@ -550,88 +520,21 @@ export async function deleteCryptoTrade(id: string) {
     }
   }
 
-  // Snapshot the linked fee tx so a later failure can restore it.
-  const { data: linkedFeeTx } = await supabase
-    .from("transactions")
-    .select("*")
-    .eq("crypto_trade_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (account) {
-    const balance = Number(account.current_balance) || 0;
-    // Manual reversal handles gross only. Linked fee expense tx deletion below
-    // triggers fee balance reversal; including fee here would double-count it.
-    const projected =
-      trade.type === "buy"
-        ? balance + cashEffect + feeAmount
-        : balance - cashEffect + feeAmount;
-    if (projected < 0)
-      return {
-        error: "Saldo akun tidak cukup untuk membatalkan transaksi ini",
-      };
-    const nextBalance =
-      trade.type === "buy" ? balance + cashEffect : balance - cashEffect;
-    let deleteBalOk: boolean;
-    try {
-      deleteBalOk = await casUpdateAccountBalance(
-        supabase,
-        account.id,
-        user.id,
-        balance,
-        nextBalance,
-        account.currency || "IDR",
-      );
-    } catch (error) {
-      return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
+  const { data: deleted, error: rpcErr } = await (supabase.rpc as unknown as {
+    (name: string, args: Record<string, unknown>): Promise<{ data: { account_id: string; symbol: string }[] | null; error: { message?: string } | null }>;
+  })("atomic_delete_crypto_trade", { p_user_id: user.id, p_trade_id: id });
+  if (rpcErr) {
+    const msg = rpcErr.message || "";
+    if (msg.toLowerCase().includes("insufficient balance")) {
+      return { error: "Saldo akun tidak cukup untuk membatalkan transaksi ini" };
     }
-    if (!deleteBalOk) return { error: BALANCE_CONFLICT_ERROR };
+    return { error: msg || "Gagal menghapus transaksi kripto" };
   }
+  const row = Array.isArray(deleted) ? deleted[0] : null;
+  const syncAccountId = row?.account_id || trade.account_id;
+  const syncSymbol = row?.symbol || cleanSymbol(trade.symbol);
 
-  // Delete linked fee expense tx (trigger reverses fee balance).
-  const { error: feeDeleteError } = await supabase
-    .from("transactions")
-    .delete()
-    .eq("crypto_trade_id", id)
-    .eq("user_id", user.id);
-  if (feeDeleteError) {
-    if (account) {
-      await supabase
-        .from("accounts")
-        .update({ current_balance: Number(account.current_balance) || 0 })
-        .eq("id", account.id)
-        .eq("user_id", user.id);
-    }
-    return { error: `Gagal menghapus biaya trading: ${feeDeleteError.message}` };
-  }
-
-  const { error: deleteError } = await supabase
-    .from("crypto_trades")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", user.id);
-  if (deleteError) {
-    // Restore the fee tx (its trigger re-debits the fee) and the balance.
-    if (linkedFeeTx) {
-      const { id: _feeId, ...feeRestore } = linkedFeeTx as Record<string, unknown>;
-      await supabase.from("transactions").insert(feeRestore as never);
-    }
-    if (account) {
-      await supabase
-        .from("accounts")
-        .update({ current_balance: Number(account.current_balance) || 0 })
-        .eq("id", account.id)
-        .eq("user_id", user.id);
-    }
-    return { error: deleteError.message };
-  }
-
-  await syncCryptoHolding(
-    supabase,
-    user.id,
-    trade.account_id,
-    cleanSymbol(trade.symbol),
-  );
+  await syncCryptoHolding(supabase, user.id, syncAccountId, syncSymbol);
   revalidatePath("/investments");
   revalidatePath("/accounts");
   revalidatePath("/net-worth");
@@ -642,6 +545,7 @@ export async function deleteCryptoTrade(id: string) {
 
 export async function updateCryptoTrade(input: {
   id: string;
+  accountId?: string;
   quantity: number;
   grossAmount: number;
   requestedAmount: number;
@@ -696,22 +600,49 @@ export async function updateCryptoTrade(input: {
   const oldCashEffect = Number(trade.gross_amount);
   const newCashEffect = grossAmount;
   const tradeDate = normalizeISODate(input.tradeDate || trade.trade_date, await getUserTimeZone());
+  const targetAccountId = input.accountId || trade.account_id;
+  const movingAccount = targetAccountId !== trade.account_id;
+  let targetAccount = account;
+  if (movingAccount) {
+    const { data: nextAcc, error: nextAccErr } = await supabase
+      .from("accounts")
+      .select("id, name, currency, current_balance")
+      .eq("id", targetAccountId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (nextAccErr) return { error: nextAccErr.message };
+    if (!nextAcc) return { error: "Akun tujuan tidak ditemukan" };
+    if (String((nextAcc as any).currency || "IDR") !== String((account as any)?.currency || trade.currency || "IDR")) {
+      return { error: "Mata uang akun tujuan harus sama dengan akun transaksi." };
+    }
+    targetAccount = nextAcc as any;
+  }
 
   // Chronological ledger validation on the candidate history BEFORE any
-  // money moves (covers oversell edits and buy edits that later sells
-  // depend on).
+  // money moves (covers oversell edits and buy edits that later sells depend on).
+  let historicalSellCostBasis: number | null = null;
+  const symbol = cleanSymbol(trade.symbol);
   try {
-    const ledgerTrades = await fetchCryptoLedgerTrades(
-      supabase,
-      user.id,
-      trade.account_id,
-      cleanSymbol(trade.symbol),
-    );
-    const candidate = ledgerTrades.map((entry) =>
-      entry.id === input.id ? { ...entry, quantity, trade_date: tradeDate } : entry,
-    );
-    const ledgerError = validateCryptoLedger(candidate);
-    if (ledgerError) return { error: ledgerError };
+    const sourceTrades = await fetchCryptoLedgerTrades(supabase, user.id, trade.account_id, symbol);
+    const sourceCandidate = movingAccount
+      ? sourceTrades.filter((entry) => entry.id !== input.id)
+      : sourceTrades.map((entry) => (entry.id === input.id ? { ...entry, quantity, gross_amount: grossAmount, fee_amount: feeAmount, trade_date: tradeDate } : entry));
+    const sourceErr = validateCryptoLedger(sourceCandidate);
+    if (sourceErr) return { error: sourceErr };
+    if (!movingAccount && trade.type === "sell") {
+      historicalSellCostBasis = cryptoSellCostBasisAtDate(sourceCandidate as CryptoLedgerEntry[], input.id);
+    }
+
+    if (movingAccount) {
+      const targetTrades = await fetchCryptoLedgerTrades(supabase, user.id, targetAccountId, symbol);
+      const targetCandidate = [...targetTrades.filter((entry) => entry.id !== input.id), { id: input.id, type: trade.type as "buy" | "sell", quantity, gross_amount: grossAmount, fee_amount: feeAmount, trade_date: tradeDate, created_at: String((trade as any).created_at || new Date().toISOString()) } as any]
+        .sort((a: any,b: any) => String(a.trade_date).localeCompare(String(b.trade_date)) || String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)));
+      const targetErr = validateCryptoLedger(targetCandidate as any);
+      if (targetErr) return { error: targetErr };
+      if (trade.type === "sell") {
+        historicalSellCostBasis = cryptoSellCostBasisAtDate(targetCandidate as CryptoLedgerEntry[], input.id);
+      }
+    }
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Gagal memvalidasi riwayat kripto." };
   }
@@ -725,131 +656,83 @@ export async function updateCryptoTrade(input: {
     .maybeSingle();
   const existingFeeAmount = Number(oldFeeTx?.amount) || 0;
 
-  let balanceBefore: number | null = null;
-  if (account) {
-    const balance = Number(account.current_balance) || 0;
-    balanceBefore = balance;
-    const nextBalance =
-      trade.type === "buy"
-        ? balance + oldCashEffect - newCashEffect
-        : balance - oldCashEffect + newCashEffect;
-    // Fee swap net effect via triggers: old fee credited back, new fee debited.
-    if (nextBalance + existingFeeAmount - feeAmount < 0)
-      return { error: "Saldo akun tidak mencukupi untuk perubahan ini" };
-    let updateBalOk: boolean;
-    try {
-      updateBalOk = await casUpdateAccountBalance(
-        supabase,
-        account.id,
-        user.id,
-        balance,
-        nextBalance,
-        account.currency || "IDR",
-      );
-    } catch (error) {
-      return { error: error instanceof Error ? error.message : "Gagal memperbarui saldo." };
+  // #16: cost basis / realized pnl from chronological ledger for sells.
+  let newCostBasis = trade.type === "buy" ? grossAmount + feeAmount : (Number(trade.cost_basis) || 0) * (quantity / (Number(trade.quantity) || 1));
+  if (trade.type === "sell") {
+    if (historicalSellCostBasis !== null) {
+      newCostBasis = historicalSellCostBasis;
+    } else {
+      const holdingAccountId = movingAccount ? targetAccountId : trade.account_id;
+      const { data: basisHolding } = await supabase
+        .from("crypto_holdings")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("account_id", holdingAccountId)
+        .eq("symbol", symbol)
+        .maybeSingle();
+      const heldQty = Number((basisHolding as any)?.quantity || 0) + (movingAccount ? 0 : (Number(trade.quantity) || 0));
+      const heldCost = Number((basisHolding as any)?.cost_basis || 0) + (movingAccount ? 0 : (Number(trade.cost_basis) || 0));
+      if (movingAccount) {
+        const tQty = Number((basisHolding as any)?.quantity || 0);
+        const tCost = Number((basisHolding as any)?.cost_basis || 0);
+        if (!(tQty + 1e-9 >= quantity)) {
+          return { error: `Jumlah jual melebihi kepemilikan di akun tujuan. Tersedia: ${tQty}, Dijual: ${quantity}` };
+        }
+        newCostBasis = tQty > 0 ? (quantity / tQty) * tCost : 0;
+      } else {
+        if (!(heldQty + 1e-9 >= quantity)) {
+          return { error: `Jumlah jual melebihi kepemilikan. Tersedia: ${heldQty - (Number(trade.quantity) || 0)}, Dijual: ${quantity}` };
+        }
+        newCostBasis = heldQty > 0 ? (quantity / heldQty) * heldCost : 0;
+      }
     }
-    if (!updateBalOk) return { error: BALANCE_CONFLICT_ERROR };
   }
+  const realizedPnl = trade.type === "sell" ? grossAmount - feeAmount - newCostBasis : 0;
 
-  const restoreBalanceAndFee = async (insertedNewFee: boolean, restoreFee = true) => {
-    if (insertedNewFee) {
-      await supabase.from("transactions").delete().eq("crypto_trade_id", input.id).eq("user_id", user.id);
-    }
-    if (restoreFee && oldFeeTx) {
-      const { id: _oldFeeId, ...feeRestore } = oldFeeTx as Record<string, unknown>;
-      await supabase.from("transactions").insert(feeRestore as never);
-    }
-    if (account && balanceBefore !== null) {
-      await supabase
-        .from("accounts")
-        .update({ current_balance: balanceBefore })
-        .eq("id", account.id)
-        .eq("user_id", user.id);
-    }
-  };
+  const oldGrossEffect = trade.type === "buy" ? -Number(trade.gross_amount) : Number(trade.gross_amount);
+  const newGrossEffect = trade.type === "buy" ? -grossAmount : grossAmount;
 
-  // Fee swap first (with error handling), trade row last — a trade-update
-  // failure can then be compensated cleanly.
-  const { error: feeDeleteError } = await supabase
-    .from("transactions")
-    .delete()
-    .eq("crypto_trade_id", input.id)
-    .eq("user_id", user.id);
-  if (feeDeleteError) {
-    await restoreBalanceAndFee(false, false);
-    return { error: `Gagal menghapus biaya trading lama: ${feeDeleteError.message}` };
-  }
-
-  let insertedNewFee = false;
+  let resolvedFeeCategoryId: string | null = null;
   if (feeAmount > 0) {
-    let category: Awaited<ReturnType<typeof getCryptoFeeCategory>> | null = null;
-    try {
-      category = await getCryptoFeeCategory(supabase, user.id);
-    } catch {
-      category = null;
-    }
-    if (!category) {
-      await restoreBalanceAndFee(false);
-      return { error: "Gagal menyiapkan kategori biaya kripto; perubahan dibatalkan." };
-    }
-    const { error: feeInsertError } = await supabase.from("transactions").insert({
-      user_id: user.id,
-      account_id: trade.account_id,
-      category_id: category.id,
-      crypto_trade_id: input.id,
-      type: "expense",
-      amount: feeAmount,
-      currency: trade.fee_currency,
-      description: `Biaya trading kripto ${trade.symbol}`,
-      transaction_date: tradeDate,
-    });
-    if (feeInsertError) {
-      await restoreBalanceAndFee(false);
-      return { error: `Gagal mencatat biaya trading baru: ${feeInsertError.message}` };
-    }
-    insertedNewFee = true;
+    const feeCategory = await getCryptoFeeCategory(supabase, user.id);
+    if (!feeCategory) return { error: "Kategori fee kripto tidak ditemukan" };
+    resolvedFeeCategoryId = (feeCategory as any).id;
   }
 
-  const newCostBasis =
-    trade.type === "buy"
-      ? grossAmount + feeAmount
-      : Number(trade.cost_basis || 0) * (quantity / Number(trade.quantity));
-  const realizedPnl =
-    trade.type === "sell" ? grossAmount - feeAmount - newCostBasis : 0;
-
-  const { error: updateError } = await supabase
-    .from("crypto_trades")
-    .update({
-      quantity,
-      requested_amount: requestedAmount,
-      gross_amount: grossAmount,
-      fee_amount: feeAmount,
-      price_per_unit: pricePerUnit,
-      cost_basis: newCostBasis,
-      realized_pnl: realizedPnl,
-      notes: input.notes?.trim() || null,
-      trade_date: tradeDate,
-    })
-    .eq("id", input.id)
-    .eq("user_id", user.id);
-  if (updateError) {
-    await restoreBalanceAndFee(insertedNewFee);
-    return { error: updateError.message };
+  const { error: rpcError } = await (supabase as any).rpc("atomic_update_crypto_trade", {
+    p_user_id: user.id,
+    p_trade_id: trade.id,
+    p_old_account_id: trade.account_id,
+    p_new_account_id: targetAccountId,
+    p_old_gross_effect: oldGrossEffect,
+    p_new_gross_effect: newGrossEffect,
+    p_currency: (targetAccount as any)?.currency || trade.currency || "IDR",
+    p_fee_currency: trade.fee_currency || (targetAccount as any)?.currency || trade.currency || "IDR",
+    p_quantity: quantity,
+    p_requested_amount: requestedAmount,
+    p_gross_amount: grossAmount,
+    p_fee_amount: feeAmount,
+    p_price_per_unit: pricePerUnit,
+    p_cost_basis: newCostBasis,
+    p_realized_pnl: realizedPnl,
+    p_notes: input.notes?.trim() || null,
+    p_trade_date: tradeDate,
+    p_has_old_fee_tx: !!oldFeeTx,
+    p_new_fee_category_id: resolvedFeeCategoryId,
+    p_new_fee_description: `${trade.type === "buy" ? "Biaya beli" : "Biaya jual"} ${symbol}`,
+  });
+  if (rpcError) {
+    const msg = String(rpcError.message || "Gagal memperbarui trade crypto");
+    if (msg.includes("Insufficient balance")) return { error: `Saldo akun tidak cukup untuk perubahan ini.` };
+    return { error: msg };
   }
 
-  await syncCryptoHolding(
-    supabase,
-    user.id,
-    trade.account_id,
-    cleanSymbol(trade.symbol),
-  );
   revalidatePath("/investments");
   revalidatePath("/accounts");
   revalidatePath("/net-worth");
   revalidatePath("/dashboard");
   revalidatePath("/transactions");
-  return { success: true, realizedPnl };
+  return { success: true };
 }
 
 export async function createInvestmentCashTransfer(input: {
@@ -895,38 +778,37 @@ export async function createInvestmentCashTransfer(input: {
   ]);
   if (!from || !to)
     return { error: "Akun investasi atau akun tujuan tidak ditemukan" };
+  if ((from as any).type !== "investment") return { error: "Akun asal harus akun investasi." };
+  if ((from as any).is_active === false || (to as any).is_active === false) return { error: "Akun asal/tujuan tidak aktif." };
   if (from.currency !== to.currency)
     return {
       error:
         "Transfer saldo akun investasi saat ini harus menggunakan mata uang yang sama",
     };
-  if (Number(from.current_balance) < grossAmount + feeAmount)
-    return {
-      error: "Saldo akun investasi tidak mencukupi untuk nominal dan biaya",
-    };
-
   const netAmount = grossAmount;
   const transferDate = input.transferDate || new Date().toISOString();
-  const { data: transfer, error: transferError } = await supabase
-    .from("transfers")
-    .insert({
-      user_id: user.id,
-      from_account_id: from.id,
-      to_account_id: to.id,
-      amount: grossAmount,
-      from_currency: from.currency,
-      to_currency: to.currency,
-      exchange_rate_used: 1,
-      fee_amount: feeAmount,
-      fee_mode: "added_to_source",
-      net_amount: netAmount,
-      description:
-        input.description?.trim() || "Penarikan saldo akun investasi",
-      transfer_date: transferDate,
-    })
-    .select("id")
-    .single();
-  if (transferError) return { error: transferError.message };
+
+  // Atomic check+insert (locks rows) to prevent stale-balance race; trigger moves balances.
+  const { data: transferId, error: transferError } = await (supabase.rpc as unknown as {
+    (name: string, args: Record<string, unknown>): Promise<{ data: string | null; error: { message?: string } | null }>;
+  })("atomic_create_investment_cash_transfer", {
+    p_user_id: user.id,
+    p_from_account_id: from.id,
+    p_to_account_id: to.id,
+    p_amount: grossAmount,
+    p_fee_amount: feeAmount,
+    p_currency: from.currency,
+    p_description: input.description?.trim() || "Penarikan saldo akun investasi",
+    p_transfer_date: transferDate,
+  });
+  if (transferError || !transferId) {
+    const msg = transferError?.message || "";
+    if (msg.toLowerCase().includes("insufficient balance")) {
+      return { error: "Saldo akun investasi tidak mencukupi untuk nominal dan biaya" };
+    }
+    return { error: msg || "Gagal membuat transfer" };
+  }
+  const transfer = { id: transferId as string };
 
   if (feeAmount > 0) {
     let category: Awaited<ReturnType<typeof getCryptoFeeCategory>> | null = null;
@@ -966,5 +848,6 @@ export async function createInvestmentCashTransfer(input: {
   revalidatePath("/dashboard");
   revalidatePath("/net-worth");
   revalidatePath("/transactions");
+  revalidatePath("/investments");
   return { success: true, netAmount, feeAmount };
 }

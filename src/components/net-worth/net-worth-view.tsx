@@ -23,6 +23,11 @@ import {
   Bitcoin,
   LineChart,
   ChevronDown,
+  PieChart as PieChartIcon,
+  Landmark,
+  ShieldCheck,
+  Gem,
+  Briefcase,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { usePrefersReducedMotion } from "@/lib/hooks/use-prefers-reduced-motion";
@@ -108,11 +113,26 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
   const totalStocks = convert(data.totalStockHoldingsIdr);
   const totalCrypto = convert(data.totalCryptoHoldingsIdr);
   const totalEtf = convert(data.totalEtfHoldingsIdr);
+  const totalMutualFunds = convert(data.totalMutualFundsIdr);
+  const totalBonds = convert(data.totalBondsIdr);
+  const totalDeposits = convert(data.totalDepositsIdr);
+  const totalGold = convert(data.totalGoldIdr);
+  const totalOtherAssets = convert(data.totalOtherAssetsIdr);
   const totalReceivables = convert(data.totalReceivablesIdr);
   const totalGoals = convert(data.totalSavingsGoalsIdr);
   const totalDebts = convert(data.totalDebtsIdr);
   const totalAssets =
-    totalAccounts + totalStocks + totalCrypto + totalEtf + totalReceivables + totalGoals;
+    totalAccounts +
+    totalStocks +
+    totalCrypto +
+    totalEtf +
+    totalMutualFunds +
+    totalBonds +
+    totalDeposits +
+    totalGold +
+    totalOtherAssets +
+    totalReceivables +
+    totalGoals;
   const netWorth = totalAssets - totalDebts;
 
   const pnlOf = (valueIdr: number, costIdr: number): number | null =>
@@ -132,6 +152,10 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
   const stockPnl = pnlOf(data.totalStockHoldingsIdr, data.totalStockCostIdr);
   const cryptoPnl = pnlOf(data.totalCryptoHoldingsIdr, data.totalCryptoCostIdr);
   const etfPnl = pnlOf(data.totalEtfHoldingsIdr, data.totalEtfCostIdr);
+  const mutualFundPnl = pnlOf(data.totalMutualFundsIdr, data.totalMutualFundCostIdr);
+  const bondPnl = pnlOf(data.totalBondsIdr, data.totalBondCostIdr);
+  const goldPnl = pnlOf(data.totalGoldIdr, data.totalGoldCostIdr);
+  const otherAssetPnl = pnlOf(data.totalOtherAssetsIdr, data.totalOtherAssetCostIdr);
 
   const assetCategories = [
     {
@@ -202,6 +226,111 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
         pnlPercent: a.pnlPercent ?? null,
       })),
     },
+    ...(totalMutualFunds > 0 || data.mutualFunds.length > 0
+      ? [
+          {
+            id: "mutual_funds",
+            name: t.netWorth.mutualFunds,
+            total: totalMutualFunds,
+            color: "var(--token-chart-5)",
+            href: "/investments",
+            icon: <PieChartIcon className="w-3.5 h-3.5" />,
+            pnlPercent: mutualFundPnl,
+            items: data.mutualFunds.map((a) => ({
+              id: a.id,
+              name: a.name,
+              amount: convert(a.amountIdr),
+              nativeAmount: a.nativeAmount,
+              nativeCurrency: a.nativeCurrency,
+              pnlPercent: a.pnlPercent ?? null,
+            })),
+          },
+        ]
+      : []),
+    ...(totalBonds > 0 || data.bonds.length > 0
+      ? [
+          {
+            id: "bonds",
+            name: t.netWorth.bonds,
+            total: totalBonds,
+            color: "var(--token-chart-2)",
+            href: "/investments",
+            icon: <ShieldCheck className="w-3.5 h-3.5" />,
+            pnlPercent: bondPnl,
+            items: data.bonds.map((a) => ({
+              id: a.id,
+              name: a.name,
+              amount: convert(a.amountIdr),
+              nativeAmount: a.nativeAmount,
+              nativeCurrency: a.nativeCurrency,
+              pnlPercent: a.pnlPercent ?? null,
+            })),
+          },
+        ]
+      : []),
+    ...(totalDeposits > 0 || data.deposits.length > 0
+      ? [
+          {
+            id: "deposits",
+            name: t.netWorth.deposits,
+            total: totalDeposits,
+            color: "var(--token-chart-1)",
+            href: "/investments",
+            icon: <Landmark className="w-3.5 h-3.5" />,
+            pnlPercent: null,
+            items: data.deposits.map((a) => ({
+              id: a.id,
+              name: a.name,
+              amount: convert(a.amountIdr),
+              nativeAmount: a.nativeAmount,
+              nativeCurrency: a.nativeCurrency,
+              pnlPercent: null,
+            })),
+          },
+        ]
+      : []),
+    ...(totalGold > 0 || data.gold.length > 0
+      ? [
+          {
+            id: "gold",
+            name: t.netWorth.gold,
+            total: totalGold,
+            color: "var(--token-chart-3)",
+            href: "/investments",
+            icon: <Gem className="w-3.5 h-3.5" />,
+            pnlPercent: goldPnl,
+            items: data.gold.map((a) => ({
+              id: a.id,
+              name: a.name,
+              amount: convert(a.amountIdr),
+              nativeAmount: a.nativeAmount,
+              nativeCurrency: a.nativeCurrency,
+              pnlPercent: a.pnlPercent ?? null,
+            })),
+          },
+        ]
+      : []),
+    ...(totalOtherAssets > 0 || data.otherAssets.length > 0
+      ? [
+          {
+            id: "other_assets",
+            name: t.netWorth.otherAssets,
+            total: totalOtherAssets,
+            color: "var(--token-chart-4)",
+            href: "/investments",
+            icon: <Briefcase className="w-3.5 h-3.5" />,
+            pnlPercent: otherAssetPnl,
+            items: data.otherAssets.map((a) => ({
+              id: a.id,
+              name: a.name,
+              amount: convert(a.amountIdr),
+              nativeAmount: a.nativeAmount,
+              nativeCurrency: a.nativeCurrency,
+              pnlPercent: a.pnlPercent ?? null,
+            })),
+          },
+        ]
+      : []),
     {
       id: "goals",
       name: t.netWorth.savingsGoals,

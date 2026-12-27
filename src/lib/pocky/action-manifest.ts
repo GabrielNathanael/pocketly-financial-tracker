@@ -447,6 +447,22 @@ export const POCKY_ACTION_MANIFEST = {
     proposal: "specific",
     risk: "guarded-write",
   },
+  investmentAsset: {
+    kind: "investmentAsset",
+    family: "investment",
+    undoable: true,
+    autoConfirmable: true,
+    proposal: "specific",
+    risk: "reversible-write",
+  },
+  investmentAssetEvent: {
+    kind: "investmentAssetEvent",
+    family: "investment",
+    undoable: true,
+    autoConfirmable: true,
+    proposal: "specific",
+    risk: "reversible-write",
+  },
 } as const satisfies Record<PockyActionKind, PockyActionManifestEntry>;
 
 /** All entries, in the canonical POCKY_ACTION_KINDS order. */
@@ -512,7 +528,7 @@ function containsKnownName(text: string, names: readonly string[]): boolean {
 // Cue vocabulary. Word boundaries keep "tag" out of "tagihan" and "goal" out
 // of "goalkeeper"; both languages are covered because users mix them.
 const INVESTMENT_WORD_RE =
-  /\b(?:saham|stock|stocks|crypto|kripto|koin|coin|etf|ticker|investasi|investment|portfolio|portofolio|reksadana|bitcoin|btc|eth|usdt|lot|lots|lembar)\b/;
+  /\b(?:saham|stock|stocks|crypto|kripto|koin|coin|etf|ticker|investasi|investment|portfolio|portofolio|reksadana|bitcoin|btc|eth|usdt|lot|lots|lembar|deposito|deposit|emas|gold|gram|obligasi|sbn|kupon|nab)\b/;
 const TRADE_VERB_RE = /\b(?:beli|buy|jual|sell|beliin|trading|trade)\b/;
 const TAG_WORD_RE = /\b(?:tags?|hashtags?)\b/;
 const TAG_HASH_RE = /#[A-Za-z0-9_-]{1,40}/;

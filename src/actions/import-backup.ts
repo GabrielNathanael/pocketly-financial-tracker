@@ -211,6 +211,8 @@ export async function importBackupData(payload: unknown): Promise<ImportBackupRe
   const stockTradeMap = new Map<string, string>();
   const cryptoTradeMap = new Map<string, string>();
   const etfTradeMap = new Map<string, string>();
+  const investmentAssetMap = new Map<string, string>();
+  const investmentAssetEventMap = new Map<string, string>();
   const transactionMap = new Map<string, string>();
   const paymentMap = new Map<string, string>();
 
@@ -323,6 +325,17 @@ export async function importBackupData(payload: unknown): Promise<ImportBackupRe
       map: etfTradeMap,
       fields: (row) => ({ account_id: mapId(accountMap, row.account_id) }),
     });
+    await importSection(ctx, "investment_assets", tables.investmentAssets, {
+      map: investmentAssetMap,
+      fields: (row) => ({ account_id: mapId(accountMap, row.account_id) }),
+    });
+    await importSection(ctx, "investment_asset_events", tables.investmentAssetEvents, {
+      map: investmentAssetEventMap,
+      fields: (row) => ({
+        asset_id: mapId(investmentAssetMap, row.asset_id),
+        account_id: mapId(accountMap, row.account_id),
+      }),
+    });
 
     // 7) Transactions (parent rows first; legs reconciled after).
     const refMap = new Map<string, string>([...goalMap, ...debtMap]);
@@ -352,6 +365,10 @@ export async function importBackupData(payload: unknown): Promise<ImportBackupRe
         stock_trade_id: mapId(stockTradeMap, row.stock_trade_id),
         crypto_trade_id: mapId(cryptoTradeMap, row.crypto_trade_id),
         etf_trade_id: mapId(etfTradeMap, row.etf_trade_id),
+        investment_asset_event_id: mapId(
+          investmentAssetEventMap,
+          row.investment_asset_event_id,
+        ),
         description: rewriteEmbeddedIds(row.description as string | null, refMap),
       };
     });

@@ -20,8 +20,9 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { AutocompleteInput } from "@/components/ui/autocomplete-input";
 import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
+import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
-import { AlertCircle, ChevronDown } from "lucide-react";
+import { AlertCircle, Check, ChevronDown } from "lucide-react";
 import {
   useDraftState,
   clearFormDraft,
@@ -685,12 +686,25 @@ export function DebtForm({
       {!isEditing && accounts && accounts.length > 0 && (
         <div className="flex flex-col gap-2.5 p-3.5 rounded-xl glass-soft">
           <label className="flex items-start gap-2.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={recordTransaction}
-              onChange={(e) => setRecordTransaction(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded border-border text-primary focus:ring-ring cursor-pointer"
-            />
+            <span className="relative mt-0.5 inline-flex h-4 w-4 shrink-0">
+              <input
+                type="checkbox"
+                checked={recordTransaction}
+                onChange={(e) => setRecordTransaction(e.target.checked)}
+                className="peer sr-only"
+              />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "flex h-4 w-4 items-center justify-center rounded-[5px] border transition-colors",
+                  "border-border-strong bg-surface text-transparent",
+                  "peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1",
+                  "peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground"
+                )}
+              >
+                <Check className="h-3 w-3" strokeWidth={3} />
+              </span>
+            </span>
             <div className="flex flex-col gap-0.5">
               <span className="text-xs font-bold text-foreground">
                 {t.debts.recordDisbursementCheck}

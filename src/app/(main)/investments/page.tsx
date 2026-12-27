@@ -11,6 +11,7 @@ import { getUserSettings } from '@/actions/user-settings'
 import { normalizeCurrencyCode } from '@/lib/constants/currencies'
 import { getRequiredForexCurrencies } from '@/lib/utils/currency'
 import { getAssetPrices } from '@/lib/net-worth/prices'
+import { getInvestmentAssets } from '@/actions/investment-assets'
 import { PortfolioInvestmentView } from '@/components/investments/portfolio-investment-view'
 
 export const dynamic = 'force-dynamic'
@@ -38,10 +39,11 @@ export default async function InvestmentsPage() {
   // lazy-loaded by the view on first open of Activity/Reporting, and
   // prices are filtered server-side to symbols actually held instead
   // of transferring every cached price row (1000-row limit, all users).
-  const [holdings, cryptoHoldings, etfHoldings] = await Promise.all([
+  const [holdings, cryptoHoldings, etfHoldings, generalizedAssets] = await Promise.all([
     getInvestmentHoldings(),
     getCryptoHoldings(),
     getEtfHoldings(),
+    getInvestmentAssets(),
   ])
 
   const heldSymbols = Array.from(
@@ -50,6 +52,11 @@ export default async function InvestmentsPage() {
         ...holdings.map((h) => String(h.ticker || '').toUpperCase()),
         ...cryptoHoldings.map((h) => String(h.symbol || '').toUpperCase()),
         ...etfHoldings.map((h) => String(h.ticker || '').toUpperCase()),
+        ...(generalizedAssets.some(
+          (a) => a.asset_class === 'gold' && a.valuation_mode === 'spot_auto' && a.status === 'active',
+        )
+          ? ['XAU']
+          : []),
       ].filter(Boolean),
     ),
   )
@@ -64,7 +71,7 @@ export default async function InvestmentsPage() {
     const currency = normalizeCurrencyCode(value || 'IDR')
     if (/^[A-Z]{3}$/.test(currency)) portfolioCurrencies.add(currency)
   }
-  const addQuoteCurrency = (kind: 'stock' | 'crypto' | 'etf', symbol: string | null | undefined) => {
+  const addQuoteCurrency = (kind: string, symbol: string | null | undefined) => {
     const quote = priceMap.get(`${kind}:${(symbol || '').toUpperCase()}`)
     if (quote && quote.price > 0) addPortfolioCurrency(quote.currency)
   }
@@ -86,6 +93,13 @@ export default async function InvestmentsPage() {
     addPortfolioCurrency(holding.currency || holding.account?.currency)
     addQuoteCurrency('etf', holding.ticker)
   }
+  for (const asset of generalizedAssets) {
+    addPortfolioCurrency(asset.currency)
+    if (asset.asset_class === 'gold' && asset.valuation_mode === 'spot_auto') {
+      addPortfolioCurrency('USD')
+      addQuoteCurrency('commodity', 'XAU')
+    }
+  }
 
   let requiredFxCurrencies: string[] = []
   if (portfolioCurrencies.size > 0) {
@@ -105,6 +119,7 @@ export default async function InvestmentsPage() {
       etfs={etfHoldings}
       etfTrades={[]}
       accounts={accounts}
+      generalizedAssets={generalizedAssets}
       transfers={[]}
       rates={forexMeta.rates}
       ratesAsOf={forexMeta.asOf}

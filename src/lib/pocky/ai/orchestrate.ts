@@ -74,6 +74,7 @@ import {
   type ProposalEtfTradeRow,
   type ProposalGoalDepositRow,
   type ProposalGoalRow,
+  type ProposalInvestmentAssetRow,
   type ProposalNeed,
   type ProposalPinnedTemplateRow,
   type ProposalRecurringRow,
@@ -2277,6 +2278,7 @@ async function loadProposalEntities(args: {
     tagRuleRows,
     tagRows,
     pinnedTemplateRows,
+    investmentAssetRows,
   ] = await Promise.all([
     needs.has("transactions")
       ? loadRecentTransactions(args.supabase, args.userId, args.today)
@@ -2317,6 +2319,9 @@ async function loadProposalEntities(args: {
     needs.has("tags") ? loadUserTags(args.supabase, args.userId) : Promise.resolve(null),
     needs.has("pinnedTemplates")
       ? loadPinnedTemplateRows(args.supabase, args.userId)
+      : Promise.resolve(null),
+    needs.has("investmentAssets")
+      ? loadInvestmentAssetRows(args.supabase, args.userId)
       : Promise.resolve(null),
   ]);
   return {
@@ -2373,6 +2378,7 @@ async function loadProposalEntities(args: {
     ...(tagRuleRows ? { tagRules: tagRuleRows } : {}),
     ...(tagRows ? { tags: tagRows } : {}),
     ...(pinnedTemplateRows ? { pinnedTemplates: pinnedTemplateRows } : {}),
+    ...(investmentAssetRows ? { investmentAssets: investmentAssetRows } : {}),
     // The app's real money helpers: the same formatting and rounding the
     // deterministic builders use.
     money: { format: formatCurrency, round: roundMoney },
@@ -5755,6 +5761,39 @@ async function loadStockHoldingRows(
     total_shares: row.total_shares,
     avg_buy_price: row.avg_buy_price,
     currency: row.currency,
+  }));
+}
+
+/** The user's generalized investment assets for event proposals (empty on failure). */
+async function loadInvestmentAssetRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<ProposalInvestmentAssetRow[]> {
+  const { data, error } = await (supabase as unknown as { from: (table: string) => any })
+    .from("investment_assets")
+    .select(
+      "id, asset_class, name, code, institution, currency, quantity, cost_basis, principal_amount, account_id, status",
+    )
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .order("name", { ascending: true })
+    .limit(500);
+  if (error) {
+    console.error("[pocky-chat] failed to load investment assets for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row: Record<string, unknown>) => ({
+    id: String(row.id),
+    asset_class: String(row.asset_class ?? ""),
+    name: String(row.name ?? ""),
+    code: (row.code as string | null) ?? null,
+    institution: (row.institution as string | null) ?? null,
+    currency: (row.currency as string | null) ?? null,
+    quantity: (row.quantity as number | string) ?? 0,
+    cost_basis: (row.cost_basis as number | string) ?? 0,
+    principal_amount: (row.principal_amount as number | string | null) ?? null,
+    account_id: (row.account_id as string | null) ?? null,
+    status: (row.status as string | null) ?? null,
   }));
 }
 

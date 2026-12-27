@@ -202,6 +202,13 @@ export async function updateAccount(
         .eq("user_id", user.id);
       holdingCount += count ?? 0;
     }
+    const { count: assetCount } = await supabase
+      .from("investment_assets")
+      .select("*", { count: "exact", head: true })
+      .eq("account_id", id)
+      .eq("user_id", user.id)
+      .eq("status", "active");
+    holdingCount += assetCount ?? 0;
     if (holdingCount > 0) {
       return {
         error: currencyChanged
@@ -349,6 +356,9 @@ export async function deleteAccount(id: string) {
     "stock_trades",
     "crypto_trades",
     "etf_trades",
+    "legacy_investment_incomes",
+    "investment_assets",
+    "investment_asset_events",
   ] as const) {
     const { count } = await supabase
       .from(table)

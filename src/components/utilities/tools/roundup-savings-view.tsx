@@ -20,7 +20,7 @@ import {
   useUtilityMoney,
 } from "@/components/utilities/tool-ui";
 import { usePersistentState } from "../use-persistent-state";
-import { KNOWN_CURRENCY_CODES } from "@/lib/constants/currencies";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { cn } from "@/lib/utils/cn";
 import {
   formatInstantInTimeZone,
@@ -266,7 +266,7 @@ export function RoundupSavingsView() {
                 options={
                   currencyOptions.length > 0
                     ? currencyOptions
-                    : KNOWN_CURRENCY_CODES
+                    : getCurrencyPickerOptions().map((c) => c.code)
                 }
                 className="w-full"
               />

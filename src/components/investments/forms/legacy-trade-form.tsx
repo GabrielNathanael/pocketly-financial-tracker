@@ -1,0 +1,236 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Input } from "@/components/ui/input";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import { useLanguage } from "@/lib/i18n/language-context";
+import { useTimeZone } from "@/lib/timezone/timezone-context";
+import { getTodayDateStringInTimeZone } from "@/lib/utils/date";
+import { formatCurrency } from "@/lib/utils/currency";
+import { maskCurrency, usePrivacyMode } from "@/lib/storage/privacy-mode";
+import type { Account } from "@/types/database";
+import type { EnrichedCryptoHolding, EnrichedEtfHolding, EnrichedStockHolding } from "@/types/database";
+import { recordStockBuy, recordStockSell, updateStockTrade } from "@/actions/investments";
+import { recordCryptoBuy, recordCryptoSell, updateCryptoTrade } from "@/actions/crypto";
+import { recordEtfTrade, updateEtfTrade } from "@/actions/etf";
+import { PercentageSlider } from "../portfolio-widgets";
+import { FieldInfo } from "../field-info";
+
+type Kind = "stock" | "crypto" | "etf";
+
+export type LegacyEditInitial = {
+  id: string;
+  type: "buy" | "sell";
+  accountId?: string;
+  symbolOrTicker: string;
+  quantity?: number;
+  lots?: number;
+  amount?: number;
+  requestedAmount?: number;
+  price?: number;
+  fee?: number;
+  date: string;
+  notes?: string;
+};
+
+export function LegacyTradeForm({
+  kind, mode, holding, accounts, onDone, onDirtyChange, edit,
+}: {
+  kind: Kind;
+  mode: "buy" | "sell";
+  holding?: EnrichedStockHolding | EnrichedCryptoHolding | EnrichedEtfHolding | null;
+  accounts: Account[];
+  onDone: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  edit?: LegacyEditInitial | null;
+}) {
+  const { t, language } = useLanguage();
+  const i18n = t.investments;
+  const cryptoI18n = i18n.crypto;
+  const isEn = language === "en";
+  const isPrivate = usePrivacyMode();
+  const fmt = (n:number,c:string)=>maskCurrency(formatCurrency(n,c), isPrivate);
+  const timeZone = useTimeZone();
+
+  const [accountId, setAccountId] = useState(edit?.accountId ?? holding?.account_id ?? "");
+  const [ticker, setTicker] = useState(kind === "stock" ? (edit?.symbolOrTicker ?? (holding as EnrichedStockHolding | undefined)?.ticker ?? "") : "");
+  const [symbol, setSymbol] = useState(kind !== "stock" ? (edit?.symbolOrTicker ?? (kind === "crypto" ? ((holding as EnrichedCryptoHolding | undefined)?.symbol ?? "BTC") : ((holding as EnrichedEtfHolding | undefined)?.ticker ?? ""))) : "");
+  const [lots, setLots] = useState(kind === "stock" ? String(edit?.lots ?? (holding as EnrichedStockHolding | undefined)?.lots ?? 1) : "1");
+  const [quantity, setQuantity] = useState(kind !== "stock" ? String(edit?.quantity ?? (holding as EnrichedCryptoHolding | EnrichedEtfHolding | undefined)?.quantity ?? "") : "");
+  const [amount, setAmount] = useState(edit?.amount != null ? String(edit.amount) : "");
+  const [requestedAmount, setRequestedAmount] = useState(edit?.requestedAmount != null ? String(edit.requestedAmount) : "");
+  const [price, setPrice] = useState(edit?.price != null ? String(edit.price) : "");
+  const [fee, setFee] = useState(edit?.fee != null ? String(edit.fee) : "");
+  const [date, setDate] = useState(edit?.date ?? getTodayDateStringInTimeZone(timeZone));
+  const [notes, setNotes] = useState(edit?.notes ?? "");
+  const [showFee, setShowFee] = useState(!!edit?.fee);
+  const [showNotes, setShowNotes] = useState(!!edit?.notes);
+  const [showRequested, setShowRequested] = useState(edit?.requestedAmount != null && edit.requestedAmount !== edit.amount);
+  const [busy, setBusy] = useState(false);
+  const [percent, setPercent] = useState(0);
+  const [review, setReview] = useState(false);
+
+  const selectedAccount = accounts.find((a) => a.id === accountId) ?? null;
+  const currency = selectedAccount?.currency ?? (kind === "stock" ? (holding as EnrichedStockHolding | undefined)?.currency : (holding as EnrichedEtfHolding | undefined)?.currency) ?? "IDR";
+  const isStock = kind === "stock";
+  const effectiveMode = edit?.type ?? mode;
+  const isSell = effectiveMode === "sell";
+  const isEdit = !!edit;
+
+  const stockSellGross = isStock && isSell ? (Number(lots) || 0) * 100 * (Number(price) || 0) : 0;
+  const cryptoSellGross = !isStock && isSell ? (Number(quantity) || 0) * (Number(price) || 0) : 0;
+  const dirty = !!amount || !!price || !!fee || !!notes || !!requestedAmount || (!holding && (!!ticker || (!!symbol && symbol !== "BTC")));
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+
+  const handlePercent = (next: number) => {
+    if (!isSell) return;
+    setPercent(next);
+    const q = Number((holding as EnrichedCryptoHolding | EnrichedEtfHolding | undefined)?.quantity ?? 0);
+    const p = Number(price) || 0;
+    if (q <= 0 || p <= 0) return;
+    const newQty = (q * next) / 100;
+    setQuantity(String(newQty));
+    setAmount(String(newQty * p));
+  };
+
+  const doSubmit = async () => {
+    setBusy(true);
+    try {
+      let result: { error?: string } = {};
+      if (isEdit && edit) {
+        if (kind === "stock") {
+          result = await updateStockTrade({ id: edit.id, accountId: accountId || undefined, ticker, lots: Number(lots), netAmount: Number(amount), notes: notes || null, tradeDate: date });
+        } else if (kind === "crypto") {
+          result = await updateCryptoTrade({ id: edit.id, accountId: accountId || undefined, quantity: Number(quantity), grossAmount: effectiveMode === "buy" ? Number(amount) : (Number(amount) || cryptoSellGross), requestedAmount: Number(requestedAmount) || Number(amount), feeAmount: Number(fee || 0), pricePerUnit: Number(price), notes: notes || null, tradeDate: date });
+        } else {
+          const correctedGross = Number(amount) || cryptoSellGross;
+          const qty = Number(quantity);
+          const effectivePrice = correctedGross > 0 && qty > 0 ? correctedGross / qty : Number(price);
+          result = await updateEtfTrade({ id: edit.id, accountId: accountId || undefined, quantity: qty, pricePerUnit: effectivePrice, feeAmount: Number(fee || 0), notes: notes || null, tradeDate: date });
+        }
+      } else if (kind === "stock" && effectiveMode === "buy") {
+        if (!accountId) { toast.error(isEn ? "Select an account first" : "Pilih akun terlebih dahulu"); return; }
+        result = await recordStockBuy({ accountId, ticker, lots: Number(lots), netAmount: Number(amount), notes: notes || null, tradeDate: date, language });
+      } else if (kind === "stock" && effectiveMode === "sell") {
+        if (!holding) { toast.error(isEn ? "Select a stock first" : "Pilih saham terlebih dahulu"); return; }
+        result = await recordStockSell({ holdingId: holding.id, lots: Number(lots), netAmount: Number(amount) || stockSellGross, notes: notes || null, tradeDate: date, language });
+      } else if (kind === "crypto" && effectiveMode === "buy") {
+        if (!accountId) { toast.error(isEn ? "Select an account first" : "Pilih akun terlebih dahulu"); return; }
+        result = await recordCryptoBuy({ accountId, symbol, quantity: Number(quantity), grossAmount: Number(amount), requestedAmount: Number(requestedAmount) || Number(amount), feeAmount: Number(fee || 0), pricePerUnit: Number(price), notes: notes || null, tradeDate: date });
+      } else if (kind === "crypto" && effectiveMode === "sell") {
+        if (!holding) { toast.error(isEn ? "Select an asset first" : "Pilih aset terlebih dahulu"); return; }
+        result = await recordCryptoSell({ holdingId: holding.id, quantity: Number(quantity), grossAmount: Number(amount) || cryptoSellGross, feeAmount: Number(fee || 0), pricePerUnit: Number(price), notes: notes || null, tradeDate: date });
+      } else if (kind === "etf" && effectiveMode === "buy") {
+        if (!accountId) { toast.error(isEn ? "Select an account first" : "Pilih akun terlebih dahulu"); return; }
+        result = await recordEtfTrade({ accountId, ticker: symbol, type: "buy", quantity: Number(quantity), pricePerUnit: Number(price), feeAmount: Number(fee || 0), notes: notes || null, tradeDate: date });
+      } else if (kind === "etf" && effectiveMode === "sell") {
+        if (!holding || !accountId) { toast.error(isEn ? "Select an ETF holding first" : "Pilih kepemilikan ETF terlebih dahulu"); return; }
+        const correctedGross = Number(amount) || cryptoSellGross;
+        const qty = Number(quantity);
+        const effectivePrice = correctedGross > 0 && qty > 0 ? correctedGross / qty : Number(price);
+        result = await recordEtfTrade({ accountId, ticker: (holding as EnrichedEtfHolding).ticker, type: "sell", quantity: qty, pricePerUnit: effectivePrice, feeAmount: Number(fee || 0), notes: notes || null, tradeDate: date });
+      }
+      if (result.error) { toast.error(result.error); return; }
+      toast.success(isEn ? "Saved" : "Tersimpan");
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accountId && (mode === "buy" || isEdit)) { toast.error(isEn ? "Select an account first" : "Pilih akun terlebih dahulu"); return; }
+    if (!accountId && mode === "sell" && !holding) { toast.error(isEn ? "Select a holding first" : "Pilih holding terlebih dahulu"); return; }
+    setReview(true);
+  };
+
+  return (
+    <form className="flex flex-col gap-3.5" onSubmit={submit}>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-bold text-foreground-secondary">{i18n.accountFallback}</span>
+        <Select value={accountId || undefined} onValueChange={setAccountId} disabled={!!holding && isSell && !isEdit}>
+          <SelectTrigger><SelectValue placeholder={i18n.accountFallback} /></SelectTrigger>
+          <SelectContent>
+            {accounts.filter((a) => a.is_active).map((a) => (
+              <SelectItem key={a.id} value={a.id}>{a.name} ({a.currency}) - {fmt(Number(a.current_balance || 0), a.currency)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {isStock ? (
+        <>
+          <Input label={i18n.tickerLabel} labelExtra={<FieldInfo text={i18n.generalized.fieldHints.ticker} />} value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} required disabled={!!holding} />
+          <Input label={i18n.lotsLabel} type="number" min="1" value={lots} onChange={(e) => setLots(e.target.value)} required />
+          {!isSell ? (
+            <Input label={`${i18n.netBuyAmountLabel} (${currency})`} labelExtra={<FieldInfo text={i18n.generalized.fieldHints.amount} />} type="number" numberMode="currency" currency={currency} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={isEn ? "Total buy amount" : "Total nominal beli"} required />
+          ) : (
+            <>
+              <Input label={`${isEn ? "Sell price per share" : "Harga jual per lembar"} (${currency})`} labelExtra={<FieldInfo text={i18n.generalized.fieldHints.price} />} type="number" step="any" numberMode="currency" currency={currency} min="0.01" value={price} onChange={(e) => { const v = e.target.value; setPrice(v); const l = Number(lots) || 0; const p = Number(v) || 0; if (l > 0 && p > 0 && !amount) setAmount(String(Math.round(l * 100 * p))); }} required />
+              <Input label={`${isEn ? "Gross sale proceeds" : "Hasil jual bruto"} (${currency})`} labelExtra={<FieldInfo text={i18n.generalized.fieldHints.proceeds} />} type="number" step="1" numberMode="currency" currency={currency} min="0" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={stockSellGross > 0 ? String(stockSellGross) : "0"} required />
+            </>
+          )}
+          {mode === "buy" && currency === "IDR" && Number(amount) > 10000000 && (
+            <p className="rounded-xl bg-warning-muted border border-warning/20 p-3 text-xs text-warning">{i18n.stampDutyNotice}</p>
+          )}
+        </>
+      ) : (
+        <>
+          <Input label={kind === "etf" ? i18n.etf.ticker : cryptoI18n.symbol} labelExtra={<FieldInfo text={kind === "etf" ? i18n.generalized.fieldHints.ticker : i18n.generalized.fieldHints.symbol} />} value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} required disabled={!!holding} />
+          {isSell && <PercentageSlider value={percent} disabled={false} onChange={handlePercent} />}
+          <Input label={kind === "etf" ? (isEn ? "Lot / Units" : "Lot / Unit") : cryptoI18n.quantity} labelExtra={<FieldInfo text={i18n.generalized.fieldHints.quantity} />} type="number" step="any" value={quantity} onChange={(e) => { setQuantity(e.target.value); if (isSell) { const q = Number(e.target.value) || 0; const p = Number(price) || 0; if (q > 0 && p > 0 && !amount) setAmount(String(q * p)); } }} required />
+          <Input label={`${isEn ? "Price per unit" : "Harga per unit"} (${currency})`} labelExtra={<FieldInfo text={i18n.generalized.fieldHints.price} />} type="number" step="any" numberMode="currency" currency={currency} value={price} onChange={(e) => { const v = e.target.value; setPrice(v); if (isSell) { const q = Number(quantity) || 0; const p = Number(v) || 0; if (q > 0 && p > 0 && !amount) setAmount(String(q * p)); } }} required />
+          <Input label={`${isSell ? (isEn ? "Gross proceeds" : "Hasil kotor") : (isEn ? "Gross amount" : "Jumlah bruto")} (${currency})`} labelExtra={<FieldInfo text={i18n.generalized.fieldHints.amount} />} type="number" step="any" numberMode="currency" currency={currency} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={isSell ? (isEn ? "Total sell proceeds" : "Total hasil jual") : (isEn ? "Total buy amount" : "Total nominal beli")} required />
+          {!isSell && kind === "crypto" && (
+            <>
+              <button type="button" onClick={() => { if (showRequested) { setShowRequested(false); setRequestedAmount(""); } else setShowRequested(true); }} className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline">
+                {showRequested ? (isEn ? "− Requested amount" : "− Nominal order diminta") : (isEn ? "+ Requested amount" : "+ Nominal order diminta")}
+              </button>
+              {showRequested && <Input label={`${isEn ? "Requested amount" : "Nominal order diminta"} (${currency})`} type="number" step="any" numberMode="currency" currency={currency} value={requestedAmount} onChange={(e) => setRequestedAmount(e.target.value)} placeholder={isEn ? "Order amount before fee" : "Nominal order sebelum fee"} />}
+            </>
+          )}
+          <button type="button" onClick={() => { if (showFee) { setShowFee(false); setFee(""); } else setShowFee(true); }} className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline">
+            {showFee ? (isEn ? "− Fee" : "− Biaya") : (isEn ? "+ Fee" : "+ Biaya")}
+          </button>
+          {showFee && <Input label={`${isEn ? "Fee" : "Biaya"} (${currency})`} type="number" step="any" numberMode="currency" currency={currency} value={fee} onChange={(e) => setFee(e.target.value)} />}
+        </>
+      )}
+
+      <button type="button" onClick={() => { if (showNotes) { setShowNotes(false); setNotes(""); } else setShowNotes(true); }} className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline">
+        {showNotes ? (isEn ? "− Notes" : "− Catatan") : (isEn ? "+ Notes" : "+ Catatan")}
+      </button>
+      {showNotes && <Input label={isEn ? "Notes" : "Catatan"} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={isStock ? (isEn ? "e.g. Buy BBCA via broker" : "mis. Beli BBCA via sekuritas") : kind === "crypto" ? (isEn ? "e.g. DCA weekly" : "mis. DCA mingguan") : (isEn ? "e.g. Buy VOO lot" : "mis. Beli lot VOO")} />}
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-bold text-foreground-secondary">{i18n.tradeDateLabel}</span>
+        <DatePicker value={date} onChange={setDate} />
+      </div>
+
+      {!review ? (
+        <Button type="submit" className="min-h-11 w-full rounded-xl py-3 text-sm">
+          {isEn ? "Review" : "Tinjau"}
+        </Button>
+      ) : (
+        <div className="glass animate-in fade-in duration-150 overflow-hidden rounded-2xl">
+          <dl className="flex flex-col divide-y divide-secondary px-4 py-1 text-xs">
+            <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Action" : "Aksi"}</dt><dd className="font-bold text-foreground">{isEdit ? (isEn ? "Edit" : "Edit") : ""}{isSell ? (isEn ? "Sell" : "Jual") : (isEn ? "Buy" : "Beli")}</dd></div>
+            <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Asset" : "Aset"}</dt><dd className="font-bold text-foreground">{isStock ? ticker : symbol}</dd></div>
+            <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Amount" : "Nominal"}</dt><dd className="font-mono font-black text-foreground">{fmt(Number(amount) || 0, currency)}</dd></div>
+            {!isStock && Number(fee) > 0 && <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Fee" : "Biaya"}</dt><dd className="font-mono font-bold text-foreground">{fmt(Number(fee) || 0, currency)}</dd></div>}
+            <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Cash impact" : "Dampak saldo"}</dt><dd className="font-mono font-bold text-foreground">{isSell ? "+" : "-"}{fmt((Number(amount) || 0) + (!isStock && !isSell ? (Number(fee) || 0) : 0) - (!isStock && isSell ? (Number(fee) || 0) : 0), currency)}</dd></div>
+          </dl>
+          <div className="flex gap-2 px-4 pb-4">
+            <Button type="button" variant="outline" className="min-h-11 flex-1" onClick={() => setReview(false)} disabled={busy}>{isEn ? "Back" : "Kembali"}</Button>
+            <Button type="button" className="min-h-11 flex-1" isLoading={busy} onClick={() => void doSubmit()}>{isEdit ? (isEn ? "Save changes" : "Simpan perubahan") : isSell ? (isEn ? "Confirm Sell" : "Konfirmasi Jual") : (isEn ? "Confirm Buy" : "Konfirmasi Beli")}</Button>
+          </div>
+        </div>
+      )}
+    </form>
+  );
+}

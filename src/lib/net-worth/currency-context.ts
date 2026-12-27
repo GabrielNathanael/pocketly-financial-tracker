@@ -8,12 +8,17 @@ async function getUserCurrencyContextUncached(
   supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
   userId: string,
 ) {
-  const [accountsResult, settingsResult] = await Promise.all([
+  const [accountsResult, assetsResult, settingsResult] = await Promise.all([
     supabase
       .from("accounts")
       .select("currency")
       .eq("user_id", userId)
       .eq("is_active", true),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from("investment_assets") as any)
+      .select("currency, asset_class, valuation_mode")
+      .eq("user_id", userId)
+      .eq("status", "active"),
     supabase
       .from("user_settings")
       .select("preferred_display_currency")
@@ -27,13 +32,25 @@ async function getUserCurrencyContextUncached(
     throw new Error(`Gagal membaca mata uang tampilan: ${settingsResult.error.message}`);
   }
 
-  const activeCurrencies = Array.from(
-    new Set(
-      (accountsResult.data ?? [])
-        .map((row) => normalizeCurrencyCode(row.currency || ""))
-        .filter((currency) => /^[A-Z]{3}$/.test(currency)),
-    ),
+  const currencySet = new Set<string>(
+    (accountsResult.data ?? [])
+      .map((row) => normalizeCurrencyCode(row.currency || ""))
+      .filter((currency) => /^[A-Z]{3}$/.test(currency)),
   );
+  if (!assetsResult.error && Array.isArray(assetsResult.data)) {
+    for (const row of assetsResult.data as Array<{
+      currency?: string | null;
+      asset_class?: string | null;
+      valuation_mode?: string | null;
+    }>) {
+      const c = normalizeCurrencyCode(row.currency || "");
+      if (/^[A-Z]{3}$/.test(c)) currencySet.add(c);
+      if (row.asset_class === "gold" && row.valuation_mode === "spot_auto") {
+        currencySet.add("USD");
+      }
+    }
+  }
+  const activeCurrencies = Array.from(currencySet);
   const preferredCurrency = normalizeCurrencyCode(
     settingsResult.data?.preferred_display_currency || DEFAULT_CURRENCY,
   );

@@ -708,8 +708,18 @@ export function computePortfolioHoldingMetrics(
   });
 }
 
+export type PortfolioHoldingKind =
+  | "stock"
+  | "crypto"
+  | "etf"
+  | "mutual_fund"
+  | "bond"
+  | "deposit"
+  | "gold"
+  | "other";
+
 export interface PortfolioClassTotal {
-  kind: "stock" | "crypto" | "etf";
+  kind: PortfolioHoldingKind;
   currency: string;
   cost: number;
   market: number;
@@ -721,7 +731,7 @@ export interface PortfolioClassTotal {
  */
 export function summarizePortfolioByClass(
   holdings: Array<{
-    kind: "stock" | "crypto" | "etf";
+    kind: PortfolioHoldingKind;
     cost: number;
     costCurrency: string;
     marketValue?: number | null;

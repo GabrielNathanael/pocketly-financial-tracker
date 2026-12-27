@@ -1,5 +1,10 @@
 import { convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import type { AssetPrice } from "@/lib/net-worth/prices";
+import {
+  computeAssetValuation,
+  type GeneralizedAssetClass,
+  type GeneralizedValuationMode,
+} from "@/lib/investments/asset-math";
 
 export interface NetWorthBreakdownItem {
   id: string;
@@ -22,10 +27,20 @@ export interface NetWorthComputation {
   totalStockHoldingsIdr: number;
   totalCryptoHoldingsIdr: number;
   totalEtfHoldingsIdr: number;
+  totalMutualFundsIdr: number;
+  totalBondsIdr: number;
+  totalDepositsIdr: number;
+  totalGoldIdr: number;
+  totalOtherAssetsIdr: number;
   /** Total modal (IDR) per grup investasi, untuk menghitung P&L grup. */
   totalStockCostIdr: number;
   totalCryptoCostIdr: number;
   totalEtfCostIdr: number;
+  totalMutualFundCostIdr: number;
+  totalBondCostIdr: number;
+  totalDepositCostIdr: number;
+  totalGoldCostIdr: number;
+  totalOtherAssetCostIdr: number;
   totalReceivablesIdr: number;
   totalSavingsGoalsIdr: number;
   totalDebtsIdr: number;
@@ -38,6 +53,11 @@ export interface NetWorthComputation {
   stocks: NetWorthBreakdownItem[];
   crypto: NetWorthBreakdownItem[];
   etf: NetWorthBreakdownItem[];
+  mutualFunds: NetWorthBreakdownItem[];
+  bonds: NetWorthBreakdownItem[];
+  deposits: NetWorthBreakdownItem[];
+  gold: NetWorthBreakdownItem[];
+  otherAssets: NetWorthBreakdownItem[];
   receivables: NetWorthBreakdownItem[];
   debts: NetWorthBreakdownItem[];
   goals: NetWorthBreakdownItem[];
@@ -106,17 +126,32 @@ interface GoalRow {
   currency?: string | null;
 }
 
+interface InvestmentAssetRow {
+  id: string;
+  asset_class: GeneralizedAssetClass;
+  name?: string | null;
+  currency?: string | null;
+  quantity?: number | string | null;
+  cost_basis?: number | string | null;
+  valuation_mode?: GeneralizedValuationMode | null;
+  current_unit_price?: number | string | null;
+  current_value?: number | string | null;
+  price_updated_at?: string | null;
+  principal_amount?: number | string | null;
+}
+
 export interface NetWorthRows {
   accounts: AccountRow[];
   stocks: StockRow[];
   crypto: CryptoRow[];
   etf: EtfRow[];
+  investmentAssets: InvestmentAssetRow[];
   debts: DebtRow[];
   goals: GoalRow[];
 }
 
 /**
- * Fetch every holding row the computation reads (6 parallel slim queries).
+ * Fetch every holding row the computation reads (7 parallel slim queries).
  * Split from the pure computation so callers that need a second pass with
  * additional FX rates (missing-currency retry) don't re-run the queries.
  */
@@ -124,7 +159,7 @@ export async function fetchNetWorthRows(
   supabase: AnyClient,
   userId: string,
 ): Promise<NetWorthRows> {
-  const [accountsRes, stocksRes, cryptoRes, etfRes, debtsRes, goalsRes] =
+  const [accountsRes, stocksRes, cryptoRes, etfRes, assetsRes, debtsRes, goalsRes] =
     await Promise.all([
       supabase
         .from("accounts")
@@ -148,6 +183,11 @@ export async function fetchNetWorthRows(
         .eq("user_id", userId)
         .gt("total_cost", 0),
       supabase
+        .from("investment_assets")
+        .select("id, asset_class, name, currency, quantity, cost_basis, valuation_mode, current_unit_price, current_value, price_updated_at, principal_amount")
+        .eq("user_id", userId)
+        .eq("status", "active"),
+      supabase
         .from("debts")
         .select("id, type, counterparty_name, remaining_amount, currency, status")
         .eq("user_id", userId)
@@ -164,6 +204,7 @@ export async function fetchNetWorthRows(
     stocks: (stocksRes.data || []) as unknown as StockRow[],
     crypto: (cryptoRes.data || []) as unknown as CryptoRow[],
     etf: (etfRes.data || []) as unknown as EtfRow[],
+    investmentAssets: assetsRes.error ? [] : ((assetsRes.data || []) as unknown as InvestmentAssetRow[]),
     debts: (debtsRes.data || []) as unknown as DebtRow[],
     goals: (goalsRes.data || []) as unknown as GoalRow[],
   };
@@ -289,6 +330,78 @@ export function computeNetWorthFromRows(
   const totalEtfHoldingsIdr = etf.reduce((s, x) => s + (x.rateMissing ? 0 : x.amountIdr), 0);
   const totalEtfCostIdr = etf.reduce((s, x) => s + (x.rateMissing ? 0 : (x.costIdr ?? 0)), 0);
 
+  const spotGoldQuote = prices?.get("commodity:XAU");
+  const valuationCtx = {
+    spotGoldUsdPerOz: spotGoldQuote?.price ?? null,
+    spotGoldFetchedAt: spotGoldQuote?.fetchedAt ?? null,
+    convertCurrency: (amount: number, from: string, to: string) =>
+      convertAmountSafe(amount, from, to, rates),
+  };
+
+  const mutualFunds: NetWorthBreakdownItem[] = [];
+  const bonds: NetWorthBreakdownItem[] = [];
+  const deposits: NetWorthBreakdownItem[] = [];
+  const gold: NetWorthBreakdownItem[] = [];
+  const otherAssets: NetWorthBreakdownItem[] = [];
+
+  for (const a of rows.investmentAssets) {
+    const assetCurrency = a.currency || "IDR";
+    const val = computeAssetValuation(
+      {
+        asset_class: a.asset_class,
+        currency: assetCurrency,
+        quantity: Number(a.quantity) || 0,
+        cost_basis: Number(a.cost_basis) || 0,
+        valuation_mode: (a.valuation_mode || "manual_value") as GeneralizedValuationMode,
+        current_unit_price:
+          a.current_unit_price !== null && a.current_unit_price !== undefined
+            ? Number(a.current_unit_price)
+            : null,
+        current_value: Number(a.current_value) || 0,
+        price_updated_at: a.price_updated_at ?? null,
+        principal_amount:
+          a.principal_amount !== null && a.principal_amount !== undefined
+            ? Number(a.principal_amount)
+            : null,
+      },
+      valuationCtx,
+    );
+    const amountConv = toIdr(val.marketValueNative, assetCurrency);
+    const costConv = toIdr(val.costBasisNative, assetCurrency);
+    const rateMissing = amountConv.missing || costConv.missing;
+    const item: NetWorthBreakdownItem = {
+      id: a.id,
+      name: a.name || a.asset_class,
+      amountIdr: amountConv.value,
+      nativeAmount: val.marketValueNative,
+      nativeCurrency: assetCurrency,
+      costIdr: costConv.value,
+      pnlPercent: rateMissing ? null : pnlPercentOf(amountConv.value, costConv.value),
+      rateMissing: rateMissing || undefined,
+    };
+    if (a.asset_class === "mutual_fund") mutualFunds.push(item);
+    else if (a.asset_class === "bond") bonds.push(item);
+    else if (a.asset_class === "deposit") deposits.push(item);
+    else if (a.asset_class === "gold") gold.push(item);
+    else otherAssets.push(item);
+  }
+
+  const sumAmount = (arr: NetWorthBreakdownItem[]) =>
+    arr.reduce((s, x) => s + (x.rateMissing ? 0 : x.amountIdr), 0);
+  const sumCost = (arr: NetWorthBreakdownItem[]) =>
+    arr.reduce((s, x) => s + (x.rateMissing ? 0 : (x.costIdr ?? 0)), 0);
+
+  const totalMutualFundsIdr = sumAmount(mutualFunds);
+  const totalMutualFundCostIdr = sumCost(mutualFunds);
+  const totalBondsIdr = sumAmount(bonds);
+  const totalBondCostIdr = sumCost(bonds);
+  const totalDepositsIdr = sumAmount(deposits);
+  const totalDepositCostIdr = sumCost(deposits);
+  const totalGoldIdr = sumAmount(gold);
+  const totalGoldCostIdr = sumCost(gold);
+  const totalOtherAssetsIdr = sumAmount(otherAssets);
+  const totalOtherAssetCostIdr = sumCost(otherAssets);
+
   const receivables: NetWorthBreakdownItem[] = [];
   const debts: NetWorthBreakdownItem[] = [];
   let totalReceivablesIdr = 0;
@@ -336,6 +449,11 @@ export function computeNetWorthFromRows(
     totalStockHoldingsIdr +
     totalCryptoHoldingsIdr +
     totalEtfHoldingsIdr +
+    totalMutualFundsIdr +
+    totalBondsIdr +
+    totalDepositsIdr +
+    totalGoldIdr +
+    totalOtherAssetsIdr +
     totalReceivablesIdr +
     totalSavingsGoalsIdr;
   const netWorthIdr = totalAssetsIdr - totalDebtsIdr;
@@ -346,9 +464,19 @@ export function computeNetWorthFromRows(
     totalStockHoldingsIdr,
     totalCryptoHoldingsIdr,
     totalEtfHoldingsIdr,
+    totalMutualFundsIdr,
+    totalBondsIdr,
+    totalDepositsIdr,
+    totalGoldIdr,
+    totalOtherAssetsIdr,
     totalStockCostIdr,
     totalCryptoCostIdr,
     totalEtfCostIdr,
+    totalMutualFundCostIdr,
+    totalBondCostIdr,
+    totalDepositCostIdr,
+    totalGoldCostIdr,
+    totalOtherAssetCostIdr,
     totalReceivablesIdr,
     totalSavingsGoalsIdr,
     totalDebtsIdr,
@@ -360,6 +488,11 @@ export function computeNetWorthFromRows(
     stocks,
     crypto,
     etf,
+    mutualFunds,
+    bonds,
+    deposits,
+    gold,
+    otherAssets,
     receivables,
     debts,
     goals,

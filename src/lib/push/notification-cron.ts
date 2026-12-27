@@ -52,6 +52,16 @@ type InstallmentRow = {
   debt: { counterparty_name: string | null } | null;
 };
 
+type MaturityRow = {
+  user_id: string;
+  name: string;
+  currency: string;
+  principal_amount: number | null;
+  cost_basis: number;
+  maturity_date: string;
+  asset_class: string;
+};
+
 type GoalRow = {
   user_id: string;
   name: string;
@@ -203,6 +213,56 @@ const COPY: Record<
     more: (count) => `, and ${count} more`,
   },
 };
+
+const MATURITY_COPY: Record<
+  PushLang,
+  {
+    singleTitle: (label: string) => string;
+    multiTitle: (count: number) => string;
+    in7Note: string;
+    todayNote: string;
+    overdueNote: (days: number) => string;
+  }
+> = {
+  id: {
+    singleTitle: (label) => `${label} segera jatuh tempo`,
+    multiTitle: (count) => `${count} aset segera jatuh tempo`,
+    in7Note: "jatuh tempo 7 hari lagi",
+    todayNote: "jatuh tempo hari ini",
+    overdueNote: (days) => `sudah lewat jatuh tempo ${days} hari`,
+  },
+  en: {
+    singleTitle: (label) => `${label} maturing soon`,
+    multiTitle: (count) => `${count} assets maturing soon`,
+    in7Note: "matures in 7 days",
+    todayNote: "matures today",
+    overdueNote: (days) => `overdue by ${days} ${days === 1 ? "day" : "days"}`,
+  },
+};
+
+function buildMaturityPayload(lines: DueLine[], lang: PushLang): PushPayload {
+  const copy = MATURITY_COPY[lang];
+  const dueCopy = COPY[lang];
+  const title =
+    lines.length === 1
+      ? copy.singleTitle(truncateLabel(lines[0].label))
+      : copy.multiTitle(lines.length);
+  const body =
+    lines.length === 1
+      ? `${lines[0].amount}, ${lines[0].note ?? copy.todayNote}.`
+      : `${lines
+          .slice(0, MAX_LINES)
+          .map((line) => `${line.label} ${line.amount}`)
+          .join(", ")}${lines.length > MAX_LINES ? dueCopy.more(lines.length - MAX_LINES) : ""}.`;
+  return {
+    title,
+    body,
+    url: "/investments",
+    tag: "pocketly-investment-maturity",
+    icon: DEFAULT_PUSH_ICON,
+    badge: DEFAULT_PUSH_BADGE,
+  };
+}
 
 const WEEKLY_COPY: Record<
   PushLang,
@@ -537,11 +597,29 @@ export async function runNotificationCron(
     .lte("target_date", upperBound)
     .limit(5000);
 
-  const [recurringRes, installmentRes, goalsRes] = await Promise.all([
+  // Deposit/bond maturities: remind at H-7 and on/after the maturity day.
+  // The table arrives with migration 088; a missing table must never block
+  // the regular due-center push, so errors degrade to "no rows".
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const maturityQuery: any = supabase
+    .from("investment_assets")
+    .select("user_id, name, currency, principal_amount, cost_basis, maturity_date, asset_class")
+    .in("user_id", userIds)
+    .eq("status", "active")
+    .in("asset_class", ["deposit", "bond"])
+    .not("maturity_date", "is", null)
+    .lte("maturity_date", addDaysToDateString(latestToday, 7))
+    .limit(5000);
+
+  const [recurringRes, installmentRes, goalsRes, maturityRes] = await Promise.all([
     recurringQuery,
     installmentQuery,
     goalsQuery,
+    maturityQuery,
   ]);
+  if (maturityRes.error) {
+    console.warn("[cron/notifications] investment maturity query failed:", maturityRes.error.message);
+  }
 
   type DueBuckets = { today: DueLine[]; tomorrow: DueLine[] };
   const linesByUser = new Map<string, DueBuckets>();
@@ -622,11 +700,42 @@ export async function runNotificationCron(
     });
   }
 
+  const maturityLinesByUser = new Map<string, DueLine[]>();
+  for (const row of ((maturityRes.error ? [] : maturityRes.data) || []) as MaturityRow[]) {
+    const today = todayByUser.get(row.user_id);
+    if (!today) continue;
+    const due = dateOnly(row.maturity_date);
+    const daysLeft = Math.round((Date.parse(due) - Date.parse(today)) / 86_400_000);
+    // Notify exactly at H-7 and on/after maturity day (daily cron dedupes
+    // per subscription per local day via last_notified_on).
+    if (daysLeft !== 7 && daysLeft > 0) continue;
+    const lang = langByUser.get(row.user_id) ?? "en";
+    const mCopy = MATURITY_COPY[lang];
+    const principal = Number(row.principal_amount ?? row.cost_basis) || 0;
+    if (principal <= 0.005) continue;
+    const line: DueLine = {
+      label: row.name,
+      amount: formatAmount(principal, row.currency, lang),
+      note:
+        daysLeft < 0
+          ? mCopy.overdueNote(Math.abs(daysLeft))
+          : daysLeft === 0
+            ? mCopy.todayNote
+            : mCopy.in7Note,
+      late: daysLeft < 0,
+    };
+    const existing = maturityLinesByUser.get(row.user_id) || [];
+    existing.push(line);
+    maturityLinesByUser.set(row.user_id, existing);
+  }
+
   for (const userId of userIds) {
-    const buckets = linesByUser.get(userId);
+    const buckets = linesByUser.get(userId) || { today: [], tomorrow: [] };
+    const maturityLines = maturityLinesByUser.get(userId) || [];
     if (
-      !buckets ||
-      (buckets.today.length === 0 && buckets.tomorrow.length === 0)
+      buckets.today.length === 0 &&
+      buckets.tomorrow.length === 0 &&
+      maturityLines.length === 0
     ) {
       continue;
     }
@@ -643,6 +752,9 @@ export async function runNotificationCron(
     }
     if (buckets.tomorrow.length > 0) {
       payloads.push(buildDuePayload(buckets.tomorrow, lang, "tomorrow"));
+    }
+    if (maturityLines.length > 0) {
+      payloads.push(buildMaturityPayload(maturityLines, lang));
     }
 
     let notified = false;

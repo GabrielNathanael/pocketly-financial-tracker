@@ -320,7 +320,7 @@ export async function getGlobalAuditLogs(
     .not(
       "table_name",
       "in",
-      '("stock_holdings","crypto_holdings","etf_holdings")',
+      '("stock_holdings","crypto_holdings","etf_holdings","investment_assets")',
     )
     .range(offset, offset + limit - 1);
 

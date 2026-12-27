@@ -26,7 +26,7 @@ import { isActionIntent } from "../src/lib/pocky/ai/planner.ts";
 // ---------------------------------------------------------------------------
 
 test("every action kind has exactly one manifest entry", () => {
-  assert.equal(POCKY_ACTION_KINDS.length, 42);
+  assert.equal(POCKY_ACTION_KINDS.length, 44);
   assert.equal(new Set(POCKY_ACTION_KINDS).size, POCKY_ACTION_KINDS.length);
   assert.equal(POCKY_ACTION_MANIFEST_ENTRIES.length, POCKY_ACTION_KINDS.length);
   // Same order as the canonical kind list, one entry each.
@@ -81,6 +81,8 @@ test("lookup helpers read the same entries", () => {
     "stockTradeDelete",
     "cryptoTradeDelete",
     "etfTradeDelete",
+    "investmentAsset",
+    "investmentAssetEvent",
   ]);
   assert.equal(actionProposalTier("transaction"), "specific");
   assert.equal(actionProposalTier("budget"), "specific");
@@ -279,6 +281,8 @@ test("family gating offers only the selected families' proposal tools", () => {
       "proposeStockTrade",
       "proposeCryptoTrade",
       "proposeEtfTrade",
+      "proposeInvestmentAsset",
+      "proposeInvestmentAssetEvent",
       "proposeStockTradeDelete",
       "proposeCryptoTradeDelete",
       "proposeEtfTradeDelete",
@@ -294,7 +298,7 @@ test("family gating offers only the selected families' proposal tools", () => {
       "proposeTagRemove",
     ],
   );
-  assert.equal(proposalToolsForFamilies(["investment", "tag"]).length, 11);
+  assert.equal(proposalToolsForFamilies(["investment", "tag"]).length, 12);
   // No family: no tools (the model asks for the missing detail instead).
   assert.deepEqual(proposalToolsForFamilies([]), []);
   // A family only offers its own specific tools.
@@ -310,7 +314,7 @@ test("the proposal cap is respected and never exceeds the per-turn maximum", () 
   assert.equal(proposalToolsForFamilies(["investment", "tag"], 0).length, 0);
   assert.equal(proposalToolsForFamilies(["investment", "tag"], -1).length, 0);
   // Asking for more than the hard maximum still clamps to it.
-  assert.equal(proposalToolsForFamilies(["investment", "tag"], 999).length, 11);
+  assert.equal(proposalToolsForFamilies(["investment", "tag"], 999).length, 12);
   for (const max of [0, 1, 2, 3, 7, 12]) {
     assert.ok(proposalToolsForFamilies(["investment", "tag"], max).length <= max, String(max));
   }

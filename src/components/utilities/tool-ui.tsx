@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { ArrowLeft, Info } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { GuardedLink } from "@/components/ui/guarded-link";
-import { KNOWN_CURRENCY_CODES } from "@/lib/constants/currencies";
+import { getCurrencyPickerOptions } from "@/lib/constants/currencies";
 import { formatCurrency } from "@/lib/utils/currency";
 import { maskCurrency, usePrivacyMode } from "@/lib/storage/privacy-mode";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -267,7 +267,7 @@ export function CurrencySelect({
   info,
   value,
   onChange,
-  options = KNOWN_CURRENCY_CODES,
+  options = getCurrencyPickerOptions().map((c) => c.code),
   className,
 }: {
   label?: string;

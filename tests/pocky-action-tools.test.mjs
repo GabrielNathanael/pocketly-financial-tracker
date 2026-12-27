@@ -202,6 +202,8 @@ test("the shipped proposal set is small and separate from the read registry", ()
     "proposeStockTrade",
     "proposeCryptoTrade",
     "proposeEtfTrade",
+    "proposeInvestmentAsset",
+    "proposeInvestmentAssetEvent",
     "proposeTagRuleCreate",
     "proposeTagRuleToggle",
     "proposeTagRuleDelete",
@@ -246,6 +248,8 @@ test("the shipped proposal set is small and separate from the read registry", ()
       "stockTrade",
       "cryptoTrade",
       "etfTrade",
+      "investmentAsset",
+      "investmentAssetEvent",
       "tagRule",
       "tagRuleToggle",
       "tagRuleDelete",
@@ -3068,6 +3072,8 @@ test("family gating offers only the selected families' proposal tools", () => {
       "proposeStockTrade",
       "proposeCryptoTrade",
       "proposeEtfTrade",
+      "proposeInvestmentAsset",
+      "proposeInvestmentAssetEvent",
       "proposeStockTradeDelete",
       "proposeCryptoTradeDelete",
       "proposeEtfTradeDelete",
@@ -3136,7 +3142,7 @@ test("family gating offers only the selected families' proposal tools", () => {
     proposalToolsForFamilies(["price"]).map((tool) => tool.name),
     ["proposeRefreshPrices"],
   );
-  assert.equal(proposalToolsForFamilies(["investment", "tag"]).length, 11);
+  assert.equal(proposalToolsForFamilies(["investment", "tag"]).length, 12);
   assert.deepEqual(proposalToolsForFamilies([]), []);
   assert.equal(proposalToolsForFamilies(["investment", "tag"], 2).length, 2);
   // A small cap never starves the second family: one tool each.
@@ -3150,7 +3156,7 @@ test("family gating offers only the selected families' proposal tools", () => {
   assert.equal(proposalToolsForFamilies(["investment", "tag"], 0).length, 0);
   assert.equal(
     proposalToolsForFamilies(["investment", "tag"], 999).length,
-    Math.min(11, POCKY_PROPOSAL_TOOLS_PER_TURN_MAX),
+    Math.min(13, POCKY_PROPOSAL_TOOLS_PER_TURN_MAX),
   );
 });
 

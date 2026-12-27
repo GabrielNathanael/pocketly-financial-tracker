@@ -14,7 +14,7 @@ type QueryChain<T> = {
 type AnyClient = { from: (table: string) => QueryChain<Record<string, unknown>> };
 
 export interface AssetPrice {
-  kind: "stock" | "crypto" | "etf";
+  kind: "stock" | "crypto" | "etf" | "commodity";
   symbol: string;
   price: number;
   currency: string;
@@ -228,15 +228,99 @@ async function fetchYahooPrices(
   return out;
 }
 
+async function fetchCommoditySpotPrices(
+  symbols: string[],
+): Promise<Array<{ symbol: string; price: number; currency: string }>> {
+  if (!symbols.includes("XAU")) return [];
+  const candidates = ["XAUUSD=X", "GC=F"];
+  for (const ticker of candidates) {
+    try {
+      const quote = await fetchYahooPrice(ticker);
+      if (quote && quote.price > 0) {
+        return [{ symbol: "XAU", price: quote.price, currency: "USD" }];
+      }
+    } catch (err) {
+      console.warn(`[prices] Commodity spot lookup failed for ${ticker}:`, err);
+    }
+  }
+  return [];
+}
+
 /**
  * Refresh cached market prices for tickers actually held by any user.
  * Global cache — one fetch per owned symbol per day via cron, plus manual
  * refresh reuses the same function with the admin client.
  */
+async function fetchMutualFundNavForKey(key: string): Promise<{ nav: number; navDate: string | null } | null> {
+  const trimmed = key.trim();
+  if (!trimmed) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ASSET_PRICE_TIMEOUT_MS);
+  try {
+    const res = await fetch(
+      `https://raw.githubusercontent.com/risan/reksadana-id/main/data/bibit/funds/${encodeURIComponent(trimmed)}.json`,
+      { cache: "no-store", signal: controller.signal },
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as Record<string, unknown>;
+    const navArr = Array.isArray(json.nav) ? json.nav : null;
+    if (navArr && navArr.length > 0) {
+      const last = navArr[navArr.length - 1] as Record<string, unknown>;
+      const nav = Number(last?.value ?? last?.nav ?? 0);
+      const navDate = last?.date ? String(last.date).slice(0, 10) : null;
+      if (Number.isFinite(nav) && nav > 0) return { nav, navDate };
+    }
+    const directNav = Number((json.nav as Record<string, unknown> | undefined)?.value ?? json.nav ?? 0);
+    if (Number.isFinite(directNav) && directNav > 0) return { nav: directNav, navDate: null };
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refreshMutualFundNavs(supabase: AnyClient, userId?: string): Promise<number> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let q = (supabase.from("investment_assets") as any)
+    .select("id, user_id, name, code, quantity, cost_basis")
+    .eq("asset_class", "mutual_fund")
+    .eq("status", "active");
+  if (userId) q = q.eq("user_id", userId);
+  const { data, error } = await q;
+  if (error || !Array.isArray(data) || data.length === 0) return 0;
+
+  let updated = 0;
+  for (const row of data as Array<Record<string, unknown>>) {
+    const key = String(row.code || row.name || "").trim();
+    if (!key) continue;
+    const nav = await fetchMutualFundNavForKey(key);
+    if (!nav) continue;
+    const qty = Number(row.quantity) || 0;
+    const nowIso = new Date().toISOString();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error: upErr } = await (supabase.from("investment_assets") as any)
+      .update({
+        current_unit_price: nav.nav,
+        current_value: qty > 0 ? qty * nav.nav : (Number(row.cost_basis) || 0),
+        price_updated_at: nowIso,
+        valuation_mode: "manual_unit",
+        updated_at: nowIso,
+      })
+      .eq("id", row.id)
+      .eq("user_id", row.user_id);
+    if (!upErr) updated++;
+  }
+  return updated;
+}
+export type PriceRefreshScope = "all" | "stock" | "crypto" | "etf" | "gold" | "mutual_fund";
+
 export async function refreshAssetPrices(
   supabase: AnyClient,
   userId?: string,
+  scope: PriceRefreshScope = "all",
 ): Promise<{ updated: number; skipped: string[]; currencies: string[] }> {
+  const want = (k: PriceRefreshScope) => scope === "all" || scope === k;
   const skipped: string[] = [];
   const currencies = new Set<string>();
 
@@ -250,38 +334,49 @@ export async function refreshAssetPrices(
     .gt("quantity", 0)
     .gt("cost_basis", 0);
   let etfQuery = supabase.from("etf_holdings").select("ticker").gt("total_cost", 0);
+  let goldQuery = supabase
+    .from("investment_assets")
+    .select("id")
+    .eq("asset_class", "gold")
+    .eq("valuation_mode", "spot_auto")
+    .eq("status", "active")
+    .limit(1);
   if (userId) {
     stocksQuery = stocksQuery.eq("user_id", userId);
     cryptoQuery = cryptoQuery.eq("user_id", userId);
     etfQuery = etfQuery.eq("user_id", userId);
+    goldQuery = goldQuery.eq("user_id", userId);
   }
-  const [stocksRes, cryptoRes, etfRes] = await Promise.all([
+  const [stocksRes, cryptoRes, etfRes, goldRes] = await Promise.all([
     stocksQuery,
     cryptoQuery,
     etfQuery,
+    goldQuery,
   ]);
 
-  const stockSymbols = Array.from(
+  const stockSymbols = want("stock") ? Array.from(
     new Set(
       ((stocksRes.data || []) as HoldingSymbolRow[])
         .map((r) => String(r.ticker || "").toUpperCase())
         .filter(Boolean),
     ),
-  );
-  const cryptoSymbols = Array.from(
+  ) : [];
+  const cryptoSymbols = want("crypto") ? Array.from(
     new Set(
       ((cryptoRes.data || []) as HoldingSymbolRow[])
         .map((r) => String(r.symbol || "").toUpperCase())
         .filter(Boolean),
     ),
-  );
-  const etfSymbols = Array.from(
+  ) : [];
+  const etfSymbols = want("etf") ? Array.from(
     new Set(
       ((etfRes.data || []) as HoldingSymbolRow[])
         .map((r) => String(r.ticker || "").toUpperCase())
         .filter(Boolean),
     ),
-  );
+  ) : [];
+  const commoditySymbols =
+    want("gold") && !goldRes.error && (goldRes.data || []).length > 0 ? ["XAU"] : [];
 
   // Manual-refresh throttle (user path only): skip only when EVERY
   // requested symbol already has a cached price fetched <60s ago. A newly
@@ -292,8 +387,11 @@ export async function refreshAssetPrices(
       ...stockSymbols.map((s) => `stock:${s}`),
       ...cryptoSymbols.map((s) => `crypto:${s}`),
       ...etfSymbols.map((s) => `etf:${s}`),
+      ...commoditySymbols.map((s) => `commodity:${s}`),
     ];
-    const allSymbols = Array.from(new Set([...stockSymbols, ...cryptoSymbols, ...etfSymbols]));
+    const allSymbols = Array.from(
+      new Set([...stockSymbols, ...cryptoSymbols, ...etfSymbols, ...commoditySymbols]),
+    );
     if (requestedKeys.length > 0 && allSymbols.length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data: cachedRows } = await (supabase.from("asset_prices") as any)
@@ -313,12 +411,12 @@ export async function refreshAssetPrices(
   }
 
   const batches: Array<{
-    kind: "stock" | "crypto" | "etf";
+    kind: "stock" | "crypto" | "etf" | "commodity";
     rows: Array<{ symbol: string; price: number; currency: string }>;
   }> = [];
 
   const tryFetch = async (
-    kind: "stock" | "crypto" | "etf",
+    kind: "stock" | "crypto" | "etf" | "commodity",
     symbols: string[],
     fetcher: () => Promise<Array<{ symbol: string; price: number; currency: string }>>,
   ) => {
@@ -337,6 +435,7 @@ export async function refreshAssetPrices(
   await tryFetch("crypto", cryptoSymbols, () => fetchCryptoPrices(cryptoSymbols));
   await tryFetch("stock", stockSymbols, () => fetchYahooPrices("stock", stockSymbols));
   await tryFetch("etf", etfSymbols, () => fetchYahooPrices("etf", etfSymbols));
+  await tryFetch("commodity", commoditySymbols, () => fetchCommoditySpotPrices(commoditySymbols));
 
   let updated = 0;
   const fetchedAtIso = new Date().toISOString();
@@ -373,7 +472,7 @@ export async function refreshAssetPrices(
   }
 
   const addCachedCurrencies = async (
-    kind: "stock" | "crypto" | "etf",
+    kind: "stock" | "crypto" | "etf" | "commodity",
     symbols: string[],
   ) => {
     if (symbols.length === 0) return;
@@ -398,7 +497,19 @@ export async function refreshAssetPrices(
     addCachedCurrencies("stock", stockSymbols),
     addCachedCurrencies("crypto", cryptoSymbols),
     addCachedCurrencies("etf", etfSymbols),
+    addCachedCurrencies("commodity", commoditySymbols),
   ]);
+
+  // Mutual fund NAV refresh (supported codes via risan/reksadana-id). Updates
+  // the asset's current_unit_price directly (no cash impact). Best-effort.
+  if (want("mutual_fund")) {
+    try {
+      const mfUpdated = await refreshMutualFundNavs(supabase, userId);
+      updated += mfUpdated;
+    } catch (e) {
+      console.error("[prices] mutual fund NAV refresh failed:", e);
+    }
+  }
 
   return { updated, skipped, currencies: Array.from(currencies) };
 }
@@ -413,7 +524,7 @@ export async function getHeldAssetSymbols(
   supabase: AnyClient,
   userId: string,
 ): Promise<string[]> {
-  const [stocksRes, cryptoRes, etfRes] = await Promise.all([
+  const [stocksRes, cryptoRes, etfRes, goldRes] = await Promise.all([
     supabase.from("stock_holdings").select("ticker").eq("user_id", userId).gt("total_cost", 0),
     supabase
       .from("crypto_holdings")
@@ -422,6 +533,14 @@ export async function getHeldAssetSymbols(
       .gt("quantity", 0)
       .gt("cost_basis", 0),
     supabase.from("etf_holdings").select("ticker").eq("user_id", userId).gt("total_cost", 0),
+    supabase
+      .from("investment_assets")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("asset_class", "gold")
+      .eq("valuation_mode", "spot_auto")
+      .eq("status", "active")
+      .limit(1),
   ]);
 
   const symbols = new Set<string>();
@@ -434,6 +553,9 @@ export async function getHeldAssetSymbols(
   collect((stocksRes.data || []) as HoldingSymbolRow[], "ticker");
   collect((cryptoRes.data || []) as HoldingSymbolRow[], "symbol");
   collect((etfRes.data || []) as HoldingSymbolRow[], "ticker");
+  if (!goldRes.error && (goldRes.data || []).length > 0) {
+    symbols.add("XAU");
+  }
   return Array.from(symbols);
 }
 
@@ -452,7 +574,10 @@ export async function getAssetPrices(
   const { data } = await query.limit(1000);
   const map = new Map<string, AssetPrice>();
   for (const r of (data || []) as AssetPriceRow[]) {
-    const kind = r.kind === "stock" || r.kind === "crypto" || r.kind === "etf" ? r.kind : null;
+    const kind =
+      r.kind === "stock" || r.kind === "crypto" || r.kind === "etf" || r.kind === "commodity"
+        ? r.kind
+        : null;
     const symbol = String(r.symbol || "").toUpperCase();
     const price = Number(r.price);
     if (!kind || !symbol) continue;

@@ -930,6 +930,25 @@ const ETF_SELL_FIELDS: readonly DraftFieldConfig[] = [
   { id: "tradeDate", labelKey: "editTradeDate", control: "date" },
 ];
 
+const INVESTMENT_ASSET_FIELDS: readonly DraftFieldConfig[] = [
+  { id: "name", labelKey: "editName", control: "text", maxLength: 160 },
+  { id: "accountId", labelKey: "editAccount", control: "account" },
+  { id: "grossAmount", labelKey: "editAmount", control: "amount" },
+  { id: "feeAmount", labelKey: "editInvestmentAssetFee", control: "amount" },
+  { id: "eventDate", labelKey: "editTradeDate", control: "date" },
+];
+
+const INVESTMENT_ASSET_EVENT_FIELDS: readonly DraftFieldConfig[] = [
+  { id: "eventType", labelKey: "editInvestmentAssetEventType", control: "readonly" },
+  { id: "accountId", labelKey: "editAccount", control: "account" },
+  { id: "grossAmount", labelKey: "editAmount", control: "amount" },
+  { id: "quantityDelta", labelKey: "editInvestmentAssetQuantity", control: "decimal" },
+  { id: "unitPrice", labelKey: "editInvestmentAssetUnitPrice", control: "amount" },
+  { id: "feeAmount", labelKey: "editInvestmentAssetFee", control: "amount" },
+  { id: "taxAmount", labelKey: "editInvestmentAssetTax", control: "amount" },
+  { id: "eventDate", labelKey: "editTradeDate", control: "date" },
+];
+
 const TAG_RULE_FIELD_CHOICES = [
   { value: "description", labelKey: "editTagRuleFieldDescription" },
   { value: "category", labelKey: "editTagRuleFieldCategory" },
@@ -1133,6 +1152,8 @@ const DRAFT_FIELDS: Record<PockyActionCard["kind"], readonly DraftFieldConfig[]>
   stockTrade: STOCK_BUY_FIELDS,
   cryptoTrade: CRYPTO_BUY_FIELDS,
   etfTrade: ETF_BUY_FIELDS,
+  investmentAsset: INVESTMENT_ASSET_FIELDS,
+  investmentAssetEvent: INVESTMENT_ASSET_EVENT_FIELDS,
   tagRule: TAG_RULE_DESCRIPTION_FIELDS,
   tagMerge: TAG_MERGE_FIELDS,
   tagRemove: TAG_REMOVE_FIELDS,
@@ -1579,6 +1600,39 @@ function readDraftFieldValues(
             ? payload.tradeDate
             : getTodayDateStringInTimeZone(timeZone),
       };
+    case "investmentAsset":
+      return {
+        name: typeof payload.name === "string" ? payload.name : "",
+        accountId: typeof payload.accountId === "string" ? payload.accountId : "",
+        grossAmount: readAmountString(payload.grossAmount),
+        feeAmount: readAmountString(payload.feeAmount),
+        eventDate:
+          typeof payload.eventDate === "string" && isValidDateString(payload.eventDate)
+            ? payload.eventDate
+            : getTodayDateStringInTimeZone(timeZone),
+        skipCashImpact: payload.skipCashImpact === true ? "true" : "false",
+      };
+    case "investmentAssetEvent":
+      return {
+        eventType:
+          payload.eventType === "buy" ||
+          payload.eventType === "sell" ||
+          payload.eventType === "income" ||
+          payload.eventType === "revalue"
+            ? payload.eventType
+            : "buy",
+        accountId: typeof payload.accountId === "string" ? payload.accountId : "",
+        grossAmount: readAmountString(payload.grossAmount),
+        quantityDelta: readAmountString(payload.quantityDelta),
+        unitPrice: readAmountString(payload.unitPrice),
+        feeAmount: readAmountString(payload.feeAmount),
+        taxAmount: readAmountString(payload.taxAmount),
+        eventDate:
+          typeof payload.eventDate === "string" && isValidDateString(payload.eventDate)
+            ? payload.eventDate
+            : getTodayDateStringInTimeZone(timeZone),
+        skipCashImpact: payload.skipCashImpact === true ? "true" : "false",
+      };
     case "tagRule": {
       const field =
         payload.field === "category" || payload.field === "account"
@@ -1700,6 +1754,13 @@ function resolveAmountCurrency(
         readDraftCurrency(card.payload.currency) ??
         options?.accounts.find((item) => item.id === values.accountId)?.currency
       );
+    case "investmentAsset":
+      return (
+        readDraftCurrency(card.payload.currency) ??
+        options?.accounts.find((item) => item.id === values.accountId)?.currency
+      );
+    case "investmentAssetEvent":
+      return options?.accounts.find((item) => item.id === values.accountId)?.currency;
     case "category":
     case "categoryUpdate":
     case "accountUpdate":
@@ -1854,6 +1915,47 @@ function validateDraftFieldValues(
     const grossAmount = Number(values.grossAmount);
     if (!Number.isFinite(grossAmount) || grossAmount <= 0) return "editInvalidAmount";
     if (!isValidDateString(values.tradeDate)) return "editInvalidDate";
+    return null;
+  }
+
+  if (kind === "investmentAsset") {
+    if (!values.name.trim()) return "editMissingFields";
+    const grossAmount = Number(values.grossAmount);
+    if (!Number.isFinite(grossAmount) || grossAmount <= 0) return "editInvalidAmount";
+    const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+    if (!Number.isFinite(feeAmount) || feeAmount < 0) return "editInvalidAmount";
+    if (!isValidDateString(values.eventDate)) return "editInvalidDate";
+    const skip = values.skipCashImpact === "true";
+    if (!skip && !values.accountId) return "editMissingFields";
+    return null;
+  }
+
+  if (kind === "investmentAssetEvent") {
+    if (!isValidDateString(values.eventDate)) return "editInvalidDate";
+    const eventType = values.eventType;
+    const grossAmount = values.grossAmount === "" ? NaN : Number(values.grossAmount);
+    const quantityDelta = values.quantityDelta === "" ? NaN : Number(values.quantityDelta);
+    const unitPrice = values.unitPrice === "" ? NaN : Number(values.unitPrice);
+    const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+    const taxAmount = values.taxAmount === "" ? 0 : Number(values.taxAmount);
+    if (!Number.isFinite(feeAmount) || feeAmount < 0) return "editInvalidAmount";
+    if (!Number.isFinite(taxAmount) || taxAmount < 0) return "editInvalidAmount";
+    if (eventType === "buy" || eventType === "sell" || eventType === "income") {
+      if (!Number.isFinite(grossAmount) || grossAmount <= 0) return "editInvalidAmount";
+    }
+    if (eventType === "revalue") {
+      const hasGross = Number.isFinite(grossAmount) && grossAmount > 0;
+      const hasPrice = Number.isFinite(unitPrice) && unitPrice > 0;
+      if (!hasGross && !hasPrice) return "editInvalidAmount";
+    }
+    if (eventType === "buy" && values.quantityDelta !== "") {
+      if (!Number.isFinite(quantityDelta) || quantityDelta <= 0) return "editInvalidAmount";
+    }
+    if (eventType === "sell" && values.quantityDelta !== "") {
+      if (!Number.isFinite(quantityDelta) || quantityDelta <= 0) return "editInvalidAmount";
+    }
+    const skip = eventType === "revalue" ? true : values.skipCashImpact === "true";
+    if (!skip && eventType !== "revalue" && !values.accountId) return "editMissingFields";
     return null;
   }
 
@@ -2156,6 +2258,38 @@ function buildDraftPayload(
         grossAmount,
         pricePerUnit: quantity > 0 ? grossAmount / quantity : 0,
         tradeDate: values.tradeDate,
+      };
+    }
+    case "investmentAsset": {
+      const grossAmount = Number(values.grossAmount);
+      const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+      const skip = payload.skipCashImpact === true;
+      return {
+        ...payload,
+        name: values.name.trim(),
+        accountId: skip ? null : values.accountId || null,
+        grossAmount,
+        feeAmount,
+        eventDate: values.eventDate,
+      };
+    }
+    case "investmentAssetEvent": {
+      const grossAmount = values.grossAmount === "" ? undefined : Number(values.grossAmount);
+      const quantityDelta = values.quantityDelta === "" ? undefined : Number(values.quantityDelta);
+      const unitPrice = values.unitPrice === "" ? undefined : Number(values.unitPrice);
+      const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+      const taxAmount = values.taxAmount === "" ? 0 : Number(values.taxAmount);
+      const eventType = String(values.eventType || payload.eventType || "buy");
+      const skip = eventType === "revalue" ? true : payload.skipCashImpact === true;
+      return {
+        ...payload,
+        accountId: skip ? null : values.accountId || null,
+        ...(grossAmount !== undefined ? { grossAmount } : {}),
+        ...(quantityDelta !== undefined ? { quantityDelta } : {}),
+        ...(unitPrice !== undefined ? { unitPrice } : {}),
+        feeAmount,
+        taxAmount,
+        eventDate: values.eventDate,
       };
     }
     case "tagRule": {
@@ -2673,6 +2807,41 @@ function buildDraftSummary(
           { label: strings.editAmount, value: amountLabel },
           ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
           { label: strings.editTradeDate, value: values.tradeDate },
+        ],
+      };
+    }
+    case "investmentAsset": {
+      const currency = readDraftCurrency(card.payload.currency);
+      const amount = Number(values.grossAmount);
+      const amountLabel = currency ? formatCurrency(amount, currency) : String(values.grossAmount || "-");
+      const account = options?.accounts.find((item) => item.id === values.accountId);
+      const fee = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+      const feeLabel = currency && Number.isFinite(fee) ? formatCurrency(fee, currency) : String(values.feeAmount || "0");
+      return {
+        title: strings.investmentAssetActionTitle,
+        description: `${values.name.trim() || "-"} ${amountLabel}`,
+        details: [
+          { label: strings.editName, value: values.name.trim() || "-" },
+          ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+          { label: strings.editAmount, value: amountLabel },
+          ...(fee > 0 ? [{ label: strings.editInvestmentAssetFee, value: feeLabel }] : []),
+          { label: strings.editTradeDate, value: values.eventDate || "-" },
+        ],
+      };
+    }
+    case "investmentAssetEvent": {
+      const account = options?.accounts.find((item) => item.id === values.accountId);
+      const amountRaw = values.grossAmount === "" ? values.unitPrice : values.grossAmount;
+      const amountNum = Number(amountRaw);
+      const amountLabel = Number.isFinite(amountNum) ? String(amountNum) : String(amountRaw || "-");
+      return {
+        title: strings.investmentAssetEventActionTitle,
+        description: `${String(values.eventType || "-")} ${amountLabel}`,
+        details: [
+          { label: strings.editInvestmentAssetEventType, value: String(values.eventType || "-") },
+          ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+          { label: strings.editAmount, value: amountLabel },
+          { label: strings.editTradeDate, value: values.eventDate || "-" },
         ],
       };
     }

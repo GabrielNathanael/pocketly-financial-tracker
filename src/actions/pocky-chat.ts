@@ -56,6 +56,8 @@ import {
   goalDepositCardPayloadSchema,
   goalUpdateCardPayloadSchema,
   investmentCashTransferCardPayloadSchema,
+  investmentAssetCardPayloadSchema,
+  investmentAssetEventCardPayloadSchema,
   pinnedTemplateCardPayloadSchema,
   recurringCardPayloadSchema,
   refreshPricesCardPayloadSchema,
@@ -148,6 +150,10 @@ import { createCategory, deleteCategory, updateCategory } from "@/actions/catego
 import { refreshAssetPricesAction } from "@/actions/asset-prices";
 import { fetchAndSaveForexRates } from "@/actions/exchange-rate";
 import { recordStockBuy, recordStockSell, deleteStockTrade } from "@/actions/investments";
+import {
+  addInvestmentAssetEvent,
+  createInvestmentAssetAndBuy,
+} from "@/actions/investment-assets";
 import {
   recordCryptoBuy,
   recordCryptoSell,
@@ -2546,6 +2552,69 @@ async function executeConfirmedCard(
         redirectTo: "/investments",
         ...createdEntity("etfTrade", etfTradeRow?.id ?? null, "etf_trades"),
         ...(etfTradeRow?.id ? {} : { undoUnavailable: true }),
+      };
+    }
+    case "investmentAsset": {
+      const parsed = investmentAssetCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const payload = parsed.data;
+      const skip = payload.skipCashImpact === true;
+      if (!skip && !payload.accountId) {
+        return { error: copy(COPY.invalidPayload, language) };
+      }
+      const result = await createInvestmentAssetAndBuy({
+        ...payload,
+        accountId: skip ? null : payload.accountId ?? null,
+        skipCashImpact: skip,
+        feeAmount: payload.feeAmount ?? 0,
+        isAro: payload.isAro ?? false,
+      });
+      if (result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        ...createdEntity(
+          "investmentAsset",
+          typeof result.assetId === "string" ? result.assetId : null,
+          "investment_assets",
+        ),
+        ...(result.assetId ? {} : { undoUnavailable: true }),
+      };
+    }
+    case "investmentAssetEvent": {
+      const parsed = investmentAssetEventCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const payload = parsed.data;
+      const skip = payload.eventType === "revalue" ? true : payload.skipCashImpact === true;
+      if (!skip && payload.eventType !== "revalue" && !payload.accountId) {
+        return { error: copy(COPY.invalidPayload, language) };
+      }
+      const result = await addInvestmentAssetEvent({
+        assetId: payload.assetId,
+        eventType: payload.eventType,
+        accountId: skip ? null : payload.accountId ?? null,
+        skipCashImpact: skip,
+        quantityDelta: payload.quantityDelta ?? 0,
+        unitPrice: payload.unitPrice ?? 0,
+        grossAmount: payload.grossAmount ?? 0,
+        feeAmount: payload.feeAmount ?? 0,
+        taxAmount: payload.taxAmount ?? 0,
+        ...(payload.sellFraction !== undefined
+          ? { sellFraction: payload.sellFraction }
+          : {}),
+        ...(payload.eventDate ? { eventDate: payload.eventDate } : {}),
+        ...(payload.notes ? { notes: payload.notes } : {}),
+      });
+      if (result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        ...createdEntity(
+          "investmentAssetEvent",
+          typeof result.eventId === "string" ? result.eventId : null,
+          "investment_asset_events",
+        ),
+        ...(result.eventId ? {} : { undoUnavailable: true }),
       };
     }
     case "tagRule": {

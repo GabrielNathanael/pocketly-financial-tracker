@@ -17,9 +17,19 @@ export interface NetWorthSummary {
   totalStockHoldingsIdr: number;
   totalCryptoHoldingsIdr: number;
   totalEtfHoldingsIdr: number;
+  totalMutualFundsIdr: number;
+  totalBondsIdr: number;
+  totalDepositsIdr: number;
+  totalGoldIdr: number;
+  totalOtherAssetsIdr: number;
   totalStockCostIdr: number;
   totalCryptoCostIdr: number;
   totalEtfCostIdr: number;
+  totalMutualFundCostIdr: number;
+  totalBondCostIdr: number;
+  totalDepositCostIdr: number;
+  totalGoldCostIdr: number;
+  totalOtherAssetCostIdr: number;
   totalReceivablesIdr: number;
   totalSavingsGoalsIdr: number;
   totalDebtsIdr: number;
@@ -32,6 +42,11 @@ export interface NetWorthSummary {
   stocks: NetWorthBreakdownItem[];
   crypto: NetWorthBreakdownItem[];
   etf: NetWorthBreakdownItem[];
+  mutualFunds: NetWorthBreakdownItem[];
+  bonds: NetWorthBreakdownItem[];
+  deposits: NetWorthBreakdownItem[];
+  gold: NetWorthBreakdownItem[];
+  otherAssets: NetWorthBreakdownItem[];
   receivables: NetWorthBreakdownItem[];
   debts: NetWorthBreakdownItem[];
   goals: NetWorthBreakdownItem[];
@@ -57,9 +72,19 @@ export async function getNetWorthData(
       totalStockHoldingsIdr: 0,
       totalCryptoHoldingsIdr: 0,
       totalEtfHoldingsIdr: 0,
+      totalMutualFundsIdr: 0,
+      totalBondsIdr: 0,
+      totalDepositsIdr: 0,
+      totalGoldIdr: 0,
+      totalOtherAssetsIdr: 0,
       totalStockCostIdr: 0,
       totalCryptoCostIdr: 0,
       totalEtfCostIdr: 0,
+      totalMutualFundCostIdr: 0,
+      totalBondCostIdr: 0,
+      totalDepositCostIdr: 0,
+      totalGoldCostIdr: 0,
+      totalOtherAssetCostIdr: 0,
       totalReceivablesIdr: 0,
       totalSavingsGoalsIdr: 0,
       totalDebtsIdr: 0,
@@ -72,6 +97,11 @@ export async function getNetWorthData(
       stocks: [],
       crypto: [],
       etf: [],
+      mutualFunds: [],
+      bonds: [],
+      deposits: [],
+      gold: [],
+      otherAssets: [],
       receivables: [],
       debts: [],
       goals: [],
@@ -88,12 +118,16 @@ export async function getNetWorthData(
 
   // Prices filtered to the symbols in those rows (previously the whole
   // global asset_prices cache, up to 1000 rows), parallel with forex meta.
+  const hasSpotGold = rows.investmentAssets.some(
+    (a) => a.asset_class === "gold" && a.valuation_mode === "spot_auto",
+  );
   const heldSymbols = Array.from(
     new Set(
       [
         ...rows.stocks.map((h) => String(h.ticker || "").toUpperCase()),
         ...rows.crypto.map((h) => String(h.symbol || "").toUpperCase()),
         ...rows.etf.map((h) => String(h.ticker || "").toUpperCase()),
+        ...(hasSpotGold ? ["XAU"] : []),
       ].filter(Boolean),
     ),
   );
@@ -143,9 +177,19 @@ export async function getNetWorthData(
     totalStockHoldingsIdr: c.totalStockHoldingsIdr,
     totalCryptoHoldingsIdr: c.totalCryptoHoldingsIdr,
     totalEtfHoldingsIdr: c.totalEtfHoldingsIdr,
+    totalMutualFundsIdr: c.totalMutualFundsIdr,
+    totalBondsIdr: c.totalBondsIdr,
+    totalDepositsIdr: c.totalDepositsIdr,
+    totalGoldIdr: c.totalGoldIdr,
+    totalOtherAssetsIdr: c.totalOtherAssetsIdr,
     totalStockCostIdr: c.totalStockCostIdr,
     totalCryptoCostIdr: c.totalCryptoCostIdr,
     totalEtfCostIdr: c.totalEtfCostIdr,
+    totalMutualFundCostIdr: c.totalMutualFundCostIdr,
+    totalBondCostIdr: c.totalBondCostIdr,
+    totalDepositCostIdr: c.totalDepositCostIdr,
+    totalGoldCostIdr: c.totalGoldCostIdr,
+    totalOtherAssetCostIdr: c.totalOtherAssetCostIdr,
     totalReceivablesIdr: c.totalReceivablesIdr,
     totalSavingsGoalsIdr: c.totalSavingsGoalsIdr,
     totalDebtsIdr: c.totalDebtsIdr,
@@ -158,6 +202,11 @@ export async function getNetWorthData(
     stocks: c.stocks,
     crypto: c.crypto,
     etf: c.etf,
+    mutualFunds: c.mutualFunds,
+    bonds: c.bonds,
+    deposits: c.deposits,
+    gold: c.gold,
+    otherAssets: c.otherAssets,
     receivables: c.receivables,
     debts: c.debts,
     goals: c.goals,

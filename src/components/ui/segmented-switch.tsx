@@ -8,6 +8,8 @@ export interface SegmentedSwitchOption {
   label: React.ReactNode;
   ariaLabel?: string;
   title?: string;
+  /** Extra classes on the button (always applied). */
+  buttonClassName?: string;
   /** Extra classes on the button while this option is active. */
   activeClassName?: string;
   /** Inline style merged onto the sliding indicator while active. */
@@ -193,6 +195,7 @@ export function SegmentedSwitch({
               isActive
                 ? "text-foreground"
                 : "text-foreground-secondary hover:text-foreground",
+              option.buttonClassName,
               isActive && option.activeClassName,
               buttonClassName,
             )}
