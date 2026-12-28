@@ -46,6 +46,8 @@ export function BondCard({
     couponRatePct: Number(asset.interest_rate) || 0,
     taxRatePct: asset.tax_rate !== null ? Number(asset.tax_rate) : 10,
     payoutFrequency: asset.payout_frequency,
+    startDate: asset.start_date,
+    maturityDate: asset.maturity_date,
   });
   const daysLeft = getMaturityDaysLeft(asset.maturity_date, todayDate);
   const subTypeLabel = asset.sub_type
@@ -91,10 +93,14 @@ export function BondCard({
       metrics={[
         { label: g.bondPar, value: money(par) },
         {
-          label: isEn ? "Market price" : "Harga pasar",
+          label: asset.valuation_mode === "par_value"
+            ? (isEn ? "Valuation" : "Valuasi")
+            : (isEn ? "Market price" : "Harga pasar"),
           value: (
             <span className="inline-flex items-center gap-1">
-              {Number(asset.current_unit_price ?? 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%
+              {asset.valuation_mode === "par_value"
+                ? "100% (par)"
+                : `${Number(asset.current_unit_price ?? 100).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%`}
               <button type="button" onClick={onRevalue} title={g.updatePrice} aria-label={g.updatePrice} className="inline-flex shrink-0 text-foreground-secondary/60 hover:text-foreground"><PencilLine className="h-3 w-3" /></button>
             </span>
           ),

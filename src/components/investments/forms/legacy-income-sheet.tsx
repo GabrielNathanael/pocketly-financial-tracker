@@ -18,6 +18,8 @@ import { createLegacyInvestmentIncome, updateLegacyInvestmentIncome } from "@/ac
 import { FundingAccountSelect } from "./funding-account-select";
 import { FieldInfo } from "../field-info";
 import { useUnsavedChanges, useUnsavedChangesContext } from "@/lib/context/unsaved-changes-context";
+import { formatCurrency, roundMoney } from "@/lib/utils/currency";
+import { maskCurrency, usePrivacyMode } from "@/lib/storage/privacy-mode";
 import { ISO_CURRENCY_OPTIONS } from "@/lib/constants/currencies";
 
 type Kind = "stock" | "crypto" | "etf";
@@ -25,7 +27,7 @@ type Kind = "stock" | "crypto" | "etf";
 export type LegacyIncomeOpen = {
   editingId?: string | null;
   holding?: { kind: Kind; symbol: string; currency: string; accountId: string | null } | null;
-  initial?: { kind: Kind; symbol: string; amount: number; currency: string; accountId: string | null; hasTransaction: boolean; date: string; notes: string } | null;
+  initial?: { kind: Kind; symbol: string; amount: number; feeAmount?: number; currency: string; accountId: string | null; hasTransaction: boolean; date: string; notes: string } | null;
 } | null;
 
 export function LegacyIncomeSheet({
@@ -47,12 +49,16 @@ export function LegacyIncomeSheet({
 }) {
   const { t, language } = useLanguage();
   const isEn = language === "en";
+  const isPrivate = usePrivacyMode();
+  const fmt = (n: number, c: string) => maskCurrency(formatCurrency(n, c), isPrivate);
   const timeZone = useTimeZone();
   const i18n = t.investments;
 
   const [kind, setKind] = useState<Kind>("stock");
   const [symbol, setSymbol] = useState("");
   const [amount, setAmount] = useState("");
+  const [fee, setFee] = useState("");
+  const [showFee, setShowFee] = useState(false);
   const [currency, setCurrency] = useState("IDR");
   const [accountId, setAccountId] = useState("");
   const [skipCash, setSkipCash] = useState(false);
@@ -68,9 +74,13 @@ export function LegacyIncomeSheet({
     if (open) {
       const init = open.initial;
       const holding = open.holding;
+      const initFee = Number(init?.feeAmount || 0);
+      const initGross = init ? roundMoney(Number(init.amount) + initFee, init.currency || "IDR") : 0;
       setKind(init?.kind ?? holding?.kind ?? "stock");
       setSymbol(init?.symbol ?? holding?.symbol ?? "");
-      setAmount(init ? String(init.amount) : "");
+      setAmount(init ? String(initGross) : "");
+      setFee(initFee > 0 ? String(initFee) : "");
+      setShowFee(initFee > 0);
       setCurrency(init?.currency ?? holding?.currency ?? "IDR");
       setAccountId(init?.accountId ?? holding?.accountId ?? "");
       setSkipCash(init ? (!init.accountId || !init.hasTransaction) : !holding?.accountId);
@@ -84,20 +94,26 @@ export function LegacyIncomeSheet({
   const editingId = open?.editingId ?? null;
   const locked = !!open?.holding || !!open?.initial;
 
-  const dirty = isOpen && (!!amount || !!notes || !!accountId || !!symbol || date !== getTodayDateStringInTimeZone(timeZone));
+  const grossNum = Number(amount) || 0;
+  const feeNum = Math.max(0, Number(fee) || 0);
+  const netNum = roundMoney(Math.max(0, grossNum - feeNum), currency);
+
+  const dirty = isOpen && (!!amount || !!fee || !!notes || !!accountId || !!symbol || date !== getTodayDateStringInTimeZone(timeZone));
   useUnsavedChanges({ dirty });
   const { isBlockedNow, requestNavigation } = useUnsavedChangesContext();
 
   const eligibleAccounts = accounts.filter((a) => a.is_active);
 
   const submit = async () => {
-    const amt = Number(amount);
-    if (!symbol.trim() || !(amt > 0)) { toast.error(isEn ? "Symbol and amount are required." : "Simbol dan nominal wajib diisi."); return; }
+    if (!symbol.trim() || !(grossNum > 0)) { toast.error(isEn ? "Symbol and amount are required." : "Simbol dan nominal wajib diisi."); return; }
+    if (feeNum < 0) { toast.error(isEn ? "Fee cannot be negative." : "Biaya tidak boleh negatif."); return; }
+    if (feeNum >= grossNum) { toast.error(isEn ? "Fee must be less than gross amount." : "Biaya harus lebih kecil dari nominal bruto."); return; }
+    const netAmt = roundMoney(grossNum - feeNum, currency);
     setBusy(true);
     try {
       const result = editingId
-        ? await updateLegacyInvestmentIncome({ id: editingId, assetKind: kind, symbol, amount: amt, currency, accountId: skipCash ? null : (accountId || null), skipCashImpact: skipCash, incomeDate: date, notes: notes.trim() || null })
-        : await createLegacyInvestmentIncome({ assetKind: kind, symbol, amount: amt, currency, accountId: skipCash ? null : (accountId || null), skipCashImpact: skipCash, incomeDate: date, notes: notes.trim() || null });
+        ? await updateLegacyInvestmentIncome({ id: editingId, assetKind: kind, symbol, amount: netAmt, feeAmount: feeNum, currency, accountId: skipCash ? null : (accountId || null), skipCashImpact: skipCash, incomeDate: date, notes: notes.trim() || null })
+        : await createLegacyInvestmentIncome({ assetKind: kind, symbol, amount: netAmt, feeAmount: feeNum, currency, accountId: skipCash ? null : (accountId || null), skipCashImpact: skipCash, incomeDate: date, notes: notes.trim() || null });
       if (result.error) { toast.error(result.error); return; }
       toast.success(isEn ? "Saved" : "Tersimpan");
       onSaved();
@@ -149,10 +165,10 @@ export function LegacyIncomeSheet({
           </div>
         )}
         <Input
-          label={`${isEn ? "Amount" : "Nominal"} (${currency})`}
+          label={`${isEn ? "Gross amount" : "Nominal bruto"} (${currency})`}
           labelExtra={<FieldInfo text={kind === "crypto"
-            ? (isEn ? "Reward/staking amount received (gross, before any fee)." : "Nominal reward/staking yang diterima (bruto, sebelum biaya).")
-            : (isEn ? "Dividend amount received." : "Nominal dividen yang diterima.")} />}
+            ? (isEn ? "Reward/staking amount before any fee. If there is a fee, enter it below — net amount is credited to your account." : "Nominal reward/staking bruto sebelum biaya. Jika ada biaya, isi di kolom Biaya — yang masuk ke saldo adalah nominal bersih.")
+            : (isEn ? "Dividend amount before any fee/withholding. If there is a fee, enter it below — net amount is credited to your account." : "Nominal dividen bruto sebelum biaya/potongan. Jika ada biaya, isi di kolom Biaya — yang masuk ke saldo adalah nominal bersih.")} />}
           type="number"
           numberMode="currency"
           currency={currency}
@@ -160,6 +176,27 @@ export function LegacyIncomeSheet({
           onChange={(e) => setAmount(e.target.value)}
           required
         />
+        <button type="button" onClick={() => { if (showFee) { setShowFee(false); setFee(""); } else setShowFee(true); }} className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline">
+          {showFee ? (isEn ? "- Fee" : "- Biaya") : (isEn ? "+ Fee" : "+ Biaya")}
+        </button>
+        {showFee && (
+          <Input
+            label={`${isEn ? "Fee" : "Biaya"} (${currency})`}
+            labelExtra={<FieldInfo text={isEn ? "Fee or deduction taken from this reward/dividend. Net amount received = gross minus fee." : "Biaya atau potongan dari reward/dividen ini. Nominal bersih diterima = bruto dikurangi biaya."} />}
+            type="number"
+            step="any"
+            min="0"
+            numberMode="currency"
+            currency={currency}
+            value={fee}
+            onChange={(e) => setFee(e.target.value)}
+          />
+        )}
+        {feeNum > 0 && (
+          <div className="glass-soft rounded-xl px-3 py-2.5 text-[11px] font-bold text-foreground">
+            {i18n.generalized.incomeNet}: {fmt(netNum, currency)}
+          </div>
+        )}
         {skipCash && !locked && (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">

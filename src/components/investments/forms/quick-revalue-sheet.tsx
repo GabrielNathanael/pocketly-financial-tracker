@@ -145,7 +145,9 @@ export function QuickRevalueSheet({
             ? (isEn ? "Enter market price as % of face value (100 = par). Do not enter nominal rupiah." : "Isi harga pasar dalam % nilai nominal (100 = par). Jangan isi nominal rupiah.")
             : isGold
               ? (isEn ? "Manual gold price per gram." : "Harga emas per gram (manual).")
-              : g.fieldHints.currentValue} />}
+              : isMutual
+                ? g.fieldHints.nav
+                : g.fieldHints.currentValue} />}
           type="number"
           step="any"
           numberMode={isBond ? "decimal" : "currency"}

@@ -279,11 +279,11 @@ export const addInvestmentAssetEventSchema = z
         path: ["feeAmount"],
       });
     }
-    // Matrix: tax only income.
+    // Matrix: tax only income/rollover.
     if (!eventAllowsTax(val.eventType) && (val.taxAmount ?? 0) > 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Pajak hanya berlaku untuk transaksi pendapatan (income).",
+        message: "Pajak hanya berlaku untuk transaksi pendapatan (income) atau rollover.",
         path: ["taxAmount"],
       });
     }

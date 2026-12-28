@@ -2053,6 +2053,7 @@ export function PortfolioInvestmentView({
                                         kind: income.asset_kind,
                                         symbol: income.symbol,
                                         amount: Number(income.amount),
+                                        feeAmount: Number(income.fee_amount || 0),
                                         currency: income.currency || "IDR",
                                         accountId: income.account_id || null,
                                         hasTransaction: !!income.transaction_id,

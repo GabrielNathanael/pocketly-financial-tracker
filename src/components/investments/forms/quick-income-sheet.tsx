@@ -83,6 +83,8 @@ export function QuickIncomeSheet({
         couponRatePct: Number(asset.interest_rate) || 0,
         taxRatePct: asset.tax_rate !== null ? Number(asset.tax_rate) : 10,
         payoutFrequency: asset.payout_frequency as GeneralizedPayoutFrequency | null,
+        startDate: asset.start_date,
+        maturityDate: asset.maturity_date,
       });
       setGross(coupon.grossPerPeriod ? String(Math.round(coupon.grossPerPeriod)) : "");
       setTax(coupon.taxPerPeriod ? String(Math.round(coupon.taxPerPeriod)) : "");
@@ -136,7 +138,7 @@ export function QuickIncomeSheet({
     asset.asset_class === "deposit" ? (isEn ? "Gross interest" : "Bunga bruto")
     : asset.asset_class === "bond" ? (isEn ? "Gross coupon" : "Kupon bruto")
     : asset.asset_class === "mutual_fund" ? (isEn ? "Gross distribution" : "Distribusi bruto")
-    : (isEn ? "Gross income" : "Pendapatan bruto");
+    : (isEn ? "Amount received" : "Nominal diterima");
 
   const numProps = {
     type: "number" as const,

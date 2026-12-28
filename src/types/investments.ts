@@ -27,6 +27,7 @@ export interface LegacyInvestmentIncome {
   holding_id: string | null;
   symbol: string;
   amount: number;
+  fee_amount?: number;
   currency: string;
   income_date: string;
   notes: string | null;

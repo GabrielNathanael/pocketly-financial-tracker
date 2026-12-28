@@ -58,9 +58,7 @@ export function OtherAssetCard({
       title={asset.name}
       subtitle={
         <>
-          {asset.institution ? <span>{asset.institution}</span> : null}
           {subTypeLabel ? <span>{subTypeLabel}</span> : null}
-          {null}
         </>
       }
       badge={

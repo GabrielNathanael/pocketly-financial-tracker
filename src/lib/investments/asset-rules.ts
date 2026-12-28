@@ -203,7 +203,7 @@ export function eventAllowsFee(eventType: GeneralizedEventType): boolean {
 }
 /** Whether an event type may carry tax amount. */
 export function eventAllowsTax(eventType: GeneralizedEventType): boolean {
-  return eventType === "income";
+  return eventType === "income" || eventType === "rollover";
 }
 
 /**

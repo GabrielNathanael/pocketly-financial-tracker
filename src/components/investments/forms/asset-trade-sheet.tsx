@@ -595,6 +595,14 @@ export function AssetTradeSheet({
               toast.error(isEn ? "Asset name is required" : "Nama aset wajib diisi");
               return;
             }
+            if (!isSell && effectiveIntent === "new" && assetClass === "deposit" && fields.interestRate === "") {
+              toast.error(isEn ? "Deposit interest rate is required" : "Bunga deposito wajib diisi");
+              return;
+            }
+            if (!isSell && effectiveIntent === "new" && (assetClass === "deposit" || assetClass === "bond") && !fields.maturityDate) {
+              toast.error(isEn ? "Maturity date is required" : "Tanggal jatuh tempo wajib diisi");
+              return;
+            }
             if (!effectiveSkipCash && !accountId) {
               toast.error(isEn ? "Select a funding account" : "Pilih akun pendanaan");
               return;
@@ -841,30 +849,30 @@ export function AssetTradeSheet({
                       ]}
                     />
                   </div>
-                  <Input label={g.nav} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} />
+                  <Input label={g.nav} labelExtra={<FieldInfo text={g.fieldHints.nav} />} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} />
                   {fields.buyMode === "nominal" ? (
-                    <Input label={isEn ? `Amount (${effectiveCurrency})` : `Nominal (${effectiveCurrency})`} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.grossAmount} onChange={(e) => patchFields({ grossAmount: e.target.value })} />
+                    <Input label={isEn ? `Amount (${effectiveCurrency})` : `Nominal (${effectiveCurrency})`} labelExtra={<FieldInfo text={g.fieldHints.amount} />} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.grossAmount} onChange={(e) => patchFields({ grossAmount: e.target.value })} />
                   ) : (
-                    <Input label={g.quantity} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.quantity} onChange={(e) => patchFields({ quantity: e.target.value })} />
+                    <Input label={g.quantity} labelExtra={<FieldInfo text={isEn ? "Number of units to buy." : "Jumlah unit yang dibeli."} />} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.quantity} onChange={(e) => patchFields({ quantity: e.target.value })} />
                   )}
                 </>
               )}
               {assetClass === "gold" && (
                 <>
-                  <Input label={g.grams} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.quantity} onChange={(e) => patchFields({ quantity: e.target.value })} />
-                  <Input label={isEn ? "Price per gram" : "Harga per gram"} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} />
+                  <Input label={g.grams} labelExtra={<FieldInfo text={isEn ? "Weight in grams." : "Berat dalam gram."} />} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.quantity} onChange={(e) => patchFields({ quantity: e.target.value })} />
+                  <Input label={isEn ? "Price per gram" : "Harga per gram"} labelExtra={<FieldInfo text={g.fieldHints.gramPrice} />} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} />
                 </>
               )}
               {assetClass === "bond" && (
                 <>
-                  <Input label={isEn ? `Face value / par (${effectiveCurrency})` : `Nilai nominal / par (${effectiveCurrency})`} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.principalAmount} onChange={(e) => patchFields({ principalAmount: e.target.value })} />
-                  <Input label={isEn ? "Price (% of par/face value)" : "Harga (% dari nilai nominal)"} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} placeholder="100" />
+                  <Input label={isEn ? `Face value / par (${effectiveCurrency})` : `Nilai nominal / par (${effectiveCurrency})`} labelExtra={<FieldInfo text={g.fieldHints.principal} />} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.principalAmount} onChange={(e) => patchFields({ principalAmount: e.target.value })} />
+                  <Input label={isEn ? "Price (% of par/face value)" : "Harga (% dari nilai nominal)"} labelExtra={<FieldInfo text={isEn ? "100 = at par (face value). 102 means 102% of face value." : "100 = at par (nilai nominal). 102 artinya 102% dari nilai nominal."} />} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} placeholder="100" />
                 </>
               )}
               {assetClass === "other" && (
-                <Input label={isEn ? `Added amount (${effectiveCurrency})` : `Tambahan modal (${effectiveCurrency})`} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.grossAmount} onChange={(e) => patchFields({ grossAmount: e.target.value })} />
+                <Input label={isEn ? `Added amount (${effectiveCurrency})` : `Tambahan modal (${effectiveCurrency})`} labelExtra={<FieldInfo text={g.fieldHints.amount} />} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.grossAmount} onChange={(e) => patchFields({ grossAmount: e.target.value })} />
               )}
-              <Input label={g.fee} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.feeAmount} onChange={(e) => patchFields({ feeAmount: e.target.value })} />
+              <Input label={g.fee} labelExtra={<FieldInfo text={g.fieldHints.fee} />} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.feeAmount} onChange={(e) => patchFields({ feeAmount: e.target.value })} />
             </div>
           ) : (
             <GeneralizedFields

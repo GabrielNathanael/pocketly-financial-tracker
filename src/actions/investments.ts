@@ -1172,6 +1172,7 @@ export async function createLegacyInvestmentIncome(input: {
   holdingId?: string | null;
   symbol: string;
   amount: number;
+  feeAmount?: number;
   currency: string;
   accountId?: string | null;
   skipCashImpact?: boolean;
@@ -1183,9 +1184,11 @@ export async function createLegacyInvestmentIncome(input: {
   if (!user) return { error: "Unauthorized" };
 
   const symbol = String(input.symbol || "").trim().toUpperCase();
-  const amount = roundMoney(Number(input.amount) || 0, input.currency || "IDR");
+  const currencyCode = String(input.currency || "IDR").toUpperCase();
+  const amount = roundMoney(Number(input.amount) || 0, currencyCode);
+  const feeAmount = roundMoney(Math.max(0, Number(input.feeAmount) || 0), currencyCode);
   if (!symbol) return { error: "Symbol/ticker wajib diisi." };
-  if (!(amount > 0)) return { error: "Nominal income harus lebih besar dari 0." };
+  if (!(amount > 0)) return { error: "Nominal income bersih harus lebih besar dari 0." };
 
   const { data: account } = input.accountId
     ? await supabase.from("accounts").select("id, name, currency, current_balance, type, is_active").eq("id", input.accountId).eq("user_id", user.id).maybeSingle()
@@ -1213,6 +1216,7 @@ export async function createLegacyInvestmentIncome(input: {
       holding_id: input.holdingId ?? null,
       symbol,
       amount,
+      fee_amount: feeAmount,
       currency: String(input.currency || account?.currency || "IDR").toUpperCase(),
       income_date: txDate,
       notes: input.notes?.trim() || null,
@@ -1282,6 +1286,7 @@ export async function updateLegacyInvestmentIncome(input: {
   assetKind: "stock" | "crypto" | "etf";
   symbol: string;
   amount: number;
+  feeAmount?: number;
   currency: string;
   accountId?: string | null;
   skipCashImpact?: boolean;
@@ -1300,9 +1305,11 @@ export async function updateLegacyInvestmentIncome(input: {
   if (!existing) return { error: "Income tidak ditemukan." };
 
   const symbol = String(input.symbol || "").trim().toUpperCase();
-  const amount = roundMoney(Number(input.amount) || 0, input.currency || "IDR");
+  const currencyCode = String(input.currency || "IDR").toUpperCase();
+  const amount = roundMoney(Number(input.amount) || 0, currencyCode);
+  const feeAmount = roundMoney(Math.max(0, Number(input.feeAmount) || 0), currencyCode);
   if (!symbol) return { error: "Symbol/ticker wajib diisi." };
-  if (!(amount > 0)) return { error: "Nominal income harus lebih besar dari 0." };
+  if (!(amount > 0)) return { error: "Nominal income bersih harus lebih besar dari 0." };
 
   const { data: account } = input.accountId
     ? await supabase.from("accounts").select("id, name, currency, current_balance, type, is_active").eq("id", input.accountId).eq("user_id", user.id).maybeSingle()
@@ -1339,6 +1346,7 @@ export async function updateLegacyInvestmentIncome(input: {
     p_asset_kind: input.assetKind,
     p_symbol: symbol,
     p_amount: amount,
+    p_fee_amount: feeAmount,
     p_currency: String(input.currency || account?.currency || "IDR").toUpperCase(),
     p_income_date: txDate,
     p_notes: input.notes?.trim() || null,

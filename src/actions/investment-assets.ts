@@ -395,7 +395,7 @@ export async function createInvestmentAssetAndBuy(
 
   const initialCurrentValue =
     input.assetClass === "other"
-      ? (input.currentValue ?? input.grossAmount)
+      ? (input.currentValue ?? (input.grossAmount + input.feeAmount))
       : input.assetClass === "bond"
         ? (valuationMode === "par_value"
             ? (header.principalAmount ?? qtyDelta)
@@ -527,9 +527,9 @@ export async function createInvestmentAssetAndBuy(
 
   // If an "other" asset is created with a current value different from the
   // natural buy value (gross+fee), seed a revalue event so replay preserves it.
-  if (input.assetClass === "other") {
+  if (input.assetClass === "other" && input.currentValue !== undefined) {
     const buyCostBasis = input.grossAmount + input.feeAmount;
-    const desiredCurrentValue = input.currentValue ?? input.grossAmount;
+    const desiredCurrentValue = input.currentValue;
     if (Math.abs(desiredCurrentValue - buyCostBasis) > 0.00000001) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (supabase.from("investment_asset_events") as any).insert({
@@ -617,7 +617,7 @@ export async function addInvestmentAssetEvent(
     return { error: "Biaya hanya berlaku untuk transaksi beli/jual." };
   }
   if (!eventAllowsTax(input.eventType) && (input.taxAmount ?? 0) !== 0) {
-    return { error: "Pajak hanya berlaku untuk transaksi pendapatan (income)." };
+    return { error: "Pajak hanya berlaku untuk transaksi pendapatan (income) atau rollover." };
   }
 
   const effectiveSkipCash =
@@ -1069,7 +1069,7 @@ export async function updateInvestmentAssetEvent(
     return { error: "Biaya hanya berlaku untuk transaksi beli/jual." };
   }
   if (!eventAllowsTax(eventType) && (input.taxAmount ?? 0) !== 0) {
-    return { error: "Pajak hanya berlaku untuk transaksi pendapatan (income)." };
+    return { error: "Pajak hanya berlaku untuk transaksi pendapatan (income) atau rollover." };
   }
   if (eventType !== "rollover" && input.rolloverMetadata) {
     return { error: "Metadata rollover hanya berlaku untuk event rollover." };
@@ -1113,12 +1113,18 @@ export async function updateInvestmentAssetEvent(
       return { error: "Nominal pencairan deposito tidak boleh melebihi pokok/sisa biaya. Gunakan aksi Cairkan/Settle." };
     }
   }
+  const rolloverCapitalize =
+    input.rolloverMetadata?.capitalizeInterest !== undefined
+      ? input.rolloverMetadata.capitalizeInterest
+      : Boolean(((oldEv.metadata || {}) as Record<string, unknown>).capitalizeInterest);
   const newNet =
     oldEv.event_type === "buy"
       ? input.grossAmount + input.feeAmount
       : oldEv.event_type === "sell" || oldEv.event_type === "income"
         ? Math.max(0, input.grossAmount - input.feeAmount - input.taxAmount)
-        : Number(oldEv.net_amount);
+        : oldEv.event_type === "rollover"
+          ? (rolloverCapitalize ? Math.max(0, input.grossAmount - input.taxAmount) : 0)
+          : Number(oldEv.net_amount);
   if (oldEv.event_type === "income" && !(newNet > 0)) {
     return { error: "Nominal income bersih harus lebih besar dari 0." };
   }

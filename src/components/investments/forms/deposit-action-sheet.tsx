@@ -99,15 +99,20 @@ export function DepositActionSheet({
     setNewMaturityDate(addMonthsToIsoDate(start, 6));
     setNewInterestRate(asset.interest_rate !== null ? String(asset.interest_rate) : "");
     if (asset.start_date && asset.maturity_date) {
+      const today = getTodayDateStringInTimeZone(timeZone);
       const est = estimateDepositInterest({
         principal: Number(asset.principal_amount ?? asset.cost_basis) || 0,
         annualRatePct: Number(asset.interest_rate) || 0,
         taxRatePct: asset.tax_rate !== null ? Number(asset.tax_rate) : 20,
         startDate: asset.start_date,
         maturityDate: asset.maturity_date,
+        asOfDate: today,
       });
-      setInterestGross(est.grossTotal ? String(Math.round(est.grossTotal)) : "");
-      setInterestTax(est.taxTotal ? String(Math.round(est.taxTotal)) : "");
+      const ratio = est.totalDays > 0 ? est.elapsedDays / est.totalDays : 0;
+      const grossAccrued = est.grossTotal * ratio;
+      const taxAccrued = est.taxTotal * ratio;
+      setInterestGross(grossAccrued > 0 ? String(Math.round(grossAccrued)) : "");
+      setInterestTax(taxAccrued > 0 ? String(Math.round(taxAccrued)) : "");
     } else {
       setInterestGross("");
       setInterestTax("");
@@ -381,6 +386,7 @@ export function DepositActionSheet({
         {!review ? (
           <Button className="min-h-11 w-full" onClick={() => {
             if (mode === "settle") {
+              if (parseAmt(penalty) > principal) { toast.error(isEn ? "Penalty cannot exceed principal" : "Penalti tidak boleh melebihi pokok deposito"); return; }
               if (!settleSkip && !settleAccountId) { toast.error(isEn ? "Select a recipient account" : "Pilih akun penerima"); return; }
               if (withInterest) {
                 if (parseAmt(interestGross) - parseAmt(interestTax) <= 0) { toast.error(isEn ? "Interest net must be > 0" : "Bunga bersih harus lebih dari 0"); return; }

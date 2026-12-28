@@ -210,6 +210,10 @@ export function EditEventSheet({
       toast.error(isEn ? "Enter a valid value" : "Isi nilai yang valid");
       return;
     }
+    if (isOtherSell && (!(Number(quantity) > 0) || Number(quantity) > 100)) {
+      toast.error(isEn ? "Sold portion must be between 0% and 100%" : "Porsi dijual harus di antara 0% sampai 100%");
+      return;
+    }
     if (isBond && showUnitPrice && Number(unitPrice) > 500) {
       toast.error(isEn ? "Enter price as % of face value (example: 100 = par), not the nominal amount" : "Isi harga dalam % nilai nominal (contoh: 100 = par), bukan nominal rupiah");
       return;
@@ -290,11 +294,11 @@ export function EditEventSheet({
               onChange={(e) => setGross(e.target.value)}
             />
           )}
-          {showQuantity && <Input {...numProps} numberMode={isBond ? "currency" : "decimal"} currency={isBond ? assetCurrency : undefined} label={qtyLabel} labelExtra={<FieldInfo text={isBond ? (isEn ? "Face value/par amount affected by this transaction." : "Nilai nominal/par yang terpengaruh transaksi ini.") : g.fieldHints.quantity} />} value={quantity} onChange={(e) => setQuantity(e.target.value)} />}
+          {showQuantity && <Input {...numProps} numberMode={isBond ? "currency" : "decimal"} currency={isBond ? assetCurrency : undefined} label={qtyLabel} labelExtra={<FieldInfo text={isOtherSell ? g.fieldHints.sellPercent : isBond ? (isEn ? "Face value/par amount affected by this transaction." : "Nilai nominal/par yang terpengaruh transaksi ini.") : isGold ? (isEn ? "Weight in grams affected by this transaction." : "Berat dalam gram yang terpengaruh transaksi ini.") : (isEn ? "Number of units affected by this transaction." : "Jumlah unit yang terpengaruh transaksi ini.")} />} value={quantity} onChange={(e) => setQuantity(e.target.value)} />}
           {showUnitPrice && <Input {...numProps} numberMode={isBond ? "decimal" : "currency"} currency={isBond ? undefined : assetCurrency} label={priceLabel} labelExtra={<FieldInfo text={isBond ? (isEn ? "Enter price as % of face value (100 = par). Do not enter nominal rupiah." : "Isi harga dalam % nilai nominal (100 = par). Jangan isi nominal rupiah.") : g.fieldHints.price} />} value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} />}
           {isRevalue && isOther && <Input {...numProps} numberMode="currency" currency={assetCurrency} label={revalueValueLabel} labelExtra={<FieldInfo text={g.fieldHints.currentValue} />} value={gross} onChange={(e) => setGross(e.target.value)} />}
           {showFee && <Input {...numProps} numberMode="currency" currency={assetCurrency} label={g.fee} labelExtra={<FieldInfo text={g.fieldHints.fee} />} value={fee} onChange={(e) => setFee(e.target.value)} />}
-          {showTax && <Input {...numProps} numberMode="currency" currency={assetCurrency} label={g.incomeTax} labelExtra={<FieldInfo text={g.fieldHints.taxRate} />} value={tax} onChange={(e) => setTax(e.target.value)} />}
+          {showTax && <Input {...numProps} numberMode="currency" currency={assetCurrency} label={g.incomeTax} labelExtra={<FieldInfo text={g.fieldHints.taxAmount} />} value={tax} onChange={(e) => setTax(e.target.value)} />}
 
           {cashRelevant && !isRollover && (
             <FundingAccountSelect

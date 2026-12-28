@@ -144,7 +144,14 @@ function BondFields({ fields, onChange, currencyLabel, hideStartDate }: Props) {
   const hasAdvancedValue = !!fields.subType || (fields.payoutFrequency !== "at_maturity" && fields.payoutFrequency !== "monthly" && !!fields.payoutFrequency);
   const [showAdvanced, setShowAdvanced] = useState(hasAdvancedValue);
   const preview = Number(fields.principalAmount) > 0
-    ? estimateBondCoupon({ faceValue: Number(fields.principalAmount) || 0, couponRatePct: Number(fields.interestRate) || 0, taxRatePct: Number.isFinite(taxPct) ? taxPct : 10, payoutFrequency: (fields.payoutFrequency || "monthly") as GeneralizedPayoutFrequency })
+    ? estimateBondCoupon({
+        faceValue: Number(fields.principalAmount) || 0,
+        couponRatePct: Number(fields.interestRate) || 0,
+        taxRatePct: Number.isFinite(taxPct) ? taxPct : 10,
+        payoutFrequency: (fields.payoutFrequency || "monthly") as GeneralizedPayoutFrequency,
+        startDate: fields.startDate || null,
+        maturityDate: fields.maturityDate || null,
+      })
     : null;
   return (
     <div className="flex flex-col gap-3.5">
@@ -202,6 +209,18 @@ function BondFields({ fields, onChange, currencyLabel, hideStartDate }: Props) {
               </SelectContent>
             </Select>
           </div>
+          <div className="flex flex-col gap-1.5">
+            <FieldLabel hint={isEn ? "Market price uses the last transaction or revalue price (% of par). Par holds value at face value until maturity." : "Harga pasar memakai harga transaksi/revaluasi terakhir (% dari par). Nilai par menahan nilai di pokok sampai jatuh tempo."}>
+              {g.valuationMode}
+            </FieldLabel>
+            <Select value={fields.valuationMode || "manual_unit"} onValueChange={(v) => onChange({ valuationMode: v })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="manual_unit">{g.valuation.manual_unit}</SelectItem>
+                <SelectItem value="par_value">{g.valuation.par_value}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       )}
 
@@ -222,7 +241,7 @@ function DepositFields({ fields, onChange, currencyLabel, hideStartDate }: Props
     : null;
   return (
     <div className="flex flex-col gap-3.5">
-      <Input {...numProps(g.principal, g.fieldHints.principal, { currency: currencyLabel || "IDR" })} value={fields.principalAmount} onChange={(e) => onChange({ principalAmount: e.target.value })} />
+      <Input {...numProps(g.principal, g.fieldHints.depositPrincipal, { currency: currencyLabel || "IDR" })} value={fields.principalAmount} onChange={(e) => onChange({ principalAmount: e.target.value })} />
       <Input {...numProps(isEn ? "Interest (% per year)" : "Bunga (% per tahun)", g.fieldHints.interestRate)} value={fields.interestRate} onChange={(e) => onChange({ interestRate: e.target.value })} />
       <Input {...numProps(g.taxRate, isEn ? "Final tax on deposit interest. Usually 20% in Indonesia (withheld by bank). Default 20%." : "PPh final atas bunga deposito. Umumnya 20% di Indonesia (dipotong bank). Default 20%.")} value={fields.taxRate} onChange={(e) => onChange({ taxRate: e.target.value })} placeholder="20" />
       {!hideStartDate && (
