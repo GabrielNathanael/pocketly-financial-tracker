@@ -1374,6 +1374,9 @@ export function PortfolioInvestmentView({
                             const fresh = await getHeldAssetPricesAction();
                             if (!("error" in fresh) && fresh.prices) {
                               setPricesState(fresh.prices);
+                              if (scope === "gold" || scope === "mutual_fund" || scope === "all") {
+                                router.refresh();
+                              }
                             } else {
                               router.refresh();
                             }

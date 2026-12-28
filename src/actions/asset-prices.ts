@@ -13,6 +13,20 @@ export async function refreshAssetPricesAction(scope: PriceRefreshScope = "all")
   if (!user) return { error: "Unauthorized" };
 
   try {
+    // When the user explicitly hits Refresh for gold (or all), switch any
+    // manually overridden active gold assets back to live spot_auto pricing.
+    if (scope === "gold" || scope === "all") {
+      await supabase
+        .from("investment_assets")
+        .update({
+          valuation_mode: "spot_auto",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("user_id", user.id)
+        .eq("asset_class", "gold")
+        .eq("status", "active")
+        .neq("valuation_mode", "spot_auto");
+    }
     const admin = createAdminSupabaseClient();
     // User-triggered refresh is scoped to this user's held symbols and
     // throttled server-side (see refreshAssetPrices); the daily cron
