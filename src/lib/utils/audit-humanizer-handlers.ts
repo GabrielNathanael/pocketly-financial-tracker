@@ -4064,6 +4064,8 @@ export function handleLegacyInvestmentIncomes(
   const currency = resolveAuditCurrency(newVal.currency, oldVal.currency, (log as { metadata?: { currency?: unknown } }).metadata?.currency) ?? "IDR";
   const amount = Number(newVal.amount ?? oldVal.amount ?? 0);
   const amountText = formatCurrency(amount, currency);
+  const feeAmount = Number(newVal.fee_amount ?? oldVal.fee_amount ?? 0);
+  const feeText = formatCurrency(feeAmount, currency);
   const moduleName = isId ? "Pendapatan Investasi" : "Investment Income";
   const title = `${symbol}${kindLabel ? ` · ${kindLabel}` : ""} (${amountText})`;
 
@@ -4077,7 +4079,8 @@ export function handleLegacyInvestmentIncomes(
       changes: [
         { field: isId ? "Aset" : "Asset", to: symbol },
         ...(kindLabel ? [{ field: isId ? "Jenis Aset" : "Asset Kind", to: kindLabel }] : []),
-        { field: isId ? "Nominal" : "Amount", to: amountText },
+        { field: isId ? "Nominal Bersih" : "Net Amount", to: amountText },
+        ...(feeAmount > 0 ? [{ field: isId ? "Biaya" : "Fee", to: feeText }] : []),
       ],
       badgeType: "create",
       badgeLabel: isId ? "Dicatat" : "Recorded",
@@ -4092,7 +4095,8 @@ export function handleLegacyInvestmentIncomes(
         : `Deleted investment income for ${symbol} totaling ${amountText}`,
       changes: [
         { field: isId ? "Aset" : "Asset", to: symbol },
-        { field: isId ? "Nominal" : "Amount", to: amountText },
+        { field: isId ? "Nominal Bersih" : "Net Amount", to: amountText },
+        ...(feeAmount > 0 ? [{ field: isId ? "Biaya" : "Fee", to: feeText }] : []),
       ],
       badgeType: "delete",
       badgeLabel: isId ? "Dihapus" : "Deleted",
@@ -4102,9 +4106,16 @@ export function handleLegacyInvestmentIncomes(
   const changes: HumanizedAuditLog["changes"] = [];
   if (Number(oldVal.amount ?? 0) !== Number(newVal.amount ?? 0)) {
     changes.push({
-      field: isId ? "Nominal" : "Amount",
+      field: isId ? "Nominal Bersih" : "Net Amount",
       from: formatCurrency(Number(oldVal.amount ?? 0), currency),
       to: amountText,
+    });
+  }
+  if (Number(oldVal.fee_amount ?? 0) !== Number(newVal.fee_amount ?? 0)) {
+    changes.push({
+      field: isId ? "Biaya" : "Fee",
+      from: formatCurrency(Number(oldVal.fee_amount ?? 0), currency),
+      to: feeText,
     });
   }
   if (asStr(oldVal.notes) !== asStr(newVal.notes)) {
