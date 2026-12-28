@@ -12,6 +12,21 @@ import {
   type ReplayAssetEventInput,
 } from "@/lib/investments/asset-math";
 import {
+  classUsesAro,
+  classUsesInterestRate,
+  classUsesMaturityDate,
+  classUsesPrincipal,
+  defaultTaxRateForClass,
+  defaultValuationModeForClass,
+  eventAllowsFee,
+  eventAllowsTax,
+  eventTypeDisallowedReason,
+  isEventTypeAllowed,
+  isPayoutFrequencyAllowed,
+  isValuationModeAllowed,
+  normalizeHeaderForClass,
+} from "@/lib/investments/asset-rules";
+import {
   addInvestmentAssetEventSchema,
   createInvestmentAssetSchema,
   updateInvestmentAssetEventSchema,
@@ -198,19 +213,7 @@ async function syncAssetFromEvents(
   if (assetErr) throw new Error(assetErr.message);
 }
 
-function defaultValuationMode(assetClass: GeneralizedAssetClass): GeneralizedValuationMode {
-  switch (assetClass) {
-    case "gold":
-      return "spot_auto";
-    case "mutual_fund":
-      return "manual_unit";
-    case "bond":
-    case "deposit":
-      return "par_value";
-    default:
-      return "manual_value";
-  }
-}
+// defaultValuationModeForClass imported from asset-rules (Phase 0 matrix).
 
 export async function getInvestmentAssets(options?: {
   includeClosed?: boolean;
@@ -262,6 +265,33 @@ export async function getInvestmentAssetEvents(): Promise<EnrichedInvestmentAsse
   return (data || []) as EnrichedInvestmentAssetEvent[];
 }
 
+
+function feeDescriptionForAssetEvent(assetClass: string, eventType: string, assetName: string): string {
+  if (eventType === "sell") {
+    if (assetClass === "deposit") return `Biaya pencairan deposito - ${assetName}`;
+    if (assetClass === "mutual_fund") return `Biaya jual/redeem reksa dana - ${assetName}`;
+    if (assetClass === "bond") return `Biaya jual obligasi - ${assetName}`;
+    if (assetClass === "gold") return `Biaya jual emas - ${assetName}`;
+    if (assetClass === "other") return `Biaya jual aset lainnya - ${assetName}`;
+    return `Biaya jual aset investasi - ${assetName}`;
+  }
+  // buy / topup
+  if (assetClass === "deposit") return `Biaya penempatan deposito - ${assetName}`;
+  if (assetClass === "mutual_fund") return `Biaya beli reksa dana - ${assetName}`;
+  if (assetClass === "bond") return `Biaya beli obligasi - ${assetName}`;
+  if (assetClass === "gold") return `Biaya beli emas - ${assetName}`;
+  if (assetClass === "other") return `Biaya beli aset lainnya - ${assetName}`;
+  return `Biaya beli aset investasi - ${assetName}`;
+}
+
+function incomeDescriptionForAsset(assetClass: string, assetName: string): string {
+  if (assetClass === "deposit") return `Bunga Deposito - ${assetName}`;
+  if (assetClass === "bond") return `Kupon Obligasi/SBN - ${assetName}`;
+  if (assetClass === "mutual_fund") return `Distribusi Reksa Dana - ${assetName}`;
+  if (assetClass === "gold") return `Pendapatan Emas - ${assetName}`;
+  if (assetClass === "other") return `Pendapatan Aset Lainnya - ${assetName}`;
+  return `Pendapatan Investasi - ${assetName}`;
+}
 export async function createInvestmentAssetAndBuy(
   rawInput: unknown,
 ): Promise<{ success?: boolean; assetId?: string; error?: string }> {
@@ -310,11 +340,44 @@ export async function createInvestmentAssetAndBuy(
     account = acc;
   }
 
-  const valuationMode = input.valuationMode ?? defaultValuationMode(input.assetClass);
+  // Matrix guard (Phase 4): reject invalid class/field combos before mutating.
+  if (input.valuationMode && !isValuationModeAllowed(input.assetClass, input.valuationMode)) {
+    return { error: `Mode valuasi tidak berlaku untuk kelas aset ${input.assetClass}.` };
+  }
+  if (input.payoutFrequency && !isPayoutFrequencyAllowed(input.assetClass, input.payoutFrequency)) {
+    return { error: input.assetClass === "deposit"
+      ? "Deposito hanya mendukung payout saat jatuh tempo (at_maturity)."
+      : `Frekuensi payout tidak berlaku untuk kelas aset ${input.assetClass}.` };
+  }
+
+  const header = normalizeHeaderForClass({
+    assetClass: input.assetClass,
+    subType: input.subType,
+    code: input.code,
+    institution: input.institution,
+    principalAmount: input.principalAmount ?? (input.assetClass === "bond" ? (input.quantity ?? input.grossAmount) : null),
+    interestRate: input.interestRate,
+    taxRate: input.taxRate ?? defaultTaxRateForClass(input.assetClass),
+    startDate: input.startDate ?? eventIso.slice(0, 10),
+    maturityDate: input.maturityDate ?? null,
+    payoutFrequency: input.payoutFrequency ?? null,
+    isAro: input.isAro,
+  });
+  // Deposit principal must equal gross placement.
+  if (input.assetClass === "deposit") {
+    header.principalAmount = input.grossAmount;
+    header.startDate = input.startDate ?? eventIso.slice(0, 10);
+  }
+  // Bond principal is par.
+  if (input.assetClass === "bond") {
+    header.principalAmount = input.principalAmount ?? input.quantity ?? input.grossAmount;
+  }
+
+  const valuationMode = input.valuationMode ?? defaultValuationModeForClass(input.assetClass);
   const unitPrice = input.unitPrice ?? 0;
   let qtyDelta = input.quantity ?? 0;
   if (input.assetClass === "bond") {
-    qtyDelta = input.principalAmount ?? input.grossAmount;
+    qtyDelta = header.principalAmount ?? input.grossAmount;
   } else if (input.assetClass === "deposit" || input.assetClass === "other") {
     qtyDelta = 1;
   } else if (qtyDelta <= 0) {
@@ -325,9 +388,7 @@ export async function createInvestmentAssetAndBuy(
     input.currentUnitPrice !== undefined && input.currentUnitPrice !== null
       ? input.currentUnitPrice
       : input.assetClass === "bond"
-        ? unitPrice > 0
-          ? unitPrice
-          : 100
+        ? (unitPrice > 0 ? unitPrice : 100)
         : unitPrice > 0
           ? unitPrice
           : null;
@@ -336,17 +397,12 @@ export async function createInvestmentAssetAndBuy(
     input.assetClass === "other"
       ? (input.currentValue ?? input.grossAmount)
       : input.assetClass === "bond"
-        ? qtyDelta
+        ? (valuationMode === "par_value"
+            ? (header.principalAmount ?? qtyDelta)
+            : (header.principalAmount ?? qtyDelta) * ((initialUnitPrice ?? 100) / 100))
         : input.grossAmount;
 
-  const defaultTaxRate =
-    input.taxRate !== undefined && input.taxRate !== null
-      ? input.taxRate
-      : input.assetClass === "deposit"
-        ? 20
-        : input.assetClass === "bond"
-          ? 10
-          : 0;
+  const defaultTaxRate = header.taxRate ?? defaultTaxRateForClass(input.assetClass);
 
   if (!input.skipCashImpact && account) {
     try {
@@ -370,36 +426,32 @@ export async function createInvestmentAssetAndBuy(
       user_id: user.id,
       account_id: input.accountId ?? null,
       asset_class: input.assetClass,
-      sub_type: input.subType ?? null,
+      sub_type: header.subType,
       name: input.name,
-      code: input.code?.trim() || null,
-      institution: input.institution?.trim() || null,
+      code: header.code,
+      institution: header.institution,
       currency,
       quantity: qtyDelta,
-      cost_basis: input.grossAmount,
+      // Phase 0: buy fee capitalized into cost basis.
+      cost_basis: input.grossAmount + input.feeAmount,
       avg_unit_cost:
         input.assetClass === "bond" && qtyDelta > 0
-          ? (input.grossAmount / qtyDelta) * 100
+          ? ((input.grossAmount + input.feeAmount) / qtyDelta) * 100
           : qtyDelta > 0
-            ? input.grossAmount / qtyDelta
+            ? (input.grossAmount + input.feeAmount) / qtyDelta
             : 0,
       valuation_mode: valuationMode,
       current_unit_price: initialUnitPrice,
       current_value: initialCurrentValue,
       price_updated_at:
         initialUnitPrice !== null || input.assetClass === "other" ? eventIso : null,
-      principal_amount:
-        input.assetClass === "deposit"
-          ? input.grossAmount
-          : input.assetClass === "bond"
-            ? qtyDelta
-            : null,
-      interest_rate: input.interestRate ?? null,
-      tax_rate: defaultTaxRate,
-      start_date: input.startDate ?? eventIso.slice(0, 10),
-      maturity_date: input.maturityDate ?? null,
-      payout_frequency: input.payoutFrequency ?? null,
-      is_aro: input.isAro,
+      principal_amount: header.principalAmount,
+      interest_rate: header.interestRate,
+      tax_rate: header.taxRate ?? defaultTaxRate,
+      start_date: header.startDate,
+      maturity_date: header.maturityDate,
+      payout_frequency: header.payoutFrequency,
+      is_aro: header.isAro,
       status: "active",
       metadata: (input.metadata ?? {}) as Json,
       notes: input.notes ?? null,
@@ -428,7 +480,7 @@ export async function createInvestmentAssetAndBuy(
       fee_amount: input.feeAmount,
       tax_amount: 0,
       net_amount: input.grossAmount + input.feeAmount,
-      cost_basis_delta: input.grossAmount,
+      cost_basis_delta: input.grossAmount + input.feeAmount,
       realized_pnl: 0,
       event_date: eventIso,
       metadata: {} as Json,
@@ -460,7 +512,7 @@ export async function createInvestmentAssetAndBuy(
       type: "expense",
       amount: input.feeAmount,
       currency,
-      description: `Biaya Investasi - ${input.name}`,
+      description: feeDescriptionForAssetEvent(input.assetClass, "buy", input.name),
       transaction_date: eventIso,
     });
     if (feeTxErr) {
@@ -470,6 +522,34 @@ export async function createInvestmentAssetAndBuy(
       await (supabase.from("investment_assets") as any).delete().eq("id", createdAsset.id).eq("user_id", user.id);
       try { await casUpdateAccountBalance(supabase, account.id, user.id, Number(account.current_balance) - input.grossAmount, Number(account.current_balance), currency); } catch { /* best-effort */ }
       return { error: feeTxErr.message || "Gagal mencatat biaya investasi." };
+    }
+  }
+
+  // If an "other" asset is created with a current value different from the
+  // natural buy value (gross+fee), seed a revalue event so replay preserves it.
+  if (input.assetClass === "other") {
+    const buyCostBasis = input.grossAmount + input.feeAmount;
+    const desiredCurrentValue = input.currentValue ?? input.grossAmount;
+    if (Math.abs(desiredCurrentValue - buyCostBasis) > 0.00000001) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase.from("investment_asset_events") as any).insert({
+        user_id: user.id,
+        asset_id: createdAsset.id,
+        account_id: null,
+        event_type: "revalue",
+        skip_cash_impact: true,
+        quantity_delta: 0,
+        unit_price: 0,
+        gross_amount: desiredCurrentValue,
+        fee_amount: 0,
+        tax_amount: 0,
+        net_amount: 0,
+        cost_basis_delta: 0,
+        realized_pnl: 0,
+        event_date: eventIso,
+        metadata: { seed: "create_current_value" } as Json,
+        notes: null,
+      });
     }
   }
 
@@ -510,6 +590,35 @@ export async function addInvestmentAssetEvent(
   const eventIso = normalizeISODate(input.eventDate, tz);
   const todayDate = getTodayDateStringInTimeZone(tz);
   const currency = String(asset.currency || "IDR");
+  const assetClass = asset.asset_class as GeneralizedAssetClass;
+
+  // Matrix guard (Phase 4).
+  const disallowed = eventTypeDisallowedReason(assetClass, input.eventType);
+  if (disallowed) {
+    // Deposit "sell" is only allowed as a full settlement close.
+    if (!(assetClass === "deposit" && input.eventType === "sell")) {
+      return { error: disallowed };
+    }
+  }
+  if (input.eventType === "buy" && assetClass === "deposit") {
+    return { error: "Deposito tidak mendukung top up. Buat deposito baru atau gunakan rollover." };
+  }
+  if (input.eventType === "sell" && assetClass === "deposit") {
+    const remainingPrincipal = Number(asset.principal_amount ?? asset.cost_basis ?? 0) || 0;
+    const remainingCost = Number(asset.cost_basis ?? 0) || 0;
+    const closesPosition = Math.abs(input.quantityDelta + 1) <= 1e-8 || Math.abs(input.quantityDelta) <= 1e-8 || (input.quantityDelta === 0);
+    const basis = Math.max(0, remainingCost, remainingPrincipal);
+    const grossOk = input.grossAmount >= 0 && input.grossAmount <= basis + 0.5;
+    if (!closesPosition || !grossOk) {
+      return { error: "Pencairan deposito harus berupa settlement penuh (gunakan aksi Cairkan/Settle). Nominal tidak boleh melebihi pokok/sisa biaya." };
+    }
+  }
+  if (!eventAllowsFee(input.eventType) && (input.feeAmount ?? 0) !== 0) {
+    return { error: "Biaya hanya berlaku untuk transaksi beli/jual." };
+  }
+  if (!eventAllowsTax(input.eventType) && (input.taxAmount ?? 0) !== 0) {
+    return { error: "Pajak hanya berlaku untuk transaksi pendapatan (income)." };
+  }
 
   const effectiveSkipCash =
     input.eventType === "revalue" || input.eventType === "rollover"
@@ -550,6 +659,14 @@ export async function addInvestmentAssetEvent(
   if (input.eventType === "buy") {
     if (asset.asset_class === "deposit" || asset.asset_class === "other") {
       qtyDelta = 1;
+    } else if (asset.asset_class === "bond") {
+      // Bond unit price is % of par; quantity (par) = gross / (price%/100).
+      if (qtyDelta <= 0) {
+        qtyDelta =
+          input.unitPrice > 0
+            ? input.grossAmount / (input.unitPrice / 100)
+            : input.grossAmount;
+      }
     } else if (qtyDelta <= 0) {
       qtyDelta =
         input.unitPrice > 0
@@ -691,7 +808,7 @@ export async function addInvestmentAssetEvent(
         type: "expense",
         amount: input.feeAmount,
         currency,
-        description: `Biaya Investasi - ${asset.name}`,
+        description: feeDescriptionForAssetEvent(String(asset.asset_class), input.eventType === "sell" ? "sell" : "buy", String(asset.name)),
         transaction_date: eventIso,
       });
       if (feeTxErr) {
@@ -705,12 +822,7 @@ export async function addInvestmentAssetEvent(
       }
     } else if (input.eventType === "income" && netAmount > 0) {
       const cat = await getOrCreateSystemCategory(supabase, user.id, "income");
-      const label =
-        asset.asset_class === "deposit"
-          ? "Bunga Deposito"
-          : asset.asset_class === "bond"
-            ? "Kupon Obligasi/SBN"
-            : "Hasil Investasi";
+      const label = incomeDescriptionForAsset(String(asset.asset_class), String(asset.name));
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { error: incErr } = await (supabase.from("transactions") as any).insert({
         user_id: user.id,
@@ -720,7 +832,7 @@ export async function addInvestmentAssetEvent(
         type: "income",
         amount: netAmount,
         currency,
-        description: `${label} - ${asset.name}`,
+        description: label,
         transaction_date: eventIso,
       });
       if (incErr) {
@@ -789,17 +901,50 @@ export async function updateInvestmentAssetMeta(
   } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
 
+  // Load asset for class-aware matrix enforcement.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: asset, error: assetErr } = await (supabase.from("investment_assets") as any)
+    .select("id, asset_class")
+    .eq("id", input.id)
+    .eq("user_id", user.id)
+    .single();
+  if (assetErr || !asset) return { error: "Aset investasi tidak ditemukan." };
+  const assetClass = asset.asset_class as GeneralizedAssetClass;
+
+  if (input.valuationMode !== undefined && !isValuationModeAllowed(assetClass, input.valuationMode)) {
+    return { error: `Mode valuasi tidak berlaku untuk kelas aset ${assetClass}.` };
+  }
+  if (input.payoutFrequency !== undefined && !isPayoutFrequencyAllowed(assetClass, input.payoutFrequency)) {
+    return { error: assetClass === "deposit"
+      ? "Deposito hanya mendukung payout saat jatuh tempo (at_maturity)."
+      : `Frekuensi payout tidak berlaku untuk kelas aset ${assetClass}.` };
+  }
+  if (input.isAro !== undefined && input.isAro && !classUsesAro(assetClass)) {
+    return { error: "ARO hanya berlaku untuk deposito." };
+  }
+  if (input.interestRate !== undefined && input.interestRate !== null && !classUsesInterestRate(assetClass)) {
+    return { error: "Bunga/kupon hanya berlaku untuk obligasi/deposito." };
+  }
+  if (input.maturityDate !== undefined && input.maturityDate !== null && !classUsesMaturityDate(assetClass)) {
+    return { error: "Tanggal jatuh tempo hanya berlaku untuk obligasi/deposito." };
+  }
+
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (input.name !== undefined) patch.name = input.name;
-  if (input.subType !== undefined) patch.sub_type = input.subType;
-  if (input.code !== undefined) patch.code = input.code;
-  if (input.institution !== undefined) patch.institution = input.institution;
+  if (input.subType !== undefined) patch.sub_type = (assetClass === "deposit") ? null : input.subType;
+  if (input.code !== undefined) patch.code = (assetClass === "mutual_fund" || assetClass === "bond") ? input.code : null;
+  if (input.institution !== undefined) patch.institution = (assetClass === "gold" || assetClass === "other") ? null : input.institution;
   if (input.valuationMode !== undefined) patch.valuation_mode = input.valuationMode;
-  if (input.interestRate !== undefined) patch.interest_rate = input.interestRate;
-  if (input.taxRate !== undefined) patch.tax_rate = input.taxRate;
-  if (input.maturityDate !== undefined) patch.maturity_date = input.maturityDate;
-  if (input.payoutFrequency !== undefined) patch.payout_frequency = input.payoutFrequency;
-  if (input.isAro !== undefined) patch.is_aro = input.isAro;
+  if (input.interestRate !== undefined) patch.interest_rate = classUsesInterestRate(assetClass) ? input.interestRate : null;
+  // Strip fields that don't apply to this class (Phase 4 matrix).
+  if (input.taxRate !== undefined) patch.tax_rate = (assetClass === "bond" || assetClass === "deposit") ? input.taxRate : null;
+  if (input.maturityDate !== undefined) patch.maturity_date = classUsesMaturityDate(assetClass) ? input.maturityDate : null;
+  if (input.payoutFrequency !== undefined) patch.payout_frequency = (assetClass === "bond" || assetClass === "deposit") ? input.payoutFrequency : null;
+  if (input.isAro !== undefined) patch.is_aro = classUsesAro(assetClass) ? input.isAro : false;
+  // Also null out contract fields when class doesn't use them, even if not explicitly passed (defensive on explicit null clears are ok).
+  if (!classUsesPrincipal(assetClass)) {
+    // principal_amount is managed by replay; don't touch here.
+  }
   if (input.notes !== undefined) patch.notes = input.notes;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -855,7 +1000,7 @@ export async function deleteInvestmentAssetEvent(
   );
   if (checkReplay.error) return { error: checkReplay.error };
 
-  const { error: rpcError } = await (supabase as any).rpc("atomic_delete_investment_asset_event", {
+  const { error: rpcError } = await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: { message?: string } | null }> }).rpc("atomic_delete_investment_asset_event", {
     p_user_id: user.id,
     p_event_id: eventId,
   });
@@ -913,6 +1058,23 @@ export async function updateInvestmentAssetEvent(
 
   const tz = await getUserTimeZone();
   const todayDate = getTodayDateStringInTimeZone(tz);
+  const assetClass = asset.asset_class as GeneralizedAssetClass;
+  const eventType = String(oldEv.event_type) as import("@/lib/investments/asset-math").GeneralizedEventType;
+
+  // Matrix guard (Phase 4).
+  if (!isEventTypeAllowed(assetClass, eventType) && !(assetClass === "deposit" && eventType === "sell")) {
+    return { error: eventTypeDisallowedReason(assetClass, eventType) || "Kombinasi event/kelas aset tidak valid." };
+  }
+  if (!eventAllowsFee(eventType) && (input.feeAmount ?? 0) !== 0) {
+    return { error: "Biaya hanya berlaku untuk transaksi beli/jual." };
+  }
+  if (!eventAllowsTax(eventType) && (input.taxAmount ?? 0) !== 0) {
+    return { error: "Pajak hanya berlaku untuk transaksi pendapatan (income)." };
+  }
+  if (eventType !== "rollover" && input.rolloverMetadata) {
+    return { error: "Metadata rollover hanya berlaku untuk event rollover." };
+  }
+
   const newDate = input.eventDate ? normalizeISODate(input.eventDate, tz) : String(oldEv.event_date);
   let newQtyDelta =
     input.quantityDelta !== undefined ? input.quantityDelta : Number(oldEv.quantity_delta);
@@ -921,6 +1083,11 @@ export async function updateInvestmentAssetEvent(
   if (oldEv.event_type === "buy") {
     if (asset.asset_class === "deposit" || asset.asset_class === "other") {
       newQtyDelta = 1;
+    } else if (asset.asset_class === "bond") {
+      // Bond unit price is % of par; quantity (par) = gross / (price%/100).
+      if (newQtyDelta <= 0) {
+        newQtyDelta = newUnitPrice > 0 ? input.grossAmount / (newUnitPrice / 100) : input.grossAmount;
+      }
     } else if (newQtyDelta <= 0) {
       newQtyDelta = newUnitPrice > 0 ? input.grossAmount / newUnitPrice : input.grossAmount;
     }
@@ -935,6 +1102,16 @@ export async function updateInvestmentAssetEvent(
   }
   if (oldEv.event_type === "sell" && input.feeAmount > input.grossAmount) {
     return { error: "Biaya tidak boleh melebihi hasil penjualan." };
+  }
+  if (eventType === "sell" && assetClass === "deposit") {
+    // Deposit settlement must remain a full close; gross cannot exceed remaining principal/cost basis.
+    const remainingPrincipal = Number(asset.principal_amount ?? asset.cost_basis ?? 0) || 0;
+    const remainingCost = Number(asset.cost_basis ?? 0) || 0;
+    const basis = Math.max(0, remainingCost, remainingPrincipal);
+    newQtyDelta = -1;
+    if (input.grossAmount > basis + 0.5) {
+      return { error: "Nominal pencairan deposito tidak boleh melebihi pokok/sisa biaya. Gunakan aksi Cairkan/Settle." };
+    }
   }
   const newNet =
     oldEv.event_type === "buy"
@@ -1010,23 +1187,27 @@ export async function updateInvestmentAssetEvent(
   );
   if (checkReplay.error) return { error: checkReplay.error };
 
-  const nextMetadata = (oldEv.event_type === "rollover" && input.rolloverMetadata)
-    ? { ...(oldEv.metadata || {}), ...input.rolloverMetadata }
-    : (oldEv.metadata || {});
+  const nextMetadata: Record<string, unknown> = (oldEv.event_type === "rollover" && input.rolloverMetadata)
+    ? { ...((oldEv.metadata as Record<string, unknown>) || {}), ...input.rolloverMetadata }
+    : { ...((oldEv.metadata as Record<string, unknown>) || {}) };
+  // Keep sellFraction metadata in sync with edited quantity (other sells).
+  if (oldEv.event_type === "sell" && asset.asset_class === "other") {
+    nextMetadata.sellFraction = Math.min(1, Math.max(0, Math.abs(newQtyDelta)));
+  }
 
   let feeCategoryId: string | null = null;
   let incomeCategoryId: string | null = null;
   if ((oldEv.event_type === "buy" || oldEv.event_type === "sell") && !newSkip && input.feeAmount > 0 && newAccountId) {
     const cat = await getOrCreateSystemCategory(supabase, user.id, "expense");
-    feeCategoryId = (cat as any).id;
+    feeCategoryId = (cat as { id: string }).id;
   }
   if (oldEv.event_type === "income" && !newSkip && newNet > 0 && newAccountId) {
     const cat = await getOrCreateSystemCategory(supabase, user.id, "income");
-    incomeCategoryId = (cat as any).id;
+    incomeCategoryId = (cat as { id: string }).id;
   }
 
   const linkedCurrency = String(newAccount?.currency || asset.currency || "IDR");
-  const { error: rpcError } = await (supabase as any).rpc("atomic_update_investment_asset_event", {
+  const { error: rpcError } = await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: { message?: string } | null }> }).rpc("atomic_update_investment_asset_event", {
     p_user_id: user.id,
     p_event_id: input.id,
     p_new_account_id: newAccountId,
@@ -1043,8 +1224,8 @@ export async function updateInvestmentAssetEvent(
     p_fee_category_id: feeCategoryId,
     p_income_category_id: incomeCategoryId,
     p_linked_currency: linkedCurrency,
-    p_linked_description: `Biaya Investasi - ${asset.name}`,
-    p_income_description: `Pendapatan investasi: ${asset.name}`,
+    p_linked_description: feeDescriptionForAssetEvent(String(asset.asset_class), eventType === "sell" ? "sell" : "buy", String(asset.name)),
+    p_income_description: incomeDescriptionForAsset(String(asset.asset_class), String(asset.name)),
   });
   if (rpcError) {
     const msg = String(rpcError.message || "Gagal memperbarui riwayat aset.");
@@ -1077,7 +1258,7 @@ export async function deleteInvestmentAsset(
   } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
 
-  const { error: rpcError } = await (supabase as any).rpc("atomic_delete_investment_asset", {
+  const { error: rpcError } = await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: { message?: string } | null }> }).rpc("atomic_delete_investment_asset", {
     p_user_id: user.id,
     p_asset_id: assetId,
   });

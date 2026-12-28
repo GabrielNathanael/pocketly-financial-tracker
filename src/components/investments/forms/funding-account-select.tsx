@@ -15,8 +15,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { FieldInfo } from "../field-info";
-
-const CURRENCIES = ["IDR", "USD", "SGD"] as const;
+import { ISO_CURRENCY_OPTIONS } from "@/lib/constants/currencies";
 
 export function SkipCashToggle({
   checked,
@@ -118,7 +117,13 @@ export function FundingAccountSelect({
               >
                 <SelectTrigger>
                   <SelectValue
-                    placeholder={isEn ? "Select investment account" : "Pilih akun investasi"}
+                    placeholder={
+                      accountLabel
+                        ? (isEn ? `Select ${accountLabel.toLowerCase()}` : `Pilih ${accountLabel.toLowerCase()}`)
+                        : types.length === 1 && types[0] === "investment"
+                          ? (isEn ? "Select investment account" : "Pilih akun investasi")
+                          : (isEn ? "Select account" : "Pilih akun")
+                    }
                   />
                 </SelectTrigger>
                 <SelectContent>
@@ -144,10 +149,14 @@ export function FundingAccountSelect({
             ) : (
               <div className="glass-soft flex flex-col gap-2 rounded-xl px-3 py-2.5">
                 <p className="text-[11px] font-bold text-warning">
-                  {g.noInvestmentAccount}
+                  {types.length === 1 && types[0] === "investment"
+                    ? g.noInvestmentAccount
+                    : (isEn ? "No eligible account found." : "Belum ada akun yang cocok.")}
                 </p>
                 <p className="text-[11px] text-foreground-secondary">
-                  {g.createAccountHint}
+                  {types.length === 1 && types[0] === "investment"
+                    ? g.createAccountHint
+                    : (isEn ? "Create or activate a compatible account first." : "Buat atau aktifkan akun yang cocok terlebih dahulu.")}
                 </p>
                 <Button
                   type="button"
@@ -177,9 +186,9 @@ export function FundingAccountSelect({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {CURRENCIES.map((code) => (
-                <SelectItem key={code} value={code}>
-                  {code}
+              {(currency && !ISO_CURRENCY_OPTIONS.some((o) => o.code === currency) ? [{ code: currency, name: currency } as const, ...ISO_CURRENCY_OPTIONS] : ISO_CURRENCY_OPTIONS).map((opt) => (
+                <SelectItem key={opt.code} value={opt.code}>
+                  {opt.code}
                 </SelectItem>
               ))}
             </SelectContent>

@@ -301,3 +301,168 @@ test("replay derives valuation_mode (bond manual revalue, gold default)", () => 
   assert.equal(gold.error, null);
   assert.equal(gold.valuation_mode, "spot_auto");
 });
+
+test("bond buy at 105% values at market (not par) and 98% does not show fake gain", () => {
+  const at105 = replayAssetEvents("bond", [
+    { id: "b1", event_type: "buy", quantity_delta: 100_000_000, unit_price: 105, gross_amount: 105_000_000, fee_amount: 0, tax_amount: 0, net_amount: 105_000_000, event_date: "2026-01-01T00:00:00Z" },
+  ]);
+  assert.equal(at105.error, null);
+  assert.equal(at105.valuation_mode, "manual_unit");
+  assert.equal(at105.current_unit_price, 105);
+  assert.equal(at105.current_value, 105_000_000); // 100M par * 105%
+  assert.equal(at105.principal_amount, 100_000_000);
+
+  const at98 = replayAssetEvents("bond", [
+    { id: "b2", event_type: "buy", quantity_delta: 100_000_000, unit_price: 98, gross_amount: 98_000_000, fee_amount: 0, tax_amount: 0, net_amount: 98_000_000, event_date: "2026-01-01T00:00:00Z" },
+  ]);
+  assert.equal(at98.error, null);
+  assert.equal(at98.valuation_mode, "manual_unit");
+  assert.equal(at98.current_value, 98_000_000); // 100M par * 98%
+});
+
+test("bond explicit par mode keeps par valuation despite market price", () => {
+  const par = replayAssetEvents("bond", [
+    { id: "b1", event_type: "buy", quantity_delta: 100_000_000, unit_price: 98, gross_amount: 98_000_000, fee_amount: 0, tax_amount: 0, net_amount: 98_000_000, event_date: "2026-01-01T00:00:00Z" },
+  ], { valuationMode: "par_value" });
+  assert.equal(par.error, null);
+  assert.equal(par.valuation_mode, "par_value");
+  assert.equal(par.current_value, 100_000_000); // explicit par
+});
+
+test("bond revalue to 102.5 then stays market-priced (not snapped to par)", () => {
+  const r = replayAssetEvents("bond", [
+    { id: "b1", event_type: "buy", quantity_delta: 100_000_000, unit_price: 100, gross_amount: 100_000_000, fee_amount: 0, tax_amount: 0, net_amount: 100_000_000, event_date: "2026-01-01T00:00:00Z" },
+    { id: "b2", event_type: "revalue", quantity_delta: 0, unit_price: 102.5, gross_amount: 0, fee_amount: 0, tax_amount: 0, net_amount: 0, event_date: "2026-06-01T00:00:00Z" },
+  ]);
+  assert.equal(r.error, null);
+  assert.equal(r.valuation_mode, "manual_unit");
+  assert.equal(r.current_unit_price, 102.5);
+  assert.ok(Math.abs(r.current_value - 102_500_000) < 0.01);
+  // A subsequent buy after revalue keeps the revalued market price.
+  const r2 = replayAssetEvents("bond", [
+    { id: "b1", event_type: "buy", quantity_delta: 100_000_000, unit_price: 100, gross_amount: 100_000_000, fee_amount: 0, tax_amount: 0, net_amount: 100_000_000, event_date: "2026-01-01T00:00:00Z" },
+    { id: "b2", event_type: "revalue", quantity_delta: 0, unit_price: 102.5, gross_amount: 0, fee_amount: 0, tax_amount: 0, net_amount: 0, event_date: "2026-06-01T00:00:00Z" },
+    { id: "b3", event_type: "buy", quantity_delta: 50_000_000, unit_price: 101, gross_amount: 50_500_000, fee_amount: 0, tax_amount: 0, net_amount: 50_500_000, event_date: "2026-07-01T00:00:00Z" },
+  ]);
+  assert.equal(r2.valuation_mode, "manual_unit");
+  assert.equal(r2.current_unit_price, 102.5);
+  assert.ok(Math.abs(r2.current_value - 150_000_000 * (102.5 / 100)) < 0.01);
+});
+
+test("other: create with currentValue != gross is preserved via revalue seed (replay)", () => {
+  const r = replayAssetEvents("other", [
+    { id: "o1", event_type: "buy", quantity_delta: 1, unit_price: 10_000_000, gross_amount: 10_000_000, fee_amount: 0, tax_amount: 0, net_amount: 10_000_000, event_date: "2026-01-01T00:00:00Z" },
+    { id: "o2", event_type: "revalue", quantity_delta: 0, unit_price: 0, gross_amount: 12_000_000, fee_amount: 0, tax_amount: 0, net_amount: 0, event_date: "2026-01-01T00:00:00Z", metadata: { seed: "create_current_value" } },
+  ]);
+  assert.equal(r.error, null);
+  assert.equal(r.cost_basis, 10_000_000);
+  assert.equal(r.current_value, 12_000_000);
+});
+
+test("other: buy fee capitalized into cost basis", () => {
+  const r = replayAssetEvents("other", [
+    { id: "o1", event_type: "buy", quantity_delta: 1, unit_price: 10_000_000, gross_amount: 10_000_000, fee_amount: 200_000, tax_amount: 0, net_amount: 10_200_000, event_date: "2026-01-01T00:00:00Z" },
+  ]);
+  assert.equal(r.error, null);
+  assert.equal(r.cost_basis, 10_200_000);
+  assert.equal(r.current_value, 10_200_000);
+});
+
+test("other: edited sell 50% -> 25% uses quantity_delta (not stale metadata)", () => {
+  const r = replayAssetEvents("other", [
+    { id: "o1", event_type: "buy", quantity_delta: 1, unit_price: 100_000_000, gross_amount: 100_000_000, fee_amount: 0, tax_amount: 0, net_amount: 100_000_000, event_date: "2026-01-01T00:00:00Z" },
+    { id: "o2", event_type: "sell", quantity_delta: -0.25, unit_price: 30_000_000, gross_amount: 30_000_000, fee_amount: 0, tax_amount: 0, net_amount: 30_000_000, event_date: "2026-06-01T00:00:00Z", metadata: { sellFraction: 0.5 } },
+  ]);
+  assert.equal(r.error, null);
+  assert.equal(r.cost_basis, 75_000_000);
+  assert.equal(r.current_value, 75_000_000);
+  assert.equal(r.total_realized_pnl, 5_000_000); // 30M - 25M
+  assert.equal(r.status, "active");
+});
+
+test("deposit interest respects asOfDate mid-tenor", () => {
+  const mid = estimateDepositInterest({
+    principal: 100_000_000,
+    annualRatePct: 6,
+    taxRatePct: 20,
+    startDate: "2026-01-01",
+    maturityDate: "2027-01-01",
+    asOfDate: "2026-07-01",
+  });
+  assert.equal(mid.totalDays, 365);
+  assert.equal(mid.elapsedDays, 181);
+  assert.ok(mid.netAccruedToDate < mid.netTotal);
+  assert.ok(mid.netAccruedToDate > 0);
+  const expectedGrossAccrued = 100_000_000 * 0.06 * (181 / 365);
+  assert.ok(Math.abs(mid.netAccruedToDate - expectedGrossAccrued * 0.8) < 1);
+});
+
+test("bond at-maturity coupon uses full tenor (5 years)", () => {
+  const c = estimateBondCoupon({
+    faceValue: 100_000_000,
+    couponRatePct: 6,
+    taxRatePct: 10,
+    payoutFrequency: "at_maturity",
+    startDate: "2026-01-01",
+    maturityDate: "2031-01-01",
+  });
+  assert.equal(c.periodsPerYear, 1);
+  assert.ok(c.grossPerPeriod > 29_000_000);
+  assert.ok(c.grossPerPeriod < 31_000_000);
+  assert.ok(Math.abs(c.netPerPeriod - c.grossPerPeriod * 0.9) < 1);
+  assert.equal(c.totalGrossCoupon, c.grossPerPeriod);
+});
+
+test("guards: rollover non-deposit rejected, revalue deposit rejected, income gold rejected", () => {
+  const rolloverBond = replayAssetEvents("bond", [
+    { id: "b1", event_type: "buy", quantity_delta: 1_000_000, unit_price: 100, gross_amount: 1_000_000, fee_amount: 0, tax_amount: 0, net_amount: 1_000_000, event_date: "2026-01-01T00:00:00Z" },
+    { id: "b2", event_type: "rollover", quantity_delta: 0, unit_price: 0, gross_amount: 0, fee_amount: 0, tax_amount: 0, net_amount: 50_000, event_date: "2027-01-01T00:00:00Z" },
+  ]);
+  assert.ok(rolloverBond.error);
+  assert.match(rolloverBond.error || "", /Rollover/);
+
+  const revalueDeposit = replayAssetEvents("deposit", [
+    { id: "d1", event_type: "buy", quantity_delta: 1, unit_price: 50_000_000, gross_amount: 50_000_000, fee_amount: 0, tax_amount: 0, net_amount: 50_000_000, event_date: "2026-01-01T00:00:00Z" },
+    { id: "d2", event_type: "revalue", quantity_delta: 0, unit_price: 1, gross_amount: 60_000_000, fee_amount: 0, tax_amount: 0, net_amount: 0, event_date: "2026-06-01T00:00:00Z" },
+  ]);
+  assert.ok(revalueDeposit.error);
+  assert.match(revalueDeposit.error || "", /Revaluasi/);
+
+  const incomeGold = replayAssetEvents("gold", [
+    { id: "g1", event_type: "buy", quantity_delta: 1, unit_price: 1_000_000, gross_amount: 1_000_000, fee_amount: 0, tax_amount: 0, net_amount: 1_000_000, event_date: "2026-01-01T00:00:00Z" },
+    { id: "g2", event_type: "income", quantity_delta: 0, unit_price: 0, gross_amount: 50_000, fee_amount: 0, tax_amount: 0, net_amount: 50_000, event_date: "2026-02-01T00:00:00Z" },
+  ]);
+  assert.ok(incomeGold.error);
+  assert.match(incomeGold.error || "", /emas/i);
+});
+
+test("deposit buy fee capitalized into cost basis but principal stays face amount", () => {
+  const r = replayAssetEvents("deposit", [
+    { id: "d1", event_type: "buy", quantity_delta: 1, unit_price: 100_000_000, gross_amount: 100_000_000, fee_amount: 50_000, tax_amount: 0, net_amount: 100_050_000, event_date: "2026-01-01T00:00:00Z" },
+  ]);
+  assert.equal(r.error, null);
+  assert.equal(r.principal_amount, 100_000_000);
+  assert.equal(r.cost_basis, 100_050_000);
+  assert.equal(r.current_value, 100_000_000);
+});
+
+test("tax 0% is preserved (not treated as missing)", () => {
+  const dep = estimateDepositInterest({
+    principal: 10_000_000,
+    annualRatePct: 5,
+    taxRatePct: 0,
+    startDate: "2026-01-01",
+    maturityDate: "2027-01-01",
+  });
+  assert.equal(Math.round(dep.taxTotal), 0);
+  assert.equal(Math.round(dep.netTotal), Math.round(dep.grossTotal));
+
+  const coupon = estimateBondCoupon({
+    faceValue: 10_000_000,
+    couponRatePct: 6,
+    taxRatePct: 0,
+    payoutFrequency: "monthly",
+  });
+  assert.equal(coupon.taxPerPeriod, 0);
+  assert.equal(coupon.netPerPeriod, coupon.grossPerPeriod);
+});

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   useCallback,
@@ -11,11 +11,6 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { deepEqual } from "@/lib/utils/deep-equal";
-import {
-  useUnsavedChanges,
-  useUnsavedChangesContext,
-} from "@/lib/context/unsaved-changes-context";
 
 import {
   ArrowDownRight,
@@ -30,7 +25,6 @@ import {
   RefreshCw,
   ChevronDown,
   Search,
-  Settings2,
   Trash2,
   Wallet,
 } from "lucide-react";
@@ -56,22 +50,13 @@ import {
   EnrichedTransfer,
 } from "@/types/database";
 import {
-  recordStockBuy,
-  recordStockSell,
-  updateStockTrade,
   deleteStockTrade,
 } from "@/actions/investments";
 import {
-  recordCryptoBuy,
-  recordCryptoSell,
-  updateCryptoTrade,
   deleteCryptoTrade,
 } from "@/actions/crypto";
-import { recordEtfTrade, updateEtfTrade, deleteEtfTrade } from "@/actions/etf";
-import {
-  deleteInvestmentAsset,
-  deleteInvestmentAssetEvent,
-} from "@/actions/investment-assets";
+import { deleteEtfTrade } from "@/actions/etf";
+import { deleteInvestmentAssetEvent } from "@/actions/investment-assets";
 import type {
   EnrichedInvestmentAsset,
   EnrichedInvestmentAssetEvent,
@@ -100,18 +85,17 @@ import {
   valuationForAsset,
 } from "@/components/investments/generalized-utils";
 import { AssetTradeSheet, type AssetTradeMode } from "@/components/investments/forms/asset-trade-sheet";
-import { FieldInfo } from "@/components/investments/field-info";
+
 import { QuickRevalueSheet } from "@/components/investments/forms/quick-revalue-sheet";
 import { QuickIncomeSheet } from "@/components/investments/forms/quick-income-sheet";
 import { LegacyIncomeSheet, type LegacyIncomeOpen } from "@/components/investments/forms/legacy-income-sheet";
 import { DepositActionSheet } from "@/components/investments/forms/deposit-action-sheet";
 import { EditEventSheet } from "@/components/investments/forms/edit-event-sheet";
-import { EditAssetSheet } from "@/components/investments/forms/edit-asset-sheet";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { Input } from "@/components/ui/input";
-import { DatePicker } from "@/components/ui/date-picker";
+
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import {
   Select,
@@ -120,7 +104,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { BottomSheet } from "@/components/ui/bottom-sheet";
+
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Mascot } from "@/components/ui/mascot";
 import { formatCurrency, formatCurrencyCompactAxis, convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
@@ -153,7 +137,6 @@ import { getStorageScopeUserId } from "@/lib/storage/form-draft";
 import { CryptoCard, EtfCard, StockCard } from "@/components/investments/portfolio-cards";
 import {
   AssetLogo,
-  PercentageSlider,
   formatCryptoQuantity,
 } from "@/components/investments/portfolio-widgets";
 
@@ -258,7 +241,7 @@ export function PortfolioInvestmentView({
   const fmt = (amount: number, currency: string = "IDR") => {
     const converted = convertAmountSafe(amount, currency, effectiveDisplayCurrency, rates);
     if (converted === null) {
-      return `${maskCurrency(formatCurrency(amount, currency), isPrivate)} Ã‚Â· ${currency} Ã‚Â· ${rateUnavailableLabel}`;
+      return `${maskCurrency(formatCurrency(amount, currency), isPrivate)} (${currency}, ${rateUnavailableLabel})`;
     }
     return maskCurrency(
       formatCurrency(converted, effectiveDisplayCurrency),
@@ -305,10 +288,11 @@ export function PortfolioInvestmentView({
   const [revalueAsset, setRevalueAsset] = useState<EnrichedInvestmentAsset | null>(null);
   const [incomeAsset, setIncomeAsset] = useState<EnrichedInvestmentAsset | null>(null);
   const [depositAsset, setDepositAsset] = useState<EnrichedInvestmentAsset | null>(null);
-  const [editGenEvent, setEditGenEvent] = useState<EnrichedInvestmentAssetEvent | null>(null);
+  const [editGenEvent, setEditGenEvent] = useState<{
+    event: EnrichedInvestmentAssetEvent;
+    asset: EnrichedInvestmentAsset | null;
+  } | null>(null);
   const [deleteGenEvent, setDeleteGenEvent] = useState<EnrichedInvestmentAssetEvent | null>(null);
-  const [deleteGenAsset, setDeleteGenAsset] = useState<EnrichedInvestmentAsset | null>(null);
-  const [editAsset, setEditAsset] = useState<EnrichedInvestmentAsset | null>(null);
   const [holdingsFilter, setHoldingsFilter] = useState<HoldingsClassFilter>("all");
   const [holdingsSearch, setHoldingsSearch] = useState("");
   const [prevHoldings, setPrevHoldings] = useState({ stocks, cryptos, etfs, prices: initialPrices, generalizedAssets });
@@ -393,12 +377,7 @@ export function PortfolioInvestmentView({
     };
   }, [generalizedEventsLoaded, generalizedAssets.length]);
   const [modal, setModal] = useState<"buy" | "sell" | "edit" | null>(null);
-  const [isReviewingTrade, setIsReviewingTrade] = useState(false);
-  const [editTradeType, setEditTradeType] = useState<"buy" | "sell" | null>(
-    null,
-  );
-  const [editSettlementCurrency, setEditSettlementCurrency] = useState<string | null>(null);
-  const [assetKind, setAssetKind] = useState<AssetKind>("crypto");
+  const [assetKind] = useState<AssetKind>("crypto");
   const [accountId, setAccountId] = useState(() => {
     if (typeof window === "undefined") return investmentAccounts[0]?.id || "";
     const scopedKey = getInvestmentLastAccountStorageKey();
@@ -442,10 +421,6 @@ export function PortfolioInvestmentView({
   const [fee, setFee] = useState("");
   const [date, setDate] = useState(() => getTodayDateStringInTimeZone(timeZone));
   const [notes, setNotes] = useState("");
-  const [showNotesField, setShowNotesField] = useState(false);
-  const [showFeeField, setShowFeeField] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const { isBlockedNow, requestNavigation } = useUnsavedChangesContext();
   const [deleteTarget, setDeleteTarget] = useState<Activity | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRefreshingPrices, setIsRefreshingPrices] = useState(false);
@@ -487,16 +462,6 @@ export function PortfolioInvestmentView({
       notes,
     ],
   );
-  // Baseline: one-shot snapshot of the render where the sheet (re)opened.
-  // useMemo with [modal] only intentionally ignores tradeSnapshot changes
-  // afterwards, so later keystrokes count as dirty.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const tradeBaseline = useMemo(() => (modal !== null ? tradeSnapshot : null), [modal]);
-  const isTradeDirty =
-    modal !== null &&
-    tradeBaseline !== null &&
-    !deepEqual(tradeSnapshot, tradeBaseline);  // Percentage slider state for crypto trading
-  const [cryptoPercent, setCryptoPercent] = useState<number>(0);
 
   // Filter states for Buku Transaksi (Activity Tab)
   const [activityKindFilter, setActivityKindFilter] = useState<
@@ -506,6 +471,11 @@ export function PortfolioInvestmentView({
     "all" | "buy" | "sell" | "income" | "revalue" | "rollover"
   >("all");
   const [activitySearch, setActivitySearch] = useState("");
+  const ACTIVITY_PAGE_SIZE = 50;
+  const [visibleActivityCount, setVisibleActivityCount] = useState(50);
+  useEffect(() => {
+    setVisibleActivityCount(ACTIVITY_PAGE_SIZE);
+  }, [activityKindFilter, activityActionFilter, activitySearch]);
 
   // Period and Custom Range for Reporting Tab (Without "last_month")
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>("all");
@@ -757,10 +727,15 @@ export function PortfolioInvestmentView({
     });
   }, [allActivities, activityKindFilter, activityActionFilter, activitySearch]);
 
+  const visibleActivities = useMemo(
+    () => filteredActivities.slice(0, visibleActivityCount),
+    [filteredActivities, visibleActivityCount],
+  );
+
   const groupedActivities = useMemo(() => {
     const groups: Array<{ dateKey: string; items: UnifiedActivity[] }> = [];
     const index = new Map<string, number>();
-    for (const row of filteredActivities) {
+    for (const row of visibleActivities) {
       const dateKey = instantToDateStringInTimeZone(row.date, timeZone);
       const existing = index.get(dateKey);
       if (existing === undefined) {
@@ -771,7 +746,7 @@ export function PortfolioInvestmentView({
       }
     }
     return groups;
-  }, [filteredActivities, timeZone]);
+  }, [visibleActivities, timeZone]);
 
   const activitySummary = useMemo(() => {
     const byCurrency: Record<string, { buy: number; sell: number; income: number; count: number }> = {};
@@ -789,12 +764,12 @@ export function PortfolioInvestmentView({
         const action = row.action;
         if (action === "income") {
           bucket.income += Number(row.event.net_amount) || 0;
-        } else if (action === "buy" || action === "rollover") {
+        } else if (action === "buy") {
           bucket.buy += Number(row.event.gross_amount) || 0;
         } else if (action === "sell") {
           bucket.sell += Number(row.event.gross_amount) || 0;
         }
-        // revalue has no cash-flow total; counted in entries only
+        // revalue/rollover have no cash-flow bucket total; counted in entries only
       }
     }
     return Object.entries(byCurrency).sort(([a], [b]) => a.localeCompare(b));
@@ -1056,7 +1031,7 @@ export function PortfolioInvestmentView({
         `transfer-${transfer.id}`,
         transfer.transfer_date,
         i18n.feesTransfer,
-        transfer.description || `${transfer.from_account?.name || "Ã¢â‚¬â€"} Ã¢â€ â€™ ${transfer.to_account?.name || "Ã¢â‚¬â€"}`,
+        transfer.description || `${transfer.from_account?.name || "-"} -> ${transfer.to_account?.name || "-"}`,
         Number(transfer.fee_amount) || 0,
         fields.from_currency || fields.fee_currency || "IDR",
       );
@@ -1088,7 +1063,7 @@ export function PortfolioInvestmentView({
     };
   }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportTransfers, reportGeneralizedEvents, reportLegacyIncomes, generalizedAssets, i18n, isEn]);
 
-  // Donut chart data Ã¢â‚¬â€ warna paten per jenis aset (biar ETF & Kas beda,
+  // Donut chart data - warna paten per jenis aset (biar ETF & Kas beda,
   // dan nggak geser kalau salah satu nilainya 0)
   const allocationData = useMemo(
     () =>
@@ -1145,7 +1120,7 @@ export function PortfolioInvestmentView({
   );
   const todayDateStr = getTodayDateStringInTimeZone(timeZone);
 
-  // Bar chart data Ã¢â‚¬â€ P&L per aset (dari reportingStats yang sudah ada)
+  // Bar chart data - P&L per aset (dari reportingStats yang sudah ada)
   const [showAllPnl, setShowAllPnl] = useState(false);
   const pnlBarDataFull = useMemo(
     () =>
@@ -1167,7 +1142,7 @@ export function PortfolioInvestmentView({
     [pnlBarDataFull, showAllPnl],
   );
 
-  // Line chart Ã¢â‚¬â€ kumulatif P&L over time (ikut filter periode), normalized to IDR
+  // Line chart - kumulatif P&L over time (ikut filter periode), normalized to IDR
   const cumulativePnlData = useMemo(() => {
     const dailyPnl = new Map<string, number>();
     const addSell = (date: string, pnl: number, currency: string) => {
@@ -1211,52 +1186,12 @@ export function PortfolioInvestmentView({
       [],
     );
   }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportGeneralizedEvents, generalizedAssets, reportCurrency, timeZone]); // Real-time calculation helpers for modals
-  const estimatedCryptoQuantity =
-    Number(amount) > 0 && Number(price) > 0
-      ? Math.round((Number(amount) / Number(price)) * 100_000_000) /
-        100_000_000
-      : 0;
 
-  const cryptoSellGrossAmount =
-    Number(quantity) > 0 && Number(price) > 0
-      ? Number(quantity) * Number(price)
-      : 0;
 
-  const stockSellGrossAmount =
-    Number(lots) > 0 && Number(price) > 0
-      ? Number(lots) * 100 * Number(price)
-      : 0;
-
-  const selectedStock = stocks.find((holding) => holding.id === selectedId);
   const selectedCrypto = cryptos.find((holding) => holding.id === selectedId);
   const selectedEtf = etfs.find((holding) => holding.id === selectedId);
   const selectedAccount = accounts.find((account) => account.id === accountId);
-  const formSettlementCurrency =
-    editSettlementCurrency || selectedAccount?.currency || "IDR";
-  const tradePreviewGrossAmount =
-    assetKind === "stock"
-      ? Number(amount) || (modal === "sell" ? stockSellGrossAmount : 0)
-      : assetKind === "etf"
-        ? modal === "sell" && Number(amount) > 0
-          ? Number(amount)
-          : (Number(quantity) || 0) * (Number(price) || 0)
-        : modal === "buy"
-          ? Number(amount) || 0
-          : Number(amount) || cryptoSellGrossAmount;
-  const tradePreviewFeeAmount =
-    assetKind === "stock" ? 0 : Number(fee) || 0;
-  const tradePreviewCashImpact =
-    modal === "buy"
-      ? -(tradePreviewGrossAmount + tradePreviewFeeAmount)
-      : tradePreviewGrossAmount - tradePreviewFeeAmount;
-  const tradePreviewBalanceAfter =
-    selectedAccount
-      ? Number(selectedAccount.current_balance || 0) + tradePreviewCashImpact
-      : null;
-  const tradePreviewQuantityLabel =
-    assetKind === "stock"
-      ? `${Number(lots) || 0} ${isEn ? "lots" : "lot"} Ã‚Â· ${Math.round((Number(lots) || 0) * 100)} ${i18n.stockShares}`
-      : `${quantity || "0"} ${assetKind === "etf" ? i18n.etf.title : symbol}`;
+
 
   const loadTradesIfNeeded = async (force = false) => {
     if ((!force && tradesLoaded) || isTradesLoading) return;
@@ -1314,75 +1249,9 @@ export function PortfolioInvestmentView({
   };
 
   // Synchronize crypto percentage slider
-  const handleCryptoBuyPercentChange = (pct: number) => {
-    setCryptoPercent(pct);
-    const balance = Number(selectedAccount?.current_balance || 0);
-    if (balance > 0) {
-      const currentFee = Number(fee) || 0;
-      const targetAmount = Math.max(
-        0,
-        Math.floor(balance * (pct / 100) - (pct === 100 ? currentFee : 0)),
-      );
-      setAmount(String(targetAmount));
-      if (Number(price) > 0 && targetAmount > 0) {
-        const targetQuantity =
-          Math.round((targetAmount / Number(price)) * 100_000_000) /
-          100_000_000;
-        setQuantity(targetQuantity.toFixed(8));
-      }
-    }
-  };
-
-  const handleCryptoSellPercentChange = (pct: number) => {
-    setCryptoPercent(pct);
-    const target = assetKind === "etf" ? selectedEtf : selectedCrypto;
-    if (target) {
-      const maxQty = Number(target.quantity || 0);
-      if (maxQty > 0) {
-        const targetQty = maxQty * (pct / 100);
-        setQuantity(targetQty.toFixed(8).replace(/\.?0+$/, ""));
-        if (Number(price) > 0) {
-          setAmount(String(Math.round(targetQty * Number(price))));
-        }
-      }
-    }
-  };
-
-  const handleAccountChange = (id: string) => {
-    setAccountId(id);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(getInvestmentLastAccountStorageKey(), id);
-        localStorage.removeItem(INVESTMENT_LAST_ACCOUNT_KEY);
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-  };
-
   // Switcher Saham/Kripto/ETF di form yang sama: jangan bawa symbol antar
   // jenis biar BTC gak nyangkut ke ETF (dan sebaliknya).
 
-  const closeModal = () => {
-    setModal(null);
-    setIsReviewingTrade(false);
-    setEditTradeType(null);
-    setEditSettlementCurrency(null);
-    setSelectedId("");
-    setTicker("");
-    setSymbol("BTC");
-    setLots("1");
-    setQuantity("");
-    setAmount("");
-    setRequestedAmount("");
-    setShowNotesField(false);
-    setShowFeeField(false);
-    setPrice("");
-    setFee("");
-    setNotes("");
-    setDate(getTodayDateStringInTimeZone(timeZone));
-    setCryptoPercent(0);
-  };
 
   // Buy/sell legacy (stock/crypto/etf) uses the unified AssetTradeSheet.
   // Edit from trade book still uses the legacy modal below.
@@ -1434,7 +1303,7 @@ export function PortfolioInvestmentView({
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-3.5 px-1 pb-20 sm:gap-4 sm:px-2">
       {/* Header: title row + total row, actions compact */}
-      <header className="glass-strong rounded-2xl p-3.5 sm:p-5">
+      <header className="glass-soft rounded-2xl p-3.5 sm:p-5">
         {/* flex-wrap + basis-56: on narrow screens the action buttons drop
             below the title instead of squeezing it into a truncated ellipsis */}
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
@@ -1908,6 +1777,7 @@ export function PortfolioInvestmentView({
             }
             onIncome={(asset) => setIncomeAsset(asset)}
             onDepositAction={(asset) => setDepositAsset(asset)}
+            onRevalue={(asset) => setRevalueAsset(asset)}
           />
           </div>
           {stocks.length + cryptos.length + etfs.length + generalizedAssets.length === 0 && (
@@ -1938,17 +1808,6 @@ export function PortfolioInvestmentView({
         <InvestmentActivitySkeleton />
       ) : (
         <section className="flex animate-in fade-in slide-in-from-bottom-1 duration-200 flex-col gap-3">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setLegacyIncomeOpen({})}
-              className="glass-soft inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-foreground transition-all hover:text-primary"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {isEn ? "Dividend/Income" : "Dividen/Pendapatan"}
-            </button>
-          </div>
-
           {/* Filter Bar */}
           <div className="glass-soft flex flex-col gap-3 rounded-2xl p-3 sm:p-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -2004,33 +1863,43 @@ export function PortfolioInvestmentView({
             </div>
 
             {/* Summary strip (per currency, never mixed) */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-2.5">
-              <span className="inline-flex items-center rounded-full bg-surface-subtle px-2.5 py-1 text-[10px] font-bold text-foreground-secondary">
-                {filteredActivities.length} {isEn ? "entries" : "entri"}
-              </span>
-              {activitySummary.map(([currency, s]) => (
-                <div key={currency} className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-border/70 bg-background/60 px-2.5 py-1 text-[10px]">
-                  <span className="font-bold text-foreground">{currency}</span>
-                  {s.buy > 0 && (
-                    <span className="inline-flex items-center gap-1 text-foreground-secondary">
-                      <span className="font-medium">{isEn ? "Buy" : "Beli"}</span>
-                      <MoneyValue amount={s.buy} currency={currency} className="font-semibold text-foreground" />
-                    </span>
-                  )}
-                  {s.sell > 0 && (
-                    <span className="inline-flex items-center gap-1 text-foreground-secondary">
-                      <span className="font-medium">{isEn ? "Sell" : "Jual"}</span>
-                      <MoneyValue amount={s.sell} currency={currency} className="font-semibold text-foreground" />
-                    </span>
-                  )}
-                  {s.income > 0 && (
-                    <span className="inline-flex items-center gap-1 text-foreground-secondary">
-                      <span className="font-medium">{isEn ? "Income" : "Pendapatan"}</span>
-                      <MoneyValue amount={s.income} currency={currency} className="font-semibold text-success" />
-                    </span>
-                  )}
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-full bg-surface-subtle px-2.5 py-1 text-[10px] font-bold text-foreground-secondary">
+                  {filteredActivities.length} {isEn ? "entries" : "entri"}
+                </span>
+                {activitySummary.map(([currency, s]) => (
+                  <div key={currency} className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-border/70 bg-background/60 px-2.5 py-1 text-[10px]">
+                    <span className="font-bold text-foreground">{currency}</span>
+                    {s.buy > 0 && (
+                      <span className="inline-flex items-center gap-1 text-foreground-secondary">
+                        <span className="font-medium">{isEn ? "Buy" : "Beli"}</span>
+                        <MoneyValue amount={s.buy} currency={currency} className="font-semibold text-foreground" />
+                      </span>
+                    )}
+                    {s.sell > 0 && (
+                      <span className="inline-flex items-center gap-1 text-foreground-secondary">
+                        <span className="font-medium">{isEn ? "Sell" : "Jual"}</span>
+                        <MoneyValue amount={s.sell} currency={currency} className="font-semibold text-foreground" />
+                      </span>
+                    )}
+                    {s.income > 0 && (
+                      <span className="inline-flex items-center gap-1 text-foreground-secondary">
+                        <span className="font-medium">{isEn ? "Income" : "Pendapatan"}</span>
+                        <MoneyValue amount={s.income} currency={currency} className="font-semibold text-success" />
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setLegacyIncomeOpen({})}
+                className="glass-soft inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-foreground transition-all hover:text-primary"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {isEn ? "Record income" : "Catat pendapatan"}
+              </button>
             </div>
           </div>
 
@@ -2065,73 +1934,86 @@ export function PortfolioInvestmentView({
                       const hasPnl = event.event_type === "sell" && pnl !== 0;
                       const qty = Math.abs(Number(event.quantity_delta) || 0);
                       return (
-                        <div key={`gen-${event.id}`} className="group relative p-3.5 sm:p-4">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="flex min-w-0 items-start gap-2.5">
-                                {asset ? <GeneralizedAssetIcon assetClass={asset.asset_class as GeneralizedAssetClass} /> : <div className="h-9 w-9 rounded-xl bg-surface-muted" />}
+                        <div key={`gen-${event.id}`} className="p-3 sm:p-4">
+                          <div className="flex items-start gap-3">
+                            {asset ? <GeneralizedAssetIcon assetClass={asset.asset_class as GeneralizedAssetClass} /> : <div className="h-8 w-8 shrink-0 rounded-full bg-surface-muted sm:h-9 sm:w-9" />}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                                    <span className="text-sm font-black tracking-tight text-foreground">{row.label}</span>
-                                    <span className={cn("inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider", isSellLike ? "bg-destructive-muted text-destructive" : isIncome ? "bg-success-muted text-success" : isBuyLike ? "bg-surface-subtle text-foreground" : "bg-info-muted text-info")}>
+                                  <p className="break-words text-[13px] font-black tracking-tight text-foreground sm:text-sm">{row.label}</p>
+                                  <p className="mt-0.5 text-[11px] text-foreground-secondary">
+                                    <span className={cn("font-semibold", isSellLike ? "text-destructive" : isIncome ? "text-success" : isBuyLike ? "text-foreground" : "text-info")}>
                                       {getGeneralizedEventLabel(row.kind, event.event_type, isEn)}
                                     </span>
-                                    <span className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary">{(i18n.generalized.classes as Record<string, string>)[row.kind] || row.kind}</span>
-                                  </div>
-                                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-foreground-secondary">
-                                    <span className="truncate">{row.accountName || (event.skip_cash_impact ? (isEn ? "No account (tracking only)" : "Tanpa akun (hanya pencatatan)") : (isEn ? "No account" : "Tanpa akun"))}</span>
-                                    {qty > 0 && (
-                                      <span className="font-mono">
-                                        {qty.toLocaleString("id-ID", { maximumFractionDigits: 4 })}{event.asset?.asset_class === "gold" ? " g" : ""}
+                                    <span className="text-foreground-muted">{"  "}{(i18n.generalized.classes as Record<string, string>)[row.kind] || row.kind}</span>
+                                  </p>
+                                  {event.event_type !== "revalue" && (
+                                    <div className="mt-1.5">
+                                      <span className="inline-flex max-w-full items-center rounded-full glass-soft px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
+                                        <span className="truncate">{row.accountName || (isEn ? "No account" : "Tanpa akun")}</span>
                                       </span>
+                                    </div>
+                                  )}
+                                  <div className="mt-2 min-w-0 space-y-0.5 text-[10px] text-foreground-secondary">
+                                    {qty > 0 && !((row.kind === "deposit" || row.kind === "other") && Math.abs(qty - 1) < 0.0001) && (
+                                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                        <span className="text-foreground-muted">{row.kind === "bond" ? (isEn ? "Par" : "Nominal") : row.kind === "gold" ? (isEn ? "Weight" : "Berat") : row.kind === "mutual_fund" ? "Unit" : (isEn ? "Qty" : "Qty")}</span>
+                                        <span className="font-mono tabular-nums text-foreground-secondary">{row.kind === "bond" ? `${qty.toLocaleString("id-ID", { maximumFractionDigits: 0 })}` : `${qty.toLocaleString("id-ID", { maximumFractionDigits: 4 })}${row.kind === "gold" ? " g" : row.kind === "mutual_fund" ? " UP" : ""}`}</span>
+                                      </div>
                                     )}
-                                    {Number(event.unit_price) > 0 && (
-                                      <span className="inline-flex items-center gap-1">
-                                        <span>{event.asset?.asset_class === "mutual_fund" ? "NAV" : (isEn ? "Price" : "Harga")}</span>
-                                        <MoneyValue amount={Number(event.unit_price)} currency={row.currency} className="font-mono text-[10px]" />
-                                      </span>
+                                    {Number(event.unit_price) > 0 && row.kind !== "deposit" && row.kind !== "other" && (
+                                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                        {row.kind === "bond" ? (
+                                          <><span className="text-foreground-muted">{isEn ? "Price" : "Harga"}</span><span className="font-mono tabular-nums">{Number(event.unit_price).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%</span></>
+                                        ) : (
+                                          <><span className="text-foreground-muted">{row.kind === "mutual_fund" ? "NAV" : row.kind === "gold" ? (isEn ? "Price/g" : "Harga/g") : (isEn ? "Price" : "Harga")}</span><MoneyValue amount={Number(event.unit_price)} currency={row.currency} className="font-mono text-[10px]" /></>
+                                        )}
+                                      </div>
                                     )}
                                     {Number(event.fee_amount) > 0 && (
-                                      <span className="inline-flex items-center gap-1">
-                                        <span>{isEn ? "Fee" : "Biaya"}</span>
+                                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                        <span className="text-foreground-muted">{isEn ? "Fee" : "Biaya"}</span>
                                         <MoneyValue amount={Number(event.fee_amount)} currency={row.currency} className="font-mono text-[10px]" />
-                                      </span>
+                                      </div>
                                     )}
-                                    {event.skip_cash_impact && (
+                                    {event.skip_cash_impact && event.event_type !== "revalue" && (
                                       <span className="font-semibold text-warning">{isEn ? "No cash impact" : "Tanpa ubah saldo"}</span>
                                     )}
                                   </div>
                                 </div>
-                              </div>
-
-                              <div className="flex shrink-0 items-start gap-2">
-                                <div className="text-right">
-                                  <MoneyValue amount={amount} currency={row.currency} className="block text-sm font-black text-foreground" />
-                                  {isIncome && Number(event.tax_amount) > 0 && (
-                                    <p className="mt-0.5 text-[10px] text-foreground-secondary">
-                                      {isEn ? "Net after tax" : "Bersih setelah pajak"}
+                                <div className="shrink-0 text-right">
+                                  {event.event_type === "revalue" ? (
+                                    <p className="text-[13px] font-black tabular-nums text-foreground sm:text-sm">
+                                      {row.kind === "bond"
+                                        ? `${Number(event.unit_price || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 })}%`
+                                        : row.kind === "other"
+                                          ? <MoneyValue amount={Number(event.gross_amount) || 0} currency={row.currency} className="text-[13px] font-black text-foreground sm:text-sm" />
+                                          : <MoneyValue amount={Number(event.unit_price) || 0} currency={row.currency} className="text-[13px] font-black text-foreground sm:text-sm" />}
                                     </p>
+                                  ) : (
+                                    <MoneyValue amount={amount} currency={row.currency} className="block text-[13px] font-black text-foreground sm:text-sm" />
+                                  )}
+                                  {event.event_type === "revalue" && (
+                                    <p className="mt-0.5 text-[10px] text-foreground-secondary">{isEn ? "Value update" : "Update nilai"}</p>
+                                  )}
+                                  {isIncome && Number(event.tax_amount) > 0 && (
+                                    <p className="mt-0.5 text-[10px] text-foreground-secondary">{isEn ? "Net after tax" : "Bersih setelah pajak"}</p>
                                   )}
                                   {hasPnl && (
                                     <MoneyValue amount={pnl} currency={row.currency} showSign className={cn("mt-0.5 block text-[11px] font-bold", pnl >= 0 ? "text-success" : "text-destructive")} />
                                   )}
-                                </div>
-                                <div className="flex items-center gap-0.5">
-                                  {asset && (
-                                    <button type="button" onClick={() => setEditAsset(asset)} className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-secondary hover:text-foreground" title={isEn ? "Edit asset" : "Edit aset"}>
-                                      <Settings2 className="h-3.5 w-3.5" />
+                                  <div className="mt-1.5 flex items-center justify-end gap-0.5">
+                                    <button type="button" onClick={() => setEditGenEvent({ event, asset: asset ?? null })} className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-secondary hover:text-foreground" title={i18n.generalized.editEvent}>
+                                      <Edit2 className="h-3.5 w-3.5" />
                                     </button>
-                                  )}
-                                  <button type="button" onClick={() => setEditGenEvent(event)} className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-secondary hover:text-foreground" title={i18n.generalized.editEvent}>
-                                    <Edit2 className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button type="button" onClick={() => setDeleteGenEvent(event)} className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-destructive-muted hover:text-destructive" title={i18n.generalized.deleteEvent}>
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
+                                    <button type="button" onClick={() => setDeleteGenEvent(event)} className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive-muted hover:text-destructive" title={i18n.generalized.deleteEvent}>
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
+                              {event.notes && <p className="mt-1.5 text-[11px] italic text-foreground-secondary">&ldquo;{event.notes}&rdquo;</p>}
                             </div>
-                            {event.notes && <p className="mt-2 text-[11px] italic text-foreground-secondary">&ldquo;{event.notes}&rdquo;</p>}
                           </div>
                         </div>
                       );
@@ -2140,30 +2022,29 @@ export function PortfolioInvestmentView({
                     if (row.source === "legacyIncome") {
                       const income = row.income;
                       return (
-                        <div key={`inc-${income.id}`} className="group relative p-3.5 sm:p-4">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="flex min-w-0 items-start gap-2.5">
-                                <AssetLogo kind={row.kind} symbol={row.label} />
+                        <div key={`inc-${income.id}`} className="p-3 sm:p-4">
+                          <div className="flex items-start gap-3">
+                            <AssetLogo kind={row.kind} symbol={row.label} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                                    <span className="text-sm font-black tracking-tight text-foreground">{row.label}</span>
-                                    <span className="inline-flex items-center rounded-md bg-success-muted px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-success">
-                                      {isEn ? "Income" : "Pendapatan"}
-                                    </span>
-                                    <span className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary">{row.kind === "stock" ? i18n.stock : row.kind === "etf" ? i18n.etf.title : i18n.cryptoAsset}</span>
-                                  </div>
-                                  <p className="mt-1 truncate text-[10px] text-foreground-secondary">
-                                    {row.accountName || (isEn ? "No account" : "Tanpa akun")}
+                                  <p className="break-words text-[13px] font-black tracking-tight text-foreground sm:text-sm">{row.label}</p>
+                                  <p className="mt-0.5 text-[11px] text-foreground-secondary">
+                                    <span className="font-semibold text-success">{isEn ? "Income" : "Pendapatan"}</span>
+                                    <span className="text-foreground-muted">{"  "}{row.kind === "stock" ? i18n.stock : row.kind === "etf" ? i18n.etf.title : i18n.cryptoAsset}</span>
                                   </p>
                                 </div>
-                              </div>
-                              <div className="flex shrink-0 items-start gap-2">
-                                <div className="text-right">
-                                  <MoneyValue amount={Number(income.amount) || 0} currency={row.currency} className="block text-sm font-black text-success" />
+                                <div className="shrink-0 text-right">
+                                  <MoneyValue amount={Number(income.amount) || 0} currency={row.currency} className="block text-[13px] font-black text-success sm:text-sm" />
                                   <p className="mt-0.5 text-[10px] text-foreground-secondary">{isEn ? "Cash in" : "Uang masuk"}</p>
                                 </div>
-                                <div className="flex items-center gap-0.5">
+                              </div>
+
+                              <div className="mt-1.5 flex items-end justify-between gap-2">
+                                <span className="inline-flex max-w-full min-w-0 items-center rounded-full glass-soft px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
+                                  <span className="truncate">{row.accountName || (isEn ? "No account" : "Tanpa akun")}</span>
+                                </span>
+                                <div className="flex shrink-0 items-center gap-0.5 -mr-1">
                                   <button
                                     type="button"
                                     onClick={() => setLegacyIncomeOpen({
@@ -2179,7 +2060,7 @@ export function PortfolioInvestmentView({
                                         notes: income.notes || "",
                                       },
                                     })}
-                                    className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-secondary hover:text-foreground"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-secondary hover:text-foreground"
                                     title={isEn ? "Edit" : "Edit"}
                                   >
                                     <Edit2 className="h-3.5 w-3.5" />
@@ -2196,15 +2077,15 @@ export function PortfolioInvestmentView({
                                       void loadTradesIfNeeded(true);
                                       toast.success(isEn ? "Income deleted" : "Income dihapus");
                                     }}
-                                    className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-destructive-muted hover:text-destructive"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive-muted hover:text-destructive"
                                     title={isEn ? "Delete" : "Hapus"}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
                                 </div>
                               </div>
+                              {income.notes && <p className="mt-1.5 truncate text-[11px] italic text-foreground-secondary">&ldquo;{income.notes}&rdquo;</p>}
                             </div>
-                            {income.notes && <p className="mt-2 text-[11px] italic text-foreground-secondary">&ldquo;{income.notes}&rdquo;</p>}
                           </div>
                         </div>
                       );
@@ -2221,7 +2102,7 @@ export function PortfolioInvestmentView({
                     const hasPnl = !isBuy;
                     const settlementCurrency = row.currency;
                     const qtyText = isStock
-                      ? `${(activity as EnrichedStockTrade).lots || 0} lot`
+                      ? `${(activity as EnrichedStockTrade).lots || 0} lot (${Number((activity as EnrichedStockTrade).shares || ((Number((activity as EnrichedStockTrade).lots) || 0) * 100)).toLocaleString(isEn ? "en-US" : "id-ID")} ${isEn ? "shares" : "lbr"})`
                       : isEtf
                         ? `${formatCryptoQuantity((activity as EnrichedEtfTrade).quantity)} unit`
                         : `${formatCryptoQuantity((activity as EnrichedCryptoTrade).quantity)} ${symbolText}`;
@@ -2233,100 +2114,88 @@ export function PortfolioInvestmentView({
                     const feeValue = !isStock ? Number((activity as EnrichedEtfTrade | EnrichedCryptoTrade).fee_amount || 0) : 0;
 
                     return (
-                      <div key={activity.id} className="group relative p-3.5 sm:p-4">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex min-w-0 items-start gap-2.5">
-                              <AssetLogo kind={kind} symbol={symbolText} />
+                      <div key={activity.id} className="p-3 sm:p-4">
+                        <div className="flex items-start gap-3">
+                          <AssetLogo kind={kind} symbol={symbolText} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                                  <span className="text-sm font-black tracking-tight text-foreground">{symbolText}</span>
-                                  <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider", isBuy ? "bg-success-muted text-success" : "bg-destructive-muted text-destructive")}>
-                                    {isBuy ? <ArrowDownRight className="h-3 w-3" /> : <ArrowUpRight className="h-3 w-3" />}
-                                    {isBuy
-                                      ? isEtf
-                                        ? (isEn ? "Buy" : "Beli")
-                                        : isStock
-                                          ? i18n.buyBtn
-                                          : cryptoI18n.buy
-                                      : isEtf
-                                        ? (isEn ? "Sell" : "Jual")
-                                        : isStock
-                                          ? i18n.sellBtn
-                                          : cryptoI18n.sell}
+                                <p className="break-words text-[13px] font-black tracking-tight text-foreground sm:text-sm">{symbolText}</p>
+                                <p className="mt-0.5 text-[11px] text-foreground-secondary">
+                                  <span className={cn("font-semibold", isBuy ? "text-success" : "text-destructive")}>
+                                    {isBuy ? (isEn ? "Buy" : "Beli") : (isEn ? "Sell" : "Jual")}
                                   </span>
-                                  <span className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[9px] font-bold text-foreground-secondary">
-                                    {isEtf ? i18n.etf.title : isStock ? i18n.stock : i18n.cryptoAsset}
+                                  <span className="text-foreground-muted">{"  "}{isEtf ? i18n.etf.title : isStock ? i18n.stock : i18n.cryptoAsset}</span>
+                                </p>
+                                <div className="mt-1.5">
+                                  <span className="inline-flex max-w-full items-center rounded-full glass-soft px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
+                                    <span className="truncate">{activity.account?.name || (isEn ? "No account" : "Tanpa akun")}</span>
                                   </span>
                                 </div>
-                                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-foreground-secondary">
-                                  <span className="truncate">{activity.account?.name || "Platform"}</span>
-                                  <span className="font-mono">{qtyText}</span>
+                                <div className="mt-2 min-w-0 space-y-0.5 text-[10px] text-foreground-secondary">
+                                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                    <span className="text-foreground-muted">{isStock ? (isEn ? "Qty" : "Jumlah") : (isEn ? "Qty" : "Qty")}</span>
+                                    <span className="font-mono tabular-nums text-foreground-secondary">{qtyText}</span>
+                                  </div>
                                   {priceValue > 0 && (
-                                    <span className="inline-flex items-center gap-1">
-                                      <span>{isEn ? "Price" : "Harga"}</span>
+                                    <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                      <span className="text-foreground-muted">{isEn ? "Price" : "Harga"}{isStock ? "/lbr" : ""}</span>
                                       <MoneyValue amount={priceValue} currency={settlementCurrency} className="font-mono text-[10px]" />
-                                      {isStock && <span>/lbr</span>}
-                                    </span>
+                                    </div>
                                   )}
                                   {feeValue > 0 && (
-                                    <span className="inline-flex items-center gap-1">
-                                      <span>{isEn ? "Fee" : "Biaya"}</span>
+                                    <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                      <span className="text-foreground-muted">{isEn ? "Fee" : "Biaya"}</span>
                                       <MoneyValue amount={feeValue} currency={settlementCurrency} className="font-mono text-[10px]" />
-                                    </span>
+                                    </div>
                                   )}
                                 </div>
                               </div>
-                            </div>
-
-                            <div className="flex shrink-0 items-start gap-2">
-                              <div className="text-right">
-                                <MoneyValue amount={totalAmount} currency={settlementCurrency} className="block text-sm font-black text-foreground" />
+                              <div className="shrink-0 text-right">
+                                <MoneyValue amount={totalAmount} currency={settlementCurrency} className="block text-[13px] font-black text-foreground sm:text-sm" />
                                 <p className="mt-0.5 text-[10px] text-foreground-secondary">{isEn ? "Total" : "Total"}</p>
                                 {hasPnl && (
-                                  <MoneyValue amount={pnl} currency={settlementCurrency} showSign className={cn("mt-1 block text-[11px] font-bold", pnl >= 0 ? "text-success" : "text-destructive")} />
+                                  <MoneyValue amount={pnl} currency={settlementCurrency} showSign className={cn("mt-0.5 block text-[11px] font-bold", pnl >= 0 ? "text-success" : "text-destructive")} />
                                 )}
-                              </div>
-                              <div className="flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (isEtf) {
-                                      const trade = activity as EnrichedEtfTrade;
-                                      setTradeSheet({ open: true, mode: "legacy-edit", initialClass: "etf", lockedAsset: null, legacyEdit: { id: trade.id, type: trade.type, accountId: trade.account_id, symbolOrTicker: trade.ticker, quantity: Number(trade.quantity), amount: Number(trade.gross_amount), price: Number(trade.price_per_unit), fee: Number(trade.fee_amount || 0), date: instantToDateStringInTimeZone(trade.trade_date, timeZone), notes: trade.notes || "" } });
-                                    } else if (isStock) {
-                                      const trade = activity as EnrichedStockTrade;
-                                      setTradeSheet({ open: true, mode: "legacy-edit", initialClass: "stock", lockedAsset: null, legacyEdit: { id: trade.id, type: trade.type, accountId: trade.account_id, symbolOrTicker: trade.ticker, lots: Number(trade.lots || 1), amount: Number(trade.net_amount), price: trade.price_per_share ? Number(trade.price_per_share) : undefined, date: instantToDateStringInTimeZone(trade.trade_date, timeZone), notes: trade.notes || "" } });
-                                    } else {
-                                      const trade = activity as EnrichedCryptoTrade;
-                                      setTradeSheet({ open: true, mode: "legacy-edit", initialClass: "crypto", lockedAsset: null, legacyEdit: { id: trade.id, type: trade.type, accountId: trade.account_id, symbolOrTicker: trade.symbol, quantity: Number(trade.quantity), amount: Number(trade.gross_amount), requestedAmount: Number(trade.requested_amount ?? trade.gross_amount), price: Number(trade.price_per_unit), fee: Number(trade.fee_amount || 0), date: instantToDateStringInTimeZone(trade.trade_date, timeZone), notes: trade.notes || "" } });
+                                <div className="mt-1.5 flex items-center justify-end gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isEtf) {
+                                        const trade = activity as EnrichedEtfTrade;
+                                        setTradeSheet({ open: true, mode: "legacy-edit", initialClass: "etf", lockedAsset: null, legacyEdit: { id: trade.id, type: trade.type, accountId: trade.account_id ?? undefined, symbolOrTicker: trade.ticker, quantity: Number(trade.quantity), amount: Number(trade.gross_amount), price: Number(trade.price_per_unit), fee: Number(trade.fee_amount || 0), date: instantToDateStringInTimeZone(trade.trade_date, timeZone), notes: trade.notes || "", skipCashImpact: !!trade.skip_cash_impact } });
+                                      } else if (isStock) {
+                                        const trade = activity as EnrichedStockTrade;
+                                        setTradeSheet({ open: true, mode: "legacy-edit", initialClass: "stock", lockedAsset: null, legacyEdit: { id: trade.id, type: trade.type, accountId: trade.account_id ?? undefined, symbolOrTicker: trade.ticker, lots: Number(trade.lots || 1), amount: Number(trade.net_amount), price: trade.price_per_share ? Number(trade.price_per_share) : undefined, date: instantToDateStringInTimeZone(trade.trade_date, timeZone), notes: trade.notes || "", skipCashImpact: !!trade.skip_cash_impact } });
+                                      } else {
+                                        const trade = activity as EnrichedCryptoTrade;
+                                        setTradeSheet({ open: true, mode: "legacy-edit", initialClass: "crypto", lockedAsset: null, legacyEdit: { id: trade.id, type: trade.type, accountId: trade.account_id ?? undefined, symbolOrTicker: trade.symbol, quantity: Number(trade.quantity), amount: Number(trade.gross_amount), requestedAmount: Number(trade.requested_amount ?? trade.gross_amount), price: Number(trade.price_per_unit), fee: Number(trade.fee_amount || 0), date: instantToDateStringInTimeZone(trade.trade_date, timeZone), notes: trade.notes || "", skipCashImpact: !!trade.skip_cash_impact } });
+                                      }
+                                    }}
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-secondary hover:text-foreground"
+                                    title={isEn ? "Edit" : "Edit"}
+                                  >
+                                    <Edit2 className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      isEtf
+                                        ? handleDelete(activity as EnrichedEtfTrade)
+                                        : isStock
+                                          ? handleDelete(activity as EnrichedStockTrade)
+                                          : handleDelete(activity as EnrichedCryptoTrade)
                                     }
-                                  }}
-                                  className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-secondary hover:text-foreground"
-                                  title={isEn ? "Edit" : "Edit"}
-                                >
-                                  <Edit2 className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    isEtf
-                                      ? handleDelete(activity as EnrichedEtfTrade)
-                                      : isStock
-                                        ? handleDelete(activity as EnrichedStockTrade)
-                                        : handleDelete(activity as EnrichedCryptoTrade)
-                                  }
-                                  className="flex h-8 w-8 min-h-9 min-w-9 items-center justify-center rounded-xl text-foreground-secondary transition-colors hover:bg-destructive-muted hover:text-destructive"
-                                  title={isEn ? "Delete" : "Hapus"}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive-muted hover:text-destructive"
+                                    title={isEn ? "Delete" : "Hapus"}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                               </div>
                             </div>
+                            {activity.notes && <p className="mt-1.5 truncate text-[11px] italic text-foreground-secondary">&ldquo;{activity.notes}&rdquo;</p>}
                           </div>
-                          {activity.notes && (
-                            <p className="mt-2 text-[11px] italic text-foreground-secondary">&ldquo;{activity.notes}&rdquo;</p>
-                          )}
                         </div>
                       </div>
                     );
@@ -2334,6 +2203,23 @@ export function PortfolioInvestmentView({
                 </div>
               </div>
             ))}
+
+            {filteredActivities.length > visibleActivityCount && (
+              <div className="flex flex-col items-center gap-2 pt-1">
+                <p className="text-[11px] text-foreground-secondary">
+                  {isEn
+                    ? `Showing ${visibleActivities.length} of ${filteredActivities.length}`
+                    : `Menampilkan ${visibleActivities.length} dari ${filteredActivities.length}`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setVisibleActivityCount((c) => c + ACTIVITY_PAGE_SIZE)}
+                  className="glass-soft inline-flex min-h-10 items-center justify-center rounded-xl px-4 py-2 text-xs font-bold text-foreground transition-all hover:text-primary"
+                >
+                  {isEn ? "Load more" : "Muat lagi"}
+                </button>
+              </div>
+            )}
 
             {filteredActivities.length === 0 && (
               <div className="glass rounded-2xl p-12 text-center text-xs text-foreground-secondary">
@@ -2548,10 +2434,10 @@ export function PortfolioInvestmentView({
             </div>
           </div>
 
-          {/* Charts Row Ã¢â‚¬â€ stretch aja biar tinggi sama,
+          {/* Charts Row Ã¢-- stretch aja biar tinggi sama,
               whitespace di P&L dipindah ke atas, chart nempel bawah */}
           <div className="flex flex-col gap-3">
-            {/* Donut Ã¢â‚¬â€ Alokasi Portofolio */}
+            {/* Donut Ã¢-- Alokasi Portofolio */}
             <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
                 {isEn ? "Portfolio Allocation" : "Alokasi Portofolio"}
@@ -2641,18 +2527,18 @@ export function PortfolioInvestmentView({
                         <span className="font-mono text-xs font-bold text-foreground">
                           {totalPortfolioValue > 0
                             ? `${Math.round((d.value / totalPortfolioValue) * 100)}%`
-                            : "â€”"}
+                            : "-"}
                         </span>
                       </div>
                     ))}
                   </div>
                 </div>
               ) : (
-                <p className="text-center text-xs text-foreground-secondary py-8">Ã¢â‚¬â€</p>
+                <p className="text-center text-xs text-foreground-secondary py-8">-</p>
               )}
             </div>
 
-            {/* Bar Chart Ã¢â‚¬â€ P&L per Aset */}
+            {/* Bar Chart - P&L per Aset */}
             <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
@@ -2781,7 +2667,7 @@ export function PortfolioInvestmentView({
             </div>
           </div>
 
-          {/* Line Chart Ã¢â‚¬â€ Kumulatif P&L */}
+          {/* Line Chart Ã¢-- Kumulatif P&L */}
           {cumulativePnlData.length > 0 && (
             <div className="glass flex flex-col gap-3 rounded-2xl p-4">
               <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
@@ -3088,13 +2974,9 @@ export function PortfolioInvestmentView({
       <EditEventSheet
         open={editGenEvent !== null}
         onClose={() => setEditGenEvent(null)}
-        event={editGenEvent}
+        event={editGenEvent?.event ?? null}
+        asset={editGenEvent?.asset ?? null}
         accounts={accounts}
-      />
-      <EditAssetSheet
-        open={editAsset !== null}
-        onClose={() => setEditAsset(null)}
-        asset={editAsset}
       />
       <ConfirmDialog
         isOpen={deleteGenEvent !== null}
@@ -3127,33 +3009,6 @@ export function PortfolioInvestmentView({
           }
         }}
       />
-      <ConfirmDialog
-        isOpen={deleteGenAsset !== null}
-        onClose={() => setDeleteGenAsset(null)}
-        isLoading={isDeleting}
-        title={i18n.generalized.deleteAsset}
-        message={i18n.generalized.deleteAssetConfirm}
-        onConfirm={async () => {
-          if (!deleteGenAsset) return;
-          setIsDeleting(true);
-          try {
-            const res = await deleteInvestmentAsset(deleteGenAsset.id);
-            if (res.error) {
-              toast.error(res.error);
-              return;
-            }
-            toast.success(i18n.generalized.assetDeleted);
-            const deletedAssetId = deleteGenAsset.id;
-            setGeneralizedEvents((prev) => prev.filter((e) => e.asset_id !== deletedAssetId));
-            setDeleteGenAsset(null);
-            setGeneralizedEventsLoaded(false);
-            router.refresh();
-            void loadTradesIfNeeded(true);
-          } finally {
-            setIsDeleting(false);
-          }
-        }}
-      />
 
       {/* CONFIRM DELETE DIALOG */}
       <ConfirmDialog
@@ -3174,26 +3029,24 @@ export function PortfolioInvestmentView({
   );
 }
 
-/** Skeleton for the Activity tab while trades load on first open:
- *  filter card (kind/action segmented + search) then month-grouped trade
- *  cards with logo header and execution-detail grid. */
+/** Skeleton for the Activity tab (Trade Book) while trades load on first open:
+ *  filter card then date-grouped rows matching the current trade book layout. */
 function InvestmentActivitySkeleton() {
   return (
     <div className="flex flex-col gap-3 animate-in fade-in-50 duration-150" aria-hidden="true">
-      <div className="glass-soft flex flex-col gap-2 rounded-2xl p-3 sm:p-4">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div className="glass-soft grid grid-cols-4 gap-1 rounded-xl p-1">
-            {[1, 2, 3, 4].map((i) => (
-              <Skeleton key={i} className="h-9 rounded-lg" />
-            ))}
-          </div>
-          <div className="glass-soft grid grid-cols-3 gap-1 rounded-xl p-1">
-            {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-9 rounded-lg" />
-            ))}
-          </div>
+      <div className="glass-soft flex flex-col gap-3 rounded-2xl p-3 sm:p-4">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <Skeleton className="h-10 w-full rounded-xl" />
+          <Skeleton className="h-10 w-full rounded-xl" />
+          <Skeleton className="h-10 w-full rounded-xl" />
         </div>
-        <Skeleton className="h-9 w-full rounded-xl" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Skeleton className="h-6 w-16 rounded-full" />
+            <Skeleton className="h-6 w-40 rounded-full" />
+          </div>
+          <Skeleton className="h-9 w-32 rounded-xl" />
+        </div>
       </div>
 
       <div className="flex flex-col gap-4">
@@ -3201,38 +3054,38 @@ function InvestmentActivitySkeleton() {
           <div key={group} className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-3 px-1">
               <Skeleton className="h-3 w-28 rounded" />
-              <Skeleton className="h-3 w-16 rounded" />
+              <Skeleton className="h-3 w-14 rounded" />
             </div>
-            {[1, 2].map((i) => (
-              <div key={i} className="glass flex flex-col gap-2.5 rounded-2xl p-3.5 sm:gap-3 sm:p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
+            <div className="glass overflow-hidden rounded-2xl divide-y divide-border/70">
+              {[1, 2, 3].slice(0, group === 1 ? 2 : 1).map((i) => (
+                <div key={i} className="p-3 sm:p-4">
+                  <div className="flex items-start gap-3">
                     <Skeleton className="h-8 w-8 shrink-0 rounded-full sm:h-9 sm:w-9" />
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Skeleton className="h-4 w-20 rounded" />
-                        <Skeleton className="h-5 w-12 rounded-md" />
-                        <Skeleton className="h-5 w-14 rounded-md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <Skeleton className="h-4 w-20 max-w-full rounded" />
+                          <Skeleton className="mt-1.5 h-3 w-28 max-w-[80%] rounded" />
+                          <Skeleton className="mt-1.5 h-5 w-24 max-w-full rounded-full" />
+                          <div className="mt-2 space-y-1">
+                            <Skeleton className="h-2.5 w-16 rounded" />
+                            <Skeleton className="h-2.5 w-24 rounded" />
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <Skeleton className="ml-auto h-4 w-24 rounded" />
+                          <Skeleton className="ml-auto mt-1 h-2.5 w-10 rounded" />
+                          <div className="mt-1.5 flex items-center justify-end gap-0.5">
+                            <Skeleton className="h-8 w-8 rounded-lg" />
+                            <Skeleton className="h-8 w-8 rounded-lg" />
+                          </div>
+                        </div>
                       </div>
-                      <Skeleton className="mt-1 h-3 w-28 rounded" />
-                      <Skeleton className="mt-1 h-3 w-20 rounded" />
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Skeleton className="h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
-                    <Skeleton className="h-8 w-8 rounded-xl sm:h-9 sm:w-9" />
-                  </div>
                 </div>
-                <div className="glass-soft grid grid-cols-2 gap-2 rounded-xl p-2.5 sm:grid-cols-4">
-                  {[1, 2, 3, 4].map((j) => (
-                    <div key={j}>
-                      <Skeleton className="h-2.5 w-10 rounded" />
-                      <Skeleton className="mt-1 h-3.5 w-16 rounded" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         ))}
       </div>

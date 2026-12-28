@@ -67,6 +67,8 @@ type QueryResult<T> = PromiseLike<{ data: T[] | null; error?: unknown }>;
 type QueryChain<T> = {
   select: (columns: string) => QueryChain<T>;
   eq: (column: string, value: unknown) => QueryChain<T>;
+  neq: (column: string, value: unknown) => QueryChain<T>;
+  in: (column: string, values: unknown[]) => QueryChain<T>;
   gt: (column: string, value: unknown) => QueryChain<T>;
 } & QueryResult<T>;
 
@@ -186,7 +188,7 @@ export async function fetchNetWorthRows(
         .from("investment_assets")
         .select("id, asset_class, name, currency, quantity, cost_basis, valuation_mode, current_unit_price, current_value, price_updated_at, principal_amount")
         .eq("user_id", userId)
-        .eq("status", "active"),
+        .neq("status", "closed"),
       supabase
         .from("debts")
         .select("id, type, counterparty_name, remaining_amount, currency, status")

@@ -63,6 +63,7 @@ export function DepositActionSheet({
   const [newMaturityDate, setNewMaturityDate] = useState("");
   const [newInterestRate, setNewInterestRate] = useState("");
   const [capitalize, setCapitalize] = useState(false);
+  const [eventDate, setEventDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState(false);
 
@@ -79,6 +80,8 @@ export function DepositActionSheet({
     setCapitalize(false);
     setPenalty("");
     setShowPenalty(false);
+    setReview(false);
+    setEventDate(getTodayDateStringInTimeZone(timeZone));
     const allowedTypes = new Set(["cash", "bank", "ewallet", "investment"]);
     setSettleAccountId(
       accounts.find(
@@ -144,7 +147,7 @@ export function DepositActionSheet({
               grossAmount: parseAmt(interestGross),
               feeAmount: 0,
               taxAmount: parseAmt(interestTax),
-              eventDate: getTodayDateStringInTimeZone(timeZone),
+              eventDate: eventDate || getTodayDateStringInTimeZone(timeZone),
             }
           : undefined;
         if (withInterest) {
@@ -167,7 +170,7 @@ export function DepositActionSheet({
           grossAmount: principal,
           feeAmount: parseAmt(penalty),
           taxAmount: 0,
-          eventDate: getTodayDateStringInTimeZone(timeZone),
+          eventDate: eventDate || getTodayDateStringInTimeZone(timeZone),
         };
         const res = await settleDepositAsset({ income: incomePayload, settlement: settlementPayload });
         if (res.error) {
@@ -193,7 +196,7 @@ export function DepositActionSheet({
           newMaturityDate,
           newInterestRate:
             newInterestRate !== "" ? parseAmt(newInterestRate) : null,
-          eventDate: getTodayDateStringInTimeZone(timeZone),
+          eventDate: eventDate || getTodayDateStringInTimeZone(timeZone),
         });
         if (res.error) {
           toast.error(res.error);
@@ -218,12 +221,9 @@ export function DepositActionSheet({
         return false;
       }}
       className="max-w-md"
-      title={g.depositSettleTitle}
+      title={`${g.depositSettleTitle} - ${asset.name}`}
     >
       <div className="flex flex-col gap-3.5">
-        <div className="glass-soft rounded-xl px-3 py-2.5 text-xs font-black text-foreground">
-          {asset.name}
-        </div>
         <SegmentedSwitch
           ariaLabel={g.depositSettleTitle}
           layout="grid"
@@ -244,11 +244,13 @@ export function DepositActionSheet({
               {g.principal}: {fmt(roundMoney(principal, currency), currency)}
             </div>
             <button type="button" onClick={() => { if (showPenalty) { setShowPenalty(false); setPenalty(""); } else setShowPenalty(true); }} className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline">
-              {showPenalty ? `− ${g.earlyPenalty}` : `+ ${g.earlyPenalty}`}
+              {showPenalty ? `- ${g.earlyPenalty}` : `+ ${g.earlyPenalty}`}
             </button>
             {showPenalty && (
               <Input
                 {...numProps}
+                numberMode="currency"
+                currency={currency}
                 label={g.earlyPenalty}
                 value={penalty}
                 onChange={(e) => setPenalty(e.target.value)}
@@ -262,20 +264,26 @@ export function DepositActionSheet({
               onSkipCashChange={setSettleSkip}
               allowedTypes={["cash", "bank", "ewallet", "investment"]}
               accountLabel={g.settleAccount}
+              skipLabel={g.skipCashImpactBuySell}
+              skipHint={isEn ? "Record settlement without moving account balance." : "Catat pencairan tanpa mengubah saldo akun."}
             />
             <button type="button" onClick={() => setWithInterest((v) => !v)} className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline">
-              {withInterest ? `− ${g.settleWithInterest}` : `+ ${g.settleWithInterest}`}
+              {withInterest ? `- ${g.settleWithInterest}` : `+ ${g.settleWithInterest}`}
             </button>
             {withInterest && (
               <>
                 <Input
                   {...numProps}
+                  numberMode="currency"
+                  currency={currency}
                   label={g.incomeGross}
                   value={interestGross}
                   onChange={(e) => setInterestGross(e.target.value)}
                 />
                 <Input
                   {...numProps}
+                  numberMode="currency"
+                  currency={currency}
                   label={g.incomeTax}
                   value={interestTax}
                   onChange={(e) => setInterestTax(e.target.value)}
@@ -288,7 +296,8 @@ export function DepositActionSheet({
                   onSkipCashChange={setInterestSkip}
                   allowedTypes={["bank", "ewallet", "cash", "investment"]}
                   accountLabel={g.interestAccount}
-                  skipLabel={g.incomeSkip}
+                  skipLabel={g.skipCashImpactBuySell}
+                  skipHint={g.incomeSkip}
                 />
               </>
             )}
@@ -345,12 +354,16 @@ export function DepositActionSheet({
               <>
                 <Input
                   {...numProps}
+                  numberMode="currency"
+                  currency={currency}
                   label={g.incomeGross}
                   value={interestGross}
                   onChange={(e) => setInterestGross(e.target.value)}
                 />
                 <Input
                   {...numProps}
+                  numberMode="currency"
+                  currency={currency}
                   label={g.incomeTax}
                   value={interestTax}
                   onChange={(e) => setInterestTax(e.target.value)}
@@ -359,6 +372,11 @@ export function DepositActionSheet({
             )}
           </>
         )}
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-bold text-foreground-secondary">{g.eventDate}</span>
+          <DatePicker value={eventDate} onChange={setEventDate} />
+        </div>
 
         {!review ? (
           <Button className="min-h-11 w-full" onClick={() => {
@@ -379,7 +397,7 @@ export function DepositActionSheet({
               <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Action" : "Aksi"}</dt><dd className="font-bold text-foreground">{mode === "settle" ? g.modeSettle : g.modeRollover}</dd></div>
               <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{g.principal}</dt><dd className="font-mono font-bold text-foreground">{fmt(roundMoney(principal, currency), currency)}</dd></div>
               {mode === "settle" && parseAmt(penalty) > 0 && <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{g.earlyPenalty}</dt><dd className="font-mono font-bold text-foreground">{fmt(parseAmt(penalty), currency)}</dd></div>}
-              {mode === "settle" && <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Cash impact" : "Dampak saldo"}</dt><dd className="font-mono font-black text-foreground">{settleSkip ? (isEn ? "No cash impact" : "Tanpa dampak saldo") : `+${fmt(roundMoney(Math.max(0, principal - parseAmt(penalty)), currency), currency)}`}</dd></div>}
+              {mode === "settle" && <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Cash impact" : "Dampak saldo"}</dt><dd className="font-mono font-black text-foreground">{settleSkip ? (isEn ? "No cash impact" : "Tanpa ubah saldo") : `+${fmt(roundMoney(Math.max(0, principal - parseAmt(penalty)), currency), currency)}`}</dd></div>}
               {mode === "settle" && withInterest && <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{g.incomeNet}</dt><dd className="font-mono font-bold text-foreground">{fmt(roundMoney(Math.max(0, parseAmt(interestGross) - parseAmt(interestTax)), currency), currency)}</dd></div>}
               {mode === "rollover" && <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{g.newMaturityDate}</dt><dd className="font-bold text-foreground">{newMaturityDate || "-"}</dd></div>}
             </dl>

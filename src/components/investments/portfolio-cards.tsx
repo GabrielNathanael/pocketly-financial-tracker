@@ -104,7 +104,7 @@ export function EtfCard({
       icon={<AssetLogo kind="etf" symbol={holding.ticker} />}
       title={holding.ticker}
       subtitle={<span>{isEn ? "US ETF" : "ETF AS"}</span>}
-      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "Broker"} ({settlementCurrency})</span>}
+      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "Broker"}</span>}
       headerValue={marketNative != null ? <Money amount={marketNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} className="text-sm font-black text-foreground" /> : (marketVal !== undefined ? <span className="text-[10px] font-normal text-foreground-secondary">{rateUnavailable}</span> : <span className="text-sm font-black text-foreground">—</span>)}
       pnlLabel={!isRefreshing && pnlPct !== null ? "pnl" : undefined}
       pnlValue={!isRefreshing && pnlPct !== null ? <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</span> : (!isRefreshing && marketVal === null && quote ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : (!isRefreshing && marketNative != null ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : undefined))}
@@ -157,7 +157,7 @@ export function StockCard({
       icon={<AssetLogo kind="stock" symbol={holding.ticker} />}
       title={holding.ticker}
       subtitle={<span>{isEn ? "Stocks" : "Saham"}</span>}
-      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "RDN"} ({settlementCurrency})</span>}
+      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || "RDN"}</span>}
       headerValue={isRefreshing ? <div className="flex flex-col items-end gap-1"><span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" /><span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" /></div> : marketNative != null ? <Money amount={marketNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} className="text-sm font-black text-foreground" /> : <span className="text-[11px] font-bold text-foreground-secondary">{quote ? rateUnavailable : "—"}</span>}
       pnlLabel={!isRefreshing && pnlPct !== null ? "pnl" : undefined}
       pnlValue={!isRefreshing && pnlPct !== null ? <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</span> : (!isRefreshing && marketVal === null && quote ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : (!isRefreshing && marketNative != null ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : undefined))}
@@ -209,7 +209,7 @@ export function CryptoCard({
       icon={<AssetLogo kind="crypto" symbol={holding.symbol} />}
       title={holding.symbol}
       subtitle={<span>{i18n.cryptoAsset}</span>}
-      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || i18n.accountFallback} ({settlementCurrency})</span>}
+      badge={<span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">{holding.account?.name || i18n.accountFallback}</span>}
       headerValue={isRefreshing ? <div className="flex flex-col items-end gap-1"><span className="inline-block h-4 w-24 animate-pulse rounded bg-surface-muted" /><span className="inline-block h-3 w-14 animate-pulse rounded bg-surface-subtle" /></div> : marketNative != null ? <Money amount={marketNative} currency={settlementCurrency} rates={rates} displayCurrency={displayCurrency} className="text-sm font-black text-foreground" /> : <span className="text-[11px] font-bold text-foreground-secondary">{quote ? rateUnavailable : "—"}</span>}
       pnlLabel={!isRefreshing && pnlPct !== null ? "pnl" : undefined}
       pnlValue={!isRefreshing && pnlPct !== null ? <span className={cn("font-mono text-[10px] font-bold", pnlIdr !== null && pnlIdr >= 0 ? "text-success" : "text-destructive")}>{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</span> : (!isRefreshing && marketVal === null && quote ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : (!isRefreshing && marketNative != null ? <span className="text-[10px] text-foreground-secondary">{rateUnavailable}</span> : undefined))}

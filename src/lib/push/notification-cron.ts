@@ -214,39 +214,87 @@ const COPY: Record<
   },
 };
 
+type MaturityBucket = "soon" | "today" | "overdue";
+
 const MATURITY_COPY: Record<
   PushLang,
   {
-    singleTitle: (label: string) => string;
-    multiTitle: (count: number) => string;
+    singleTitle: (label: string, bucket: MaturityBucket, daysLate: number) => string;
+    multiTitle: (count: number, bucket: MaturityBucket, daysLate: number) => string;
     in7Note: string;
     todayNote: string;
     overdueNote: (days: number) => string;
+    classLabel: (assetClass: string) => string;
   }
 > = {
   id: {
-    singleTitle: (label) => `${label} segera jatuh tempo`,
-    multiTitle: (count) => `${count} aset segera jatuh tempo`,
+    singleTitle: (label, bucket, daysLate) =>
+      bucket === "overdue"
+        ? `${label} sudah lewat jatuh tempo ${daysLate} hari`
+        : bucket === "today"
+          ? `${label} jatuh tempo hari ini`
+          : `${label} segera jatuh tempo`,
+    multiTitle: (count, bucket) =>
+      bucket === "overdue"
+        ? `${count} aset sudah lewat jatuh tempo`
+        : bucket === "today"
+          ? `${count} aset jatuh tempo hari ini`
+          : `${count} aset segera jatuh tempo`,
     in7Note: "jatuh tempo 7 hari lagi",
     todayNote: "jatuh tempo hari ini",
     overdueNote: (days) => `sudah lewat jatuh tempo ${days} hari`,
+    classLabel: (assetClass) =>
+      assetClass === "bond" ? "Obligasi" : assetClass === "deposit" ? "Deposito" : "",
   },
   en: {
-    singleTitle: (label) => `${label} maturing soon`,
-    multiTitle: (count) => `${count} assets maturing soon`,
+    singleTitle: (label, bucket, daysLate) =>
+      bucket === "overdue"
+        ? `${label} is ${daysLate} ${daysLate === 1 ? "day" : "days"} past maturity`
+        : bucket === "today"
+          ? `${label} matures today`
+          : `${label} maturing soon`,
+    multiTitle: (count, bucket) =>
+      bucket === "overdue"
+        ? `${count} assets past maturity`
+        : bucket === "today"
+          ? `${count} assets mature today`
+          : `${count} assets maturing soon`,
     in7Note: "matures in 7 days",
     todayNote: "matures today",
     overdueNote: (days) => `overdue by ${days} ${days === 1 ? "day" : "days"}`,
+    classLabel: (assetClass) =>
+      assetClass === "bond" ? "Bond" : assetClass === "deposit" ? "Deposit" : "",
   },
 };
+
+function maturityBucketFor(lines: DueLine[]): { bucket: MaturityBucket; daysLate: number } {
+  // Most urgent wins for the title when mixed.
+  let hasOverdue = false;
+  let hasToday = false;
+  let maxLate = 0;
+  for (const line of lines) {
+    if (line.late) {
+      hasOverdue = true;
+      const m = line.note?.match(/(\d+)/);
+      const days = m ? Number(m[1]) : 1;
+      if (days > maxLate) maxLate = days;
+    } else if (line.note && /today|hari ini/i.test(line.note)) {
+      hasToday = true;
+    }
+  }
+  if (hasOverdue) return { bucket: "overdue", daysLate: maxLate || 1 };
+  if (hasToday) return { bucket: "today", daysLate: 0 };
+  return { bucket: "soon", daysLate: 0 };
+}
 
 function buildMaturityPayload(lines: DueLine[], lang: PushLang): PushPayload {
   const copy = MATURITY_COPY[lang];
   const dueCopy = COPY[lang];
+  const { bucket, daysLate } = maturityBucketFor(lines);
   const title =
     lines.length === 1
-      ? copy.singleTitle(truncateLabel(lines[0].label))
-      : copy.multiTitle(lines.length);
+      ? copy.singleTitle(truncateLabel(lines[0].label), bucket, daysLate)
+      : copy.multiTitle(lines.length, bucket, daysLate);
   const body =
     lines.length === 1
       ? `${lines[0].amount}, ${lines[0].note ?? copy.todayNote}.`
@@ -605,7 +653,7 @@ export async function runNotificationCron(
     .from("investment_assets")
     .select("user_id, name, currency, principal_amount, cost_basis, maturity_date, asset_class")
     .in("user_id", userIds)
-    .eq("status", "active")
+    .neq("status", "closed")
     .in("asset_class", ["deposit", "bond"])
     .not("maturity_date", "is", null)
     .lte("maturity_date", addDaysToDateString(latestToday, 7))
@@ -713,8 +761,9 @@ export async function runNotificationCron(
     const mCopy = MATURITY_COPY[lang];
     const principal = Number(row.principal_amount ?? row.cost_basis) || 0;
     if (principal <= 0.005) continue;
+    const classLabel = mCopy.classLabel(row.asset_class);
     const line: DueLine = {
-      label: row.name,
+      label: classLabel ? `${classLabel} ${row.name}` : row.name,
       amount: formatAmount(principal, row.currency, lang),
       note:
         daysLeft < 0

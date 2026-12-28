@@ -357,11 +357,14 @@ export async function exportAiCashflowData(
   const { cashflowAdjusted, operatingIncome, operatingExpense, operatingNet, operatingSavingsRate } =
     computeCashflowAdjusted(txRows, trRows);
 
-  const { data: genAssetsRaw } = await supabase.from("investment_assets" as never).select("id,asset_class,currency,quantity,cost_basis,valuation_mode,current_unit_price,current_value,status") as unknown as { data: any[] | null };
-  const generalizedAssetsSnap = (genAssetsRaw || []).filter((a:any)=>a.status==='active');
-  const { data: genEventsRaw } = await supabase.from("investment_asset_events" as never).select("id,asset_id,event_type,quantity_delta,unit_price,gross_amount,fee_amount,tax_amount,net_amount,realized_pnl,cost_basis_before,cost_basis_after,quantity_before,quantity_after,event_date,notes,skip_cash_impact,currency,account_id") .order("event_date", { ascending: false }) as unknown as { data: any[] | null };
+  const { data: genAssetsRaw } = await supabase
+    .from("investment_assets" as never)
+    .select("id,name,asset_class,currency,quantity,cost_basis,valuation_mode,current_unit_price,current_value,principal_amount,interest_rate,tax_rate,start_date,maturity_date,price_updated_at,status")
+    .order("created_at", { ascending: false }) as unknown as { data: Record<string, unknown>[] | null };
+  const generalizedAssetsSnap = (genAssetsRaw || []).filter((a) => a.status === "active" || a.status === "matured");
+  const { data: genEventsRaw } = await supabase.from("investment_asset_events" as never).select("id,asset_id,event_type,quantity_delta,unit_price,gross_amount,fee_amount,tax_amount,net_amount,realized_pnl,cost_basis_before,cost_basis_after,quantity_before,quantity_after,event_date,notes,skip_cash_impact,currency,account_id") .order("event_date", { ascending: false }) as unknown as { data: Record<string, unknown>[] | null };
   const generalizedEventsSnap = (genEventsRaw || []);
-  const { data: legacyIncomeRaw } = await supabase.from("legacy_investment_incomes" as never).select("id,asset_kind,holding_id,symbol,amount,currency,income_date,notes,account_id,skip_cash_impact,transaction_id,created_at").order("income_date", { ascending: false }) as unknown as { data: any[] | null };
+  const { data: legacyIncomeRaw } = await supabase.from("legacy_investment_incomes" as never).select("id,asset_kind,holding_id,symbol,amount,currency,income_date,notes,account_id,skip_cash_impact,transaction_id,created_at").order("income_date", { ascending: false }) as unknown as { data: Record<string, unknown>[] | null };
   const legacyInvestmentIncomesSnap = (legacyIncomeRaw || []);
   const {
     cashAndBankNormalized,

@@ -897,7 +897,7 @@ export interface Database {
         Row: {
           id: string;
           user_id: string;
-          account_id: string;
+          account_id: string | null;
           holding_id: string | null;
           ticker: string;
           currency: CurrencyCode;
@@ -909,6 +909,7 @@ export interface Database {
           shares: number;
           price_per_share: number;
           stamp_duty: number;
+          skip_cash_impact: boolean;
           notes: string | null;
           trade_date: string;
           created_at: string;
@@ -916,7 +917,7 @@ export interface Database {
         Insert: {
           id?: string;
           user_id: string;
-          account_id: string;
+          account_id?: string | null;
           holding_id?: string | null;
           ticker: string;
           currency?: CurrencyCode;
@@ -928,6 +929,7 @@ export interface Database {
           shares?: number;
           price_per_share?: number;
           stamp_duty?: number;
+          skip_cash_impact?: boolean;
           notes?: string | null;
           trade_date?: string;
           created_at?: string;
@@ -935,7 +937,7 @@ export interface Database {
         Update: {
           id?: string;
           user_id?: string;
-          account_id?: string;
+          account_id?: string | null;
           holding_id?: string | null;
           ticker?: string;
           currency?: CurrencyCode;
@@ -947,6 +949,7 @@ export interface Database {
           shares?: number;
           price_per_share?: number;
           stamp_duty?: number;
+          skip_cash_impact?: boolean;
           notes?: string | null;
           trade_date?: string;
           created_at?: string;
@@ -1002,7 +1005,7 @@ export interface Database {
         Row: {
           id: string;
           user_id: string;
-          account_id: string;
+          account_id: string | null;
           holding_id: string | null;
           symbol: string;
           type: CryptoTradeType;
@@ -1015,6 +1018,7 @@ export interface Database {
           price_per_unit: number;
           cost_basis: number;
           realized_pnl: number;
+          skip_cash_impact: boolean;
           notes: string | null;
           trade_date: string;
           created_at: string;
@@ -1022,7 +1026,7 @@ export interface Database {
         Insert: {
           id?: string;
           user_id: string;
-          account_id: string;
+          account_id?: string | null;
           holding_id?: string | null;
           symbol: string;
           type: CryptoTradeType;
@@ -1035,6 +1039,7 @@ export interface Database {
           price_per_unit: number;
           cost_basis?: number;
           realized_pnl?: number;
+          skip_cash_impact?: boolean;
           notes?: string | null;
           trade_date?: string;
           created_at?: string;
@@ -1042,7 +1047,7 @@ export interface Database {
         Update: {
           id?: string;
           user_id?: string;
-          account_id?: string;
+          account_id?: string | null;
           holding_id?: string | null;
           symbol?: string;
           type?: CryptoTradeType;
@@ -1055,6 +1060,7 @@ export interface Database {
           price_per_unit?: number;
           cost_basis?: number;
           realized_pnl?: number;
+          skip_cash_impact?: boolean;
           notes?: string | null;
           trade_date?: string;
           created_at?: string;
@@ -1149,7 +1155,7 @@ export interface Database {
         Row: {
           id: string;
           user_id: string;
-          account_id: string;
+          account_id: string | null;
           ticker: string;
           currency: CurrencyCode;
           type: "buy" | "sell";
@@ -1159,6 +1165,7 @@ export interface Database {
           fee_amount: number;
           buy_cost: number;
           realized_pnl: number;
+          skip_cash_impact: boolean;
           notes: string | null;
           trade_date: string;
           created_at: string;
@@ -2218,7 +2225,7 @@ export type EtfHolding = {
 export type EtfTrade = {
   id: string;
   user_id: string;
-  account_id: string;
+  account_id: string | null;
   ticker: string;
   currency: CurrencyCode;
   type: "buy" | "sell";
@@ -2228,6 +2235,7 @@ export type EtfTrade = {
   fee_amount: number;
   buy_cost: number;
   realized_pnl: number;
+  skip_cash_impact: boolean;
   notes: string | null;
   trade_date: string;
   created_at: string;

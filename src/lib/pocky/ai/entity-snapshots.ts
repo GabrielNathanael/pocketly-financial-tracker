@@ -4050,6 +4050,7 @@ export interface StockTradeSnapshotRow {
   shares: number;
   pricePerShare: number;
   stampDuty: number;
+  skipCashImpact?: boolean;
   notes: string | null;
   tradeDate: string;
   createdAt: string;
@@ -4084,6 +4085,7 @@ export interface CryptoTradeSnapshotRow {
   pricePerUnit: number;
   costBasis: number;
   realizedPnl: number;
+  skipCashImpact?: boolean;
   notes: string | null;
   tradeDate: string;
   createdAt: string;
@@ -4115,6 +4117,7 @@ export interface EtfTradeSnapshotRow {
   feeAmount: number;
   buyCost: number;
   realizedPnl: number;
+  skipCashImpact?: boolean;
   notes: string | null;
   tradeDate: string;
   createdAt: string;
@@ -4189,6 +4192,7 @@ export interface StockTradeRowInput {
   shares?: number | string | null;
   price_per_share?: number | string | null;
   stamp_duty?: number | string | null;
+  skip_cash_impact?: boolean | null;
   notes?: string | null;
   trade_date: string | null;
   created_at?: string | null;
@@ -4223,6 +4227,7 @@ export interface CryptoTradeRowInput {
   price_per_unit: number | string | null;
   cost_basis?: number | string | null;
   realized_pnl?: number | string | null;
+  skip_cash_impact?: boolean | null;
   notes?: string | null;
   trade_date: string | null;
   created_at?: string | null;
@@ -4254,6 +4259,7 @@ export interface EtfTradeRowInput {
   fee_amount?: number | string | null;
   buy_cost?: number | string | null;
   realized_pnl?: number | string | null;
+  skip_cash_impact?: boolean | null;
   notes?: string | null;
   trade_date: string | null;
   created_at?: string | null;

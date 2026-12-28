@@ -90,6 +90,7 @@ export function GeneralizedHoldingsSections({
   onSell,
   onIncome,
   onDepositAction,
+  onRevalue,
 }: {
   assets: EnrichedInvestmentAsset[];
   spotGold: SpotGoldQuote | null;
@@ -101,6 +102,7 @@ export function GeneralizedHoldingsSections({
   onSell: (asset: EnrichedInvestmentAsset) => void;
   onIncome: (asset: EnrichedInvestmentAsset) => void;
   onDepositAction: (asset: EnrichedInvestmentAsset) => void;
+  onRevalue: (asset: EnrichedInvestmentAsset) => void;
 }) {
   const valuations = useMemo(() => {
     const map = new Map<string, ReturnType<typeof valuationForAsset>>();
@@ -134,6 +136,8 @@ export function GeneralizedHoldingsSections({
               todayDate={todayDate}
               onTopUp={() => onTopUp(asset)}
               onSell={() => onSell(asset)}
+              onIncome={() => onIncome(asset)}
+              onRevalue={() => onRevalue(asset)}
             />
           );
         }
@@ -149,6 +153,7 @@ export function GeneralizedHoldingsSections({
               onTopUp={() => onTopUp(asset)}
               onSell={() => onSell(asset)}
               onIncome={() => onIncome(asset)}
+              onRevalue={() => onRevalue(asset)}
             />
           );
         }
@@ -175,6 +180,7 @@ export function GeneralizedHoldingsSections({
               todayDate={todayDate}
               onTopUp={() => onTopUp(asset)}
               onSell={() => onSell(asset)}
+              onRevalue={() => onRevalue(asset)}
             />
           );
         }
@@ -187,6 +193,8 @@ export function GeneralizedHoldingsSections({
             todayDate={todayDate}
             onTopUp={() => onTopUp(asset)}
             onSell={() => onSell(asset)}
+            onIncome={() => onIncome(asset)}
+            onRevalue={() => onRevalue(asset)}
           />
         );
       })}

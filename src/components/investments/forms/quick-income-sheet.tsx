@@ -67,6 +67,7 @@ export function QuickIncomeSheet({
     setSkipCash(false);
     setNotes("");
     setShowNotes(false);
+    setReview(false);
     const allowedTypes = new Set(["cash", "bank", "ewallet", "investment"]);
     setAccountId(
       accounts.find(
@@ -86,15 +87,20 @@ export function QuickIncomeSheet({
       setGross(coupon.grossPerPeriod ? String(Math.round(coupon.grossPerPeriod)) : "");
       setTax(coupon.taxPerPeriod ? String(Math.round(coupon.taxPerPeriod)) : "");
     } else if (asset.asset_class === "deposit" && asset.start_date && asset.maturity_date) {
+      const today = getTodayDateStringInTimeZone(timeZone);
       const est = estimateDepositInterest({
         principal: Number(asset.principal_amount ?? asset.cost_basis) || 0,
         annualRatePct: Number(asset.interest_rate) || 0,
         taxRatePct: asset.tax_rate !== null ? Number(asset.tax_rate) : 20,
         startDate: asset.start_date,
         maturityDate: asset.maturity_date,
+        asOfDate: today,
       });
-      setGross(est.grossTotal ? String(Math.round(est.grossTotal)) : "");
-      setTax(est.taxTotal ? String(Math.round(est.taxTotal)) : "");
+      const ratio = est.totalDays > 0 ? est.elapsedDays / est.totalDays : 0;
+      const grossAccrued = est.grossTotal * ratio;
+      const taxAccrued = est.taxTotal * ratio;
+      setGross(grossAccrued > 0 ? String(Math.round(grossAccrued)) : "");
+      setTax(taxAccrued > 0 ? String(Math.round(taxAccrued)) : "");
     } else {
       setGross("");
       setTax("");
@@ -118,6 +124,19 @@ export function QuickIncomeSheet({
   );
 
   if (!asset) return null;
+
+  const showTax = asset.asset_class === "bond" || asset.asset_class === "deposit" || asset.asset_class === "mutual_fund";
+  const incomeTitleBase =
+    asset.asset_class === "deposit" ? (isEn ? "Record Interest" : "Catat Bunga")
+    : asset.asset_class === "bond" ? (isEn ? "Record Coupon" : "Catat Kupon")
+    : asset.asset_class === "mutual_fund" ? (isEn ? "Record Distribution" : "Catat Distribusi")
+    : (isEn ? "Record Return" : "Catat Hasil");
+  const incomeTitle = `${incomeTitleBase} - ${asset.name}`;
+  const grossLabel =
+    asset.asset_class === "deposit" ? (isEn ? "Gross interest" : "Bunga bruto")
+    : asset.asset_class === "bond" ? (isEn ? "Gross coupon" : "Kupon bruto")
+    : asset.asset_class === "mutual_fund" ? (isEn ? "Gross distribution" : "Distribusi bruto")
+    : (isEn ? "Gross income" : "Pendapatan bruto");
 
   const numProps = {
     type: "number" as const,
@@ -173,24 +192,27 @@ export function QuickIncomeSheet({
         return false;
       }}
       className="max-w-md"
-      title={g.incomeTitle}
+      title={incomeTitle}
     >
       <div className="flex flex-col gap-3.5">
-        <div className="glass-soft rounded-xl px-3 py-2.5 text-xs font-black text-foreground">
-          {asset.name}
-        </div>
         <Input
           {...numProps}
-          label={g.incomeGross}
+          numberMode="currency"
+          currency={currency}
+          label={grossLabel}
           value={gross}
           onChange={(e) => setGross(e.target.value)}
         />
-        <Input
-          {...numProps}
-          label={g.incomeTax}
-          value={tax}
-          onChange={(e) => setTax(e.target.value)}
-        />
+        {showTax && (
+          <Input
+            {...numProps}
+            numberMode="currency"
+            currency={currency}
+            label={g.incomeTax}
+            value={tax}
+            onChange={(e) => setTax(e.target.value)}
+          />
+        )}
         <div className="glass-soft rounded-xl px-3 py-2.5 text-[11px] font-bold text-foreground">
           {g.incomeNet}: {fmt(roundMoney(net, currency), currency)}
         </div>
@@ -210,7 +232,8 @@ export function QuickIncomeSheet({
           onSkipCashChange={setSkipCash}
           allowedTypes={["bank", "ewallet", "cash", "investment"]}
           accountLabel={g.incomeAccount}
-          skipLabel={g.incomeSkip}
+          skipLabel={g.skipCashImpactBuySell}
+          skipHint={g.incomeSkip}
         />
         {!review ? (
           <Button className="min-h-11 w-full" onClick={() => {
@@ -221,8 +244,8 @@ export function QuickIncomeSheet({
         ) : (
           <div className="glass overflow-hidden rounded-2xl">
             <dl className="flex flex-col divide-y divide-secondary px-4 py-1 text-xs">
-              <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{g.incomeGross}</dt><dd className="font-mono font-bold text-foreground">{fmt(parseAmt(gross), currency)}</dd></div>
-              <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{g.incomeTax}</dt><dd className="font-mono font-bold text-foreground">{fmt(parseAmt(tax), currency)}</dd></div>
+              <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{grossLabel}</dt><dd className="font-mono font-bold text-foreground">{fmt(parseAmt(gross), currency)}</dd></div>
+              {showTax && <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{g.incomeTax}</dt><dd className="font-mono font-bold text-foreground">{fmt(parseAmt(tax), currency)}</dd></div>}
               <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{g.incomeNet}</dt><dd className="font-mono font-black text-foreground">{fmt(roundMoney(net, currency), currency)}</dd></div>
               <div className="flex items-center justify-between gap-3 py-2"><dt className="text-foreground-secondary">{isEn ? "Cash impact" : "Dampak saldo"}</dt><dd className="font-bold text-foreground">{skipCash ? (isEn ? "No cash impact" : "Tanpa dampak saldo") : (isEn ? "Credit to account" : "Masuk ke akun")}</dd></div>
             </dl>

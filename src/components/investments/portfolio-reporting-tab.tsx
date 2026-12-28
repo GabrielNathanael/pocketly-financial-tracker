@@ -67,10 +67,10 @@ export function GeneralizedReportingSection({
     const assetsById = new Map(assets.map((a) => [a.id, a]));
     const scopedAssets = reportCurrency ? assets.filter((a) => a.currency === reportCurrency) : assets;
     const targetCurrency = reportCurrency || "IDR";
-    let hasMissingFx = false;
+    const fx = { hasMissing: false };
     const toTarget = (amount: number, currency: string): number | null => {
       const converted = convertAmountSafe(amount, currency, targetCurrency, rates);
-      if (converted === null) { hasMissingFx = true; return null; }
+      if (converted === null) { fx.hasMissing = true; return null; }
       return converted;
     };
     let unrealized = 0;
@@ -133,7 +133,7 @@ export function GeneralizedReportingSection({
       totalReturnPct,
       classValues,
       cumulativeData,
-      hasMissingFx,
+      hasMissingFx: fx.hasMissing,
     };
   }, [assets, filteredEvents, spotGold, rates, timeZone, reportCurrency]);
 

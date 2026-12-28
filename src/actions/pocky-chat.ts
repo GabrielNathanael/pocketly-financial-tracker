@@ -986,7 +986,7 @@ async function executeTradeDelete(
     const { data: trade, error } = await supabase
       .from("stock_trades")
       .select(
-        "id, account_id, holding_id, ticker, currency, type, net_amount, buy_cost, realized_pnl, lots, shares, price_per_share, stamp_duty, notes, trade_date, created_at",
+        "id, account_id, holding_id, ticker, currency, type, net_amount, buy_cost, realized_pnl, lots, shares, price_per_share, stamp_duty, skip_cash_impact, notes, trade_date, created_at",
       )
       .eq("id", tradeId)
       .eq("user_id", userId)
@@ -998,6 +998,7 @@ async function executeTradeDelete(
     if (!trade) return { error: copy(COPY.entityMissing, language) };
     if (trade.type !== "sell") return { error: copy(COPY.notUndoable, language) };
 
+    if (!trade.account_id) return { error: copy(COPY.entityMissing, language) };
     const account = await loadTradeAccount(supabase, userId, trade.account_id);
     if (!account) return { error: copy(COPY.entityMissing, language) };
     const { data: holding, error: holdingError } = await supabase
@@ -1016,20 +1017,22 @@ async function executeTradeDelete(
     const fee = await loadTradeFeeTransaction(supabase, userId, "stock_trade_id", trade.id);
     if (fee === undefined) return { error: copy(COPY.notUndoable, language) };
 
-    const snapshot = buildStockTradeDeleteSnapshot({
+    const skipCash = !!(trade as { skip_cash_impact?: boolean }).skip_cash_impact;
+    const snapshot = skipCash ? null : buildStockTradeDeleteSnapshot({
       trade,
       holding: holding ?? null,
       account,
       feeTransaction: fee,
     });
-    if (!snapshot) return { error: copy(COPY.notUndoable, language) };
+    if (!skipCash && !snapshot) return { error: copy(COPY.notUndoable, language) };
 
     const result = await deleteStockTrade(trade.id);
     if ("error" in result && result.error) return { error: result.error };
+    if (skipCash) return { success: true, redirectTo: "/investments" };
     return {
       success: true,
       redirectTo: "/investments",
-      ...deletedEntity(kind, trade.id, "stock_trades", snapshot),
+      ...deletedEntity(kind, trade.id, "stock_trades", snapshot!),
     };
   }
 
@@ -1037,7 +1040,7 @@ async function executeTradeDelete(
     const { data: trade, error } = await supabase
       .from("crypto_trades")
       .select(
-        "id, account_id, holding_id, symbol, type, currency, quantity, requested_amount, gross_amount, fee_amount, fee_currency, price_per_unit, cost_basis, realized_pnl, notes, trade_date, created_at",
+        "id, account_id, holding_id, symbol, type, currency, quantity, requested_amount, gross_amount, fee_amount, fee_currency, price_per_unit, cost_basis, realized_pnl, skip_cash_impact, notes, trade_date, created_at",
       )
       .eq("id", tradeId)
       .eq("user_id", userId)
@@ -1049,6 +1052,7 @@ async function executeTradeDelete(
     if (!trade) return { error: copy(COPY.entityMissing, language) };
     if (trade.type !== "sell") return { error: copy(COPY.notUndoable, language) };
 
+    if (!trade.account_id) return { error: copy(COPY.entityMissing, language) };
     const account = await loadTradeAccount(supabase, userId, trade.account_id);
     if (!account) return { error: copy(COPY.entityMissing, language) };
     const { data: holding, error: holdingError } = await supabase
@@ -1057,7 +1061,7 @@ async function executeTradeDelete(
         "id, account_id, symbol, name, quantity, cost_basis, average_buy_price, price_currency, notes, created_at, updated_at",
       )
       .eq("user_id", userId)
-      .eq("account_id", trade.account_id)
+      .eq("account_id", trade.account_id ?? "")
       .ilike("symbol", trade.symbol)
       .maybeSingle();
     if (holdingError) {
@@ -1067,27 +1071,29 @@ async function executeTradeDelete(
     const fee = await loadTradeFeeTransaction(supabase, userId, "crypto_trade_id", trade.id);
     if (fee === undefined) return { error: copy(COPY.notUndoable, language) };
 
-    const snapshot = buildCryptoTradeDeleteSnapshot({
+    const skipCash = !!(trade as { skip_cash_impact?: boolean }).skip_cash_impact;
+    const snapshot = skipCash ? null : buildCryptoTradeDeleteSnapshot({
       trade,
       holding: holding ?? null,
       account,
       feeTransaction: fee,
     });
-    if (!snapshot) return { error: copy(COPY.notUndoable, language) };
+    if (!skipCash && !snapshot) return { error: copy(COPY.notUndoable, language) };
 
     const result = await deleteCryptoTrade(trade.id);
     if ("error" in result && result.error) return { error: result.error };
+    if (skipCash) return { success: true, redirectTo: "/investments" };
     return {
       success: true,
       redirectTo: "/investments",
-      ...deletedEntity(kind, trade.id, "crypto_trades", snapshot),
+      ...deletedEntity(kind, trade.id, "crypto_trades", snapshot!),
     };
   }
 
   const { data: trade, error } = await supabase
     .from("etf_trades")
     .select(
-      "id, account_id, ticker, currency, type, quantity, price_per_unit, gross_amount, fee_amount, buy_cost, realized_pnl, notes, trade_date, created_at",
+      "id, account_id, ticker, currency, type, quantity, price_per_unit, gross_amount, fee_amount, buy_cost, realized_pnl, skip_cash_impact, notes, trade_date, created_at",
     )
     .eq("id", tradeId)
     .eq("user_id", userId)
@@ -1099,6 +1105,7 @@ async function executeTradeDelete(
   if (!trade) return { error: copy(COPY.entityMissing, language) };
   if (trade.type !== "sell") return { error: copy(COPY.notUndoable, language) };
 
+  if (!trade.account_id) return { error: copy(COPY.entityMissing, language) };
   const account = await loadTradeAccount(supabase, userId, trade.account_id);
   if (!account) return { error: copy(COPY.entityMissing, language) };
   const { data: holding, error: holdingError } = await supabase
@@ -1117,20 +1124,22 @@ async function executeTradeDelete(
   const fee = await loadTradeFeeTransaction(supabase, userId, "etf_trade_id", trade.id);
   if (fee === undefined) return { error: copy(COPY.notUndoable, language) };
 
-  const snapshot = buildEtfTradeDeleteSnapshot({
+  const skipCash = !!(trade as { skip_cash_impact?: boolean }).skip_cash_impact;
+  const snapshot = skipCash ? null : buildEtfTradeDeleteSnapshot({
     trade,
     holding: holding ?? null,
     account,
     feeTransaction: fee,
   });
-  if (!snapshot) return { error: copy(COPY.notUndoable, language) };
+  if (!skipCash && !snapshot) return { error: copy(COPY.notUndoable, language) };
 
   const result = await deleteEtfTrade(trade.id);
   if ("error" in result && result.error) return { error: result.error };
+  if (skipCash) return { success: true, redirectTo: "/investments" };
   return {
     success: true,
     redirectTo: "/investments",
-    ...deletedEntity(kind, trade.id, "etf_trades", snapshot),
+    ...deletedEntity(kind, trade.id, "etf_trades", snapshot!),
   };
 }
 

@@ -217,12 +217,20 @@ export function estimateBondCoupon(params: {
   couponRatePct: number;
   taxRatePct?: number;
   payoutFrequency?: GeneralizedPayoutFrequency | null;
+  /** Required for at_maturity so total coupon uses full tenor, not 1 year. */
+  startDate?: string | null;
+  maturityDate?: string | null;
 }): {
   periodsPerYear: number;
   grossPerPeriod: number;
   taxPerPeriod: number;
   netPerPeriod: number;
   annualNetCoupon: number;
+  /** Total gross coupon over the full tenor (equals annualGross for 1y periodic). */
+  totalGrossCoupon: number;
+  /** Total net coupon over the full tenor. */
+  totalNetCoupon: number;
+  tenorDays: number | null;
 } {
   const faceValue = Math.max(0, Number(params.faceValue) || 0);
   const couponRate = Math.max(0, Number(params.couponRatePct) || 0);
@@ -239,10 +247,39 @@ export function estimateBondCoupon(params: {
           : 1;
 
   const annualGross = faceValue * (couponRate / 100);
+  const tenorDays =
+    params.startDate && params.maturityDate
+      ? Math.max(0, diffIsoDateDays(params.startDate, params.maturityDate))
+      : null;
+
+  if (freq === "at_maturity") {
+    // At-maturity pays once for the full tenor (not 1-year worth).
+    const years = tenorDays !== null ? tenorDays / 365 : 1;
+    const grossTotal = faceValue * (couponRate / 100) * years;
+    const taxTotal = grossTotal * (taxPct / 100);
+    const netTotal = Math.max(0, grossTotal - taxTotal);
+    return {
+      periodsPerYear: 1,
+      grossPerPeriod: grossTotal,
+      taxPerPeriod: taxTotal,
+      netPerPeriod: netTotal,
+      annualNetCoupon: Math.max(0, annualGross * (1 - taxPct / 100)),
+      totalGrossCoupon: grossTotal,
+      totalNetCoupon: netTotal,
+      tenorDays,
+    };
+  }
+
   const grossPerPeriod = annualGross / periodsPerYear;
   const taxPerPeriod = grossPerPeriod * (taxPct / 100);
   const netPerPeriod = Math.max(0, grossPerPeriod - taxPerPeriod);
   const annualNetCoupon = Math.max(0, annualGross * (1 - taxPct / 100));
+  const totalGrossCoupon =
+    tenorDays !== null ? annualGross * (tenorDays / 365) : annualGross;
+  const totalNetCoupon =
+    tenorDays !== null
+      ? Math.max(0, totalGrossCoupon * (1 - taxPct / 100))
+      : annualNetCoupon;
 
   return {
     periodsPerYear,
@@ -250,6 +287,9 @@ export function estimateBondCoupon(params: {
     taxPerPeriod,
     netPerPeriod,
     annualNetCoupon,
+    totalGrossCoupon,
+    totalNetCoupon,
+    tenorDays,
   };
 }
 
@@ -302,41 +342,47 @@ export function replayAssetEvents(
     if (ev.event_type === "buy") {
       if (assetClass === "deposit") {
         const addedPrincipal = gross;
+        const buyCost = gross + fee; // fee capitalized into cost basis
         quantity = 1;
-        costBasis += addedPrincipal;
+        costBasis += buyCost;
+        // Principal tracks the deposited face amount (not fees).
         principalAmount = (principalAmount ?? 0) + addedPrincipal;
         currentValue = costBasis;
         eventUpdates.push({
           id: ev.id,
-          cost_basis_delta: addedPrincipal,
+          cost_basis_delta: buyCost,
           realized_pnl: 0,
         });
       } else if (assetClass === "bond") {
         const parAdded = qtyDelta > 0 ? qtyDelta : gross;
+        const buyCost = gross + fee; // fee capitalized into cost basis (Fase 1)
         quantity += parAdded;
-        costBasis += gross;
+        costBasis += buyCost;
         principalAmount = (principalAmount ?? 0) + parAdded;
         if (!hasExplicitValuation) {
+          // Default bond valuation follows the last transaction price (market),
+          // unless the asset is explicitly set to par_value (hold-to-maturity).
           currentUnitPrice = unitPrice > 0 ? unitPrice : 100;
-          currentValue =
-            initialContext?.valuationMode === "manual_unit"
-              ? quantity * ((currentUnitPrice || 100) / 100)
-              : quantity;
+          const explicitPar = initialContext?.valuationMode === "par_value";
+          currentValue = explicitPar
+            ? quantity
+            : quantity * ((currentUnitPrice || 100) / 100);
         }
         eventUpdates.push({
           id: ev.id,
-          cost_basis_delta: gross,
+          cost_basis_delta: buyCost,
           realized_pnl: 0,
         });
       } else if (assetClass === "other") {
+        const buyCost = gross + fee; // fee capitalized into cost basis
         quantity = 1;
-        costBasis += gross;
+        costBasis += buyCost;
         if (!hasExplicitValuation) {
-          currentValue += gross;
+          currentValue += buyCost;
         }
         eventUpdates.push({
           id: ev.id,
-          cost_basis_delta: gross,
+          cost_basis_delta: buyCost,
           realized_pnl: 0,
         });
       } else {
@@ -347,15 +393,16 @@ export function replayAssetEvents(
             : unitPrice > 0
               ? gross / unitPrice
               : gross;
+        const buyCost = gross + fee; // fee capitalized into cost basis
         quantity += unitsAdded;
-        costBasis += gross;
+        costBasis += buyCost;
         if (!hasExplicitValuation && unitPrice > 0) {
           currentUnitPrice = unitPrice;
           priceUpdatedAt = ev.event_date;
         }
         eventUpdates.push({
           id: ev.id,
-          cost_basis_delta: gross,
+          cost_basis_delta: buyCost,
           realized_pnl: 0,
         });
       }
@@ -384,7 +431,9 @@ export function replayAssetEvents(
           };
         }
         const closedCost = costBasis;
-        const realized = gross - fee - closedCost;
+        // Deposit settlement returns principal; interest must be recorded as an
+        // income event. Never turn bundled interest into trading realized gain.
+        const realized = Math.min(0, gross - fee - closedCost);
         costBasis = 0;
         principalAmount = 0;
         quantity = 0;
@@ -415,12 +464,17 @@ export function replayAssetEvents(
             latestRollover,
           };
         }
-        const sellFraction =
+        // Prefer quantity_delta (the value the edit action persists) over
+        // metadata.sellFraction which may be stale after an edit.
+        const absQty = Math.abs(qtyDelta);
+        const metaFraction =
           ev.metadata && typeof ev.metadata.sellFraction === "number"
             ? Math.min(1, Math.max(0, ev.metadata.sellFraction))
-            : Math.abs(qtyDelta) > 0 && Math.abs(qtyDelta) <= 1 + ASSET_EPS
-              ? Math.min(1, Math.abs(qtyDelta))
-              : 1;
+            : null;
+        const sellFraction =
+          absQty > ASSET_EPS && absQty <= 1 + ASSET_EPS
+            ? Math.min(1, absQty)
+            : metaFraction ?? 1;
         const proportionalCost = costBasis * sellFraction;
         const realized = gross - fee - proportionalCost;
         costBasis = Math.max(0, costBasis - proportionalCost);
@@ -501,6 +555,25 @@ export function replayAssetEvents(
     }
 
     if (ev.event_type === "income") {
+      if ((assetClass as GeneralizedAssetClass) === "gold") {
+        return {
+          error: "Income tidak didukung untuk aset emas.",
+          quantity,
+          cost_basis: costBasis,
+          avg_unit_cost: assetClass === "bond" ? ((principalAmount ?? 0) > 0 ? (costBasis / (principalAmount ?? 1)) * 100 : 0) : quantity > ASSET_EPS ? costBasis / quantity : 0,
+          principal_amount: principalAmount,
+          current_unit_price: currentUnitPrice,
+          current_value: currentValue,
+          price_updated_at: priceUpdatedAt,
+          valuation_mode: (initialContext?.valuationMode ?? "par_value") as GeneralizedValuationMode,
+          status: quantity > ASSET_EPS ? "active" : "closed",
+          total_passive_income: totalPassiveIncome,
+          total_realized_pnl: totalRealizedPnl,
+          total_fees: totalFees,
+          eventUpdates,
+          latestRollover,
+        };
+      }
       const incomeNet = net > 0 ? net : Math.max(0, gross - fee - (Number(ev.tax_amount) || 0));
       totalPassiveIncome += incomeNet;
       eventUpdates.push({
@@ -512,6 +585,25 @@ export function replayAssetEvents(
     }
 
     if (ev.event_type === "revalue") {
+      if ((assetClass as GeneralizedAssetClass) === "deposit") {
+        return {
+          error: "Revaluasi tidak didukung untuk deposito.",
+          quantity,
+          cost_basis: costBasis,
+          avg_unit_cost: assetClass === "bond" ? ((principalAmount ?? 0) > 0 ? (costBasis / (principalAmount ?? 1)) * 100 : 0) : quantity > ASSET_EPS ? costBasis / quantity : 0,
+          principal_amount: principalAmount,
+          current_unit_price: currentUnitPrice,
+          current_value: currentValue,
+          price_updated_at: priceUpdatedAt,
+          valuation_mode: (initialContext?.valuationMode ?? "par_value") as GeneralizedValuationMode,
+          status: quantity > ASSET_EPS ? "active" : "closed",
+          total_passive_income: totalPassiveIncome,
+          total_realized_pnl: totalRealizedPnl,
+          total_fees: totalFees,
+          eventUpdates,
+          latestRollover,
+        };
+      }
       hasExplicitValuation = true;
       priceUpdatedAt = ev.event_date;
       if (assetClass === "other") {
@@ -534,6 +626,25 @@ export function replayAssetEvents(
     }
 
     if (ev.event_type === "rollover") {
+      if (assetClass !== "deposit") {
+        return {
+          error: "Rollover hanya didukung untuk deposito.",
+          quantity,
+          cost_basis: costBasis,
+          avg_unit_cost: assetClass === "bond" ? ((principalAmount ?? 0) > 0 ? (costBasis / (principalAmount ?? 1)) * 100 : 0) : quantity > ASSET_EPS ? costBasis / quantity : 0,
+          principal_amount: principalAmount,
+          current_unit_price: currentUnitPrice,
+          current_value: currentValue,
+          price_updated_at: priceUpdatedAt,
+          valuation_mode: (initialContext?.valuationMode ?? "par_value") as GeneralizedValuationMode,
+          status: quantity > ASSET_EPS ? "active" : "closed",
+          total_passive_income: totalPassiveIncome,
+          total_realized_pnl: totalRealizedPnl,
+          total_fees: totalFees,
+          eventUpdates,
+          latestRollover,
+        };
+      }
       const capitalized = net > 0 ? net : 0;
       if (capitalized > 0) {
         costBasis += capitalized;
@@ -602,11 +713,20 @@ export function replayAssetEvents(
 
   // Derive valuation mode from class + manual revalue events (no user-facing mode toggle).
   let valuationMode: GeneralizedValuationMode =
-    initialContext?.valuationMode ?? (assetClass === "deposit" ? "par_value" : assetClass === "gold" ? "spot_auto" : assetClass === "bond" ? "par_value" : assetClass === "mutual_fund" ? "manual_unit" : "manual_value");
+    initialContext?.valuationMode ?? (assetClass === "deposit" ? "par_value" : assetClass === "gold" ? "spot_auto" : assetClass === "bond" ? "manual_unit" : assetClass === "mutual_fund" ? "manual_unit" : "manual_value");
   if (assetClass === "deposit") {
     valuationMode = "par_value";
   } else if (assetClass === "bond") {
-    valuationMode = hasExplicitValuation && currentUnitPrice && currentUnitPrice > 0 ? "manual_unit" : "par_value";
+    // Par value is only used when explicitly selected (hold-to-maturity).
+    // Default: market price from the last transaction/revalue.
+    const explicitPar = initialContext?.valuationMode === "par_value" && !hasExplicitValuation;
+    if (explicitPar) {
+      valuationMode = "par_value";
+    } else if (currentUnitPrice && currentUnitPrice > 0) {
+      valuationMode = "manual_unit";
+    } else {
+      valuationMode = "par_value";
+    }
   } else if (assetClass === "mutual_fund") {
     valuationMode = "manual_unit";
   } else if (assetClass === "gold") {

@@ -45,7 +45,9 @@ type ModuleFilter =
   | "stock_trades"
   | "crypto_trades"
   | "etf_trades"
+  | "investment_assets"
   | "investment_asset_events"
+  | "legacy_investment_incomes"
   | "recurring_transactions"
   | "savings_goals"
   | "savings_goal_deposits"
@@ -143,8 +145,10 @@ export function GlobalAuditLogView({
     { label: t.auditLog.modules.transfers, value: "transfers" },
     { label: t.auditLog.modules.stockTrades, value: "stock_trades" },
     { label: t.auditLog.modules.cryptoTrades, value: "crypto_trades" },
-    { label: "ETF Trades", value: "etf_trades" },
-    { label: t.auditLog.modules.investmentAssets, value: "investment_asset_events" },
+    { label: t.auditLog.modules.etfTrades, value: "etf_trades" },
+    { label: t.auditLog.modules.investmentAssets, value: "investment_assets" },
+    { label: t.auditLog.modules.investmentAssetEvents, value: "investment_asset_events" },
+    { label: t.auditLog.modules.legacyInvestmentIncomes, value: "legacy_investment_incomes" },
     {
       label: t.auditLog.modules.recurringTransactions,
       value: "recurring_transactions",

@@ -151,15 +151,16 @@ async function casUpdateAccountBalance(
 async function fetchStockLedgerTrades(
   supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
   userId: string,
-  accountId: string,
+  accountId: string | null,
   ticker: string,
 ): Promise<StockLedgerEntry[]> {
-  const { data, error } = await supabase
+  let q = supabase
     .from("stock_trades")
     .select("id, type, lots, shares, net_amount, price_per_share, trade_date, created_at")
     .eq("user_id", userId)
-    .eq("account_id", accountId)
     .eq("ticker", ticker.trim().toUpperCase());
+  q = accountId ? q.eq("account_id", accountId) : q.is("account_id", null);
+  const { data, error } = await q;
   if (error) throw new Error(error.message);
   return (data || []) as StockLedgerEntry[];
 }
@@ -231,29 +232,33 @@ async function getTradingFeeCategory(
 async function syncStockHolding(
   supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
   userId: string,
-  accountId: string,
+  accountId: string | null,
   ticker: string,
 ) {
   const cleanTicker = ticker.trim().toUpperCase();
 
-  // Settlement currency follows the investment account.
-  const { data: account, error: accountError } = await supabase
-    .from("accounts")
-    .select("currency")
-    .eq("id", accountId)
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (accountError) throw new Error(accountError.message);
-  if (!account) throw new Error("Akun saham tidak ditemukan saat menyinkronkan kepemilikan.");
-  const currency = account?.currency || "IDR";
+  // Settlement currency follows the investment account (or trade currency when no account).
+  let currency = "IDR";
+  if (accountId) {
+    const { data: account, error: accountError } = await supabase
+      .from("accounts")
+      .select("currency")
+      .eq("id", accountId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (accountError) throw new Error(accountError.message);
+    if (!account) throw new Error("Akun saham tidak ditemukan saat menyinkronkan kepemilikan.");
+    currency = (account?.currency as string) || "IDR";
+  }
 
   // 1. Fetch all trades for this user, account, and ticker ordered chronologically
-  const { data: trades, error } = await supabase
+  let tradesQuery = supabase
     .from("stock_trades")
     .select("*")
     .eq("user_id", userId)
-    .eq("account_id", accountId)
-    .eq("ticker", cleanTicker)
+    .eq("ticker", cleanTicker);
+  tradesQuery = accountId ? tradesQuery.eq("account_id", accountId) : tradesQuery.is("account_id", null);
+  const { data: trades, error } = await tradesQuery
     .order("trade_date", { ascending: true })
     .order("created_at", { ascending: true })
     .order("id", { ascending: true });
@@ -262,14 +267,18 @@ async function syncStockHolding(
 
   if (!trades || trades.length === 0) {
     // If no trades exist, delete any orphaned holding for this ticker
-    const { error: deleteError } = await supabase
+    let delQ = supabase
       .from("stock_holdings")
       .delete()
       .eq("user_id", userId)
-      .eq("account_id", accountId)
       .eq("ticker", cleanTicker);
+    delQ = accountId ? delQ.eq("account_id", accountId) : delQ.is("account_id", null);
+    const { error: deleteError } = await delQ;
     if (deleteError) throw new Error(deleteError.message);
     return;
+  }
+  if (!accountId) {
+    currency = ((trades[trades.length - 1] as { currency?: string }).currency as string) || currency;
   }
 
   const position: StockPosition = { lots: 0, shares: 0, cost: 0 };
@@ -296,13 +305,13 @@ async function syncStockHolding(
   const avgBuyPrice = position.shares > 0 ? position.cost / position.shares : 0;
 
   // 2. Check if holding exists in database
-  const { data: holding, error: holdingError } = await supabase
+  let holdingQuery = supabase
     .from("stock_holdings")
     .select("id")
     .eq("user_id", userId)
-    .eq("account_id", accountId)
-    .eq("ticker", cleanTicker)
-    .maybeSingle();
+    .eq("ticker", cleanTicker);
+  holdingQuery = accountId ? holdingQuery.eq("account_id", accountId) : holdingQuery.is("account_id", null);
+  const { data: holding, error: holdingError } = await holdingQuery.maybeSingle();
   if (holdingError) throw new Error(holdingError.message);
 
   if (position.lots <= 0 || position.cost <= 0) {
@@ -332,14 +341,14 @@ async function syncStockHolding(
     } else {
       const { error: insertError } = await supabase.from("stock_holdings").insert({
         user_id: userId,
-        account_id: accountId,
+        account_id: accountId as any,
         ticker: cleanTicker,
         currency,
         lots: position.lots,
         total_shares: position.shares,
         total_cost: position.cost,
         avg_buy_price: avgBuyPrice,
-      });
+      } as any);
       if (insertError) throw new Error(insertError.message);
     }
   }
@@ -487,13 +496,15 @@ export async function getDailyTradingVolume(
  * 4. Syncs the holding state accurately from all trades.
  */
 export async function recordStockBuy(input: {
-  accountId: string;
+  accountId?: string | null;
   ticker: string;
   lots: number;
   netAmount: number;
   notes?: string | null;
   tradeDate?: string;
   language?: string;
+  skipCashImpact?: boolean;
+  currency?: string;
 }) {
   const supabase = await createServerSupabaseClient();
   const {
@@ -504,6 +515,7 @@ export async function recordStockBuy(input: {
   const cleanTicker = input.ticker.trim().toUpperCase();
   const lots = Number(input.lots);
   const netAmount = Number(input.netAmount);
+  const skipCashImpact = !!input.skipCashImpact;
 
   if (!cleanTicker) {
     return { error: "Kode saham wajib diisi" };
@@ -519,34 +531,40 @@ export async function recordStockBuy(input: {
     return { error: "Jumlah lot harus menghasilkan lembar saham yang utuh" };
   }
 
-  // 1. Fetch RDN Account
-  const { data: acc, error: accErr } = await supabase.from("accounts")
-    .select("*")
-    .eq("id", input.accountId)
-    .eq("user_id", user.id)
-    .single();
+  // 1. Fetch RDN Account (optional when skip-cash/no-account)
+  let acc: any = null;
+  if (input.accountId) {
+    const { data: accRow, error: accErr } = await supabase.from("accounts")
+      .select("*")
+      .eq("id", input.accountId)
+      .eq("user_id", user.id)
+      .single();
 
-  if (accErr || !acc) {
-    return { error: "Akun RDN tidak ditemukan" };
-  }
-  if (acc.type !== "investment" || acc.is_active === false) {
-    return { error: "Transaksi saham hanya boleh dari akun investment yang aktif." };
+    if (accErr || !accRow) {
+      return { error: "Akun RDN tidak ditemukan" };
+    }
+    if (accRow.type !== "investment" || accRow.is_active === false) {
+      return { error: "Transaksi saham hanya boleh dari akun investment yang aktif." };
+    }
+    acc = accRow as NonNullable<typeof acc>;
+  } else if (!skipCashImpact) {
+    return { error: "Pilih akun terlebih dahulu" };
   }
 
   // 2. Check Daily Trading Volume & Stamp Duty (Bea Materai Rp 10.000, IDR only)
   const dateOnly = input.tradeDate || getTodayDateStringInTimeZone(await getUserTimeZone());
-  const { dailyVolume, stampDutyCharged, startUtc, endUtcExclusive } = await getDailyTradingVolume(
-    acc.id,
-    dateOnly,
-  );
+  const { dailyVolume, stampDutyCharged, startUtc, endUtcExclusive } = acc
+    ? await getDailyTradingVolume(acc.id, dateOnly)
+    : { dailyVolume: 0, stampDutyCharged: false, startUtc: null as string | null, endUtcExclusive: null as string | null };
 
   let stampDutyToApply = 0;
   if (
+    !skipCashImpact && acc &&
     shouldApplyStockStampDuty({
       accountCurrency: acc.currency,
-      dailyVolume,
+      dailyVolume: Number(dailyVolume) || 0,
       tradeNetAmount: netAmount,
-      stampDutyAlreadyCharged: stampDutyCharged,
+      stampDutyAlreadyCharged: stampDutyCharged as any,
     })
   ) {
     stampDutyToApply = STOCK_STAMP_DUTY_IDR;
@@ -554,7 +572,7 @@ export async function recordStockBuy(input: {
 
   let stampCatId: string | null = null;
   let stampDesc: string | null = null;
-  if (stampDutyToApply > 0) {
+  if (stampDutyToApply > 0 && acc) {
     const stampCatPrecheck = await getTradingFeeCategory(supabase, user.id);
     if (!stampCatPrecheck) {
       return { error: "Gagal menyiapkan kategori biaya materai; transaksi dibatalkan." };
@@ -567,11 +585,11 @@ export async function recordStockBuy(input: {
   }
 
   const totalDeduction = netAmount + stampDutyToApply;
-  const currentBal = Number(acc.current_balance) || 0;
+  const currentBal = Number(acc?.current_balance) || 0;
 
-  if (currentBal < totalDeduction) {
+  if (!skipCashImpact && acc && currentBal < totalDeduction) {
     return {
-      error: `Saldo kas RDN (${acc.name}) tidak mencukupi. Dibutuhkan: ${formatCurrency(totalDeduction, acc.currency)}, Tersedia: ${formatCurrency(currentBal, acc.currency)}`,
+      error: `Saldo kas RDN (${acc.name}) tidak mencukupi. Dibutuhkan: ${formatCurrency(totalDeduction, acc!.currency)}, Tersedia: ${formatCurrency(currentBal, acc!.currency)}`,
     };
   }
 
@@ -584,9 +602,9 @@ export async function recordStockBuy(input: {
     (name: string, args: Record<string, unknown>): Promise<{ data: string | null; error: { message?: string } | null }>;
   })("atomic_create_stock_trade", {
     p_user_id: user.id,
-    p_account_id: acc.id,
+    p_account_id: acc?.id ?? null,
     p_ticker: cleanTicker,
-    p_currency: acc.currency || "IDR",
+    p_currency: (acc?.currency || input.currency || "IDR") as string,
     p_type: "buy",
     p_lots: lots,
     p_shares: sharesToAdd,
@@ -601,6 +619,7 @@ export async function recordStockBuy(input: {
     p_fee_description: stampDesc,
     p_day_start_utc: startUtc,
     p_day_end_utc: endUtcExclusive,
+    p_skip_cash_impact: skipCashImpact,
   });
 
   if (tradeErr || !tradeId) {
@@ -613,7 +632,7 @@ export async function recordStockBuy(input: {
 
   // 5. Sync Holding from Trades
   try {
-    await syncStockHolding(supabase, user.id, acc.id, cleanTicker);
+    await syncStockHolding(supabase, user.id, acc?.id ?? null, cleanTicker);
   } catch (error) {
     return {
       error: `Transaksi tercatat, tetapi kepemilikan gagal disinkronkan: ${
@@ -650,6 +669,7 @@ export async function recordStockSell(input: {
   notes?: string | null;
   tradeDate?: string;
   language?: string;
+  skipCashImpact?: boolean;
 }) {
   const supabase = await createServerSupabaseClient();
   const {
@@ -682,13 +702,14 @@ export async function recordStockSell(input: {
     return { error: "Data kepemilikan saham tidak ditemukan" };
   }
 
-  const acc = holding.account;
-  if (!acc) {
+  const rawAcc = holding.account as { id: string; name: string; currency: string; current_balance: number; type?: string } | null;
+  if (!rawAcc && !input.skipCashImpact) {
     return { error: "Akun RDN tertaut tidak ditemukan" };
   }
-  if (acc.type !== "investment") {
+  if (rawAcc && rawAcc.type !== "investment") {
     return { error: "Penjualan saham hanya boleh dari akun investment." };
   }
+  const acc = rawAcc ?? { id: "", name: "", currency: (holding as any).currency || "IDR", current_balance: 0, type: "investment" };
 
   const currentLots =
     Number(holding.lots) || Number(holding.total_shares) / 100 || 1;
@@ -737,6 +758,7 @@ export async function recordStockSell(input: {
 
   let stampDutyToApply = 0;
   if (
+    !input.skipCashImpact &&
     shouldApplyStockStampDuty({
       accountCurrency: acc.currency,
       dailyVolume,
@@ -769,9 +791,9 @@ export async function recordStockSell(input: {
     (name: string, args: Record<string, unknown>): Promise<{ data: string | null; error: { message?: string } | null }>;
   })("atomic_create_stock_trade", {
     p_user_id: user.id,
-    p_account_id: acc.id,
+    p_account_id: rawAcc?.id ?? null,
     p_ticker: holding.ticker,
-    p_currency: acc.currency || "IDR",
+    p_currency: rawAcc?.currency || (holding as any).currency || "IDR",
     p_type: "sell",
     p_lots: lotsToSell,
     p_shares: sharesSold,
@@ -779,13 +801,14 @@ export async function recordStockSell(input: {
     p_net_amount: netAmount,
     p_buy_cost: proportionalBuyCost,
     p_realized_pnl: realizedPnl,
-    p_stamp_duty: stampDutyToApply,
+    p_stamp_duty: input.skipCashImpact ? 0 : stampDutyToApply,
     p_notes: input.notes?.trim() || null,
     p_trade_date: txDate,
-    p_fee_category_id: stampCatId,
-    p_fee_description: stampDesc,
+    p_fee_category_id: input.skipCashImpact ? null : stampCatId,
+    p_fee_description: input.skipCashImpact ? null : stampDesc,
     p_day_start_utc: startUtc,
     p_day_end_utc: endUtcExclusive,
+    p_skip_cash_impact: !!input.skipCashImpact,
   });
 
   if (tradeErr) {
@@ -798,7 +821,7 @@ export async function recordStockSell(input: {
 
   // 6. Sync Holding from Trades
   try {
-    await syncStockHolding(supabase, user.id, acc.id, holding.ticker);
+    await syncStockHolding(supabase, user.id, rawAcc?.id ?? null, holding.ticker);
   } catch (error) {
     return {
       error: `Transaksi tercatat, tetapi kepemilikan gagal disinkronkan: ${
@@ -874,9 +897,9 @@ export async function deleteStockTrade(id: string) {
   const syncTicker = row?.ticker || trade.ticker;
 
   // 3. Resync the holding
-  if (syncAccountId && syncTicker) {
+  if (syncTicker) {
     try {
-      await syncStockHolding(supabase, user.id, syncAccountId, syncTicker);
+      await syncStockHolding(supabase, user.id, (syncAccountId ?? null) as string | null, syncTicker);
     } catch (error) {
       return {
         error: `Transaksi dihapus, tetapi kepemilikan gagal disinkronkan: ${
@@ -902,6 +925,7 @@ interface UpdateStockTradeInput {
   netAmount: number;
   notes?: string | null;
   tradeDate?: string;
+  skipCashImpact?: boolean;
 }
 
 /**
@@ -930,12 +954,17 @@ export async function updateStockTrade(input: UpdateStockTradeInput) {
     return { error: "Riwayat transaksi saham tidak ditemukan" };
   }
 
-  const acc = trade.account;
-  if (!acc) return { error: "Akun RDN tertaut tidak ditemukan" };
-  const targetAccountId = input.accountId || trade.account_id;
-  const movingAccount = targetAccountId !== trade.account_id;
+  const acc = trade.account as any;
+  const existingSkip = !!(trade as { skip_cash_impact?: boolean }).skip_cash_impact;
+  if (!acc && !existingSkip) return { error: "Akun RDN tertaut tidak ditemukan" };
+  const skipCashImpact = !!input.skipCashImpact;
+  if (skipCashImpact !== existingSkip) {
+    return { error: "Perubahan mode 'tanpa dampak saldo' belum didukung saat edit. Hapus lalu catat ulang transaksi ini." };
+  }
+  const targetAccountId = (input.accountId || trade.account_id || null) as string | null;
+  const movingAccount = (targetAccountId || null) !== (trade.account_id || null);
   let targetAcc = acc;
-  if (movingAccount) {
+  if (movingAccount && targetAccountId) {
     const { data: nextAcc, error: nextAccErr } = await supabase
       .from("accounts")
       .select("*")
@@ -945,10 +974,13 @@ export async function updateStockTrade(input: UpdateStockTradeInput) {
     if (nextAccErr) return { error: nextAccErr.message };
     if (!nextAcc) return { error: "Akun tujuan tidak ditemukan" };
     if ((nextAcc as any).type !== "investment") return { error: "Akun tujuan harus akun investasi." };
-    if (String((nextAcc as any).currency || "IDR") !== String(acc.currency || "IDR")) {
+    if (acc && String((nextAcc as any).currency || "IDR") !== String(acc.currency || "IDR")) {
       return { error: "Mata uang akun tujuan harus sama dengan akun transaksi." };
     }
     targetAcc = nextAcc as any;
+  } else if (movingAccount && !targetAccountId) {
+    if (!existingSkip) return { error: "Akun tujuan wajib untuk transaksi dengan dampak saldo." };
+    targetAcc = null;
   }
 
   const oldAmount = Number(trade.net_amount) || 0;
@@ -1083,7 +1115,7 @@ export async function updateStockTrade(input: UpdateStockTradeInput) {
     p_user_id: user.id,
     p_trade_id: trade.id,
     p_old_account_id: trade.account_id,
-    p_new_account_id: targetAcc.id,
+    p_new_account_id: targetAcc?.id ?? null,
     p_old_gross_effect: oldGrossEffect,
     p_new_gross_effect: newGrossEffect,
     p_currency: (targetAcc as any).currency || trade.currency || "IDR",
@@ -1092,7 +1124,7 @@ export async function updateStockTrade(input: UpdateStockTradeInput) {
     p_shares: newShares,
     p_price_per_share: newPricePerShare,
     p_net_amount: newAmount,
-    p_stamp_duty: newStampDuty,
+    p_stamp_duty: input.skipCashImpact ? 0 : newStampDuty,
     p_notes: input.notes?.trim() || null,
     p_trade_date: txDate,
     p_old_fee_tx_id: feeTransaction ? (feeTransaction as any).id : null,
@@ -1103,6 +1135,7 @@ export async function updateStockTrade(input: UpdateStockTradeInput) {
     p_day_end_utc: endUtcExclusive,
     p_buy_cost: newBuyCost,
     p_realized_pnl: newRealizedPnl,
+    p_skip_cash_impact: !!input.skipCashImpact,
   });
   if (rpcError) {
     const msg = String(rpcError.message || "Gagal memperbarui transaksi saham");

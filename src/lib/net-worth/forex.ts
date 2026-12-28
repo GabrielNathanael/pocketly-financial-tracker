@@ -5,6 +5,7 @@ type QueryResult<T> = PromiseLike<{ data: T[] | null; error?: unknown }>;
 type QueryChain<T> = {
   select: (columns: string) => QueryChain<T>;
   eq: (column: string, value: unknown) => QueryChain<T>;
+  neq: (column: string, value: unknown) => QueryChain<T>;
   gt: (column: string, value: unknown) => QueryChain<T>;
   in: (column: string, values: readonly unknown[]) => QueryChain<T>;
   order: (column: string, opts: { ascending: boolean }) => QueryChain<T>;
@@ -46,7 +47,7 @@ async function getActiveFinancialCurrencies(supabase: AnyClient): Promise<string
       .gt("quantity", 0)
       .gt("cost_basis", 0),
     supabase.from("etf_holdings").select("currency").gt("total_cost", 0),
-    supabase.from("investment_assets").select("currency, asset_class, valuation_mode").eq("status", "active"),
+    supabase.from("investment_assets").select("currency, asset_class, valuation_mode").neq("status", "closed"),
   ]);
   const failed = results.slice(0, 7).find((result) => result.error);
   if (failed?.error) {

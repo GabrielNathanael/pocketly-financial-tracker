@@ -1,5 +1,6 @@
 "use client";
 
+import { PencilLine, Plus, ArrowUpRight } from "lucide-react";
 import { MoneyWithConversion } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
@@ -18,9 +19,9 @@ export function GoldCard({
   asset,
   valuation,
   rates,
-  todayDate,
   onTopUp,
   onSell,
+  onRevalue,
 }: {
   asset: EnrichedInvestmentAsset;
   valuation: AssetValuationResult;
@@ -28,6 +29,7 @@ export function GoldCard({
   todayDate: string;
   onTopUp: () => void;
   onSell: () => void;
+  onRevalue: () => void;
 }) {
   const { t, language } = useLanguage();
   const g = t.investments.generalized;
@@ -64,7 +66,6 @@ export function GoldCard({
       badge={
         <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
           {asset.account?.name || (isEn ? "No account" : "Tanpa akun")}
-          {" "}({asset.account?.currency || currency})
         </span>
       }
       headerValue={money(valuation.marketValueNative)}
@@ -77,8 +78,12 @@ export function GoldCard({
         { label: g.grams, value: `${fmtQty(Number(asset.quantity) || 0)} g` },
         {
           label: g.currentUnitPrice,
-          value:
-            valuation.effectiveUnitPrice !== null ? money(valuation.effectiveUnitPrice) : "—",
+          value: (
+            <span className="inline-flex items-center gap-1">
+              {valuation.effectiveUnitPrice !== null ? money(valuation.effectiveUnitPrice) : "-"}
+              <button type="button" onClick={onRevalue} title={g.updatePrice} aria-label={g.updatePrice} className="inline-flex shrink-0 text-foreground-secondary/60 hover:text-foreground"><PencilLine className="h-3 w-3" /></button>
+            </span>
+          ),
         },
         { label: t.investments.capitalLabel, value: money(Number(asset.cost_basis) || 0) },
         {
@@ -88,8 +93,8 @@ export function GoldCard({
         },
       ]}
       actions={[
-        { label: g.topUp, onClick: onTopUp },
-        { label: g.sell, onClick: onSell },
+        { label: g.topUp, onClick: onTopUp, icon: <Plus className="h-3.5 w-3.5" /> },
+        { label: g.sell, onClick: onSell, icon: <ArrowUpRight className="h-3.5 w-3.5" /> },
       ]}
     />
   );

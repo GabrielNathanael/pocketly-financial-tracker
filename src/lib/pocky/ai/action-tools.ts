@@ -39,6 +39,14 @@ import { DEFAULT_CURRENCY, normalizeCurrencyCodeStrict } from "../../constants/c
 import { normalizeTag } from "../../tags/tag-utils.ts";
 import { actionFamilyFor, actionManifestEntry, type PockyActionFamily } from "../action-manifest.ts";
 import { POCKY_CARD_PAYLOAD_SCHEMAS } from "../action-schemas.ts";
+import {
+  defaultValuationModeForClass,
+  eventTypeDisallowedReason,
+  isEventTypeAllowed,
+  isPayoutFrequencyAllowed,
+  isValuationModeAllowed,
+  normalizeHeaderForClass,
+} from "../../investments/asset-rules.ts";
 
 // ---------------------------------------------------------------------------
 // Entity context of one proposal
@@ -150,7 +158,7 @@ export interface ProposalDebtPaymentRow {
 export interface ProposalStockTradeRow {
   id: string;
   ticker: string;
-  account_id: string;
+  account_id: string | null;
   currency: string | null;
   net_amount: number | string;
   lots: number | string | null;
@@ -163,7 +171,7 @@ export interface ProposalStockTradeRow {
 export interface ProposalCryptoTradeRow {
   id: string;
   symbol: string;
-  account_id: string;
+  account_id: string | null;
   currency: string | null;
   gross_amount: number | string;
   quantity: number | string;
@@ -175,7 +183,7 @@ export interface ProposalCryptoTradeRow {
 export interface ProposalEtfTradeRow {
   id: string;
   ticker: string;
-  account_id: string;
+  account_id: string | null;
   currency: string | null;
   gross_amount: number | string;
   quantity: number | string;
@@ -1435,24 +1443,25 @@ function buildDebtPaymentCard(
 // ---------------------------------------------------------------------------
 
 /**
- * Investment (RDN) account that funds a buy: the named one (which must be an
- * ACTIVE investment account) or the default / only active one. The
- * deterministic trade builders have the same rule - a bank account is never
- * silently debited - and a missing or ambiguous one refuses.
+ * Funding account for an investment action. Default is RDN/investment only
+ * (stock/crypto/ETF trades). Generalized assets may allow bank/cash/ewallet too.
  */
 function resolveInvestmentAccount(args: {
   accountName?: string;
   accounts: ProposalAccount[];
+  allowedTypes?: ReadonlyArray<ProposalAccount["type"]>;
 }): { account: ProposalAccount } | { error: string } {
+  const allowed = args.allowedTypes ?? ["investment"];
   if (args.accountName) {
     const named = matchUniqueAccount(args.accountName, args.accounts);
     if (!named) return { error: noUnique("account", args.accountName, args.accounts) };
-    if (named.type && named.type !== "investment") {
+    if (named.type && !allowed.includes(named.type)) {
       return {
         error: refusal({
-          error: "not_investment_account",
+          error: "account_type_not_allowed",
           account: named.name,
           type: named.type,
+          allowedTypes: allowed,
         }),
       };
     }
@@ -1462,12 +1471,14 @@ function resolveInvestmentAccount(args: {
     return { account: named };
   }
   const candidates = args.accounts.filter(
-    (entry) => entry.type === "investment" && entry.isActive !== false,
+    (entry) => entry.type && allowed.includes(entry.type) && entry.isActive !== false,
   );
   const account =
     candidates.find((entry) => entry.isDefault) ??
     (candidates.length === 1 ? candidates[0] : null);
-  if (!account) return { error: refusal({ error: "no_investment_account" }) };
+  if (!account) {
+    return { error: refusal({ error: allowed.length === 1 && allowed[0] === "investment" ? "no_investment_account" : "no_funding_account" }) };
+  }
   return { account };
 }
 
@@ -2058,36 +2069,62 @@ const investmentAssetCreateSchema = z.object({
     .enum(GENERALIZED_ASSET_CLASSES)
     .describe('"mutual_fund", "bond", "deposit", "gold" or "other".'),
   name: z.string().trim().min(1).max(160).describe("Asset/product name, e.g. the fund or deposit bank name."),
-  code: z.string().trim().max(64).optional().describe("Optional product code/series."),
-  institution: z.string().trim().max(120).optional().describe("Optional bank/platform/issuer name."),
-  subType: z.string().trim().max(64).optional().describe("Optional product subtype."),
+  code: z.string().trim().max(64).optional().describe("Optional product code/series (mutual fund/bond)."),
+  institution: z.string().trim().max(120).optional().describe("Optional bank/platform/issuer name (deposit/bond/mutual fund)."),
+  subType: z.string().trim().max(64).optional().describe("Optional product subtype (where relevant)."),
   accountName: z
     .string()
     .trim()
     .min(1)
     .max(120)
     .optional()
-    .describe("Investment (RDN) account NAME funding the purchase; defaults to the default/only one. Omit only with skipCashImpact."),
+    .describe("Funding account NAME (bank/cash/e-wallet/investment RDN, same currency); defaults to the default/only one. Omit only with skipCashImpact."),
   skipCashImpact: z
     .boolean()
     .optional()
     .describe("True to record an opening holding without deducting any account."),
   currency: currencyCodeSchema.optional().describe("Asset currency; required when skipCashImpact, otherwise taken from the funding account."),
-  grossAmount: z.coerce.number().finite().positive().optional().describe("Gross purchase amount."),
-  quantity: z.coerce.number().finite().positive().optional().describe("Units: fund units (UP), grams of gold, or bond par value."),
-  unitPrice: z.coerce.number().finite().nonnegative().optional().describe("Price per unit: NAV/unit for funds, price per gram for gold, percent of par for bonds."),
-  feeAmount: z.coerce.number().finite().nonnegative().optional().describe("Purchase fee."),
-  valuationMode: z.enum(["spot_auto", "manual_unit", "manual_value", "par_value"]).optional().describe("Valuation mode: spot_auto (gold spot), manual_unit, manual_value, or par_value."),
-  currentUnitPrice: z.coerce.number().finite().nonnegative().optional().describe("Current market price per unit (NAV/gram/percent of par)."),
-  currentValue: z.coerce.number().finite().nonnegative().optional().describe("Current total value for manual-value assets."),
-  principalAmount: z.coerce.number().finite().positive().optional().describe("Deposit principal or bond par value."),
-  interestRate: z.coerce.number().finite().min(0).max(1000).optional().describe("Annual interest/coupon percent for deposits and bonds."),
-  taxRate: z.coerce.number().finite().min(0).max(100).optional().describe("Withholding tax percent."),
-  startDate: dateStringSchema.optional().describe("Start/placement date YYYY-MM-DD."),
-  maturityDate: dateStringSchema.optional().describe("Maturity date YYYY-MM-DD for deposits/bonds."),
-  payoutFrequency: z.enum(["monthly", "quarterly", "semiannual", "annual", "at_maturity"]).optional().describe("Coupon/interest payout frequency."),
-  isAro: z.boolean().optional().describe("Automatic rollover (deposit)."),
+  grossAmount: z.coerce.number().finite().positive().optional().describe("Gross purchase amount (or par*price for bond)."),
+  quantity: z.coerce.number().finite().positive().optional().describe("Units: fund units (UP), grams of gold, or bond par value. Not for deposit/other."),
+  unitPrice: z.coerce.number().finite().nonnegative().optional().describe("Price per unit: NAV/unit for funds, price per gram for gold, percent of par for bonds. Not for deposit/other."),
+  feeAmount: z.coerce.number().finite().nonnegative().optional().describe("Purchase fee (capitalized into cost basis)."),
+  valuationMode: z.enum(["spot_auto", "manual_unit", "manual_value", "par_value"]).optional().describe("Valuation mode (class-restricted): gold spot_auto/manual_unit, mutual manual_unit, bond manual_unit/par_value, deposit par_value, other manual_value."),
+  currentUnitPrice: z.coerce.number().finite().nonnegative().optional().describe("Current market price per unit (NAV/gram/percent of par). Not for deposit/other."),
+  currentValue: z.coerce.number().finite().nonnegative().optional().describe("Current total value for OTHER assets only."),
+  principalAmount: z.coerce.number().finite().positive().optional().describe("Deposit principal or bond par value (bond/deposit only)."),
+  interestRate: z.coerce.number().finite().min(0).max(1000).optional().describe("Annual interest/coupon percent (bond/deposit only)."),
+  taxRate: z.coerce.number().finite().min(0).max(100).optional().describe("Withholding tax percent (bond/deposit only)."),
+  startDate: dateStringSchema.optional().describe("Start/placement date YYYY-MM-DD (bond/deposit only)."),
+  maturityDate: dateStringSchema.optional().describe("Maturity date YYYY-MM-DD (bond/deposit only; required for deposit)."),
+  payoutFrequency: z.enum(["monthly", "quarterly", "semiannual", "annual", "at_maturity"]).optional().describe("Payout frequency: bond allows all; deposit only at_maturity; others not allowed."),
+  isAro: z.boolean().optional().describe("Automatic rollover (deposit only)."),
   date: dateStringSchema.optional().describe("Optional transaction date YYYY-MM-DD; defaults to today."),
+}).superRefine((val, ctx) => {
+  const c = val.assetClass;
+  const reject = (cond: boolean, path: string, message: string) => {
+    if (cond) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+  };
+  reject(!!val.valuationMode && !isValuationModeAllowed(c, val.valuationMode), "valuationMode", `Mode valuasi tidak berlaku untuk ${c}.`);
+  reject(!!val.payoutFrequency && !isPayoutFrequencyAllowed(c, val.payoutFrequency), "payoutFrequency", c === "deposit" ? "Deposito hanya mendukung payout at_maturity." : `Frekuensi payout tidak berlaku untuk ${c}.`);
+  const isContract = c === "bond" || c === "deposit";
+  reject(!isContract && val.principalAmount !== undefined, "principalAmount", "principalAmount hanya untuk obligasi/deposito.");
+  reject(!isContract && val.interestRate !== undefined, "interestRate", "interestRate hanya untuk obligasi/deposito.");
+  reject(!isContract && val.taxRate !== undefined, "taxRate", "taxRate hanya untuk obligasi/deposito.");
+  reject(!isContract && val.startDate !== undefined, "startDate", "startDate hanya untuk obligasi/deposito.");
+  reject(!isContract && val.maturityDate !== undefined, "maturityDate", "maturityDate hanya untuk obligasi/deposito.");
+  reject(!isContract && val.payoutFrequency !== undefined, "payoutFrequency", "payoutFrequency hanya untuk obligasi/deposito.");
+  reject(c !== "deposit" && val.isAro === true, "isAro", "isAro hanya untuk deposito.");
+  reject(c !== "other" && val.currentValue !== undefined, "currentValue", "currentValue hanya untuk aset lain (other).");
+  reject(c === "deposit" && val.quantity !== undefined, "quantity", "Quantity deposito dikelola sistem.");
+  reject(c === "deposit" && val.unitPrice !== undefined, "unitPrice", "Harga satuan deposito dikelola sistem.");
+  reject((c === "deposit" || c === "other") && val.currentUnitPrice !== undefined, "currentUnitPrice", "currentUnitPrice tidak berlaku untuk deposito/other.");
+  if (c === "deposit") {
+    reject(val.interestRate === undefined, "interestRate", "Bunga deposito wajib diisi.");
+    reject(!val.maturityDate, "maturityDate", "Tanggal jatuh tempo deposito wajib diisi.");
+  }
+  if (c === "bond") {
+    reject(!val.maturityDate, "maturityDate", "Tanggal jatuh tempo obligasi wajib diisi.");
+  }
 });
 
 function buildInvestmentAssetCard(
@@ -2104,6 +2141,7 @@ function buildInvestmentAssetCard(
     const resolved = resolveInvestmentAccount({
       accounts: entities.accounts,
       ...(args.accountName ? { accountName: args.accountName } : {}),
+      allowedTypes: ["investment", "bank", "cash", "ewallet"],
     });
     if ("error" in resolved) return { error: resolved.error };
     account = resolved.account;
@@ -2136,9 +2174,28 @@ function buildInvestmentAssetCard(
   if ("error" in derived) return { error: derived.error };
   const fee = entities.money.round(args.feeAmount ?? 0, currency);
   const amountLabel = entities.money.format(derived.gross, currency);
-  const valuationMode =
-    args.valuationMode ??
-    (args.assetClass === "gold" ? "spot_auto" : args.assetClass === "mutual_fund" ? "manual_unit" : undefined);
+  const defaultMode = defaultValuationModeForClass(args.assetClass);
+  const requestedMode = args.valuationMode ?? defaultMode;
+  if (!isValuationModeAllowed(args.assetClass, requestedMode)) {
+    return { error: refusal({ error: "invalid_valuation_mode", assetClass: args.assetClass, valuationMode: requestedMode }) };
+  }
+  const valuationMode = requestedMode;
+  if (args.payoutFrequency && !isPayoutFrequencyAllowed(args.assetClass, args.payoutFrequency)) {
+    return { error: refusal({ error: "invalid_payout_frequency", assetClass: args.assetClass, payoutFrequency: args.payoutFrequency }) };
+  }
+  const header = normalizeHeaderForClass({
+    assetClass: args.assetClass,
+    subType: args.subType,
+    code: args.code,
+    institution: args.institution,
+    principalAmount: args.assetClass === "bond" ? derived.quantity : args.assetClass === "deposit" ? derived.gross : null,
+    interestRate: args.interestRate,
+    taxRate: args.taxRate,
+    startDate: args.startDate ?? ((args.assetClass === "deposit" || args.assetClass === "bond") ? date : null),
+    maturityDate: args.maturityDate ?? null,
+    payoutFrequency: args.payoutFrequency ?? null,
+    isAro: args.isAro,
+  });
 
   const payload: Record<string, unknown> = {
     assetClass: args.assetClass,
@@ -2148,57 +2205,80 @@ function buildInvestmentAssetCard(
     feeAmount: fee,
     skipCashImpact: skip,
     eventDate: date,
+    accountId: account ? account.id : null,
+    valuationMode,
   };
-  if (account) payload.accountId = account.id;
-  else payload.accountId = null;
-  if (args.code) payload.code = args.code;
-  if (args.institution) payload.institution = args.institution;
-  if (args.subType) payload.subType = args.subType;
-  if (valuationMode) payload.valuationMode = valuationMode;
+  if (header.subType) payload.subType = header.subType;
+  if (header.code) payload.code = header.code;
+  if (header.institution) payload.institution = header.institution;
+
   if (args.assetClass === "mutual_fund" || args.assetClass === "gold") {
     payload.quantity = derived.quantity;
     payload.unitPrice = derived.unitPrice;
   } else if (args.assetClass === "bond") {
-    payload.principalAmount = derived.quantity;
+    payload.principalAmount = header.principalAmount;
     payload.unitPrice = derived.unitPrice;
   } else if (args.assetClass === "deposit") {
     payload.principalAmount = derived.gross;
   }
+
   const currentUnitPrice =
     args.currentUnitPrice ??
     (args.assetClass === "mutual_fund"
       ? derived.unitPrice
-      : valuationMode === "manual_unit"
+      : args.assetClass === "bond"
         ? derived.unitPrice
-        : undefined);
-  if (currentUnitPrice !== undefined) payload.currentUnitPrice = currentUnitPrice;
-  if (args.currentValue !== undefined) payload.currentValue = args.currentValue;
-  if (args.principalAmount !== undefined && args.assetClass !== "bond" && args.assetClass !== "deposit") {
-    payload.principalAmount = args.principalAmount;
+        : valuationMode === "manual_unit" && args.assetClass === "gold"
+          ? derived.unitPrice
+          : undefined);
+  if (currentUnitPrice !== undefined && (args.assetClass === "mutual_fund" || args.assetClass === "gold" || args.assetClass === "bond")) {
+    payload.currentUnitPrice = currentUnitPrice;
   }
-  if (args.interestRate !== undefined) payload.interestRate = args.interestRate;
-  if (args.taxRate !== undefined) payload.taxRate = args.taxRate;
-  if (args.startDate || args.assetClass === "deposit" || args.assetClass === "bond") {
-    payload.startDate = args.startDate ?? date;
+  if (args.currentValue !== undefined && args.assetClass === "other") {
+    payload.currentValue = args.currentValue;
   }
-  if (args.maturityDate) payload.maturityDate = args.maturityDate;
-  if (args.payoutFrequency) payload.payoutFrequency = args.payoutFrequency;
-  if (args.isAro !== undefined) payload.isAro = args.isAro;
+  if (args.assetClass === "bond" || args.assetClass === "deposit") {
+    if (header.interestRate !== null) payload.interestRate = header.interestRate;
+    if (header.taxRate !== null) payload.taxRate = header.taxRate;
+    if (header.startDate) payload.startDate = header.startDate;
+    if (header.maturityDate) payload.maturityDate = header.maturityDate;
+    if (header.payoutFrequency) payload.payoutFrequency = header.payoutFrequency;
+  }
+  if (args.assetClass === "deposit") payload.isAro = Boolean(header.isAro);
+
+  const loc = entities.language === "id" ? "id-ID" : "en-US";
+  const details = [
+    { label: strings.editInvestmentAssetClass, value: generalizedClassLabel(args.assetClass, entities.language) },
+    ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+    { label: strings.editAmount, value: amountLabel },
+  ];
+  if (args.assetClass === "bond") {
+    if (header.principalAmount !== null && header.principalAmount !== undefined) {
+      details.push({ label: entities.language === "id" ? "Nilai par" : "Par value", value: entities.money.format(Number(header.principalAmount), currency) });
+    }
+    details.push({ label: entities.language === "id" ? "Harga" : "Price", value: `${Number(derived.unitPrice).toLocaleString(loc, { maximumFractionDigits: 4 })}%` });
+  }
+  if (args.assetClass === "gold" || args.assetClass === "mutual_fund") {
+    const qty = Number(derived.quantity);
+    const unit = args.assetClass === "gold" ? "g" : "UP";
+    details.push({ label: strings.editQuantity, value: `${qty.toLocaleString(loc, { maximumFractionDigits: 4 })} ${unit}` });
+    details.push({ label: strings.editPrice, value: args.assetClass === "gold" ? `${entities.money.format(derived.unitPrice, currency)}/g` : `${entities.money.format(derived.unitPrice, currency)}/UP` });
+  }
+  if ((args.assetClass === "bond" || args.assetClass === "deposit") && header.interestRate !== null && header.interestRate !== undefined) {
+    details.push({ label: args.assetClass === "bond" ? (entities.language === "id" ? "Kupon" : "Coupon") : (entities.language === "id" ? "Bunga" : "Interest"), value: `${Number(header.interestRate).toLocaleString(loc, { maximumFractionDigits: 4 })}%` });
+  }
+  if ((args.assetClass === "bond" || args.assetClass === "deposit") && header.maturityDate) {
+    details.push({ label: entities.language === "id" ? "Jatuh tempo" : "Maturity", value: String(header.maturityDate) });
+  }
+  if (fee > 0) details.push({ label: strings.editInvestmentAssetFee, value: entities.money.format(fee, currency) });
+  details.push({ label: strings.editTradeDate, value: date });
 
   return {
     card: {
       kind: "investmentAsset",
       title: strings.investmentAssetActionTitle,
       description: `${args.name} ${amountLabel}`,
-      details: [
-        { label: strings.editInvestmentAssetClass, value: generalizedClassLabel(args.assetClass, entities.language) },
-        ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
-        { label: strings.editAmount, value: amountLabel },
-        ...(fee > 0
-          ? [{ label: strings.editInvestmentAssetFee, value: entities.money.format(fee, currency) }]
-          : []),
-        { label: strings.editTradeDate, value: date },
-      ],
+      details,
       payload,
     },
   };
@@ -2208,23 +2288,30 @@ const investmentAssetEventSchema = z.object({
   assetName: z.string().trim().min(1).max(160).describe("Name (or code) of the existing generalized asset position."),
   eventType: z
     .enum(["buy", "sell", "income", "revalue"])
-    .describe('"buy" top-up, "sell" partial/full sale or settlement, "income" interest/coupon/dividend received, "revalue" update NAV/price/value.'),
+    .describe('"buy" top-up/DCA, "sell" partial/full sale (not for deposit settle - use app), "income" interest/coupon/distribution received (not for gold), "revalue" update NAV/price/value (not for deposit).'),
   accountName: z
     .string()
     .trim()
     .min(1)
     .max(120)
     .optional()
-    .describe("Account NAME: the investment account for buy/sell principal; any bank/ewallet/cash/investment account receiving income."),
+    .describe("Account NAME: funding/receiving account for buy/sell/income (bank/cash/e-wallet/investment RDN, same currency)."),
   skipCashImpact: z.boolean().optional().describe("True to record without changing any account balance."),
   grossAmount: z.coerce.number().finite().positive().optional().describe("Buy total, sale proceeds (gross), income gross, or new value for other assets."),
-  quantity: z.coerce.number().finite().positive().optional().describe("Units bought/sold: units, grams, or bond par."),
-  sellPercent: z.coerce.number().finite().min(0).max(100).optional().describe("Portion to sell as a percent of the current position."),
+  quantity: z.coerce.number().finite().positive().optional().describe("Units bought/sold: units, grams, or bond par (not for deposit)."),
+  sellPercent: z.coerce.number().finite().min(0).max(100).optional().describe("Portion to sell as percent (not for deposit)."),
   unitPrice: z.coerce.number().finite().nonnegative().optional().describe("Price per unit (NAV, per gram, or percent of par); for revalue this is the new price."),
-  feeAmount: z.coerce.number().finite().nonnegative().optional().describe("Fee amount for buy/sell/settlement."),
-  taxAmount: z.coerce.number().finite().nonnegative().optional().describe("Withholding tax amount for income."),
-  currentValue: z.coerce.number().finite().nonnegative().optional().describe("New current value; for revalue of other assets."),
+  feeAmount: z.coerce.number().finite().nonnegative().optional().describe("Fee amount for buy/sell only."),
+  taxAmount: z.coerce.number().finite().nonnegative().optional().describe("Withholding tax amount for income only."),
+  currentValue: z.coerce.number().finite().nonnegative().optional().describe("New current value; for revalue of other assets only."),
   date: dateStringSchema.optional().describe("Optional date YYYY-MM-DD; defaults to today."),
+}).superRefine((val, ctx) => {
+  if ((val.feeAmount ?? 0) > 0 && val.eventType !== "buy" && val.eventType !== "sell") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["feeAmount"], message: "Biaya hanya berlaku untuk beli/jual." });
+  }
+  if ((val.taxAmount ?? 0) > 0 && val.eventType !== "income") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["taxAmount"], message: "Pajak hanya berlaku untuk income." });
+  }
 });
 
 function buildInvestmentAssetEventCard(
@@ -2251,6 +2338,26 @@ function buildInvestmentAssetEventCard(
   if (!currency) {
     return { error: refusal({ error: "asset_without_currency", name: asset.name }) };
   }
+  // Matrix guard (Phase 4): reject proposals outside class×event matrix.
+  if (args.eventType === "sell" && assetClass === "deposit") {
+    return { error: refusal({ error: "deposit_sell_requires_settle", name: asset.name, hint: "Use the deposit settle/cairkan flow in the app." }) };
+  }
+  if (args.eventType === "buy" && assetClass === "deposit") {
+    return { error: refusal({ error: "deposit_topup_not_supported", name: asset.name }) };
+  }
+  const disallowedReason = eventTypeDisallowedReason(assetClass, args.eventType);
+  if (disallowedReason) {
+    return { error: refusal({ error: "event_not_allowed", assetClass, eventType: args.eventType, reason: disallowedReason }) };
+  }
+  if (!isEventTypeAllowed(assetClass, args.eventType)) {
+    return { error: refusal({ error: "event_not_allowed", assetClass, eventType: args.eventType }) };
+  }
+  if (args.eventType !== "buy" && args.eventType !== "sell" && (args.feeAmount ?? 0) > 0) {
+    return { error: refusal({ error: "fee_not_allowed", eventType: args.eventType }) };
+  }
+  if (args.eventType !== "income" && (args.taxAmount ?? 0) > 0) {
+    return { error: refusal({ error: "tax_not_allowed", eventType: args.eventType }) };
+  }
   const skip = args.eventType === "revalue" ? true : args.skipCashImpact === true;
   const date = args.date ?? entities.today;
   const currentQty = Number(asset.quantity) || 0;
@@ -2258,11 +2365,25 @@ function buildInvestmentAssetEventCard(
   const fee = entities.money.round(args.feeAmount ?? 0, currency);
   const tax = entities.money.round(args.taxAmount ?? 0, currency);
 
+  // Matrix guards (keep aligned with server-side validation).
+  if (args.eventType === "income" && assetClass === "gold") {
+    return { error: refusal({ error: "unsupported_event_for_asset_class", assetClass, eventType: args.eventType }) };
+  }
+  if (args.eventType === "revalue" && assetClass === "deposit") {
+    return { error: refusal({ error: "unsupported_event_for_asset_class", assetClass, eventType: args.eventType }) };
+  }
+  if (args.eventType === "sell" && assetClass === "deposit") {
+    if (args.sellPercent !== undefined || args.quantity !== undefined) {
+      return { error: refusal({ error: "deposit_sell_amount_not_supported", hint: "For deposits, provide grossAmount for settlement proceeds (or use the deposit settlement flow in the app)." }) };
+    }
+  }
+
   let account: ProposalAccount | null = null;
+  const allowedFundingTypes: ReadonlyArray<ProposalAccount["type"]> = ["investment", "bank", "cash", "ewallet"];
   const resolvePrincipalAccount = (): ProposalBuildResult | null => {
     if (skip) return null;
     if (args.accountName) {
-      const resolved = resolveInvestmentAccount({ accounts: entities.accounts, accountName: args.accountName });
+      const resolved = resolveInvestmentAccount({ accounts: entities.accounts, accountName: args.accountName, allowedTypes: allowedFundingTypes });
       if ("error" in resolved) return { error: resolved.error };
       account = resolved.account;
     } else {
@@ -2270,7 +2391,8 @@ function buildInvestmentAssetEventCard(
         ? entities.accounts.find(
             (entry) =>
               entry.id === asset.account_id &&
-              entry.type === "investment" &&
+              entry.type &&
+              allowedFundingTypes.includes(entry.type) &&
               entry.isActive !== false &&
               normalizeCurrencyCodeStrict(entry.currency) === currency,
           )
@@ -2278,7 +2400,7 @@ function buildInvestmentAssetEventCard(
       if (linked) {
         account = linked;
       } else {
-        const resolved = resolveInvestmentAccount({ accounts: entities.accounts });
+        const resolved = resolveInvestmentAccount({ accounts: entities.accounts, allowedTypes: allowedFundingTypes });
         if ("error" in resolved) return { error: resolved.error };
         account = resolved.account;
       }
@@ -2337,7 +2459,7 @@ function buildInvestmentAssetEventCard(
     payload.accountId = (account as ProposalAccount | null)?.id ?? null;
     payload.grossAmount = gross;
     payload.feeAmount = fee;
-    payload.taxAmount = tax;
+    payload.taxAmount = 0;
     if (assetClass === "deposit") {
       payload.quantityDelta = -1;
       payload.unitPrice = gross;
@@ -2396,7 +2518,7 @@ function buildInvestmentAssetEventCard(
     }
     payload.accountId = account?.id ?? null;
     payload.grossAmount = gross;
-    payload.feeAmount = fee;
+    payload.feeAmount = 0;
     payload.taxAmount = tax;
     payload.quantityDelta = 0;
     payload.unitPrice = 0;
@@ -2418,25 +2540,63 @@ function buildInvestmentAssetEventCard(
     payload.taxAmount = 0;
   }
 
-  const amountLabel = entities.money.format(
-    Number(payload.grossAmount) || 0,
-    currency,
-  );
+  const eventTypeLabels: Record<string, { id: Record<string, string>; en: Record<string, string> }> = {
+    deposit: { id: { buy: "Penempatan", sell: "Pencairan", income: "Bunga", revalue: "Revaluasi", rollover: "Perpanjang" }, en: { buy: "Placement", sell: "Withdrawal", income: "Interest", revalue: "Revalue", rollover: "Rollover" } },
+    mutual_fund: { id: { buy: "Beli", sell: "Jual Redeem", income: "Distribusi", revalue: "Update NAB", rollover: "Rollover" }, en: { buy: "Buy", sell: "Redeem", income: "Distribution", revalue: "Update NAV", rollover: "Rollover" } },
+    bond: { id: { buy: "Beli", sell: "Jual", income: "Kupon", revalue: "Update Harga", rollover: "Rollover" }, en: { buy: "Buy", sell: "Sell", income: "Coupon", revalue: "Update Price", rollover: "Rollover" } },
+    gold: { id: { buy: "Beli", sell: "Jual", income: "Pendapatan", revalue: "Update Harga", rollover: "Rollover" }, en: { buy: "Buy", sell: "Sell", income: "Income", revalue: "Update Price", rollover: "Rollover" } },
+    other: { id: { buy: "Tambah", sell: "Jual Cair", income: "Pendapatan", revalue: "Update Nilai", rollover: "Rollover" }, en: { buy: "Add", sell: "Sell Withdraw", income: "Income", revalue: "Update Value", rollover: "Rollover" } },
+  };
+  const evLabel = eventTypeLabels[assetClass]?.[entities.language === "id" ? "id" : "en"]?.[args.eventType] ?? args.eventType;
+  const qtyUnit = (q: number): string | null => {
+    if (!Number.isFinite(q) || q === 0) return null;
+    const abs = Math.abs(q);
+    const loc = entities.language === "id" ? "id-ID" : "en-US";
+    if (assetClass === "gold") return `${abs.toLocaleString(loc, { maximumFractionDigits: 4 })} g`;
+    if (assetClass === "mutual_fund") return `${abs.toLocaleString(loc, { maximumFractionDigits: 4 })} UP`;
+    if (assetClass === "bond") return `${abs.toLocaleString(loc, { maximumFractionDigits: 2 })} ${entities.language === "id" ? "nilai par" : "par value"}`;
+    return null;
+  };
+  const priceLabel = (p: number): string | null => {
+    if (!Number.isFinite(p) || p <= 0) return null;
+    const loc = entities.language === "id" ? "id-ID" : "en-US";
+    if (assetClass === "bond") return `${p.toLocaleString(loc, { maximumFractionDigits: 4 })}%`;
+    if (assetClass === "gold") return `${entities.money.format(p, currency)}/g`;
+    if (assetClass === "mutual_fund") return `${entities.money.format(p, currency)}/UP`;
+    return entities.money.format(p, currency);
+  };
+
+  const grossNum = Number(payload.grossAmount) || 0;
+  const feeNum = Number(payload.feeAmount) || 0;
+  const taxNum = Number(payload.taxAmount) || 0;
+  const qtyNum = Number(payload.quantityDelta) || 0;
+  const unitPriceNum = Number(payload.unitPrice) || 0;
+  const isRevalue = args.eventType === "revalue";
+  const amountLabel = entities.money.format(grossNum, currency);
+  const showAmount = !(isRevalue && assetClass !== "other");
+  const qtyText = qtyUnit(qtyNum);
+  const unitText = priceLabel(unitPriceNum);
+
+  const details = [
+    { label: strings.editInvestmentAssetName, value: asset.name },
+    { label: strings.editInvestmentAssetClass, value: generalizedClassLabel(assetClass, entities.language) },
+    { label: strings.editInvestmentAssetEventType, value: evLabel },
+    ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+    ...(showAmount ? [{ label: strings.editAmount, value: amountLabel }] : []),
+    ...(qtyText ? [{ label: strings.editQuantity, value: qtyText }] : []),
+    ...(isRevalue && unitText ? [{ label: strings.editPrice, value: unitText }] : []),
+    ...(!isRevalue && unitText && (args.eventType === "buy" || args.eventType === "sell") ? [{ label: strings.editPrice, value: unitText }] : []),
+    ...(feeNum > 0 ? [{ label: strings.editInvestmentAssetFee, value: entities.money.format(feeNum, currency) }] : []),
+    ...(taxNum > 0 ? [{ label: (entities.language === "id" ? "Pajak" : "Tax"), value: entities.money.format(taxNum, currency) }] : []),
+    { label: strings.editTradeDate, value: date },
+  ];
+
   return {
     card: {
       kind: "investmentAssetEvent",
       title: strings.investmentAssetEventActionTitle,
-      description: `${asset.name} ${amountLabel}`,
-      details: [
-        { label: strings.editInvestmentAssetName, value: asset.name },
-        {
-          label: strings.editInvestmentAssetEventType,
-          value: generalizedClassLabel(assetClass, entities.language),
-        },
-        ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
-        { label: strings.editAmount, value: amountLabel },
-        { label: strings.editTradeDate, value: date },
-      ],
+      description: `${asset.name} ${evLabel}`,
+      details,
       payload,
     },
   };
@@ -3730,7 +3890,7 @@ function buildDebtPaymentDeleteCard(
 interface SellTradeDeleteCandidate {
   id: string;
   asset: string;
-  accountId: string;
+  accountId: string | null;
   currency: string | null;
   amount: number;
   quantityLabel: string;
@@ -4975,7 +5135,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     domain: "wealth",
     kind: "investmentAsset",
     description:
-      "Prepare a pending draft card to record a NEW generalized investment position: a mutual fund (pass name, unitPrice NAV and grossAmount or quantity units), a bond/SBN (pass name, principalAmount par, unitPrice percent of par, interestRate), a deposit (pass name+institution, principalAmount, interestRate, startDate, maturityDate), gold (pass name, quantity grams, unitPrice price per gram), or another asset (pass name, grossAmount). Name the funding investment (RDN) account unless skipCashImpact is true for an opening holding. Nothing is saved until the user confirms. Not for stocks/crypto/ETFs (proposeStockTrade/proposeCryptoTrade/proposeEtfTrade) or for topping up an existing position (proposeInvestmentAssetEvent).",
+      "Prepare a pending draft card to record a NEW generalized investment position. Class rules (follow strictly): mutual_fund=name+NAV(unitPrice)+gross/quantity (no principal/interest/payout/ARO); bond=name+principalAmount(par)+unitPrice(% of par)+maturityDate (interestRate/taxRate/payoutFrequency optional; payoutFrequency any bond frequency); deposit=name+institution+principalAmount+interestRate+maturityDate (payout at_maturity only, optional isAro; no quantity/unitPrice); gold=name+quantity(grams)+unitPrice(per gram); other=name+grossAmount (+optional currentValue). Name the funding account (bank/cash/e-wallet/investment RDN, same currency) unless skipCashImpact is true. Nothing is saved until the user confirms. Not for stocks/crypto/ETFs or for topping up an existing position (proposeInvestmentAssetEvent).",
     params: [
       "assetClass",
       "name",
@@ -5010,7 +5170,7 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     kind: "investmentAssetEvent",
     needs: ["investmentAssets"],
     description:
-      "Prepare a pending draft card for an event on ONE existing generalized asset (mutual fund, bond/SBN, deposit, gold, other) matched by assetName: buy=top-up/DCA (quantity+unitPrice or grossAmount), sell=partial/full sale or deposit settlement (grossAmount proceeds, optionally quantity or sellPercent), income=interest/coupon/dividend received (grossAmount, optional taxAmount; account may be bank/ewallet/cash/investment), revalue=update NAV/price/value (unitPrice, or currentValue for other assets). Name the investment account for buy/sell principal unless skipCashImpact. A sell refuses more quantity than held. Nothing is saved until the user confirms. Not for creating a new position (proposeInvestmentAsset) or legacy stock/crypto/ETF trades.",
+      "Prepare a pending draft card for an event on ONE existing generalized asset matched by assetName. Class×event matrix (reject others): mutual_fund buy/sell/income/revalue; bond buy/sell/income/revalue; deposit income/rollover only via app settle (NO generic sell, NO buy/topup, NO revalue); gold buy/sell/revalue (NO income); other buy/sell/income/revalue. buy=top-up/DCA (quantity+unitPrice or grossAmount). sell=partial/full sale with grossAmount proceeds (optional quantity/sellPercent; not deposit). income=grossAmount received (optional taxAmount; no fee). revalue=unitPrice (or currentValue for other only). feeAmount only for buy/sell; taxAmount only for income. Nothing is saved until the user confirms. Not for creating a new position (proposeInvestmentAsset) or legacy stock/crypto/ETF trades.",
     params: [
       "assetName",
       "eventType",

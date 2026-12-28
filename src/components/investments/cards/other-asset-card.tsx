@@ -1,5 +1,6 @@
 "use client";
 
+import { PencilLine, Plus, ArrowUpRight, HandCoins } from "lucide-react";
 import { MoneyWithConversion } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
@@ -14,9 +15,10 @@ export function OtherAssetCard({
   asset,
   valuation,
   rates,
-  todayDate,
   onTopUp,
   onSell,
+  onIncome,
+  onRevalue,
 }: {
   asset: EnrichedInvestmentAsset;
   valuation: AssetValuationResult;
@@ -24,6 +26,8 @@ export function OtherAssetCard({
   todayDate: string;
   onTopUp: () => void;
   onSell: () => void;
+  onIncome: () => void;
+  onRevalue: () => void;
 }) {
   const { t, language } = useLanguage();
   const g = t.investments.generalized;
@@ -56,15 +60,12 @@ export function OtherAssetCard({
         <>
           {asset.institution ? <span>{asset.institution}</span> : null}
           {subTypeLabel ? <span>{subTypeLabel}</span> : null}
-          {asset.price_updated_at ? (
-            <span>{formatInstantInTimeZone(asset.price_updated_at, timeZone, { day: "numeric", month: "short", year: "numeric" }, language === "en" ? "en-US" : "id-ID")}</span>
-          ) : null}
+          {null}
         </>
       }
       badge={
         <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
-          {asset.account?.name || (isEn ? "No account" : "Tanpa akun")}
-          {" "}({asset.account?.currency || currency})
+          {asset.account?.name || (isEn ? "No account" : "Tanpa akun")}
         </span>
       }
       headerValue={money(valuation.marketValueNative)}
@@ -75,20 +76,21 @@ export function OtherAssetCard({
       }
       metrics={[
         { label: t.investments.capitalLabel, value: money(Number(asset.cost_basis) || 0) },
-        { label: g.currentValue, value: money(valuation.marketValueNative) },
+        { label: g.currentValue, value: (<span className="inline-flex items-center gap-1">{money(valuation.marketValueNative)}<button type="button" onClick={onRevalue} title={g.updateValue} aria-label={g.updateValue} className="inline-flex shrink-0 text-foreground-secondary/60 hover:text-foreground"><PencilLine className="h-3 w-3" /></button></span>) },
         {
           label: g.unrealizedPnl,
           value: money(pnl),
           tone: pnl >= 0 ? "positive" : "negative",
         },
         {
-          label: g.navDate,
-          value: asset.price_updated_at ? formatInstantInTimeZone(asset.price_updated_at, timeZone, { day: "numeric", month: "short", year: "numeric" }, language === "en" ? "en-US" : "id-ID") : "—",
+          label: isEn ? "Last updated" : "Terakhir diperbarui",
+          value: asset.price_updated_at ? formatInstantInTimeZone(asset.price_updated_at, timeZone, { day: "numeric", month: "short", year: "numeric" }, language === "en" ? "en-US" : "id-ID") : "-",
         },
       ]}
       actions={[
-        { label: g.topUp, onClick: onTopUp },
-        { label: g.sell, onClick: onSell },
+        { label: g.topUp, onClick: onTopUp, icon: <Plus className="h-3.5 w-3.5" /> },
+        { label: g.sell, onClick: onSell, icon: <ArrowUpRight className="h-3.5 w-3.5" /> },
+        { label: isEn ? "Return" : "Hasil", onClick: onIncome, icon: <HandCoins className="h-3.5 w-3.5" /> },
       ]}
     />
   );

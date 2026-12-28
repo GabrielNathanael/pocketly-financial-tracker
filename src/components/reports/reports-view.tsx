@@ -2475,143 +2475,171 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
 
 /** Content skeleton while a new period window is being fetched
  *  (mirrors the section stack: KPI cards, insights, trend, breakdown,
- *  heatmap, account utilization). Header controls stay mounted above it. */
+ *  calendar, account utilization). Header controls stay mounted above it. */
 function ReportsContentSkeleton() {
   return (
     <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-hidden="true">
-      {/* KPI cards — same grid/padding/row heights as ReportsKpiCards */}
+      {/* KPI cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[1, 2, 3, 4].map((i) => (
           <div key={i} className="glass flex min-w-0 flex-col gap-1.5 rounded-xl p-4">
             <div className="flex min-h-7 items-center">
-              <Skeleton className="h-3.5 w-20 rounded" />
+              <Skeleton className="h-3 w-20 rounded-md glass-strong" />
             </div>
             <div className="flex min-h-7 items-center">
-              <Skeleton className="h-6 w-24 rounded" />
+              <Skeleton className="h-6 w-28 max-w-full rounded-md glass-strong" />
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <Skeleton className="h-3 w-16 rounded" />
-              <Skeleton className="h-3 w-10 rounded" />
+            <div className="flex items-center gap-1">
+              <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
+              <Skeleton className="h-2.5 w-10 rounded-md glass-strong" />
             </div>
           </div>
         ))}
       </div>
 
-      {/* Smart insights — p-5 card, header row, mini-card grid */}
+      {/* Smart insights */}
       <div className="glass flex min-w-0 flex-col gap-3.5 rounded-xl p-5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
-            <Skeleton className="h-6 w-6 rounded-md" />
-            <Skeleton className="h-3.5 w-36 rounded" />
+            <Skeleton className="h-6 w-6 shrink-0 rounded-md glass-strong" />
+            <Skeleton className="h-3.5 w-32 rounded-md glass-strong" />
           </div>
-          <Skeleton className="h-6 w-20 rounded-md" />
+          <Skeleton className="h-8 w-36 max-w-full rounded-lg glass-strong" />
         </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="glass-soft flex flex-col gap-2.5 rounded-xl p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Skeleton className="h-6 w-6 rounded-lg" />
-                  <Skeleton className="h-3.5 w-24 rounded" />
+        <div className="overflow-hidden">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {[1, 2].map((i) => (
+              <div
+                key={i}
+                className={`glass-soft flex-col gap-2.5 rounded-xl p-3.5 ${i === 1 ? "flex" : "hidden md:flex"}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Skeleton className="h-6 w-6 shrink-0 rounded-lg glass" />
+                    <Skeleton className="h-3 w-24 rounded-md glass" />
+                  </div>
+                  <Skeleton className="h-5 w-14 shrink-0 rounded-md glass" />
                 </div>
-                <Skeleton className="h-4 w-10 rounded-md" />
+                <Skeleton className="h-3 w-full rounded-md glass" />
+                <Skeleton className="h-3 w-4/5 rounded-md glass" />
               </div>
-              <Skeleton className="h-3 w-full rounded" />
-              <Skeleton className="h-3 w-3/4 rounded" />
-            </div>
-          ))}
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center justify-center gap-1.5 pt-1">
+          <Skeleton className="h-1.5 w-5 rounded-full" />
+          <Skeleton className="h-1.5 w-1.5 rounded-full" />
+          <Skeleton className="h-1.5 w-1.5 rounded-full" />
         </div>
       </div>
 
-      {/* Cashflow trend — p-5 card, legend header, 200px chart */}
+      {/* Cashflow trend */}
       <div className="glass flex min-w-0 flex-col gap-4 rounded-xl p-5">
-        <div className="flex items-center justify-between gap-2">
-          <Skeleton className="h-3.5 w-36 rounded" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Skeleton className="h-4 w-36 rounded-md glass-strong" />
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5">
-              <Skeleton className="h-2 w-2 rounded-full" />
-              <Skeleton className="h-3 w-14 rounded" />
+              <Skeleton className="h-2 w-2 rounded-full glass-strong" />
+              <Skeleton className="h-2.5 w-10 rounded-md glass-strong" />
             </div>
             <div className="flex items-center gap-1.5">
-              <Skeleton className="h-2 w-2 rounded-full" />
-              <Skeleton className="h-3 w-14 rounded" />
+              <Skeleton className="h-2 w-2 rounded-full glass-strong" />
+              <Skeleton className="h-2.5 w-10 rounded-md glass-strong" />
             </div>
           </div>
         </div>
-        <Skeleton className="h-[200px] w-full rounded-lg" />
+        <Skeleton className="h-[200px] w-full rounded-xl glass-strong" />
       </div>
 
-      {/* Category breakdown — donut (5 cols) + scrollable list (7 cols) */}
+      {/* Donut + Category breakdown */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="glass flex min-w-0 flex-col items-center gap-4 rounded-xl p-5 lg:col-span-5">
+        <div className="glass flex min-w-0 flex-col items-center justify-between gap-4 rounded-xl p-5 lg:col-span-5">
           <div className="flex w-full items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Skeleton className="h-4 w-4 rounded" />
-              <Skeleton className="h-3.5 w-32 rounded" />
+              <Skeleton className="h-4 w-4 shrink-0 rounded-md glass-strong" />
+              <Skeleton className="h-4 w-36 rounded-md glass-strong" />
             </div>
-            <Skeleton className="h-3 w-10 rounded" />
           </div>
-          <div className="glass-soft grid w-full max-w-60 grid-cols-2 gap-1 rounded-xl p-1">
-            <Skeleton className="h-7 rounded-lg" />
-            <Skeleton className="h-7 rounded-lg" />
-          </div>
-          <Skeleton className="mx-auto my-2 h-[240px] w-full max-w-[240px] rounded-full" />
+          <Skeleton className="h-8 w-60 max-w-full rounded-xl glass-soft" />
+          <Skeleton className="h-[240px] w-[240px] max-w-full rounded-full glass-strong" />
+          <Skeleton className="h-2.5 w-40 rounded-md glass-strong" />
         </div>
 
         <div className="glass flex min-w-0 flex-col gap-4 rounded-xl p-5 lg:col-span-7">
           <div className="flex items-center justify-between gap-2">
-            <Skeleton className="h-3.5 w-36 rounded" />
-            <Skeleton className="h-3 w-14 rounded" />
+            <Skeleton className="h-4 w-36 rounded-md glass-strong" />
+            <Skeleton className="h-3 w-20 rounded-md glass-strong" />
           </div>
           <div className="flex flex-col gap-2.5">
-            {[1, 2, 3, 4].map((i) => (
+            {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="glass-soft flex flex-col gap-1.5 rounded-lg p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Skeleton className="h-6 w-6 rounded-md" />
-                    <Skeleton className="h-3.5 w-28 rounded" />
+                <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Skeleton className="h-2.5 w-2.5 shrink-0 rounded-full glass" />
+                    <Skeleton className="h-6 w-6 shrink-0 rounded-md glass" />
+                    <Skeleton className="h-3 w-24 rounded-md glass" />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Skeleton className="h-3.5 w-20 rounded" />
-                    <Skeleton className="h-3 w-12 rounded" />
+                  <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+                    <Skeleton className="h-3 w-16 rounded-md glass" />
+                    <Skeleton className="h-2.5 w-10 rounded-md glass" />
                   </div>
                 </div>
-                <Skeleton className="h-3 w-36 rounded" />
+                <Skeleton className="h-1.5 w-full rounded-full glass" />
               </div>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Spending heatmap — month grid card */}
+      {/* Spending calendar */}
       <div className="glass flex min-w-0 flex-col gap-4 rounded-xl p-5">
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-4 w-4 rounded" />
-          <Skeleton className="h-3.5 w-36 rounded" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Skeleton className="h-4 w-4 shrink-0 rounded glass-strong" />
+            <Skeleton className="h-3.5 w-36 rounded-md glass-strong" />
+          </div>
+          <Skeleton className="h-7 w-28 rounded-lg glass-strong" />
         </div>
-        <Skeleton className="h-[280px] w-full rounded-lg" />
+        <div className="overflow-x-auto pb-2">
+          <div className="mx-auto w-full max-w-[640px] px-1">
+            <Skeleton className="h-3 w-24 rounded-md glass-strong" />
+            <div className="mt-2 grid grid-cols-7 gap-1">
+              {Array.from({ length: 7 }).map((_, i) => (
+                <Skeleton key={i} className="h-2 rounded glass-strong" />
+              ))}
+            </div>
+            <div className="mt-1 grid grid-cols-7 gap-1">
+              {Array.from({ length: 35 }).map((_, i) => (
+                <Skeleton key={i} className="h-9 rounded-md glass-strong sm:h-10" />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="flex justify-center">
+          <Skeleton className="h-2.5 w-56 max-w-full rounded-md glass-strong" />
+        </div>
       </div>
 
-      {/* Account utilization — icon/name/amount rows with bars */}
+      {/* Account utilization */}
       <div className="glass flex min-w-0 flex-col gap-4 rounded-xl p-5">
         <div className="flex items-center justify-between gap-2">
-          <Skeleton className="h-3.5 w-40 rounded" />
-          <Skeleton className="h-3 w-10 rounded" />
+          <Skeleton className="h-4 w-32 rounded-md glass-strong" />
+          <Skeleton className="h-3 w-14 rounded-md glass-strong" />
         </div>
         <div className="flex flex-col gap-3">
           {[1, 2, 3].map((i) => (
             <div key={i} className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Skeleton className="h-6 w-6 rounded-md" />
-                  <Skeleton className="h-3.5 w-28 rounded" />
+              <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Skeleton className="h-6 w-6 shrink-0 rounded-md glass-strong" />
+                  <Skeleton className="h-3 w-24 rounded-md glass-strong" />
                 </div>
-                <div className="flex items-center gap-2">
-                  <Skeleton className="h-3.5 w-24 rounded" />
-                  <Skeleton className="h-3 w-10 rounded" />
+                <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+                  <Skeleton className="h-3 w-16 rounded-md glass-strong" />
+                  <Skeleton className="h-2.5 w-8 rounded-md glass-strong" />
                 </div>
               </div>
-              <Skeleton className="h-1.5 w-full rounded-full" />
+              <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
             </div>
           ))}
         </div>

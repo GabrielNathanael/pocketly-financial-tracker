@@ -2,7 +2,6 @@
 
 import type { ReactNode } from "react";
 import { Coins, Landmark, LineChart, Package, PiggyBank } from "lucide-react";
-import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import type { GeneralizedAssetClass } from "@/lib/investments/asset-math";
 
@@ -16,6 +15,9 @@ export interface AssetCardAction {
   label: string;
   onClick: () => void;
   primary?: boolean;
+  icon?: ReactNode;
+  /** Compact icon-style action (does not flex-grow). */
+  compact?: boolean;
 }
 
 const CLASS_ICON: Record<GeneralizedAssetClass, typeof Coins> = {
@@ -48,47 +50,7 @@ export function GeneralizedAssetIcon({ assetClass }: { assetClass: GeneralizedAs
   );
 }
 
-export function ValuationBadge({
-  source,
-  stale,
-  maturityDaysLeft,
-}: {
-  source: "spot_auto" | "manual" | "par" | "cost_fallback";
-  stale: boolean;
-  maturityDaysLeft: number | null;
-}) {
-  const { t, language } = useLanguage();
-  const g = t.investments.generalized;
-  const isEn = language === "en";
-  void isEn;
-  if (maturityDaysLeft !== null && maturityDaysLeft <= 30) {
-    return (
-      <span className="inline-flex items-center rounded-full bg-warning-muted px-2 py-0.5 text-[10px] font-bold text-warning">
-        {g.badgeMaturity}
-      </span>
-    );
-  }
-  if (source === "spot_auto") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-success-muted px-2 py-0.5 text-[10px] font-bold text-success">
-        <span className="h-1.5 w-1.5 rounded-full bg-success" />
-        {g.badgeLive}
-      </span>
-    );
-  }
-  if (stale) {
-    return (
-      <span className="inline-flex items-center rounded-full bg-warning-muted px-2 py-0.5 text-[10px] font-bold text-warning">
-        {g.badgeStale}
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center rounded-full bg-info-muted px-2 py-0.5 text-[10px] font-bold text-info">
-      {g.badgeManual}
-    </span>
-  );
-}
+// ValuationBadge removed: cards render their own context-specific badges.
 
 export function AssetCardShell({
   assetClass,
@@ -97,8 +59,8 @@ export function AssetCardShell({
   subtitle,
   badge,
   headerValue,
+  headerAction,
   pnlLabel,
-  pnlValue,
   metrics,
   actions,
   footer,
@@ -109,6 +71,8 @@ export function AssetCardShell({
   subtitle: ReactNode;
   badge?: ReactNode;
   headerValue: ReactNode;
+  /** Small icon action shown in the header (e.g. manual value/price update). */
+  headerAction?: ReactNode;
   pnlLabel?: string;
   pnlValue?: ReactNode;
   metrics: AssetCardMetric[];
@@ -129,10 +93,13 @@ export function AssetCardShell({
           </div>
         </div>
         <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-1 text-right">
-          {badge}
+          <div className="flex items-center gap-1.5">
+            {headerAction}
+            {badge}
+          </div>
           <div className="text-xs font-black text-foreground">{headerValue}</div>
-          {pnlLabel && pnlValue ? (
-            <div className="text-[10px] font-bold text-foreground-secondary">{pnlValue}</div>
+          {pnlLabel ? (
+            <div className="text-[10px] font-bold text-foreground-secondary">{pnlLabel}</div>
           ) : null}
         </div>
       </div>
@@ -163,9 +130,15 @@ export function AssetCardShell({
               key={action.label}
               type="button"
               onClick={action.onClick}
-              className="glass-soft inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold text-foreground transition-all hover:text-primary"
+              title={action.label}
+              aria-label={action.label}
+              className={cn(
+                "glass-soft inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold text-foreground transition-all hover:text-primary",
+                action.compact ? "w-10 shrink-0 px-0 py-2.5" : "flex-1 px-2 py-2.5"
+              )}
             >
-              {action.label}
+              {action.icon}
+              {!action.compact && action.label}
             </button>
           ))}
         </div>

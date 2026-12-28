@@ -92,13 +92,14 @@ function cryptoSellCostBasisAtDate(trades: CryptoLedgerEntry[], candidateId: str
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function fetchCryptoLedgerTrades(supabase: any, userId: string, accountId: string, symbol: string): Promise<CryptoLedgerEntry[]> {
-  const { data, error } = await supabase
+async function fetchCryptoLedgerTrades(supabase: any, userId: string, accountId: string | null, symbol: string): Promise<CryptoLedgerEntry[]> {
+  let q = supabase
     .from("crypto_trades")
     .select("id, type, quantity, gross_amount, fee_amount, cost_basis, trade_date, created_at")
     .eq("user_id", userId)
-    .eq("account_id", accountId)
     .ilike("symbol", cleanSymbol(symbol));
+  q = accountId ? q.eq("account_id", accountId) : q.is("account_id", null);
+  const { data, error } = await q;
   if (error) throw new Error(error.message);
   return (data || []) as CryptoLedgerEntry[];
 }
@@ -272,6 +273,7 @@ export async function recordCryptoBuy(input: {
   pricePerUnit: number;
   notes?: string | null;
   tradeDate?: string;
+  skipCashImpact?: boolean;
 }) {
   return recordCryptoTrade({ ...input, type: "buy" });
 }
@@ -285,6 +287,7 @@ export async function recordCryptoSell(input: {
   pricePerUnit: number;
   notes?: string | null;
   tradeDate?: string;
+  skipCashImpact?: boolean;
 }) {
   const supabase = await createServerSupabaseClient();
   const {
@@ -314,11 +317,12 @@ export async function recordCryptoSell(input: {
     tradeDate: input.tradeDate,
     type: "sell",
     holdingId: holding.id,
+    skipCashImpact: input.skipCashImpact,
   });
 }
 
 async function recordCryptoTrade(input: {
-  accountId: string;
+  accountId?: string | null;
   symbol: string;
   name?: string;
   quantity: number;
@@ -330,6 +334,8 @@ async function recordCryptoTrade(input: {
   tradeDate?: string;
   type: "buy" | "sell";
   holdingId?: string;
+  skipCashImpact?: boolean;
+  currency?: string;
 }) {
   const supabase = await createServerSupabaseClient();
   const {
@@ -358,24 +364,31 @@ async function recordCryptoTrade(input: {
     return { error: "Jumlah, nominal, harga, dan biaya harus valid" };
   }
 
-  const { data: account, error: accountError } = await supabase
-    .from("accounts")
-    .select("id, name, currency, current_balance, type, is_active")
-    .eq("id", input.accountId)
-    .eq("user_id", user.id)
-    .single();
-  if (accountError || !account)
-    return { error: "Akun investasi tidak ditemukan" };
-  if (account.type !== "investment") {
-    return { error: "Trade kripto hanya boleh dari akun investment." };
-  }
-  if (account.is_active === false) {
-    return { error: "Akun investment tidak aktif." };
+  let account: any = null;
+  if (input.accountId) {
+    const { data: accRow, error: accountError } = await supabase
+      .from("accounts")
+      .select("id, name, currency, current_balance, type, is_active")
+      .eq("id", input.accountId)
+      .eq("user_id", user.id)
+      .single();
+    if (accountError || !accRow)
+      return { error: "Akun investasi tidak ditemukan" };
+    if (accRow.type !== "investment") {
+      return { error: "Trade kripto hanya boleh dari akun investment." };
+    }
+    if (accRow.is_active === false) {
+      return { error: "Akun investment tidak aktif." };
+    }
+    account = accRow;
+  } else if (!input.skipCashImpact) {
+    return { error: "Pilih akun terlebih dahulu" };
   }
 
-  const balance = Number(account.current_balance);
+  const balance = Number(account?.current_balance ?? 0);
   const cashEffect = grossAmount;
-  if (input.type === "buy" && balance < grossAmount + feeAmount) {
+  const skipCashImpact = !!input.skipCashImpact;
+  if (!skipCashImpact && account && input.type === "buy" && balance < grossAmount + feeAmount) {
     return {
       error: `Saldo ${account.name} tidak mencukupi untuk nominal dan biaya`,
     };
@@ -390,7 +403,7 @@ async function recordCryptoTrade(input: {
   let historicalSellCostBasis: number | null = null;
   if (input.type === "sell") {
     try {
-      const ledgerTrades = await fetchCryptoLedgerTrades(supabase, user.id, account.id, symbol);
+      const ledgerTrades = await fetchCryptoLedgerTrades(supabase, user.id, (account?.id ?? input.accountId ?? null) as any, symbol);
       const candidate: CryptoLedgerEntry = {
         id: "__new_sell__",
         type: "sell",
@@ -430,27 +443,28 @@ async function recordCryptoTrade(input: {
 
   let feeCategoryId: string | null = null;
   let feeDescription: string | null = null;
-  if (feeAmount > 0) {
+  if (!skipCashImpact && feeAmount > 0) {
     const category = await getCryptoFeeCategory(supabase, user.id);
     if (!category) return { error: "Gagal menyiapkan kategori biaya kripto; transaksi dibatalkan." };
     feeCategoryId = category.id;
-    feeDescription = `Biaya trading kripto ${symbol} (${account.name})`;
+    feeDescription = `Biaya trading kripto ${symbol} (${account?.name || "Tanpa akun"})`;
   }
 
   const tradeDate = earlyTradeDate;
+  const tradeCurrency = (account?.currency || input.currency || "IDR") as CurrencyCode;
   const { error: tradeError } = await (supabase.rpc as unknown as {
     (name: string, args: Record<string, unknown>): Promise<{ data: string | null; error: { message?: string } | null }>;
   })("atomic_create_crypto_trade", {
     p_user_id: user.id,
-    p_account_id: account.id,
+    p_account_id: account?.id ?? null,
     p_symbol: symbol,
-    p_currency: (account.currency as CurrencyCode) || "IDR",
-    p_fee_currency: (account.currency as CurrencyCode) || "IDR",
+    p_currency: tradeCurrency,
+    p_fee_currency: tradeCurrency,
     p_type: input.type,
     p_quantity: quantity,
     p_requested_amount: requestedAmount,
     p_gross_amount: grossAmount,
-    p_fee_amount: feeAmount,
+    p_fee_amount: skipCashImpact ? 0 : feeAmount,
     p_price_per_unit: pricePerUnit,
     p_cost_basis: costBasis,
     p_realized_pnl: realizedPnl,
@@ -458,6 +472,7 @@ async function recordCryptoTrade(input: {
     p_trade_date: tradeDate,
     p_fee_category_id: feeCategoryId,
     p_fee_description: feeDescription,
+    p_skip_cash_impact: skipCashImpact,
   });
   if (tradeError) {
     const msg = tradeError.message || "";
@@ -466,7 +481,7 @@ async function recordCryptoTrade(input: {
   }
 
   try {
-    await syncCryptoHolding(supabase, user.id, account.id, symbol);
+    await syncCryptoHolding(supabase, user.id, (account?.id ?? input.accountId ?? null) as any, symbol);
   } catch (syncError) {
     console.error("Failed to sync crypto holding:", syncError);
     return {
@@ -553,6 +568,7 @@ export async function updateCryptoTrade(input: {
   pricePerUnit: number;
   notes?: string | null;
   tradeDate?: string;
+  skipCashImpact?: boolean;
 }) {
   const supabase = await createServerSupabaseClient();
   const {
@@ -597,13 +613,19 @@ export async function updateCryptoTrade(input: {
     current_balance: number;
     currency?: string;
   } | null;
+  const existingSkip = !!(trade as { skip_cash_impact?: boolean }).skip_cash_impact;
+  if (!account && !existingSkip) return { error: "Akun investasi tidak ditemukan" };
+  const skipCashImpact = !!input.skipCashImpact;
+  if (skipCashImpact !== existingSkip) {
+    return { error: "Perubahan mode 'tanpa dampak saldo' belum didukung saat edit. Hapus lalu catat ulang transaksi ini." };
+  }
   const oldCashEffect = Number(trade.gross_amount);
   const newCashEffect = grossAmount;
   const tradeDate = normalizeISODate(input.tradeDate || trade.trade_date, await getUserTimeZone());
-  const targetAccountId = input.accountId || trade.account_id;
-  const movingAccount = targetAccountId !== trade.account_id;
+  const targetAccountId = (input.accountId || trade.account_id || null) as string | null;
+  const movingAccount = (targetAccountId || null) !== (trade.account_id || null);
   let targetAccount = account;
-  if (movingAccount) {
+  if (movingAccount && targetAccountId) {
     const { data: nextAcc, error: nextAccErr } = await supabase
       .from("accounts")
       .select("id, name, currency, current_balance")
@@ -616,6 +638,9 @@ export async function updateCryptoTrade(input: {
       return { error: "Mata uang akun tujuan harus sama dengan akun transaksi." };
     }
     targetAccount = nextAcc as any;
+  } else if (movingAccount && !targetAccountId) {
+    if (!existingSkip) return { error: "Akun tujuan wajib untuk transaksi dengan dampak saldo." };
+    targetAccount = null;
   }
 
   // Chronological ledger validation on the candidate history BEFORE any
@@ -693,7 +718,7 @@ export async function updateCryptoTrade(input: {
   const newGrossEffect = trade.type === "buy" ? -grossAmount : grossAmount;
 
   let resolvedFeeCategoryId: string | null = null;
-  if (feeAmount > 0) {
+  if (!skipCashImpact && feeAmount > 0) {
     const feeCategory = await getCryptoFeeCategory(supabase, user.id);
     if (!feeCategory) return { error: "Kategori fee kripto tidak ditemukan" };
     resolvedFeeCategoryId = (feeCategory as any).id;
@@ -711,7 +736,7 @@ export async function updateCryptoTrade(input: {
     p_quantity: quantity,
     p_requested_amount: requestedAmount,
     p_gross_amount: grossAmount,
-    p_fee_amount: feeAmount,
+    p_fee_amount: skipCashImpact ? 0 : feeAmount,
     p_price_per_unit: pricePerUnit,
     p_cost_basis: newCostBasis,
     p_realized_pnl: realizedPnl,
@@ -720,6 +745,7 @@ export async function updateCryptoTrade(input: {
     p_has_old_fee_tx: !!oldFeeTx,
     p_new_fee_category_id: resolvedFeeCategoryId,
     p_new_fee_description: `${trade.type === "buy" ? "Biaya beli" : "Biaya jual"} ${symbol}`,
+    p_skip_cash_impact: skipCashImpact,
   });
   if (rpcError) {
     const msg = String(rpcError.message || "Gagal memperbarui trade crypto");

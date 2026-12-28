@@ -6820,7 +6820,7 @@ type TradeDeleteCardKind = "stockTradeDelete" | "cryptoTradeDelete" | "etfTradeD
 interface SellTradeCandidate {
   id: string;
   asset: string;
-  accountId: string;
+  accountId: string | null;
   currency: string;
   /** Cash proceeds: net_amount (stock) or gross_amount (crypto/ETF). */
   amount: number;

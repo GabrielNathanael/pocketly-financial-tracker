@@ -108,10 +108,16 @@ much to set aside, and savings challenges (52-week, daily, weekly, custom)
 keep it fun. Pause, resume, and complete goals as life changes.
 
 **Invest and measure.**
-Track IDX stocks (with automatic stamp duty), crypto, and ETFs, including
-fees, average cost, realized P&L, and market prices. Then see how it all
-rolls up in Net Worth: assets, liabilities, allocation, and a daily snapshot
-trend with market-vs-cost valuation.
+Track 8 asset classes in one portfolio: IDX stocks (with automatic stamp
+duty), crypto, ETFs, and generic assets (mutual fund, bond/SBN, deposit,
+gold, other). Generic assets are edited from one ledger sheet (*Asset data +
+This transaction*; no edit action on holding cards), with a delete-asset
+danger zone in that sheet. Buy fees are capitalized into cost basis. Bond
+valuation defaults to the last transaction price, with an explicit par mode
+when needed; deposits are valued as principal plus accrued interest. Matured
+generic assets still count in net worth (only closed positions are excluded).
+Net Worth rolls everything up across assets, liabilities, allocation, and a
+daily snapshot trend with market-vs-cost valuation.
 
 **Understand your cashflow.**
 Reports give you savings rate, income-vs-expense KPIs with prior-period

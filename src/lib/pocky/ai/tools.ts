@@ -391,7 +391,7 @@ export const POCKY_TOOLS: PockyToolDefinitionWithSchema[] = [
     name: "getInvestmentSummary",
     domain: "wealth",
     description:
-      "Stock, crypto and ETF holdings with cost and cached market value (grouped per currency), per-holding allocation share and unrealized P/L when cost and market share a currency, plus asset-class totals. This is the user's holding value, not a public quote (lookupAssetPrice has that); market prices come from cache and may be stale. Holdings without a market price show at cost.",
+      "Investment holdings across stock, crypto, ETF, and generalized assets (mutual fund, bond, deposit, gold, other) with cost and market value (grouped per currency), per-holding allocation share and unrealized P/L when cost and market share a currency, plus asset-class totals. This is the user's holding value, not a public quote (lookupAssetPrice has that). Legacy market prices come from cache and may be stale; generalized assets use canonical valuation (bond % of par, gold spot/manual, deposit/mutual/other rules). Holdings without a market price fall back to cost basis (cost_fallback).",
     params: [],
     schema: z.object({}),
   },

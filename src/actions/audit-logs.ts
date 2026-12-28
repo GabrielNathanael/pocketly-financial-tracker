@@ -293,6 +293,58 @@ async function attachSpendingNeedNames(
   return logs;
 }
 
+/**
+ * Investment asset event audit rows snapshot `asset_id` but not the
+ * asset's display name. Resolve names so the humanizer can show which
+ * asset was affected (the event row itself has no name column).
+ */
+async function attachInvestmentAssetNames(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  logs: AuditLog[],
+  userId: string,
+): Promise<AuditLog[]> {
+  const eventLogs = logs.filter((log) => log.table_name === "investment_asset_events");
+  if (eventLogs.length === 0) return logs;
+
+  const assetIds = new Set<string>();
+  for (const log of eventLogs) {
+    for (const snapshot of [log.new_values, log.old_values]) {
+      if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) continue;
+      const row = snapshot as Record<string, unknown>;
+      if (typeof row.asset_id === "string") assetIds.add(row.asset_id);
+    }
+  }
+  if (assetIds.size === 0) return logs;
+
+  const { data: assets } = await supabase
+    .from("investment_assets")
+    .select("id, name, asset_class, currency")
+    .eq("user_id", userId)
+    .in("id", Array.from(assetIds));
+
+  if (!assets?.length) return logs;
+  const byId = new Map(assets.map((a) => [a.id, a]));
+
+  for (const log of eventLogs) {
+    for (const key of ["new_values", "old_values"] as const) {
+      const snapshot = log[key];
+      if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) continue;
+      const row = snapshot as Record<string, unknown>;
+      if (typeof row.asset_id === "string") {
+        const asset = byId.get(row.asset_id);
+        if (asset) {
+          if (!row.asset_name) row.asset_name = asset.name;
+          if (!row.asset_class && asset.asset_class) row.asset_class = asset.asset_class;
+          if (!row.currency && asset.currency) row.currency = asset.currency;
+          if (!row.asset_currency && asset.currency) row.asset_currency = asset.currency;
+        }
+      }
+    }
+  }
+
+  return logs;
+}
+
 export async function getGlobalAuditLogs(
   options: GlobalAuditLogsOptions = {},
 ): Promise<{ logs: AuditLog[]; total: number }> {
@@ -320,7 +372,7 @@ export async function getGlobalAuditLogs(
     .not(
       "table_name",
       "in",
-      '("stock_holdings","crypto_holdings","etf_holdings","investment_assets")',
+      '("stock_holdings","crypto_holdings","etf_holdings")',
     )
     .range(offset, offset + limit - 1);
 
@@ -335,7 +387,7 @@ export async function getGlobalAuditLogs(
   const q = (search || "").trim().replace(/[,()\\%_]/g, "").slice(0, 100);
   if (q) {
     query = query.or(
-      `table_name.ilike.%${q}%,action.ilike.%${q}%,new_values->>description.ilike.%${q}%,old_values->>description.ilike.%${q}%,new_values->>title.ilike.%${q}%,old_values->>title.ilike.%${q}%,new_values->>counterparty_name.ilike.%${q}%,old_values->>counterparty_name.ilike.%${q}%,new_values->>name.ilike.%${q}%,old_values->>name.ilike.%${q}%,new_values->>amount.ilike.%${q}%,old_values->>amount.ilike.%${q}%`,
+      `table_name.ilike.%${q}%,action.ilike.%${q}%,new_values->>description.ilike.%${q}%,old_values->>description.ilike.%${q}%,new_values->>title.ilike.%${q}%,old_values->>title.ilike.%${q}%,new_values->>counterparty_name.ilike.%${q}%,old_values->>counterparty_name.ilike.%${q}%,new_values->>name.ilike.%${q}%,old_values->>name.ilike.%${q}%,new_values->>amount.ilike.%${q}%,old_values->>amount.ilike.%${q}%,new_values->>ticker.ilike.%${q}%,old_values->>ticker.ilike.%${q}%,new_values->>symbol.ilike.%${q}%,old_values->>symbol.ilike.%${q}%,new_values->>event_type.ilike.%${q}%,old_values->>event_type.ilike.%${q}%,new_values->>asset_class.ilike.%${q}%,old_values->>asset_class.ilike.%${q}%,new_values->>gross_amount.ilike.%${q}%,old_values->>gross_amount.ilike.%${q}%,new_values->>net_amount.ilike.%${q}%,old_values->>net_amount.ilike.%${q}%`,
     );
   }
 
@@ -379,8 +431,9 @@ export async function getGlobalAuditLogs(
     user.id,
   );
   const withNeeds = await attachSpendingNeedNames(supabase, enriched, user.id);
+  const withInvestmentAssets = await attachInvestmentAssetNames(supabase, withNeeds, user.id);
   return {
-    logs: await attachTransactionNames(supabase, withNeeds, user.id),
+    logs: await attachTransactionNames(supabase, withInvestmentAssets, user.id),
     total: count ?? 0,
   };
 }

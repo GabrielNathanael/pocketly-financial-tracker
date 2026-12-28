@@ -72,13 +72,14 @@ function etfSellCostBasisAtDate(trades: EtfLedgerEntry[], candidateId: string): 
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function fetchEtfLedgerTrades(supabase: any, userId: string, accountId: string, ticker: string): Promise<EtfLedgerEntry[]> {
-  const { data, error } = await supabase
+async function fetchEtfLedgerTrades(supabase: any, userId: string, accountId: string | null, ticker: string): Promise<EtfLedgerEntry[]> {
+  let q = supabase
     .from("etf_trades")
     .select("id, type, quantity, gross_amount, fee_amount, trade_date, created_at")
     .eq("user_id", userId)
-    .eq("account_id", accountId)
     .ilike("ticker", cleanTicker(ticker));
+  q = accountId ? q.eq("account_id", accountId) : q.is("account_id", null);
+  const { data, error } = await q;
   if (error) throw new Error(error.message);
   return (data || []) as EtfLedgerEntry[];
 }
@@ -167,7 +168,7 @@ async function insertEtfFee(supabase: any, args: {
 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function syncEtfHolding(supabase: any, userId: string, accountId: string, ticker: string) {
+async function syncEtfHolding(supabase: any, userId: string, accountId: string | null, ticker: string) {
   const clean = cleanTicker(ticker);
 
   // Settlement currency follows the investment account.
@@ -287,7 +288,7 @@ export async function getEtfTrades(): Promise<EnrichedEtfTrade[]> {
 }
 
 export interface RecordEtfTradeInput {
-  accountId: string;
+  accountId?: string | null;
   ticker: string;
   type: "buy" | "sell";
   quantity: number;
@@ -296,6 +297,8 @@ export interface RecordEtfTradeInput {
   brokerName?: string;
   tradeDate?: string;
   notes?: string | null;
+  skipCashImpact?: boolean;
+  currency?: string;
 }
 
 export async function recordEtfTrade(input: RecordEtfTradeInput) {
@@ -321,40 +324,47 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
     return { error: "Biaya jual tidak boleh melebihi hasil penjualan bruto" };
   }
 
-  const { data: account } = await supabase
-    .from("accounts")
-    .select("*")
-    .eq("id", input.accountId)
-    .eq("user_id", user.id)
-    .single();
-  if (!account) return { error: "Akun broker tidak ditemukan" };
-  if (account.type !== "investment") {
-    return { error: "Trade ETF hanya boleh dari akun investment." };
-  }
-  if (account.is_active === false) {
-    return { error: "Akun broker tidak aktif." };
+  let account: any = null;
+  if (input.accountId) {
+    const { data: accRow } = await supabase
+      .from("accounts")
+      .select("*")
+      .eq("id", input.accountId)
+      .eq("user_id", user.id)
+      .single();
+    if (!accRow) return { error: "Akun broker tidak ditemukan" };
+    if (accRow.type !== "investment") {
+      return { error: "Trade ETF hanya boleh dari akun investment." };
+    }
+    if (accRow.is_active === false) {
+      return { error: "Akun broker tidak aktif." };
+    }
+    account = accRow;
+  } else if (!input.skipCashImpact) {
+    return { error: "Pilih akun terlebih dahulu" };
   }
 
-  const balance = Number(account.current_balance) || 0;
+  const balance = Number(account?.current_balance) || 0;
   let buyCost = 0;
   let realizedPnl = 0;
+  const skipCashImpact = !!input.skipCashImpact;
 
-  const currency = (account.currency as string) || "IDR";
+  const currency = (account?.currency as string) || (input as any).currency || "IDR";
   if (input.type === "buy") {
-    if (balance < gross + fee - EPS) {
+    if (!skipCashImpact && balance < gross + fee - EPS) {
       return {
         error: `Saldo ${account.name} tidak cukup. Dibutuhkan: ${gross + fee} ${currency}, Tersedia: ${balance} ${currency}`,
       };
     }
     buyCost = gross + fee;
   } else {
-    const { data: holding } = await supabase
+    let holdingQ = supabase
       .from("etf_holdings")
       .select("*")
       .eq("user_id", user.id)
-      .eq("account_id", account.id)
-      .ilike("ticker", ticker)
-      .maybeSingle();
+      .ilike("ticker", ticker);
+    holdingQ = account?.id ? holdingQ.eq("account_id", account.id) : holdingQ.is("account_id", null);
+    const { data: holding } = await holdingQ.maybeSingle();
     const held = Number(holding?.quantity || 0);
     if (!holding || !(held + EPS >= qty)) {
       return {
@@ -368,7 +378,7 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
   const tradeDateEarly = normalizeISODate(input.tradeDate, await getUserTimeZone());
   if (input.type === "sell") {
     try {
-      const ledgerTrades = await fetchEtfLedgerTrades(supabase, user.id, account.id, ticker);
+      const ledgerTrades = await fetchEtfLedgerTrades(supabase, user.id, (account?.id ?? null) as any, ticker);
       const candidate: EtfLedgerEntry = {
         id: "__new_sell__",
         type: "sell",
@@ -394,10 +404,10 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
   // Atomic create: gross balance + trade + fee tx in one DB tx
   let feeCategoryId: string | null = null;
   let feeDescription: string | null = null;
-  if (fee > EPS) {
+  if (!skipCashImpact && fee > EPS) {
     const cat = await getEtfFeeCategory(supabase, user.id);
     feeCategoryId = cat.id;
-    feeDescription = `Biaya trading ETF ${ticker} (${account.name})`;
+    feeDescription = `Biaya trading ETF ${ticker} (${account?.name || "Tanpa akun"})`;
   }
 
   const tradeDate = tradeDateEarly;
@@ -412,13 +422,14 @@ export async function recordEtfTrade(input: RecordEtfTradeInput) {
     p_quantity: qty,
     p_price_per_unit: price,
     p_gross_amount: gross,
-    p_fee_amount: fee,
+    p_fee_amount: skipCashImpact ? 0 : fee,
     p_buy_cost: buyCost,
     p_realized_pnl: realizedPnl,
     p_notes: input.notes?.trim() || null,
     p_trade_date: tradeDate,
     p_fee_category_id: feeCategoryId,
     p_fee_description: feeDescription,
+    p_skip_cash_impact: skipCashImpact,
   });
   if (te) {
     const msg = te.message || "";
@@ -550,6 +561,7 @@ export async function updateEtfTrade(input: {
   feeAmount?: number;
   notes?: string | null;
   tradeDate?: string;
+  skipCashImpact?: boolean;
 }) {
   const supabase = await createServerSupabaseClient();
   const {
@@ -575,19 +587,26 @@ export async function updateEtfTrade(input: {
     .single();
   if (tradeFetchError) return { error: tradeFetchError.message };
   if (!trade) return { error: "Transaksi ETF tidak ditemukan" };
+  const oldAccountId = (trade.account_id || null) as string | null;
+  const existingSkip = !!(trade as { skip_cash_impact?: boolean }).skip_cash_impact;
+  if (!oldAccountId && !existingSkip) return { error: "Transaksi lama tidak memiliki akun tertaut." };
 
-  const { data: account, error: accountError } = await supabase
-    .from("accounts")
-    .select("id, name, currency, current_balance")
-    .eq("id", trade.account_id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (accountError) return { error: accountError.message };
-  if (!account) return { error: "Akun broker tidak ditemukan" };
-  const targetAccountId = input.accountId || trade.account_id;
-  const movingAccount = targetAccountId !== trade.account_id;
+  let account: any = null;
+  if (oldAccountId) {
+    const { data: accRow, error: accountError } = await supabase
+      .from("accounts")
+      .select("id, name, currency, current_balance")
+      .eq("id", oldAccountId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (accountError) return { error: accountError.message };
+    if (!accRow) return { error: "Akun broker tidak ditemukan" };
+    account = accRow;
+  }
+  const targetAccountId = (input.accountId || oldAccountId || null) as string | null;
+  const movingAccount = (targetAccountId || null) !== (oldAccountId || null);
   let targetAccount = account;
-  if (movingAccount) {
+  if (movingAccount && targetAccountId) {
     const { data: nextAcc, error: nextAccErr } = await supabase
       .from("accounts")
       .select("id, name, currency, current_balance")
@@ -596,12 +615,19 @@ export async function updateEtfTrade(input: {
       .maybeSingle();
     if (nextAccErr) return { error: nextAccErr.message };
     if (!nextAcc) return { error: "Akun tujuan tidak ditemukan" };
-    if (String(nextAcc.currency || "IDR") !== String(account.currency || "IDR")) {
+    if (account && String(nextAcc.currency || "IDR") !== String(account.currency || "IDR")) {
       return { error: "Mata uang akun tujuan harus sama dengan akun transaksi." };
     }
     targetAccount = nextAcc as typeof account;
+  } else if (movingAccount && !targetAccountId) {
+    if (!existingSkip) return { error: "Akun tujuan wajib untuk transaksi dengan dampak saldo." };
+    targetAccount = null;
   }
 
+  const skipCashImpact = !!input.skipCashImpact;
+  if (skipCashImpact !== existingSkip) {
+    return { error: "Perubahan mode 'tanpa dampak saldo' belum didukung saat edit. Hapus lalu catat ulang transaksi ini." };
+  }
   const tradeDateEarly = input.tradeDate
     ? normalizeISODate(input.tradeDate, await getUserTimeZone())
     : trade.trade_date;
@@ -675,7 +701,7 @@ export async function updateEtfTrade(input: {
   const newGrossEffect = trade.type === "buy" ? -gross : gross;
   const targetCurrency = (targetAccount as any).currency || account.currency || "IDR";
   let resolvedFeeCategoryId: string | null = null;
-  if (fee > EPS) {
+  if (!skipCashImpact && fee > EPS) {
     const feeCat = await getEtfFeeCategory(supabase, user.id);
     if (!feeCat) return { error: "Kategori fee investasi tidak ditemukan / gagal dibuat" };
     resolvedFeeCategoryId = (feeCat as any).id;
@@ -692,7 +718,7 @@ export async function updateEtfTrade(input: {
     p_quantity: qty,
     p_price_per_unit: price,
     p_gross_amount: gross,
-    p_fee_amount: fee,
+    p_fee_amount: skipCashImpact ? 0 : fee,
     p_buy_cost: newBuyCost,
     p_realized_pnl: realizedPnl,
     p_notes: input.notes?.trim() || null,
@@ -700,6 +726,7 @@ export async function updateEtfTrade(input: {
     p_old_fee_tx_id: linkedFee ? (linkedFee as any).id : null,
     p_new_fee_category_id: resolvedFeeCategoryId,
     p_new_fee_description: `Biaya broker ETF ${trade.ticker}`,
+    p_skip_cash_impact: skipCashImpact,
   });
   if (rpcError) {
     const msg = String(rpcError.message || "Gagal memperbarui transaksi ETF");
@@ -735,6 +762,7 @@ export async function deleteEtfTrade(id: string) {
   // balance moves (deleting a sell is always ledger-safe).
   if (trade.type === "buy") {
     try {
+      if (!trade.account_id) return { error: "Transaksi lama tidak memiliki akun tertaut." };
       const ledgerTrades = await fetchEtfLedgerTrades(supabase, user.id, trade.account_id, trade.ticker);
       const ledgerError = validateEtfLedger(ledgerTrades.filter((entry) => entry.id !== id));
       if (ledgerError) return { error: `Tidak dapat menghapus: ${ledgerError}` };
@@ -758,7 +786,7 @@ export async function deleteEtfTrade(id: string) {
   const syncTicker = row?.ticker || cleanTicker(trade.ticker);
 
   try {
-    await syncEtfHolding(supabase, user.id, syncAccountId, syncTicker);
+    await syncEtfHolding(supabase, user.id, syncAccountId!, syncTicker);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Gagal menyinkronkan kepemilikan ETF" };
   }

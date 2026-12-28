@@ -38,9 +38,12 @@ import {
 } from "./generalized-fields";
 import { TradeIntentToggle, type TradeIntent } from "./trade-intent-toggle";
 import { TradeReviewStep } from "./trade-review-step";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { PercentageSlider } from "../portfolio-widgets";
 import { FieldInfo } from "../field-info";
 import { useUnsavedChanges, useUnsavedChangesContext } from "@/lib/context/unsaved-changes-context";
+import { cn } from "@/lib/utils/cn";
+import { getGeneralizedEventLabel } from "@/components/investments/generalized-utils";
 
 export type AssetTradeMode = "create" | "topup" | "sell" | "buy" | "legacy-sell" | "legacy-edit";
 
@@ -101,7 +104,6 @@ export function AssetTradeSheet({
   const [showNotes, setShowNotes] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lastUsedClass, setLastUsedClass] = useState<string | null>(null);
-  const [showOptional, setShowOptional] = useState(false);
   const [legacyDirty, setLegacyDirty] = useState(false);
 
   const isLegacyClass = assetClass === "stock" || assetClass === "crypto" || assetClass === "etf";
@@ -136,9 +138,10 @@ export function AssetTradeSheet({
     setSkipCash(false);
     setNotes("");
     setShowNotes(false);
-    setShowOptional(false);
     setLegacyDirty(false);
-    setEventDate(getTodayDateStringInTimeZone(timeZone));
+    const today = getTodayDateStringInTimeZone(timeZone);
+    setEventDate(today);
+    setFields((prev) => ({ ...prev, startDate: prev.startDate || today }));
     if (lockedAsset) {
       setAssetClass(lockedAsset.asset_class as GeneralizedAssetClass);
       setSelectedPositionId(lockedAsset.id);
@@ -196,7 +199,8 @@ export function AssetTradeSheet({
       accounts.filter(
         (a) =>
           a.is_active &&
-          a.type === "investment" &&
+          ["cash", "bank", "ewallet", "investment"].includes(String(a.type || "")) &&
+          a.type !== "credit_card" &&
           (!assetForCurrency || a.currency === effectiveCurrency),
       ),
     [accounts, assetForCurrency, effectiveCurrency],
@@ -261,13 +265,28 @@ export function AssetTradeSheet({
   // ---- Sell state -------------------------------------------------------
   const [sellPercent, setSellPercent] = useState(100);
   const [sellQuantity, setSellQuantity] = useState("");
+  const [sellUnitPrice, setSellUnitPrice] = useState("");
   const [sellGross, setSellGross] = useState("");
   const [prevSellAssetId, setPrevSellAssetId] = useState<string | null>(null);
   if (open && isSell && sellAsset && sellAsset.id !== prevSellAssetId) {
     setPrevSellAssetId(sellAsset.id);
     setSellPercent(100);
-    setSellGross("");
-    setSellQuantity(String(Number(sellAsset.quantity) || 0));
+    const qty = Number(sellAsset.quantity) || 0;
+    setSellQuantity(String(qty));
+    const defaultUnit =
+      sellAsset.asset_class === "bond"
+        ? (sellAsset.current_unit_price != null ? String(Number(sellAsset.current_unit_price)) : "100")
+        : sellAsset.current_unit_price != null
+          ? String(Number(sellAsset.current_unit_price))
+          : "";
+    setSellUnitPrice(defaultUnit);
+    const unitNum = Number(defaultUnit);
+    if (unitNum > 0 && qty > 0 && sellAsset.asset_class !== "other" && sellAsset.asset_class !== "deposit") {
+      const gross = sellAsset.asset_class === "bond" ? (qty * unitNum) / 100 : qty * unitNum;
+      setSellGross(String(roundMoney(gross, sellAsset.currency || "IDR")));
+    } else {
+      setSellGross("");
+    }
   } else if (!isSell && prevSellAssetId !== null) {
     setPrevSellAssetId(null);
   }
@@ -300,6 +319,13 @@ export function AssetTradeSheet({
 
   const submit = async () => {
     if (!assetClass) return;
+    if (assetClass === "bond") {
+      const pct = isSell ? parseAmt(sellUnitPrice) : parseAmt(fields.unitPrice);
+      if (pct > 500) {
+        toast.error(isEn ? "Enter price as % of face value (example: 100 = par), not the nominal amount" : "Isi harga dalam % nilai nominal (contoh: 100 = par), bukan nominal rupiah");
+        return;
+      }
+    }
     setBusy(true);
     try {
       if (isSell) {
@@ -389,10 +415,10 @@ export function AssetTradeSheet({
             fields.interestRate !== "" ? parseAmt(fields.interestRate) : null,
           taxRate:
             fields.taxRate !== "" ? parseAmt(fields.taxRate) : null,
-          startDate: fields.startDate || null,
+          startDate: (assetClass === "bond" || assetClass === "deposit") ? (eventDate || fields.startDate || null) : (fields.startDate || null),
           maturityDate: fields.maturityDate || null,
-          payoutFrequency: fields.payoutFrequency || null,
-          isAro: fields.isAro,
+          payoutFrequency: assetClass === "deposit" ? "at_maturity" : (fields.payoutFrequency || null),
+          isAro: assetClass === "deposit" ? fields.isAro : false,
           eventDate: eventDate || undefined,
           notes: notes || null,
         });
@@ -453,19 +479,56 @@ export function AssetTradeSheet({
       surfaceClassName="glass-soft-solid-x"
       title={
         step === "review"
-          ? (isEn ? `Review ${isSell ? "Sale" : "Purchase"}` : `Tinjau ${isSell ? "Jual" : "Beli"}`)
+          ? (() => {
+              const legacyHolding = (assetClass === "stock" ? stocks.find((s) => s.id === legacyHoldingId)
+                : assetClass === "crypto" ? cryptos.find((c) => c.id === legacyHoldingId)
+                : assetClass === "etf" ? etfs.find((e) => e.id === legacyHoldingId)
+                : null) as { symbol?: string; ticker?: string; name?: string } | null | undefined;
+              const specificName = lockedAsset?.name
+                || (sellAsset && !isLegacyClass ? sellAsset.name : null)
+                || legacyHolding?.symbol
+                || legacyHolding?.ticker
+                || legacyHolding?.name
+                || legacyEdit?.symbolOrTicker
+                || (effectiveIntent === "topup" && topupAsset ? topupAsset.name : null)
+                || (name.trim() || null);
+              const action = isSell ? (isEn ? "Sale" : "Jual") : (isEn ? "Purchase" : "Beli");
+              return specificName ? (isEn ? `Review ${action} - ${specificName}` : `Tinjau ${action} - ${specificName}`) : (isEn ? `Review ${action}` : `Tinjau ${action}`);
+            })()
           : step === "picker"
             ? g.addAsset
             : (() => {
                 const legacyLabel = assetClass === "stock" ? (isEn ? "Stock" : "Saham") : assetClass === "crypto" ? (isEn ? "Crypto" : "Kripto") : assetClass === "etf" ? "ETF" : classLabel;
+                const legacyHolding = (assetClass === "stock" ? stocks.find((s) => s.id === legacyHoldingId)
+                  : assetClass === "crypto" ? cryptos.find((c) => c.id === legacyHoldingId)
+                  : assetClass === "etf" ? etfs.find((e) => e.id === legacyHoldingId)
+                  : null) as { symbol?: string; ticker?: string; name?: string } | null | undefined;
+                const specificName = lockedAsset?.name
+                  || (sellAsset && !isLegacyClass ? sellAsset.name : null)
+                  || legacyHolding?.symbol
+                  || legacyHolding?.ticker
+                  || legacyHolding?.name
+                  || legacyEdit?.symbolOrTicker
+                  || (effectiveIntent === "topup" && topupAsset ? topupAsset.name : null);
                 if (mode === "legacy-edit") {
                   const tType = legacyEdit?.type === "sell" ? (isEn ? "Sale" : "Jual") : (isEn ? "Buy" : "Beli");
-                  return isEn ? `Edit ${legacyLabel} ${tType}` : `Edit Transaksi ${legacyLabel} (${tType})`;
+                  const target = specificName || legacyLabel;
+                  return isEn ? `Edit ${target} ${tType}` : `Edit Transaksi ${target} (${tType})`;
                 }
                 const sellMode = mode === "legacy-sell" || mode === "sell";
-                if (sellMode) return isEn ? `Sell ${legacyLabel}` : `Jual ${legacyLabel}`;
-                if (effectiveIntent === "topup") return isEn ? `Top Up ${legacyLabel}` : `Tambah ${legacyLabel}`;
-                return isEn ? `Buy ${legacyLabel}` : `Beli ${legacyLabel}`;
+                if (assetClass && !isLegacyClass) {
+                  const eventType = sellMode ? "sell" : "buy";
+                  const actionLabel = getGeneralizedEventLabel(assetClass, eventType, isEn);
+                  const target = specificName || classLabel;
+                  if (effectiveIntent === "topup" && !sellMode) {
+                    return isEn ? `Top up ${target}` : `Tambah posisi ${target}`;
+                  }
+                  return `${actionLabel} ${target}`;
+                }
+                const target = specificName || legacyLabel;
+                if (sellMode) return isEn ? `Sell ${target}` : `Jual ${target}`;
+                if (effectiveIntent === "topup") return isEn ? `Top Up ${target}` : `Tambah ${target}`;
+                return isEn ? `Buy ${target}` : `Beli ${target}`;
               })()
       }
     >
@@ -482,7 +545,7 @@ export function AssetTradeSheet({
             </div>
             <Select
               value={assetClass}
-              disabled={!!legacyHoldingId}
+              disabled={!!legacyHoldingId || mode === "legacy-edit" || !!legacyEdit}
               onValueChange={(value) => {
                 const next = value as PickerClass;
                 setAssetClass(next);
@@ -548,6 +611,7 @@ export function AssetTradeSheet({
             </div>
             <Select
               value={assetClass}
+              disabled={!!lockedAsset || mode === "sell" || mode === "topup"}
               onValueChange={(value) => {
                 const next = value as PickerClass;
                 if (next === assetClass) return;
@@ -559,7 +623,7 @@ export function AssetTradeSheet({
                 setSelectedPositionId(
                   assets.find((a) => a.asset_class === next && a.status === "active")?.id ?? "",
                 );
-                setIntent(mode === "sell" ? "new" : "new");
+                setIntent("new");
               }}
             >
               <SelectTrigger aria-label={g.assetClassLabel}>
@@ -577,20 +641,7 @@ export function AssetTradeSheet({
               </SelectContent>
             </Select>
           </div>
-          {!isSell && assetClass !== "deposit" && !lockedAsset && mode === "topup" && (
-            <TradeIntentToggle
-              intent={effectiveIntent}
-              onIntentChange={(value) => {
-                setIntent(value);
-                if (value === "topup" && positionsOfClass.length > 0) {
-                  setSelectedPositionId(positionsOfClass[0].id);
-                }
-              }}
-              positions={positionsOfClass}
-              selectedPositionId={selectedPositionId}
-              onSelectedPositionChange={setSelectedPositionId}
-            />
-          )}
+
 
           {effectiveIntent === "new" && !isSell && (
             <>
@@ -601,28 +652,41 @@ export function AssetTradeSheet({
                 onChange={(e) => setName(e.target.value)}
                 required
               />
-              <button
-                type="button"
-                onClick={() => setShowOptional((v) => !v)}
-                className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline"
-              >
-                {showOptional ? (isEn ? "− Hide details" : "− Sembunyikan detail") : (isEn ? "+ Add details" : "+ Tambah detail")}
-              </button>
-              {showOptional && (
+              {assetClass === "mutual_fund" && (
+                <Input
+                  label={g.code}
+                  labelExtra={<FieldInfo text={g.fieldHints.code} />}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder={isEn ? "e.g. RDPU-XXX" : "mis. RDPU-XXX"}
+                />
+              )}
+              {assetClass === "bond" && (
                 <>
                   <Input
-                    label={g.code}
+                    label={isEn ? "Series / code" : "Seri / kode"}
                     labelExtra={<FieldInfo text={g.fieldHints.code} />}
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
+                    placeholder={isEn ? "e.g. ORI025 / FR0100" : "mis. ORI025 / FR0100"}
                   />
                   <Input
-                    label={g.institution}
-                    labelExtra={<FieldInfo text={g.fieldHints.institution} />}
+                    label={isEn ? "Distribution partner / platform" : "Mitra distribusi / platform"}
+                    labelExtra={<FieldInfo text={isEn ? "Where you bought/hold this SBN/bond (e.g. Bibit, Bareksa, BCA, Mandiri Sekuritas). Optional." : "Tempat beli/simpan SBN/obligasi ini (mis. Bibit, Bareksa, BCA, Mandiri Sekuritas). Opsional."} />}
                     value={institution}
                     onChange={(e) => setInstitution(e.target.value)}
+                    placeholder={isEn ? "e.g. Bibit, Bareksa" : "mis. Bibit, Bareksa"}
                   />
                 </>
+              )}
+              {assetClass === "deposit" && (
+                <Input
+                  label={isEn ? "Issuing bank" : "Bank penerbit"}
+                  labelExtra={<FieldInfo text={isEn ? "The bank that issued this time deposit." : "Bank yang menerbitkan deposito ini."} />}
+                  value={institution}
+                  onChange={(e) => setInstitution(e.target.value)}
+                  placeholder={isEn ? "e.g. BCA, BRI, Seabank" : "mis. BCA, BRI, Seabank"}
+                />
               )}
             </>
           )}
@@ -645,17 +709,30 @@ export function AssetTradeSheet({
                       value={sellPercent}
                       onChange={(pct) => {
                         setSellPercent(pct);
+                        if (assetClass === "other") return;
                         const total = Number(sellAsset.quantity) || 0;
-                        setSellQuantity(String((total * pct) / 100));
+                        const nextQty = (total * pct) / 100;
+                        setSellQuantity(String(nextQty));
+                        const unit = parseAmt(sellUnitPrice);
+                        if (unit > 0) {
+                          const gross = assetClass === "bond" ? (nextQty * unit) / 100 : nextQty * unit;
+                          setSellGross(String(roundMoney(gross, effectiveCurrency)));
+                        }
                       }}
                     />
                   </div>
                   {assetClass !== "other" && (
                     <Input
-                      label={g.sellQuantity}
+                      label={
+                        assetClass === "gold" ? (isEn ? "Grams sold" : "Gram dijual")
+                          : assetClass === "bond" ? (isEn ? "Par sold (face value)" : "Nominal dijual (par)")
+                          : assetClass === "mutual_fund" ? (isEn ? "Units sold (UP)" : "Unit dijual (UP)")
+                          : g.sellQuantity
+                      }
                       type="number"
                       step="any"
-                      numberMode="decimal"
+                      numberMode={assetClass === "bond" ? "currency" : "decimal"}
+                      currency={assetClass === "bond" ? effectiveCurrency : undefined}
                       numberThousandsShortcuts={false}
                       min="0"
                       value={sellQuantity}
@@ -666,26 +743,65 @@ export function AssetTradeSheet({
                         if (total > 0 && typed >= 0) {
                           setSellPercent(Math.min(100, (typed / total) * 100));
                         }
+                        const unit = parseAmt(sellUnitPrice);
+                        if (unit > 0 && typed > 0) {
+                          const gross = assetClass === "bond" ? (typed * unit) / 100 : typed * unit;
+                          setSellGross(String(roundMoney(gross, effectiveCurrency)));
+                        }
                       }}
                     />
                   )}
                 </>
               )}
+
+              {assetClass !== "other" && assetClass !== "deposit" && (
+                <Input
+                  label={
+                    assetClass === "mutual_fund" ? (isEn ? "Redeem NAV" : "NAV redeem")
+                      : assetClass === "gold" ? (isEn ? "Price per gram" : "Harga per gram")
+                      : assetClass === "bond" ? (isEn ? "Price (% of par/face value)" : "Harga (% dari nilai nominal)")
+                      : g.unitPrice
+                  }
+                  type="number"
+                  step="any"
+                  numberMode={assetClass === "bond" ? "decimal" : "currency"}
+                  currency={assetClass === "bond" ? undefined : effectiveCurrency}
+                  numberThousandsShortcuts={false}
+                  min="0"
+                  value={sellUnitPrice}
+                  onChange={(e) => {
+                    setSellUnitPrice(e.target.value);
+                    const unit = parseAmt(e.target.value);
+                    const qty = parseAmt(sellQuantity);
+                    if (unit > 0 && qty > 0) {
+                      const gross = assetClass === "bond" ? (qty * unit) / 100 : qty * unit;
+                      setSellGross(String(roundMoney(gross, effectiveCurrency)));
+                    }
+                  }}
+                />
+              )}
+
               <Input
                 label={g.sellGross}
                 type="number"
                 step="any"
-                numberMode="decimal"
+                numberMode="currency"
+                currency={effectiveCurrency}
                 numberThousandsShortcuts={false}
                 min="0"
                 value={sellGross}
-                onChange={(e) => setSellGross(e.target.value)}
+                onChange={(e) => {
+                  setSellGross(e.target.value);
+                  // keep manual gross, but don't back-derive unit price to avoid loops
+                }}
+                disabled={assetClass !== "other" && assetClass !== "deposit"}
               />
               <Input
                 label={g.fee}
                 type="number"
                 step="any"
-                numberMode="decimal"
+                numberMode="currency"
+                currency={effectiveCurrency}
                 numberThousandsShortcuts={false}
                 min="0"
                 value={fields.feeAmount}
@@ -705,24 +821,81 @@ export function AssetTradeSheet({
                 </span>
               </div>
             </div>
+          ) : effectiveIntent === "topup" ? (
+            <div className="flex flex-col gap-3.5">
+              {assetClass === "mutual_fund" && (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-bold text-foreground-secondary">{g.buyMode}</span>
+                    <SegmentedSwitch
+                      ariaLabel={g.buyMode}
+                      layout="grid"
+                      gridColumnsClassName="grid-cols-2"
+                      containerClassName="glass-soft rounded-xl"
+                      buttonClassName="min-h-9 px-2 py-2 text-xs"
+                      value={fields.buyMode}
+                      onChange={(value) => patchFields({ buyMode: value as GeneralizedFormFields["buyMode"] })}
+                      options={[
+                        { value: "nominal", label: g.buyModeNominal, ariaLabel: g.buyModeNominal },
+                        { value: "quantity", label: g.buyModeQuantity, ariaLabel: g.buyModeQuantity },
+                      ]}
+                    />
+                  </div>
+                  <Input label={g.nav} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} />
+                  {fields.buyMode === "nominal" ? (
+                    <Input label={isEn ? `Amount (${effectiveCurrency})` : `Nominal (${effectiveCurrency})`} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.grossAmount} onChange={(e) => patchFields({ grossAmount: e.target.value })} />
+                  ) : (
+                    <Input label={g.quantity} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.quantity} onChange={(e) => patchFields({ quantity: e.target.value })} />
+                  )}
+                </>
+              )}
+              {assetClass === "gold" && (
+                <>
+                  <Input label={g.grams} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.quantity} onChange={(e) => patchFields({ quantity: e.target.value })} />
+                  <Input label={isEn ? "Price per gram" : "Harga per gram"} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} />
+                </>
+              )}
+              {assetClass === "bond" && (
+                <>
+                  <Input label={isEn ? `Face value / par (${effectiveCurrency})` : `Nilai nominal / par (${effectiveCurrency})`} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.principalAmount} onChange={(e) => patchFields({ principalAmount: e.target.value })} />
+                  <Input label={isEn ? "Price (% of par/face value)" : "Harga (% dari nilai nominal)"} type="number" step="any" numberMode="decimal" numberThousandsShortcuts={false} min="0" value={fields.unitPrice} onChange={(e) => patchFields({ unitPrice: e.target.value })} placeholder="100" />
+                </>
+              )}
+              {assetClass === "other" && (
+                <Input label={isEn ? `Added amount (${effectiveCurrency})` : `Tambahan modal (${effectiveCurrency})`} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.grossAmount} onChange={(e) => patchFields({ grossAmount: e.target.value })} />
+              )}
+              <Input label={g.fee} type="number" step="any" numberMode="currency" currency={effectiveCurrency} numberThousandsShortcuts={false} min="0" value={fields.feeAmount} onChange={(e) => patchFields({ feeAmount: e.target.value })} />
+            </div>
           ) : (
             <GeneralizedFields
-              assetClass={assetClass}
+              assetClass={assetClass as GeneralizedAssetClass}
               fields={fields}
               onChange={patchFields}
-              name={name}
-              code={code}
+              currencyLabel={effectiveCurrency}
+              hideStartDate={assetClass === "deposit" || assetClass === "bond"}
             />
           )}
 
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-bold text-foreground-secondary">
-              {g.eventDate}
+              {assetClass === "deposit" || assetClass === "bond"
+                ? (isSell
+                    ? (isEn ? "Transaction date" : "Tanggal transaksi")
+                    : (isEn ? "Placement date" : "Tanggal penempatan"))
+                : g.eventDate}
             </span>
-            <DatePicker value={eventDate} onChange={setEventDate} />
+            <DatePicker
+              value={eventDate}
+              onChange={(v) => {
+                setEventDate(v);
+                if (!isSell && (assetClass === "deposit" || assetClass === "bond")) {
+                  setFields((prev) => ({ ...prev, startDate: v }));
+                }
+              }}
+            />
           </div>
           <button type="button" onClick={() => { if (showNotes) { setShowNotes(false); setNotes(""); } else setShowNotes(true); }} className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline">
-            {showNotes ? (isEn ? "− Notes" : "− Catatan") : (isEn ? "+ Notes" : "+ Catatan")}
+            {showNotes ? (isEn ? "- Notes" : "- Catatan") : (isEn ? "+ Notes" : "+ Catatan")}
           </button>
           {showNotes && (
             <Input
@@ -746,7 +919,8 @@ export function AssetTradeSheet({
             showCurrency={!assetForCurrency}
             currency={currency}
             onCurrencyChange={setCurrency}
-            allowedTypes={["investment"]}
+            allowedTypes={["investment", "bank", "ewallet", "cash"]}
+            accountLabel={isSell ? (isEn ? "Destination account" : "Akun penerima") : (isEn ? "Funding account" : "Sumber dana")}
             showSkipCash={showSkipCashToggle}
             skipHint={isSell ? undefined : g.skipCashHintBuySell}
           />
@@ -766,12 +940,12 @@ export function AssetTradeSheet({
           onConfirm={() => void submit()}
           rows={[
               {
-                label: g.fundingAccount,
+                label: isSell ? (isEn ? "Destination account" : "Akun penerima") : g.fundingAccount,
                 value: effectiveSkipCash
                   ? g.noCashImpact
                   : selectedAccount
                     ? `${selectedAccount.name} (${selectedAccount.currency})`
-                    : "—",
+                    : "-",
               },
               {
                 label: isSell ? g.sellGross : g.grossAmount,
@@ -833,4 +1007,6 @@ function fmtRemaining(
   const remain = Math.max(0, (Number(asset.quantity) || 0) - sellQty);
   return remain.toLocaleString("id-ID", { maximumFractionDigits: 4 });
 }
+
+
 

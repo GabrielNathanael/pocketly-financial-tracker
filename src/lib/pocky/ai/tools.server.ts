@@ -1882,6 +1882,7 @@ interface RawHolding {
   name: string;
   kind: SummaryHoldingKind;
   quantity: number;
+  quantityUnit?: string | null;
   cost: number;
   costCurrency: string;
   marketValue: number | null;
@@ -1889,6 +1890,28 @@ interface RawHolding {
   maturityDate?: string | null;
   daysToMaturity?: number | null;
   valuationSource?: "spot_auto" | "manual" | "par" | "cost_fallback" | null;
+}
+
+function quantityUnitForClass(kind: SummaryHoldingKind): string | null {
+  switch (kind) {
+    case "mutual_fund":
+      return "UP";
+    case "gold":
+      return "g";
+    case "bond":
+      return "par";
+    case "stock":
+      return "share";
+    case "etf":
+      return "unit";
+    case "crypto":
+      return "coin";
+    case "deposit":
+    case "other":
+      return null;
+    default:
+      return null;
+  }
 }
 
 function buildHolding(
@@ -1905,6 +1928,7 @@ function buildHolding(
     name,
     kind,
     quantity,
+    quantityUnit: quantityUnitForClass(kind),
     cost,
     costCurrency,
     marketValue: hasPrice ? roundMoney(quantity * price!.price, marketCurrency!) : null,
@@ -2067,6 +2091,7 @@ async function runInvestmentSummary(
       name: String(row.name || row.asset_class),
       kind: row.asset_class as SummaryHoldingKind,
       quantity: Number(row.quantity) || 0,
+      quantityUnit: quantityUnitForClass(row.asset_class as SummaryHoldingKind),
       cost: Number(row.cost_basis) || 0,
       costCurrency: currency,
       marketValue:

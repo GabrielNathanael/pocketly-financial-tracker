@@ -4,6 +4,7 @@ import {
   normalizeCurrencyCodeOrNull,
 } from "@/lib/utils/currency";
 import { formatDate, instantToDateStringInTimeZone } from "@/lib/utils/date";
+import { getGeneralizedEventLabel } from "@/components/investments/generalized-utils";
 import {
   getCleanDescription,
   getCleanTransferDescription,
@@ -193,7 +194,7 @@ export function handleStockTrades(
   ctx: AuditHumanizerContext,
 ): HumanizedAuditLog | null {
   if (ctx.table !== "stock_trades") return null;
-  const { log, lang, isId, oldVal, newVal } = ctx;
+  const { log, isId, oldVal, newVal } = ctx;
   const ticker = newVal.ticker || oldVal.ticker || "STOCK";
   const type = newVal.type || oldVal.type || "buy";
   const isBuy = type === "buy";
@@ -214,7 +215,7 @@ export function handleStockTrades(
     resolveAuditCurrency(
       newVal.currency,
       oldVal.currency,
-      (log as any).metadata?.currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
     ) ?? "IDR";
   const netAmount = Number(newVal.net_amount || oldVal.net_amount || 0);
   const formattedNet = formatCurrency(netAmount, currency);
@@ -447,7 +448,7 @@ export function handleStockHoldings(
     resolveAuditCurrency(
       newVal.currency,
       oldVal.currency,
-      (log as any).metadata?.currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
     ) ?? "IDR";
   const totalCost = formatCurrency(
     Number(newVal.total_cost || oldVal.total_cost || 0),
@@ -548,7 +549,7 @@ export function handleCryptoTrades(
   ctx: AuditHumanizerContext,
 ): HumanizedAuditLog | null {
   if (ctx.table !== "crypto_trades") return null;
-  const { log, lang, isId, oldVal, newVal } = ctx;
+  const { log, isId, oldVal, newVal } = ctx;
   const symbol = (newVal.symbol || oldVal.symbol || "CRYPTO").toUpperCase();
   const type = newVal.type || oldVal.type || "buy";
   const isBuy = type === "buy";
@@ -564,7 +565,7 @@ export function handleCryptoTrades(
     oldVal.currency,
     newVal.price_currency,
     oldVal.price_currency,
-    (log as any).metadata?.currency,
+    (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
   );
   const quantity = Number(newVal.quantity || oldVal.quantity || 0);
   const pricePerUnit = Number(
@@ -880,7 +881,7 @@ export function handleEtfTrades(
   ctx: AuditHumanizerContext,
 ): HumanizedAuditLog | null {
   if (ctx.table !== "etf_trades") return null;
-  const { log, lang, isId, oldVal, newVal } = ctx;
+  const { log, isId, oldVal, newVal } = ctx;
   const ticker = (newVal.ticker || oldVal.ticker || "ETF").toUpperCase();
   const type = newVal.type || oldVal.type || "buy";
   const isBuy = type === "buy";
@@ -895,7 +896,7 @@ export function handleEtfTrades(
     resolveAuditCurrency(
       newVal.currency,
       oldVal.currency,
-      (log as any).metadata?.currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
     ) ?? "IDR";
   const quantity = Number(newVal.quantity || oldVal.quantity || 0);
   const pricePerUnit = Number(
@@ -1214,19 +1215,19 @@ export function handleTransfers(
   ctx: AuditHumanizerContext,
 ): HumanizedAuditLog | null {
   if (ctx.table !== "transfers") return null;
-  const { log, lang, isId, oldVal, newVal } = ctx;
+  const { log, isId, oldVal, newVal } = ctx;
   const fromCur =
     resolveAuditCurrency(
       newVal.from_currency,
       oldVal.from_currency,
-      (log as any).metadata?.from_currency,
-      (log as any).metadata?.currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.from_currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
     );
   const toCur =
     resolveAuditCurrency(
       newVal.to_currency,
       oldVal.to_currency,
-      (log as any).metadata?.to_currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.to_currency,
       fromCur,
     );
   const amt = newVal.amount || oldVal.amount || 0;
@@ -1441,7 +1442,7 @@ export function handleDebts(
   const cur = resolveAuditCurrency(
     newVal.currency,
     oldVal.currency,
-    (log as any).metadata?.currency,
+    (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
   );
   const debtType = newVal.type || oldVal.type;
   const person =
@@ -1660,7 +1661,7 @@ export function handleDebtPayments(
   const cur = resolveAuditCurrency(
     newVal.currency,
     oldVal.currency,
-    (log as any).metadata?.currency,
+    (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
   );
   const amt = formatAuditMoney(
     Number(newVal.amount || oldVal.amount || 0),
@@ -1759,7 +1760,7 @@ export function handleAccounts(
   const cur = resolveAuditCurrency(
     newVal.currency,
     oldVal.currency,
-    (log as any).metadata?.currency,
+    (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
   );
   const curLabel = cur ?? "?";
   const accType = newVal.type || oldVal.type || "bank";
@@ -1898,7 +1899,7 @@ export function handleBudgets(
   const cur = resolveAuditCurrency(
     newVal.currency,
     oldVal.currency,
-    (log as any).metadata?.currency,
+    (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
   );
   const curLabel = cur ?? "?";
   const amt = formatAuditMoney(
@@ -2125,7 +2126,7 @@ export function handleRecurringTransactions(
   const cur = resolveAuditCurrency(
     newVal.currency,
     oldVal.currency,
-    (log as any).metadata?.currency,
+    (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
   );
   const amt = formatAuditMoney(
     Number(newVal.amount || oldVal.amount || 0),
@@ -2304,7 +2305,7 @@ export function handleSavingsGoals(
   const cur = resolveAuditCurrency(
     newVal.currency,
     oldVal.currency,
-    (log as any).metadata?.currency,
+    (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
   );
   const targetAmt = formatAuditMoney(
     Number(newVal.target_amount || oldVal.target_amount || 0),
@@ -2489,7 +2490,7 @@ export function handleSavingsGoalDeposits(
   const cur = resolveAuditCurrency(
     newVal.currency,
     oldVal.currency,
-    (log as any).metadata?.currency,
+    (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
   );
   const amt = formatAuditMoney(
     Number(newVal.amount || oldVal.amount || 0),
@@ -3427,12 +3428,12 @@ export function handleGenericTransactions(
   ctx: AuditHumanizerContext,
 ): HumanizedAuditLog | null {
   if (ctx.table !== "transactions") return null;
-  const { log, lang, isId, oldVal, newVal, getTxItems, sameItems } = ctx;
+  const { log, isId, oldVal, newVal, getTxItems, sameItems } = ctx;
   if (log.action === "INSERT") {
     const txCurrency = resolveAuditCurrency(
       newVal.currency,
       oldVal.currency,
-      (log as any).metadata?.currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
     );
     const amount = newVal.amount
       ? formatAuditMoney(asNum(newVal.amount), txCurrency)
@@ -3496,7 +3497,7 @@ export function handleGenericTransactions(
     const txCurrency = resolveAuditCurrency(
       oldVal.currency,
       newVal.currency,
-      (log as any).metadata?.currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
     );
     const amount = oldVal.amount
       ? formatAuditMoney(asNum(oldVal.amount), txCurrency)
@@ -3571,12 +3572,12 @@ export function handleGenericTransactions(
     const oldTxCurrency = resolveAuditCurrency(
       oldVal.currency,
       newVal.currency,
-      (log as any).metadata?.currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
     );
     const newTxCurrency = resolveAuditCurrency(
       newVal.currency,
       oldVal.currency,
-      (log as any).metadata?.currency,
+      (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency,
     );
     changes.push({
       field: isId ? "Nominal Transaksi" : "Amount",
@@ -3633,8 +3634,8 @@ export function handleGenericTransactions(
       newItems,
     );
     if (changedFrom.length > 0 || changedTo.length > 0) {
-      const oldCur = resolveAuditCurrency(oldVal.currency, newVal.currency, (log as any).metadata?.currency);
-      const newCur = resolveAuditCurrency(newVal.currency, oldVal.currency, (log as any).metadata?.currency);
+      const oldCur = resolveAuditCurrency(oldVal.currency, newVal.currency, (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency);
+      const newCur = resolveAuditCurrency(newVal.currency, oldVal.currency, (log as unknown as { metadata?: { currency?: string; from_currency?: string; to_currency?: string } }).metadata?.currency);
       changes.push({
         field: isId ? "Rincian Item" : "Items Breakdown",
         from:
@@ -3856,58 +3857,462 @@ export function handleGenericTransactions(
   };
 }
 
+function assetClassLabel(assetClass: string, isId: boolean): string {
+  const labels: Record<string, { id: string; en: string }> = {
+    mutual_fund: { id: "Reksa Dana", en: "Mutual Fund" },
+    bond: { id: "Obligasi", en: "Bond" },
+    deposit: { id: "Deposito", en: "Deposit" },
+    gold: { id: "Emas", en: "Gold" },
+    other: { id: "Aset Lainnya", en: "Other Asset" },
+  };
+  return labels[assetClass]?.[isId ? "id" : "en"] ?? assetClass;
+}
+
+function moduleNameForAsset(assetClass: string, isId: boolean): string {
+  const label = assetClassLabel(assetClass, isId);
+  if (!label) return isId ? "Aset Investasi" : "Investment Assets";
+  return isId ? `Aset ${label}` : `${label} Assets`;
+}
+
+function formatQtyByClass(quantity: number, assetClass: string, isId: boolean): string | null {
+  if (!Number.isFinite(quantity) || quantity === 0) return null;
+  const q = Math.abs(quantity);
+  const sign = quantity < 0 ? "-" : "";
+  const loc = isId ? "id-ID" : "en-US";
+  if (assetClass === "gold") return `${sign}${q.toLocaleString(loc, { maximumFractionDigits: 4 })} g`;
+  if (assetClass === "mutual_fund") return `${sign}${q.toLocaleString(loc, { maximumFractionDigits: 4 })} UP`;
+  if (assetClass === "bond") return `${sign}${q.toLocaleString(loc, { maximumFractionDigits: 2 })}`;
+  if (assetClass === "deposit" || assetClass === "other") return null;
+  return `${sign}${q.toLocaleString(loc, { maximumFractionDigits: 4 })}`;
+}
+
+function formatUnitPriceByClass(price: number, assetClass: string, currency: string | undefined, isId: boolean): string | null {
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const loc = isId ? "id-ID" : "en-US";
+  if (assetClass === "bond") return `${price.toLocaleString(loc, { maximumFractionDigits: 4 })}%`;
+  if (assetClass === "gold") return `${formatAuditMoney(price, currency)}/g`;
+  if (assetClass === "mutual_fund") return `${formatAuditMoney(price, currency)}/UP`;
+  if (assetClass === "deposit" || assetClass === "other") return null;
+  return formatAuditMoney(price, currency);
+}
+
+function formatPercent(value: number | null | undefined, isId: boolean): string | null {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return null;
+  return `${Number(value).toLocaleString(isId ? "id-ID" : "en-US", { maximumFractionDigits: 4 })}%`;
+}
+
+export function handleInvestmentAssets(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "investment_assets") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const row = log.action === "DELETE" ? oldVal : newVal;
+  const name = asStr(row.name || oldVal.name || newVal.name) || (isId ? "Aset Investasi" : "Investment Asset");
+  const assetClass = asStr(row.asset_class || oldVal.asset_class || newVal.asset_class);
+  const classLabel = assetClassLabel(assetClass, isId);
+  const currency = resolveAuditCurrency(newVal.currency, oldVal.currency, (log as { metadata?: { currency?: unknown } }).metadata?.currency);
+  const currentValue = Number(row.current_value ?? oldVal.current_value ?? newVal.current_value ?? 0);
+  const quantity = Number(row.quantity ?? oldVal.quantity ?? newVal.quantity ?? 0);
+  const valueText = formatAuditMoney(currentValue, currency);
+  const moduleName = moduleNameForAsset(assetClass, isId);
+  const title = `${name}${classLabel ? ` (${classLabel})` : ""}`;
+
+  const contractChanges = (v: Record<string, unknown>): HumanizedAuditLog["changes"] => {
+    const out: HumanizedAuditLog["changes"] = [];
+    if (assetClass === "bond" || assetClass === "deposit") {
+      const principal = Number(v.principal_amount ?? 0);
+      if (principal > 0) out.push({ field: isId ? "Pokok" : "Principal", to: formatAuditMoney(principal, currency) });
+      const rate = Number(v.interest_rate ?? 0);
+      if (rate > 0) out.push({ field: isId ? (assetClass === "bond" ? "Kupon" : "Bunga") : (assetClass === "bond" ? "Coupon" : "Interest"), to: formatPercent(rate, isId) ?? `${rate}%` });
+      const tax = Number(v.tax_rate ?? 0);
+      if (tax > 0) out.push({ field: isId ? "Pajak" : "Tax", to: formatPercent(tax, isId) ?? `${tax}%` });
+      const maturity = asStr(v.maturity_date);
+      if (maturity) out.push({ field: isId ? "Jatuh Tempo" : "Maturity", to: formatInstantDate(ctx, maturity) });
+      if (assetClass === "deposit" && v.is_aro !== undefined && v.is_aro !== null) {
+        out.push({ field: "ARO", to: v.is_aro ? (isId ? "Ya" : "Yes") : (isId ? "Tidak" : "No") });
+      }
+      const start = asStr(v.start_date);
+      if (start) out.push({ field: isId ? "Tanggal Mulai" : "Start Date", to: formatInstantDate(ctx, start) });
+    }
+    return out;
+  };
+
+  if (log.action === "INSERT") {
+    const qtyText = formatQtyByClass(quantity, assetClass, isId);
+    return {
+      moduleName,
+      title: `${title} (${valueText})`,
+      summary: isId
+        ? `Mencatat aset ${name}${classLabel ? ` (${classLabel})` : ""} senilai ${valueText}`
+        : `Recorded asset ${name}${classLabel ? ` (${classLabel})` : ""} worth ${valueText}`,
+      changes: [
+        { field: isId ? "Nama Aset" : "Asset Name", to: name },
+        ...(classLabel ? [{ field: isId ? "Kelas Aset" : "Asset Class", to: classLabel }] : []),
+        { field: isId ? "Nilai Saat Ini" : "Current Value", to: valueText },
+        ...(qtyText ? [{ field: isId ? "Jumlah" : "Quantity", to: qtyText }] : []),
+        ...contractChanges(row),
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dicatat" : "Recorded",
+    };
+  }
+
+  if (log.action === "DELETE") {
+    const qtyText = formatQtyByClass(quantity, assetClass, isId);
+    return {
+      moduleName,
+      title: `${title} (${valueText})`,
+      summary: isId ? `Menghapus aset ${name}` : `Deleted asset ${name}`,
+      changes: [
+        { field: isId ? "Nama Aset" : "Asset Name", from: name },
+        ...(classLabel ? [{ field: isId ? "Kelas Aset" : "Asset Class", from: classLabel }] : []),
+        { field: isId ? "Nilai Saat Ini" : "Current Value", from: valueText },
+        ...(qtyText ? [{ field: isId ? "Jumlah" : "Quantity", from: qtyText }] : []),
+        ...contractChanges(row).map((c) => ({ ...c, from: c.to, to: undefined })),
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  const changes: HumanizedAuditLog["changes"] = [];
+  const pushDiff = (field: string, oldV: unknown, newV: unknown, fmt: (v: unknown) => string) => {
+    const a = fmt(oldV);
+    const b = fmt(newV);
+    if (a === b) return;
+    changes.push({ field, from: a || "-", to: b || "-" });
+  };
+  if (asStr(oldVal.name) !== asStr(newVal.name)) {
+    pushDiff(isId ? "Nama Aset" : "Asset Name", oldVal.name, newVal.name, (v) => asStr(v));
+  }
+  if (asStr(oldVal.status) !== asStr(newVal.status)) {
+    pushDiff(isId ? "Status" : "Status", oldVal.status, newVal.status, (v) => asStr(v));
+  }
+  if (Number(oldVal.current_value ?? 0) !== Number(newVal.current_value ?? 0)) {
+    changes.push({
+      field: isId ? "Nilai Saat Ini" : "Current Value",
+      from: formatAuditMoney(Number(oldVal.current_value ?? 0), resolveAuditCurrency(oldVal.currency, currency)),
+      to: formatAuditMoney(Number(newVal.current_value ?? 0), currency),
+    });
+  }
+  if (Number(oldVal.quantity ?? 0) !== Number(newVal.quantity ?? 0)) {
+    const fmtQ = (v: unknown) => formatQtyByClass(Number(v ?? 0), assetClass, isId) ?? String(Number(v ?? 0));
+    pushDiff(isId ? "Jumlah" : "Quantity", oldVal.quantity ?? 0, newVal.quantity ?? 0, fmtQ);
+  }
+  const oldAvg = Number(oldVal.avg_unit_cost ?? 0);
+  const newAvg = Number(newVal.avg_unit_cost ?? 0);
+  if (oldAvg !== newAvg) {
+    const fmtP = (v: number) => formatUnitPriceByClass(v, assetClass, currency, isId) ?? formatAuditMoney(v, currency);
+    changes.push({ field: isId ? "Harga Rata-Rata" : "Avg Unit Cost", from: fmtP(oldAvg), to: fmtP(newAvg) });
+  }
+  const oldUnit = Number(oldVal.current_unit_price ?? 0);
+  const newUnit = Number(newVal.current_unit_price ?? 0);
+  if (oldUnit !== newUnit) {
+    const fmtP = (v: number) => formatUnitPriceByClass(v, assetClass, currency, isId) ?? formatAuditMoney(v, currency);
+    changes.push({ field: isId ? "Harga Satuan" : "Unit Price", from: fmtP(oldUnit), to: fmtP(newUnit) });
+  }
+  if (Number(oldVal.principal_amount ?? 0) !== Number(newVal.principal_amount ?? 0)) {
+    changes.push({ field: isId ? "Pokok" : "Principal", from: formatAuditMoney(Number(oldVal.principal_amount ?? 0), currency), to: formatAuditMoney(Number(newVal.principal_amount ?? 0), currency) });
+  }
+  if (Number(oldVal.interest_rate ?? 0) !== Number(newVal.interest_rate ?? 0)) {
+    pushDiff(isId ? (assetClass === "bond" ? "Kupon" : "Bunga") : (assetClass === "bond" ? "Coupon" : "Interest"), oldVal.interest_rate ?? 0, newVal.interest_rate ?? 0, (v) => formatPercent(Number(v), isId) ?? String(v ?? 0));
+  }
+  if (Number(oldVal.tax_rate ?? 0) !== Number(newVal.tax_rate ?? 0)) {
+    pushDiff(isId ? "Pajak" : "Tax", oldVal.tax_rate ?? 0, newVal.tax_rate ?? 0, (v) => formatPercent(Number(v), isId) ?? String(v ?? 0));
+  }
+  if (asStr(oldVal.maturity_date) !== asStr(newVal.maturity_date)) {
+    changes.push({ field: isId ? "Jatuh Tempo" : "Maturity", from: oldVal.maturity_date ? formatInstantDate(ctx, oldVal.maturity_date) : "-", to: newVal.maturity_date ? formatInstantDate(ctx, newVal.maturity_date) : "-" });
+  }
+  if (asStr(oldVal.start_date) !== asStr(newVal.start_date)) {
+    changes.push({ field: isId ? "Tanggal Mulai" : "Start Date", from: oldVal.start_date ? formatInstantDate(ctx, oldVal.start_date) : "-", to: newVal.start_date ? formatInstantDate(ctx, newVal.start_date) : "-" });
+  }
+  if (Boolean(oldVal.is_aro) !== Boolean(newVal.is_aro) && (oldVal.is_aro !== undefined || newVal.is_aro !== undefined)) {
+    pushDiff("ARO", oldVal.is_aro, newVal.is_aro, (v) => (v ? (isId ? "Ya" : "Yes") : (isId ? "Tidak" : "No")));
+  }
+  if (asStr(oldVal.institution) !== asStr(newVal.institution) && (oldVal.institution || newVal.institution)) {
+    pushDiff(isId ? "Institusi" : "Institution", oldVal.institution, newVal.institution, (v) => asStr(v));
+  }
+  if (asStr(oldVal.notes) !== asStr(newVal.notes)) {
+    pushDiff(isId ? "Catatan" : "Notes", oldVal.notes, newVal.notes, (v) => asStr(v));
+  }
+
+  return {
+    moduleName,
+    title,
+    summary: changes.length > 0
+      ? (isId ? `Memperbarui aset ${name}` : `Updated asset ${name}`)
+      : (isId ? `Aset ${name} diperbarui` : `Asset ${name} updated`),
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
+export function handleLegacyInvestmentIncomes(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "legacy_investment_incomes") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const symbol = asStr(newVal.symbol || oldVal.symbol || "-").toUpperCase();
+  const assetKind = asStr(newVal.asset_kind || oldVal.asset_kind || "");
+  const kindLabels: Record<string, { id: string; en: string }> = {
+    stock: { id: "Saham", en: "Stock" },
+    crypto: { id: "Kripto", en: "Crypto" },
+    etf: { id: "ETF", en: "ETF" },
+  };
+  const kindLabel = kindLabels[assetKind]?.[isId ? "id" : "en"] ?? assetKind;
+  const currency = resolveAuditCurrency(newVal.currency, oldVal.currency, (log as { metadata?: { currency?: unknown } }).metadata?.currency) ?? "IDR";
+  const amount = Number(newVal.amount ?? oldVal.amount ?? 0);
+  const amountText = formatCurrency(amount, currency);
+  const moduleName = isId ? "Pendapatan Investasi" : "Investment Income";
+  const title = `${symbol}${kindLabel ? ` · ${kindLabel}` : ""} (${amountText})`;
+
+  if (log.action === "INSERT") {
+    return {
+      moduleName,
+      title,
+      summary: isId
+        ? `Mencatat pendapatan investasi ${symbol} senilai ${amountText}`
+        : `Recorded investment income for ${symbol} totaling ${amountText}`,
+      changes: [
+        { field: isId ? "Aset" : "Asset", to: symbol },
+        ...(kindLabel ? [{ field: isId ? "Jenis Aset" : "Asset Kind", to: kindLabel }] : []),
+        { field: isId ? "Nominal" : "Amount", to: amountText },
+      ],
+      badgeType: "create",
+      badgeLabel: isId ? "Dicatat" : "Recorded",
+    };
+  }
+  if (log.action === "DELETE") {
+    return {
+      moduleName,
+      title,
+      summary: isId
+        ? `Menghapus pendapatan investasi ${symbol} senilai ${amountText}`
+        : `Deleted investment income for ${symbol} totaling ${amountText}`,
+      changes: [
+        { field: isId ? "Aset" : "Asset", to: symbol },
+        { field: isId ? "Nominal" : "Amount", to: amountText },
+      ],
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  const changes: HumanizedAuditLog["changes"] = [];
+  if (Number(oldVal.amount ?? 0) !== Number(newVal.amount ?? 0)) {
+    changes.push({
+      field: isId ? "Nominal" : "Amount",
+      from: formatCurrency(Number(oldVal.amount ?? 0), currency),
+      to: amountText,
+    });
+  }
+  if (asStr(oldVal.notes) !== asStr(newVal.notes)) {
+    changes.push({ field: isId ? "Catatan" : "Notes", from: asStr(oldVal.notes) || "-", to: asStr(newVal.notes) || "-" });
+  }
+  if (asStr(oldVal.income_date) !== asStr(newVal.income_date)) {
+    changes.push({ field: isId ? "Tanggal" : "Date", from: formatInstantDate(ctx, oldVal.income_date), to: formatInstantDate(ctx, newVal.income_date) });
+  }
+  return {
+    moduleName,
+    title,
+    summary: isId ? `Memperbarui pendapatan investasi ${symbol}` : `Updated investment income for ${symbol}`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
+  };
+}
+
 export function handleInvestmentAssetEvents(
   ctx: AuditHumanizerContext,
 ): HumanizedAuditLog | null {
   if (ctx.table !== "investment_asset_events") return null;
   const { log, isId, oldVal, newVal } = ctx;
-  const eventType = String(newVal.event_type || oldVal.event_type || "buy");
-  const eventLabels: Record<string, { id: string; en: string }> = {
-    buy: { id: "Beli / Buka Aset", en: "Buy / Open Asset" },
-    sell: { id: "Jual / Cairkan Aset", en: "Sell / Redeem Asset" },
-    income: { id: "Kupon / Bunga / Dividen", en: "Investment Income" },
-    revalue: { id: "Update Harga / Valuasi", en: "Valuation Update" },
-    rollover: { id: "Perpanjang (ARO)", en: "Deposit Rollover" },
+  const row = log.action === "DELETE" ? oldVal : newVal;
+  const eventType = String(row.event_type || oldVal.event_type || newVal.event_type || "buy");
+  const assetClass = asStr(row.asset_class || oldVal.asset_class || newVal.asset_class || row.assetClass || oldVal.assetClass || newVal.assetClass);
+  const label = getGeneralizedEventLabel(assetClass || "other", eventType, !isId) || eventType;
+  const currency = resolveAuditCurrency(
+    newVal.currency,
+    oldVal.currency,
+    newVal.asset_currency,
+    oldVal.asset_currency,
+    (log as { metadata?: { currency?: unknown } }).metadata?.currency,
+  );
+  const gross = Number(row.gross_amount ?? oldVal.gross_amount ?? newVal.gross_amount ?? 0);
+  const net = Number(row.net_amount ?? oldVal.net_amount ?? newVal.net_amount ?? 0);
+  const unitPrice = Number(row.unit_price ?? oldVal.unit_price ?? newVal.unit_price ?? 0);
+  const assetName = asStr(newVal.asset_name || oldVal.asset_name || row.asset_name || "");
+  const moduleName = moduleNameForAsset(assetClass, isId);
+
+  const isRevalue = eventType === "revalue";
+  const isBuySell = eventType === "buy" || eventType === "sell";
+  const showAmount = !(isRevalue && assetClass !== "other"); // non-other revalue: price is the point, not nominal
+  const mainAmount = net > 0 ? net : gross;
+  const amountText = showAmount ? formatAuditMoney(mainAmount, currency) : (formatUnitPriceByClass(unitPrice, assetClass, currency, isId) ?? formatAuditMoney(mainAmount, currency));
+
+  const makeChanges = (v: Record<string, unknown>, mode: "single" | "from" | "to"): HumanizedAuditLog["changes"] => {
+    const out: HumanizedAuditLog["changes"] = [];
+    const put = (field: string, value: string | undefined) => {
+      if (!value) return;
+      if (mode === "from") out.push({ field, from: value });
+      else out.push({ field, to: value });
+    };
+    put(isId ? "Tipe Kejadian" : "Event Type", label);
+    if (assetName) put(isId ? "Aset" : "Asset", assetName);
+    if (assetClass) put(isId ? "Kelas Aset" : "Asset Class", assetClassLabel(assetClass, isId));
+
+    const g = Number(v.gross_amount ?? 0);
+    const n = Number(v.net_amount ?? 0);
+    const f = Number(v.fee_amount ?? 0);
+    const t = Number(v.tax_amount ?? 0);
+    const q = Number(v.quantity_delta ?? 0);
+    const p = Number(v.unit_price ?? 0);
+    const ev = String(v.event_type || eventType);
+    const isRv = ev === "revalue";
+    const isBS = ev === "buy" || ev === "sell";
+
+    if (isBS) {
+      if (g > 0) put(isId ? "Nilai Bruto" : "Gross Amount", formatAuditMoney(g, currency));
+      if (f > 0) put(isId ? "Biaya" : "Fee", formatAuditMoney(f, currency));
+      if (t > 0) put(isId ? "Pajak" : "Tax", formatAuditMoney(t, currency));
+      if (n > 0) put(isId ? "Nilai Bersih" : "Net Amount", formatAuditMoney(n, currency));
+      if (!(g > 0) && !(n > 0) && (f > 0 || t > 0)) {
+        put(isId ? "Nominal" : "Amount", formatAuditMoney(0, currency));
+      }
+    } else if (isRv && assetClass !== "other") {
+      const priceText = formatUnitPriceByClass(p, assetClass, currency, isId);
+      if (priceText) put(isId ? "Harga Satuan" : "Unit Price", priceText);
+      else if (g > 0 || n > 0) put(isId ? "Nominal" : "Amount", formatAuditMoney(n > 0 ? n : g, currency));
+    } else {
+      const amt = n > 0 ? n : g;
+      if (amt > 0 || (!isRv && (g > 0 || n > 0))) put(isId ? "Nominal" : "Amount", formatAuditMoney(amt, currency));
+      if (f > 0) put(isId ? "Biaya" : "Fee", formatAuditMoney(f, currency));
+      if (t > 0) put(isId ? "Pajak" : "Tax", formatAuditMoney(t, currency));
+    }
+
+    const qtyText = formatQtyByClass(q, assetClass, isId);
+    if (qtyText) put(isId ? "Perubahan Jumlah" : "Quantity Delta", qtyText);
+    const priceText = formatUnitPriceByClass(p, assetClass, currency, isId);
+    if (priceText && !(isRv && assetClass !== "other") && !isBS) {
+      // for buy/sell we don't show unit price line redundantly unless useful; but plan says "buy/sell tampilkan gross, fee, pajak, net terpisah" and also qty per class
+      put(isId ? "Harga Satuan" : "Unit Price", priceText);
+    } else if (priceText && isBS) {
+      put(isId ? "Harga Satuan" : "Unit Price", priceText);
+    }
+    const dt = asStr(v.event_date);
+    if (dt) put(isId ? "Tanggal" : "Date", formatInstantDate(ctx, dt));
+    const notes = asStr(v.notes || "");
+    if (notes) put(isId ? "Catatan" : "Notes", notes);
+    return out;
   };
-  const label = eventLabels[eventType]?.[isId ? "id" : "en"] ?? eventType;
-  const gross = Number(newVal.gross_amount ?? oldVal.gross_amount ?? 0);
-  const net = Number(newVal.net_amount ?? oldVal.net_amount ?? 0);
-  const currency =
-    resolveAuditCurrency(
-      newVal.currency,
-      oldVal.currency,
-      (log as any).metadata?.currency,
-    ) ?? "IDR";
-  const amountText = formatCurrency(net > 0 ? net : gross, currency);
+
+  if (log.action === "INSERT") {
+    return {
+      moduleName,
+      title: assetName ? `${assetName} (${label})` : label,
+      summary: isId
+        ? `${label}${assetName ? ` untuk ${assetName}` : ""} senilai ${amountText}`
+        : `${label}${assetName ? ` for ${assetName}` : ""} totaling ${amountText}`,
+      changes: makeChanges(row, "to"),
+      badgeType: "create",
+      badgeLabel: isId ? "Dicatat" : "Recorded",
+    };
+  }
+
+  if (log.action === "DELETE") {
+    return {
+      moduleName,
+      title: assetName ? `${assetName} (${label})` : label,
+      summary: isId
+        ? `Menghapus ${label.toLowerCase()}${assetName ? ` untuk ${assetName}` : ""}`
+        : `Deleted ${label.toLowerCase()}${assetName ? ` for ${assetName}` : ""}`,
+      changes: makeChanges(row, "from"),
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+    };
+  }
+
+  // UPDATE: show old -> new diffs for important fields
+  const changes: HumanizedAuditLog["changes"] = [];
+  changes.push({ field: isId ? "Tipe Kejadian" : "Event Type", to: label });
+  if (assetName) changes.push({ field: isId ? "Aset" : "Asset", to: assetName });
+  if (assetClass) changes.push({ field: isId ? "Kelas Aset" : "Asset Class", to: assetClassLabel(assetClass, isId) });
+
+  const addMoneyDiff = (field: string, oldN: number, newN: number) => {
+    if (oldN === newN) return;
+    changes.push({ field, from: formatAuditMoney(oldN, currency), to: formatAuditMoney(newN, currency) });
+  };
+  const addNumDiff = (field: string, oldRaw: unknown, newRaw: unknown, fmt: (n: number) => string | null) => {
+    const o = Number(oldRaw ?? 0);
+    const n = Number(newRaw ?? 0);
+    if (o === n) return;
+    changes.push({ field, from: fmt(o) ?? String(o), to: fmt(n) ?? String(n) });
+  };
+  const oldGross = Number(oldVal.gross_amount ?? 0);
+  const newGross = Number(newVal.gross_amount ?? 0);
+  const oldNet = Number(oldVal.net_amount ?? 0);
+  const newNet = Number(newVal.net_amount ?? 0);
+  const oldFee = Number(oldVal.fee_amount ?? 0);
+  const newFee = Number(newVal.fee_amount ?? 0);
+  const oldTax = Number(oldVal.tax_amount ?? 0);
+  const newTax = Number(newVal.tax_amount ?? 0);
+  const oldQty = Number(oldVal.quantity_delta ?? 0);
+  const newQty = Number(newVal.quantity_delta ?? 0);
+  const oldPrice = Number(oldVal.unit_price ?? 0);
+  const newPrice = Number(newVal.unit_price ?? 0);
+
+  if (isBuySell) {
+    if (oldGross !== newGross) addMoneyDiff(isId ? "Nilai Bruto" : "Gross Amount", oldGross, newGross);
+    if (oldFee !== newFee) addMoneyDiff(isId ? "Biaya" : "Fee", oldFee, newFee);
+    if (oldTax !== newTax) addMoneyDiff(isId ? "Pajak" : "Tax", oldTax, newTax);
+    if (oldNet !== newNet) addMoneyDiff(isId ? "Nilai Bersih" : "Net Amount", oldNet, newNet);
+  } else if (isRevalue && assetClass !== "other") {
+    if (oldPrice !== newPrice) {
+      changes.push({
+        field: isId ? "Harga Satuan" : "Unit Price",
+        from: formatUnitPriceByClass(oldPrice, assetClass, currency, isId) ?? formatAuditMoney(oldPrice, currency),
+        to: formatUnitPriceByClass(newPrice, assetClass, currency, isId) ?? formatAuditMoney(newPrice, currency),
+      });
+    }
+  } else {
+    const oAmt = oldNet > 0 ? oldNet : oldGross;
+    const nAmt = newNet > 0 ? newNet : newGross;
+    if (oAmt !== nAmt) addMoneyDiff(isId ? "Nominal" : "Amount", oAmt, nAmt);
+    if (oldFee !== newFee) addMoneyDiff(isId ? "Biaya" : "Fee", oldFee, newFee);
+    if (oldTax !== newTax) addMoneyDiff(isId ? "Pajak" : "Tax", oldTax, newTax);
+  }
+
+  if (oldQty !== newQty) {
+    addNumDiff(isId ? "Perubahan Jumlah" : "Quantity Delta", oldQty, newQty, (n) => formatQtyByClass(n, assetClass, isId));
+  }
+  if (oldPrice !== newPrice && !(isRevalue && assetClass !== "other")) {
+    changes.push({
+      field: isId ? "Harga Satuan" : "Unit Price",
+      from: formatUnitPriceByClass(oldPrice, assetClass, currency, isId) ?? (oldPrice > 0 ? formatAuditMoney(oldPrice, currency) : "-"),
+      to: formatUnitPriceByClass(newPrice, assetClass, currency, isId) ?? (newPrice > 0 ? formatAuditMoney(newPrice, currency) : "-"),
+    });
+  }
+  if (asStr(oldVal.event_date) !== asStr(newVal.event_date) && (oldVal.event_date || newVal.event_date)) {
+    changes.push({
+      field: isId ? "Tanggal" : "Date",
+      from: oldVal.event_date ? formatInstantDate(ctx, oldVal.event_date) : "-",
+      to: newVal.event_date ? formatInstantDate(ctx, newVal.event_date) : "-",
+    });
+  }
+  if (asStr(oldVal.notes) !== asStr(newVal.notes)) {
+    changes.push({ field: isId ? "Catatan" : "Notes", from: asStr(oldVal.notes) || "-", to: asStr(newVal.notes) || "-" });
+  }
 
   return {
-    moduleName: isId ? "Aset Investasi Lainnya" : "Other Investment Assets",
-    title: `${label} (${amountText})`,
+    moduleName,
+    title: assetName ? `${assetName} (${label})` : label,
     summary: isId
-      ? `${label} senilai ${amountText}`
-      : `${label} totaling ${amountText}`,
-    changes: [
-      { field: isId ? "Tipe Kejadian" : "Event Type", to: label },
-      { field: isId ? "Nominal" : "Amount", to: amountText },
-    ],
-    badgeType:
-      log.action === "INSERT"
-        ? "create"
-        : log.action === "DELETE"
-          ? "delete"
-          : "update",
-    badgeLabel:
-      log.action === "INSERT"
-        ? isId
-          ? "Dicatat"
-          : "Recorded"
-        : log.action === "DELETE"
-          ? isId
-            ? "Dihapus"
-            : "Deleted"
-          : isId
-            ? "Diubah"
-            : "Updated",
+      ? `Memperbarui ${label.toLowerCase()}${assetName ? ` untuk ${assetName}` : ""}`
+      : `Updated ${label.toLowerCase()}${assetName ? ` for ${assetName}` : ""}`,
+    changes,
+    badgeType: "update",
+    badgeLabel: isId ? "Diubah" : "Updated",
   };
 }
 
@@ -3919,7 +4324,9 @@ export const auditHumanizerHandlers: AuditHumanizerHandler[] = [
   handleCryptoHoldings,
   handleEtfTrades,
   handleEtfHoldings,
+  handleInvestmentAssets,
   handleInvestmentAssetEvents,
+  handleLegacyInvestmentIncomes,
   handleTransfers,
   handleDebts,
   handleDebtPayments,

@@ -11,6 +11,7 @@ import {
   getCurrentMonthDateStrings,
 } from "@/lib/utils/date";
 import type { AssetPrice } from "@/lib/net-worth/prices";
+import { computeAssetValuation } from "@/lib/investments/asset-math";
 import type { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { AiExportOptions } from "./ai-export";
 
@@ -1364,7 +1365,7 @@ export function computeCashflowAdjusted(txRows: TxRow[], trRows: TransferRow[]) 
     excluded_loan_principal_out_normalized: round2(excludedLoanPrincipalOut),
     excluded_loan_principal_in_normalized: round2(excludedLoanPrincipalIn),
     excluded_discrepancy_net_normalized: round2(excludedDiscrepancyOut - excludedDiscrepancyIn),
-    basis: "Best-effort operating view from real Pocketly data. Excludes (a) trade-linked mirror transaction rows (stock_trade_id/crypto_trade_id/etf_trade_id -> related_trade_ref) to reduce double-counting with trades, (b) transactions in canonical system category 'Loan & Debt' treated as debt/principal movements, and (c) transactions in canonical system category 'Discrepancy' treated as balance adjustments, and (d) savings-goal allocation/withdrawal ledger rows ([Ref:goal-] / Savings category) matching Reports treatment. excluded_capital_* are heuristic: inter-account transfers to/from accounts with type 'investment' (separate non-ledger flow); investment<->investment transfers excluded from these buckets. Classification depends on stored categories, refs, and account types and is not a guaranteed accounting statement.",
+    basis: "Best-effort operating view from real Pocketly data. Excludes (a) trade/investment-linked mirror transaction rows (stock_trade_id/crypto_trade_id/etf_trade_id/investment_asset_event_id -> related_trade_ref) to reduce double-counting with trades or generalized asset events, (b) transactions in canonical system category 'Loan & Debt' treated as debt/principal movements, and (c) transactions in canonical system category 'Discrepancy' treated as balance adjustments, and (d) savings-goal allocation/withdrawal ledger rows ([Ref:goal-] / Savings category) matching Reports treatment. excluded_capital_* are heuristic: inter-account transfers to/from accounts with type 'investment' (separate non-ledger flow); investment<->investment transfers excluded from these buckets. Classification depends on stored categories, refs, and account types and is not a guaranteed accounting statement.",
     excluded_trade_mirror_expense_normalized: round2(excludedTradeMirrorExpense),
     excluded_trade_mirror_income_normalized: round2(excludedTradeMirrorIncome),
     excluded_discrepancy_out_normalized: round2(excludedDiscrepancyOut),
@@ -1445,22 +1446,37 @@ export function computeNetWorthSnapshot(
   }
   const totalInvestedMarket = round2(totalInvestedMarketNum) ?? 0;
   // Generalized investment assets (mutual fund/bond/deposit/gold/other)
-  let generalizedMarketNum = 0;
-  let generalizedCostNum = 0;
   for (const a of generalizedAssetsRaw) {
     const cur = String(a.currency || "IDR");
     const qty = Number(a.quantity) || 0;
     const cost = Number(a.cost_basis) || 0;
-    const unit = a.current_unit_price !== null && a.current_unit_price !== undefined ? Number(a.current_unit_price) : null;
-    const currentValue = Number(a.current_value) || 0;
-    const marketNative = (a.valuation_mode === "manual_value")
-      ? currentValue
-      : (unit !== null && Number.isFinite(unit) ? qty * unit : currentValue || cost);
+    const valuation = computeAssetValuation(
+      {
+        asset_class: String(a.asset_class || "other") as never,
+        currency: cur,
+        quantity: qty,
+        cost_basis: cost,
+        valuation_mode: (a.valuation_mode ?? "manual_value") as never,
+        current_unit_price:
+          a.current_unit_price !== null && a.current_unit_price !== undefined
+            ? Number(a.current_unit_price)
+            : null,
+        current_value: Number(a.current_value) || 0,
+        price_updated_at: a.price_updated_at ?? null,
+        principal_amount:
+          a.principal_amount !== null && a.principal_amount !== undefined
+            ? Number(a.principal_amount)
+            : null,
+      },
+      {
+        convertCurrency: (amount: number, from: string, to: string) =>
+          from === to ? amount : convertAmountSafe(amount, from, to, rates),
+      },
+    );
+    const marketNative = Number(valuation.marketValueNative) || 0;
     const mv = convertAmountSafe(marketNative, cur, baseCurrency, rates);
     const costNorm = convertAmountSafe(cost, cur, baseCurrency, rates);
     if (mv === null || costNorm === null) { hasMissingNetWorthRate = true; continue; }
-    generalizedMarketNum += mv;
-    generalizedCostNum += costNorm;
     totalInvestedMarketNum += mv;
     totalCostBasisNum += costNorm;
     totalUnrealizedNum += (mv - costNorm);
@@ -1773,7 +1789,7 @@ export function buildAiExportDefinitions(args: {
     glossary: {
       ledger: "Rows from transactions table in the selected period (income/expense), exported as-is for that scope.",
       net_cashflow: "Σ amount_normalized of income transactions − Σ amount_normalized of expense transactions, over ledger transactions only, in base_currency.",
-      cashflow_adjusted: "Best-effort operating view derived from real Pocketly data: ledger totals excluding (1) trade-linked mirror transaction rows (stock/crypto/etf trade FKs -> related_trade_ref=<trade_id>), (2) category 'Loan & Debt' (canonical system category) treated as debt/principal movements, and (3) category 'Discrepancy' (canonical system category) treated as balance adjustments. Investment capital movements are also approximated from transfers to/from investment accounts (account.type heuristic, separate non-ledger flow). This is a convenience view, not a guaranteed accounting statement.",
+      cashflow_adjusted: "Best-effort operating view derived from real Pocketly data: ledger totals excluding (1) trade/investment-linked mirror transaction rows (stock/crypto/etf trade FKs or investment_asset_event_id -> related_trade_ref=<id>) to reduce double-counting with trades or generalized asset events, (2) category 'Loan & Debt' (canonical system category) treated as debt/principal movements, and (3) category 'Discrepancy' (canonical system category) treated as balance adjustments. Investment capital movements are also approximated from transfers to/from investment accounts (account.type heuristic, separate non-ledger flow). This is a convenience view, not a guaranteed accounting statement.",
       net_worth: "Snapshot from real app data: total liquid cash (cash/bank/ewallet + uninvested investment-account balances) + invested assets market value (stock/crypto/etf holdings, cached prices with market-or-cost fallback) + receivables − liabilities, normalized to base_currency using USD-base FX and cached asset prices.",
       amount_original: "Original amount in native/settlement currency.",
       amount_normalized: "amount_original converted to base_currency using the latest available USD-base FX rates at export time (not historical per-transaction rates); formula: (amount_original / rate[currency_original_or_USD]) * rate[base_currency]. Rounded to 2 decimals per value. These are export-normalization fields, not historical native truth. Null when an FX rate is missing; missing rates are flagged in row-level fields and excluded from converted aggregates.",
@@ -1782,8 +1798,9 @@ export function buildAiExportDefinitions(args: {
       transfer_flow: "Inter-account movement (transfers table). Separate from ledger income/expense and excluded from net_cashflow to avoid double-counting.",
       trade_flow: "Investment trade execution records from real trade tables (stock_trades/crypto_trades/etf_trades, buy/sell only). Fees/stamp duty fields come from actual trade records.",
       exchange_rate: "USD-base map value means 1 USD = rate[currency] units of that currency.",
-      related_trade_ref: "Transaction row linked to an investment trade; value is the actual <trade_id> for reconciliation/joins with trades.csv. stock_trade_id/crypto_trade_id/etf_trade_id linkage fields exist in real data.",
-      reconciliation_rule: "Anti-double-counting guidance (best-effort): (1) Investment top-up/withdraw via transfers.csv (not operating expense). (2) Trade executions in trades.csv; if mirror rows exist in transactions.csv they carry related_trade_ref=<trade_id> and are excluded from the cashflow_adjusted operating view. (3) Trading fees/stamp duty appear in trades.csv fields and may also be represented in linked ledger rows depending on app behavior; use reconciliation counts/refs when interpreting.",
+      related_trade_ref: "Transaction row linked to an investment trade or generalized investment asset event; value is the actual <id> for reconciliation/joins (stock_trade_id/crypto_trade_id/etf_trade_id/investment_asset_event_id).",
+      reconciliation_rule: "Anti-double-counting guidance (best-effort): (1) Investment top-up/withdraw via transfers.csv (not operating expense). (2) Trade executions in trades.csv; generalized asset events are tracked in investment asset snapshots/events. (3) If mirror rows exist in transactions.csv they carry related_trade_ref=<id> (including investment_asset_event_id) and are excluded from the cashflow_adjusted operating view to reduce double-counting. (4) Trading fees/stamp duty appear in trade/event fields and may also be represented in linked ledger rows depending on app behavior; use reconciliation counts/refs when interpreting.",
+      generalized_asset_units: "Generalized asset quantity units are class-specific: mutual_fund=UP (units), gold=gram, bond=par value (price as % of par), deposit/other=internal single position (quantity 1).",
       rounding_precision: "Monetary normalized amounts rounded to 2 decimals; FX/prices shown as stored numeric values.",
     },
     units: {
@@ -1820,7 +1837,7 @@ export function buildAiExportDefinitions(args: {
           items_json:
             "JSON array of normalized items (name, quantity, price, subtotal only; per-item sharing metadata such as share counts and own-portion overrides is omitted — amount_original already reflects the user's own portion).",
           transfer_id_ref: "Linked transfer id if any.",
-          related_trade_ref: "Linked trade id (<trade_id>) if any; join key to trades.csv.",
+          related_trade_ref: "Linked trade/event id (<id>) if any; join key to trades.csv for trade rows, or to generalized asset event for investment_asset_event_id rows.",
           rate_missing: "true when FX rate was missing for normalization; amount_normalized is null and excluded from converted aggregates.",
           payment_splits: "Split-payment legs (multi-leg transactions only), formatted as '<account name> <amount> <currency>' per leg joined with '; ', sorted by leg order. Empty for single-leg transactions. account_name describes the primary leg only.",
         },
@@ -1855,7 +1872,7 @@ export function buildAiExportDefinitions(args: {
       "trades.csv": {
         description: "Investment trades from real Pocketly tables (stock_trades, etf_trades, crypto_trades) for the period. Asset classes: stock/etf/crypto; types: buy/sell only.",
         columns: {
-          trade_id: "Trade id (matches transactions.related_trade_ref / stock_trade_id / crypto_trade_id / etf_trade_id when linked).",
+          trade_id: "Trade id (matches transactions.related_trade_ref / stock_trade_id / crypto_trade_id / etf_trade_id when linked). Generalized asset event links use investment_asset_event_id on transactions.",
           date_local: "Local calendar date (YYYY-MM-DD) in export timezone.",
           asset_class: "stock | etf | crypto.",
           symbol: "Ticker/symbol from the actual trade record.",
@@ -1881,7 +1898,7 @@ export function buildAiExportDefinitions(args: {
     },
     assumptions: {
       trade_cash_effect: "net_amount_original is a best-effort cash-effect approximation derived from real trade fields: stock buy ≈ net_amount+stamp_duty, stock sell ≈ net_amount-stamp_duty; crypto/etf buy ≈ gross_amount+fee_amount, sell ≈ gross_amount-fee_amount. Gross/fee/stamp_duty/realized fields reflect actual stored/derived trade data where available.",
-      holdings_valuation: "Holdings market values prefer cached asset_prices converted via USD-base rates; if no cached price or invalid quantity, market_value falls back to cost basis (valuation_source indicates fallback).",
+      holdings_valuation: "Legacy holdings (stock/crypto/etf) prefer cached asset_prices converted via USD-base rates; if no cached price or invalid quantity, market_value falls back to cost basis (valuation_source indicates fallback). Generalized investment assets (mutual_fund/bond/deposit/gold/other) use canonical asset valuation (bond % of par, gold spot/manual, deposit principal/accrual path) converted via latest FX rates.",
       cashflow_adjusted: args.cashflowAdjustedBasis,
       supported_investment_data: "Real app investment data: stock/etf/crypto holdings & trades, generalized investment assets (mutual fund/bond/deposit/gold/other) in net-worth snapshot, and legacy income records. Dividend/staking are represented as legacy income records when present.",
     },
@@ -2110,10 +2127,10 @@ export function buildAiExportSummaryMarkdown(args: {
 
   lines.push(`## Definitions / Glossary (concise)`);
   lines.push(`- ledger net_cashflow_normalized = Σ income_normalized − Σ expense_normalized in ${baseCurrency} (ledger only).`);
-  lines.push(`- cashflow_adjusted is a best-effort operating view (not guaranteed): excludes trade-linked mirror tx rows (related_trade_ref=<trade_id>), canonical 'Loan & Debt' principal movements, and canonical 'Discrepancy' adjustments from ledger totals; investment capital movements are heuristically reported from transfers to/from investment accounts.`);
+  lines.push(`- cashflow_adjusted is a best-effort operating view (not guaranteed): excludes trade/investment-linked mirror tx rows (related_trade_ref=<id>, including investment_asset_event_id), canonical 'Loan & Debt' principal movements, and canonical 'Discrepancy' adjustments from ledger totals; investment capital movements are heuristically reported from transfers to/from investment accounts.`);
   lines.push(`- amount_normalized: (amount_original / rate[from]) * rate[base], rounded 2dp. Uses latest available FX rates at export time (not historical per-transaction rates). Export-normalization fields, not historical native truth. FX source=${fxSource}${fxAsOf ? `, as_of=${fxAsOf}` : ""}${fxFetchedAt ? `, fetched_at=${fxFetchedAt}` : ""}. Missing FX rates are flagged per row and excluded from converted aggregates.`);
   lines.push(`- sign convention: semua nominal uang tidak bertanda (unsigned); arah dari kolom type (income/expense, buy/sell). Hanya realized P&L yang bisa negatif (rugi), dan net cashflow saat defisit. Saldo/limit/remaining adalah nilai absolut, bukan delta.`);
-  lines.push(`- reconciliation (best-effort): transfers are separate from ledger; trade executions/fees/tax come from real trade records; linked mirror tx rows can be identified by related_trade_ref/trade FKs and are excluded from the adjusted operating view to reduce double-counting.`);
+  lines.push(`- reconciliation (best-effort): transfers are separate from ledger; trade executions/fees/tax come from real trade records; generalized asset events are tracked separately. Linked mirror tx rows can be identified by related_trade_ref/trade or investment_asset_event FKs and are excluded from the adjusted operating view to reduce double-counting.`);
   lines.push(``);
 
   lines.push(`## Executive Summary (${baseCurrency}, normalized)`);
@@ -2232,6 +2249,8 @@ export function buildAiExportSummaryMarkdown(args: {
   lines.push(`|---|---:|---:|---:|---:|`);
   const cbNorm = cashAndBankNormalized; // cost/value same for cash
   const ubNorm = uninvestedBrokerageCashNormalized;
+  const allocBase = totalAssetsNormalized || 0;
+  const pctOf = (v: number) => (allocBase ? round2((v / allocBase) * 100) : 0);
   lines.push(`| Cash & Bank | ${fmtNum(cbNorm, lang)} | ${fmtNum(cbNorm, lang)} | ${fmtNum(0, lang)} | ${fmtNum(allocationPct.cash_and_bank, lang)}% |`);
   lines.push(`| Uninvested Investment-account Cash | ${fmtNum(ubNorm, lang)} | ${fmtNum(ubNorm, lang)} | ${fmtNum(0, lang)} | ${fmtNum(allocationPct.uninvested_brokerage_cash, lang)}% |`);
   const cryptoUnreal = round2(investedMarketByClass.crypto - costByClass.crypto);
@@ -2240,6 +2259,19 @@ export function buildAiExportSummaryMarkdown(args: {
   lines.push(`| Crypto | ${fmtNum(round2(investedMarketByClass.crypto), lang)} | ${fmtNum(round2(costByClass.crypto), lang)} | ${fmtNum(cryptoUnreal, lang)} | ${fmtNum(allocationPct.crypto, lang)}% |`);
   lines.push(`| Stock | ${fmtNum(round2(investedMarketByClass.stock), lang)} | ${fmtNum(round2(costByClass.stock), lang)} | ${fmtNum(stockUnreal, lang)} | ${fmtNum(allocationPct.stock, lang)}% |`);
   lines.push(`| ETF | ${fmtNum(round2(investedMarketByClass.etf), lang)} | ${fmtNum(round2(costByClass.etf), lang)} | ${fmtNum(etfUnreal, lang)} | ${fmtNum(allocationPct.etf, lang)}% |`);
+  const genClasses: Array<{ key: string; label: string }> = [
+    { key: "mutual_fund", label: "Mutual Fund" },
+    { key: "bond", label: "Bond" },
+    { key: "deposit", label: "Deposit" },
+    { key: "gold", label: "Gold" },
+    { key: "other", label: "Other Investment Asset" },
+  ];
+  for (const g of genClasses) {
+    const mv = Number(investedMarketByClass[g.key] || 0);
+    const cost = Number(costByClass[g.key] || 0);
+    if (mv === 0 && cost === 0) continue;
+    lines.push(`| ${g.label} | ${fmtNum(round2(mv), lang)} | ${fmtNum(round2(cost), lang)} | ${fmtNum(round2(mv - cost), lang)} | ${fmtNum(pctOf(mv), lang)}% |`);
+  }
   lines.push(`| **Total Assets** | **${fmtNum(totalAssetsNormalized, lang)}** | **${fmtNum(round2(cbNorm + ubNorm + totalCostBasis), lang)}** | **${fmtNum(totalUnrealized, lang)}** | **100.00%** |`);
   lines.push(``);
 
@@ -2285,6 +2317,7 @@ export function buildAiExportSummaryMarkdown(args: {
     rateMissingCount: sAgg.rateMissingCount + cAgg.rateMissingCount + eAgg.rateMissingCount,
   };
   lines.push(`## Investment Realized P&L Summary (Period)`);
+  lines.push(`- ${lang === "id" ? "Catatan: tabel realized P&L ini hanya dari trade legacy (saham/ETF/kripto). Realized P&L aset investasi umum (reksa dana/obligasi/deposito/emas/lainnya) dicatat lewat event aset dan tidak dijumlahkan di tabel ini." : "Note: this realized P&L table covers legacy trades only (stock/ETF/crypto). Realized P&L for generalized investment assets (mutual fund/bond/deposit/gold/other) is recorded via asset events and is not summed in this table."}`);
   lines.push(``);
   if (compact) {
     lines.push(`- trades=${tAgg.count}, buy=${fmtMoney(tAgg.buyVol, baseCurrency, lang)}, sell=${fmtMoney(tAgg.sellVol, baseCurrency, lang)}, fees+tax=${fmtMoney(tAgg.feesTax, baseCurrency, lang)}, realized P&L=${fmtMoney(tAgg.realized, baseCurrency, lang)} (tabel per kelas aset dilewati di mode ringkas).`);

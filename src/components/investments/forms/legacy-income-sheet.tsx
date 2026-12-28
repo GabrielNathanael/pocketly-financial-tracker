@@ -11,12 +11,14 @@ import {
 } from "@/components/ui/select";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
-import { getTodayDateStringInTimeZone, instantToDateStringInTimeZone } from "@/lib/utils/date";
+import { getTodayDateStringInTimeZone } from "@/lib/utils/date";
 import type { Account } from "@/types/database";
 import type { EnrichedCryptoHolding, EnrichedEtfHolding, EnrichedStockHolding } from "@/types/database";
 import { createLegacyInvestmentIncome, updateLegacyInvestmentIncome } from "@/actions/investments";
 import { FundingAccountSelect } from "./funding-account-select";
+import { FieldInfo } from "../field-info";
 import { useUnsavedChanges, useUnsavedChangesContext } from "@/lib/context/unsaved-changes-context";
+import { ISO_CURRENCY_OPTIONS } from "@/lib/constants/currencies";
 
 type Kind = "stock" | "crypto" | "etf";
 
@@ -82,7 +84,7 @@ export function LegacyIncomeSheet({
   const editingId = open?.editingId ?? null;
   const locked = !!open?.holding || !!open?.initial;
 
-  const dirty = isOpen && (!!amount || !!notes);
+  const dirty = isOpen && (!!amount || !!notes || !!accountId || !!symbol || date !== getTodayDateStringInTimeZone(timeZone));
   useUnsavedChanges({ dirty });
   const { isBlockedNow, requestNavigation } = useUnsavedChangesContext();
 
@@ -112,7 +114,13 @@ export function LegacyIncomeSheet({
         requestNavigation(onClose);
         return false;
       }}
-      title={editingId ? (isEn ? "Edit Dividend / Income" : "Edit Dividen / Income") : (isEn ? "Record Dividend / Income" : "Catat Dividen / Income")}
+      title={(() => {
+        const incomeWord = kind === "crypto"
+          ? "Reward"
+          : (isEn ? "Dividend" : "Dividen");
+        const base = editingId ? `${isEn ? "Edit" : "Edit"} ${incomeWord}` : `${isEn ? "Record" : "Catat"} ${incomeWord}`;
+        return symbol ? `${base} - ${symbol}` : base;
+      })()}
       surfaceClassName="glass-soft-solid-x"
     >
       <div className="space-y-3">
@@ -134,20 +142,36 @@ export function LegacyIncomeSheet({
             </Select>
           </div>
         )}
-        {symbol && (
+        {!locked && symbol && (
           <div className="glass-soft rounded-xl px-3 py-2.5 text-xs font-bold text-foreground">
             <span className="text-foreground-secondary">{isEn ? "Selected holding" : "Holding dipilih"}: </span>
             {symbol} <span className="text-foreground-secondary">({kind === "stock" ? i18n.stock : kind === "crypto" ? i18n.cryptoAsset : i18n.etf.title})</span>
           </div>
         )}
-        <Input label={`${isEn ? "Amount" : "Nominal"} (${currency})`} type="number" numberMode="currency" currency={currency} value={amount} onChange={(e) => setAmount(e.target.value)} required />
+        <Input
+          label={`${isEn ? "Amount" : "Nominal"} (${currency})`}
+          labelExtra={<FieldInfo text={kind === "crypto"
+            ? (isEn ? "Reward/staking amount received (gross, before any fee)." : "Nominal reward/staking yang diterima (bruto, sebelum biaya).")
+            : (isEn ? "Dividend amount received." : "Nominal dividen yang diterima.")} />}
+          type="number"
+          numberMode="currency"
+          currency={currency}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          required
+        />
         {skipCash && !locked && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-bold text-foreground-secondary">{isEn ? "Currency" : "Mata uang"}</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-foreground-secondary">{isEn ? "Currency" : "Mata uang"}</span>
+              <FieldInfo text={i18n.generalized.fieldHints.currency} />
+            </div>
             <Select value={currency} onValueChange={setCurrency}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {(["IDR", "USD", "SGD"] as const).map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                {(currency && !ISO_CURRENCY_OPTIONS.some((o) => o.code === currency) ? [{ code: currency, name: currency } as const, ...ISO_CURRENCY_OPTIONS] : ISO_CURRENCY_OPTIONS).map((opt) => (
+                  <SelectItem key={opt.code} value={opt.code}>{opt.code}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -160,16 +184,21 @@ export function LegacyIncomeSheet({
           onSkipCashChange={(v) => { setSkipCash(v); if (!v) { const acc = accounts.find((a) => a.id === accountId); if (acc?.currency) setCurrency(acc.currency); } }}
           allowedTypes={["bank", "ewallet", "cash", "investment"]}
           accountLabel={isEn ? "Account" : "Akun"}
-          skipLabel={isEn ? "No cash impact" : "Tanpa dampak saldo"}
+          skipLabel={t.investments.generalized.skipCashImpact}
         />
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-bold text-foreground-secondary">{i18n.tradeDateLabel}</label>
+          <div className="flex items-center gap-1.5">
+            <label className="text-xs font-bold text-foreground-secondary">{i18n.tradeDateLabel}</label>
+            <FieldInfo text={kind === "crypto"
+              ? (isEn ? "Date the reward was received." : "Tanggal reward diterima.")
+              : (isEn ? "Date the dividend was received." : "Tanggal dividen diterima.")} />
+          </div>
           <DatePicker value={date} onChange={setDate} clearable={false} />
         </div>
         <button type="button" onClick={() => { if (showNotes) { setShowNotes(false); setNotes(""); } else setShowNotes(true); }} className="self-start text-[11px] font-bold text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline">
-          {showNotes ? (isEn ? "− Notes" : "− Catatan") : (isEn ? "+ Notes" : "+ Catatan")}
+          {showNotes ? (isEn ? "- Notes" : "- Catatan") : (isEn ? "+ Notes" : "+ Catatan")}
         </button>
-        {showNotes && <Input label={isEn ? "Notes" : "Catatan"} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={isEn ? "e.g. Q1 dividend" : "mis. dividen Q1"} />}
+        {showNotes && <Input label={isEn ? "Notes" : "Catatan"} labelExtra={<FieldInfo text={i18n.generalized.fieldHints.notes} />} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={isEn ? "e.g. Q1 dividend" : "mis. dividen Q1"} />}
         <Button type="button" className="w-full min-h-11" disabled={busy} isLoading={busy} onClick={() => void submit()}>
           {editingId ? (isEn ? "Save changes" : "Simpan perubahan") : (isEn ? "Save" : "Simpan")}
         </Button>

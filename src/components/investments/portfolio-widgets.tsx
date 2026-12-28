@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, Coins, Plus } from "lucide-react";
+import { ArrowUpRight, Coins, HandCoins, Plus } from "lucide-react";
 
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
@@ -235,7 +235,7 @@ export function AssetActions({
           onClick={onIncome}
           className="glass-soft inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-foreground transition-all hover:text-primary sm:min-h-11"
         >
-          <Coins className="h-3.5 w-3.5" />
+          <HandCoins className="h-3.5 w-3.5" />
           {incomeLabel ?? (isEn ? "Income" : "Income")}
         </button>
       )}
