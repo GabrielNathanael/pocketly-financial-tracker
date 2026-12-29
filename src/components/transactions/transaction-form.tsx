@@ -1327,9 +1327,13 @@ export function TransactionForm({
             ),
             ariaLabel: t.quickAdd.expense,
             title: t.quickAdd.expense,
-            indicatorStyle: { backgroundColor: "var(--token-destructive)" },
-            indicatorClassName: "rounded-lg shadow-xs",
-            activeClassName: "text-destructive-foreground",
+            indicatorStyle: {
+              backgroundColor: "var(--token-celestial-destructive-fill)",
+              backgroundImage: "var(--token-celestial-destructive-iridescence)",
+              border: "1px solid var(--token-celestial-destructive-stroke)",
+            },
+            indicatorClassName: "rounded-lg shadow-2xs",
+            activeClassName: "text-[var(--token-celestial-destructive-foreground)] font-bold",
           },
           {
             value: "income",
@@ -1341,9 +1345,13 @@ export function TransactionForm({
             ),
             ariaLabel: t.quickAdd.income,
             title: t.quickAdd.income,
-            indicatorStyle: { backgroundColor: "var(--token-success)" },
-            indicatorClassName: "rounded-lg shadow-xs",
-            activeClassName: "text-success-foreground",
+            indicatorStyle: {
+              backgroundColor: "var(--token-celestial-success-fill)",
+              backgroundImage: "var(--token-celestial-success-iridescence)",
+              border: "1px solid var(--token-celestial-success-stroke)",
+            },
+            indicatorClassName: "rounded-lg shadow-2xs",
+            activeClassName: "text-[var(--token-celestial-success-foreground)] font-bold",
           },
         ]}
         value={type}

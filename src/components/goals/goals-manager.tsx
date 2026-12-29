@@ -355,9 +355,9 @@ export function GoalsManager({
             <h3 className="text-sm sm:text-base font-bold font-mono text-foreground tracking-tight tnum">
               {overallProgressPct}%
             </h3>
-            <div className="w-full bg-border h-1.5 rounded-full overflow-hidden mt-1">
+            <div className="w-full celestial-bar-track h-1.5 rounded-full overflow-hidden mt-1">
               <div
-                className="bg-success h-full rounded-full transition-all duration-500"
+                className="celestial-bar-success h-full rounded-full transition-all duration-500"
                 style={{ width: `${overallProgressPct}%` }}
               />
             </div>
@@ -538,12 +538,12 @@ export function GoalsManager({
               : 0
             const challengeSegmentClass = (state: string) =>
               state === 'completed'
-                ? 'bg-success'
+                ? 'celestial-bar-success'
                 : state === 'current'
-                  ? 'bg-primary'
+                  ? 'celestial-bar-primary'
                   : state === 'overdue'
-                    ? 'bg-destructive/70'
-                    : 'bg-border'
+                    ? 'celestial-bar-destructive opacity-70'
+                    : 'celestial-bar-track'
 
             return (
               <div
@@ -684,9 +684,9 @@ export function GoalsManager({
                       </div>
                     ) : (
                       <div className="flex items-center gap-2.5">
-                        <div className="h-2.5 w-full rounded-full bg-border overflow-hidden p-0.5">
+                        <div className="h-2.5 w-full rounded-full celestial-bar-track overflow-hidden p-0.5">
                           <div
-                            className="h-full rounded-full bg-success transition-all duration-500 ease-out"
+                            className="h-full rounded-full celestial-bar-success transition-all duration-500 ease-out"
                             style={{ width: `${progressPct}%` }}
                           />
                         </div>

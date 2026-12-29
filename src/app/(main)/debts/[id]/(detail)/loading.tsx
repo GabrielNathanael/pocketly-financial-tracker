@@ -62,18 +62,10 @@ export default function DebtDetailLoading() {
           </div>
         </div>
 
-        {/* Actions: primary full-width, then Edit + history icon + Write Off */}
-        <div className="flex flex-col gap-2 pt-2 border-t border-border">
-          <Skeleton className="h-10 w-full rounded-xl" />
-          <div className="flex gap-2">
-            <Skeleton className="h-10 flex-1 rounded-xl min-w-0" />
-            <Skeleton className="h-10 w-10 rounded-xl shrink-0" />
-            <Skeleton className="h-10 flex-1 rounded-xl min-w-0" />
-          </div>
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <Skeleton className="h-3 w-16 rounded-md" />
-            <Skeleton className="h-3 w-14 rounded-md" />
-          </div>
+        {/* Actions: primary + more-actions icon button */}
+        <div className="flex items-center gap-2 pt-2 border-t border-border">
+          <Skeleton className="h-10 flex-1 rounded-xl" />
+          <Skeleton className="h-10 w-10 rounded-xl shrink-0" />
         </div>
       </div>
 

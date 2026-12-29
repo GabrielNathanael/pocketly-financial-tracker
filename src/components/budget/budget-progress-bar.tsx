@@ -14,18 +14,18 @@ export function BudgetProgressBar({ spent, budget, className }: BudgetProgressBa
   const clampedPercentage = Math.min(100, Math.max(0, percentage))
 
   // Semantic severity: healthy -> success, watch -> info, warning -> warning, over -> destructive.
-  let barColor = 'bg-success'
+  let barColor = 'celestial-bar-success'
   if (percentage >= 100) {
-    barColor = 'bg-destructive'
+    barColor = 'celestial-bar-destructive'
   } else if (percentage >= 85) {
-    barColor = 'bg-warning'
+    barColor = 'celestial-bar-warning'
   } else if (percentage >= 70) {
-    barColor = 'bg-info'
+    barColor = 'celestial-bar-info'
   }
 
   return (
     <div className={cn('w-full flex flex-col gap-1', className)}>
-      <div className="w-full h-1.5 bg-border rounded-full overflow-hidden">
+      <div className="w-full h-1.5 celestial-bar-track rounded-full overflow-hidden">
         <div
           className={cn('h-full rounded-full transition-all duration-300 ease-out', barColor)}
           style={{ width: `${clampedPercentage}%` }}

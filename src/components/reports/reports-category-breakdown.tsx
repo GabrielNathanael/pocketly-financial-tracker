@@ -559,7 +559,7 @@ export function ReportsCategoryBreakdown({
                         </span>
                       )}
                       {/* Progress Bar */}
-                      <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
+                      <div className="w-full h-1.5 rounded-full celestial-bar-track overflow-hidden">
                         <ViewportAnimation
                           className="h-full w-full"
                           resetKey={`${reportChartResetKey}:${cat.id}:${cat.percentage}`}

@@ -13,6 +13,7 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import type {
   Account,
   Category,
@@ -31,7 +32,7 @@ import { MoneyValue } from "@/components/ui/money-display";
 import { cn } from "@/lib/utils/cn";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { format } from "date-fns";
-import { AlertCircle, Wallet, AlignLeft } from "lucide-react";
+import { AlertCircle, Wallet, AlignLeft, ArrowDownRight, ArrowUpRight } from "lucide-react";
 import {
   useDraftState,
   clearFormDraft,
@@ -322,40 +323,59 @@ export function RecurringFormModal({
         )}
 
         {/* Type Switcher */}
-        <div className="grid grid-cols-2 p-1 glass-soft rounded-xl">
-          <button
-            type="button"
-            onClick={() => {
-              setType("expense");
-              const firstExp = categories.find((c) => c.type === "expense");
-              setCategoryId(firstExp?.id || "none");
-            }}
-            className={cn(
-              "py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
-              type === "expense"
-                ? "glass text-destructive"
-                : "text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            {t.quickAdd.expense}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setType("income");
-              const firstInc = categories.find((c) => c.type === "income");
-              setCategoryId(firstInc?.id || "none");
-            }}
-            className={cn(
-              "py-1.5 text-xs font-bold rounded-lg transition-all text-center cursor-pointer",
-              type === "income"
-                ? "glass text-success"
-                : "text-foreground-secondary hover:text-foreground",
-            )}
-          >
-            {t.quickAdd.income}
-          </button>
-        </div>
+        <SegmentedSwitch
+          ariaLabel="Transaction type"
+          layout="grid"
+          paddingPx={4}
+          gapPx={8}
+          containerClassName="glass-soft rounded-xl"
+          buttonClassName="py-2 text-xs"
+          options={[
+            {
+              value: "expense",
+              label: (
+                <>
+                  <ArrowDownRight className="w-4 h-4" />
+                  <span>{t.quickAdd.expense}</span>
+                </>
+              ),
+              ariaLabel: t.quickAdd.expense,
+              title: t.quickAdd.expense,
+              indicatorStyle: {
+                backgroundColor: "var(--token-celestial-destructive-fill)",
+                backgroundImage: "var(--token-celestial-destructive-iridescence)",
+                border: "1px solid var(--token-celestial-destructive-stroke)",
+              },
+              indicatorClassName: "rounded-lg shadow-2xs",
+              activeClassName: "text-[var(--token-celestial-destructive-foreground)] font-bold",
+            },
+            {
+              value: "income",
+              label: (
+                <>
+                  <ArrowUpRight className="w-4 h-4" />
+                  <span>{t.quickAdd.income}</span>
+                </>
+              ),
+              ariaLabel: t.quickAdd.income,
+              title: t.quickAdd.income,
+              indicatorStyle: {
+                backgroundColor: "var(--token-celestial-success-fill)",
+                backgroundImage: "var(--token-celestial-success-iridescence)",
+                border: "1px solid var(--token-celestial-success-stroke)",
+              },
+              indicatorClassName: "rounded-lg shadow-2xs",
+              activeClassName: "text-[var(--token-celestial-success-foreground)] font-bold",
+            },
+          ]}
+          value={type}
+          onChange={(value) => {
+            const nextType = value as "expense" | "income";
+            setType(nextType);
+            const firstCat = categories.find((c) => c.type === nextType);
+            setCategoryId(firstCat?.id || "none");
+          }}
+        />
 
         {/* Name Input with Memo Trigger Button */}
         <div className="flex flex-col gap-1.5">

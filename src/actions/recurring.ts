@@ -600,9 +600,16 @@ export async function toggleRecurringActive(id: string, isActive: boolean) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
+  // When pausing a schedule, also turn off auto_process so cron cannot fire it.
+  const patch: Record<string, unknown> = {
+    is_active: isActive,
+    updated_at: new Date().toISOString(),
+  }
+  if (!isActive) patch.auto_process = false
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase.from('recurring_transactions') as any)
-    .update({ is_active: isActive, updated_at: new Date().toISOString() })
+    .update(patch)
     .eq('id', id)
     .eq('user_id', user.id)
 
@@ -728,4 +735,127 @@ export async function getRecurringPaymentHistory(recurringName: string, category
     return []
   }
   return data || []
+}
+
+/**
+ * Edit a single recorded payment transaction belonging to a recurring schedule.
+ * The DB trigger maintains the account balance; expense increases respect the
+ * non-negative balance guard (unless the account can go negative).
+ */
+export async function updateRecurringPaymentTx(
+  recurringId: string,
+  txId: string,
+  input: { amount: number; transactionDate?: string; description?: string | null },
+) {
+  const supabase = await createServerSupabaseClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Unauthorized' }
+
+  const amount = Number(input.amount)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: 'Nominal harus lebih dari 0' }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: tx, error: txErr } = await (supabase.from('transactions') as any)
+    .select('id, account_id, amount, type, recurring_id, account:accounts(id, type, current_balance)')
+    .eq('id', txId)
+    .eq('user_id', user.id)
+    .eq('recurring_id', recurringId)
+    .single()
+
+  if (txErr || !tx) {
+    return { error: 'Transaksi riwayat tidak ditemukan atau tidak terhubung ke jadwal ini.' }
+  }
+
+  const oldAmt = Number(tx.amount) || 0
+  const acc = tx.account as { type?: string | null; current_balance?: number | string } | null
+  if (tx.type === 'expense' && amount > oldAmt && acc && acc.type !== 'credit_card') {
+    const projected = (Number(acc.current_balance) || 0) - (amount - oldAmt)
+    if (projected < 0) {
+      return { error: 'Saldo akun tidak mencukupi untuk nominal tersebut.' }
+    }
+  }
+
+  const patch: Record<string, unknown> = {
+    amount,
+    updated_at: new Date().toISOString(),
+  }
+  if (input.description !== undefined) {
+    patch.description = input.description
+  }
+  if (input.transactionDate && /^\d{4}-\d{2}-\d{2}$/.test(input.transactionDate)) {
+    patch.transaction_date = `${input.transactionDate}T12:00:00.000Z`
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase.from('transactions') as any)
+    .update(patch)
+    .eq('id', txId)
+    .eq('user_id', user.id)
+    .eq('recurring_id', recurringId)
+
+  if (error) {
+    console.error('Error updating recurring payment tx:', error)
+    return { error: error.message }
+  }
+
+  revalidatePath('/recurring')
+  revalidatePath(`/recurring/${recurringId}`)
+  revalidatePath(`/recurring/${recurringId}/history`)
+  revalidatePath('/transactions')
+  revalidatePath(`/transactions/${txId}`)
+  revalidatePath('/dashboard')
+  return { success: true }
+}
+
+/**
+ * Delete a single recorded payment transaction belonging to a recurring schedule.
+ * The DB trigger reverses the account balance; income deletions respect the
+ * non-negative balance guard (unless the account can go negative).
+ */
+export async function deleteRecurringPaymentTx(recurringId: string, txId: string) {
+  const supabase = await createServerSupabaseClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Unauthorized' }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: tx, error: txErr } = await (supabase.from('transactions') as any)
+    .select('id, account_id, amount, type, recurring_id, account:accounts(id, type, current_balance)')
+    .eq('id', txId)
+    .eq('user_id', user.id)
+    .eq('recurring_id', recurringId)
+    .single()
+
+  if (txErr || !tx) {
+    return { error: 'Transaksi riwayat tidak ditemukan atau tidak terhubung ke jadwal ini.' }
+  }
+
+  const amt = Number(tx.amount) || 0
+  const acc = tx.account as { type?: string | null; current_balance?: number | string } | null
+  if (tx.type === 'income' && acc && acc.type !== 'credit_card') {
+    const projected = (Number(acc.current_balance) || 0) - amt
+    if (projected < 0) {
+      return { error: 'Saldo akun tidak mencukupi untuk menghapus transaksi pemasukan ini.' }
+    }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase.from('transactions') as any)
+    .delete()
+    .eq('id', txId)
+    .eq('user_id', user.id)
+    .eq('recurring_id', recurringId)
+
+  if (error) {
+    console.error('Error deleting recurring payment tx:', error)
+    return { error: error.message }
+  }
+
+  revalidatePath('/recurring')
+  revalidatePath(`/recurring/${recurringId}`)
+  revalidatePath(`/recurring/${recurringId}/history`)
+  revalidatePath('/transactions')
+  revalidatePath('/dashboard')
+  return { success: true }
 }

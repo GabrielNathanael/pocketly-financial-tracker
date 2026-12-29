@@ -518,8 +518,13 @@ export function RecurringManager({
       if (res.error) {
         toast.error(res.error)
       } else {
+        const nextActive = !item.is_active
         setRecurringState((prev) =>
-          prev.map((rec) => (rec.id === item.id ? { ...rec, is_active: !item.is_active } : rec)),
+          prev.map((rec) =>
+            rec.id === item.id
+              ? { ...rec, is_active: nextActive, auto_process: nextActive ? rec.auto_process : false }
+              : rec,
+          ),
         )
         toast.success(
           !item.is_active

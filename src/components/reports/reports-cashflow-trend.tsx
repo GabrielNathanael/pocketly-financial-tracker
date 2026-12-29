@@ -194,11 +194,11 @@ export function ReportsCashflowTrend({
             </div>
             <div className="flex items-center gap-3 text-[10px] font-bold font-mono">
               <span className="flex items-center gap-1.5 text-foreground-secondary">
-                <span className="w-2 h-2 rounded-full bg-chart-1" />
+                <span className="w-2 h-2 rounded-full celestial-bar-success" />
                 {t.quickAdd.income}
               </span>
               <span className="flex items-center gap-1.5 text-foreground-secondary">
-                <span className="w-2 h-2 rounded-full bg-chart-2" />
+                <span className="w-2 h-2 rounded-full celestial-bar-destructive" />
                 {t.quickAdd.expense}
               </span>
             </div>

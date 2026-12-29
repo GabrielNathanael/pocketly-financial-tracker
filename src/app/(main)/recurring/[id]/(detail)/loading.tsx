@@ -65,28 +65,12 @@ export default function RecurringDetailLoading() {
           <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
           <Skeleton className="h-4 w-28 rounded-md glass-soft" />
         </div>
-
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
-          <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
-          <div className="flex items-center gap-1.5">
-            <Skeleton className="w-3.5 h-3.5 rounded glass-soft" />
-            <Skeleton className="h-3.5 w-16 rounded-md glass-soft" />
-          </div>
-        </div>
       </div>
 
-      {/* Actions: full-width pay button, 3-button grid, centered view-all link */}
-      <div className="flex flex-col gap-2 pt-3 border-t border-border w-full">
-        <Skeleton className="h-10 w-full rounded-xl" />
-        <div className="grid grid-cols-3 gap-2 w-full">
-          <Skeleton className="h-10 w-full rounded-xl border border-border" />
-          <Skeleton className="h-10 w-full rounded-xl border border-border" />
-          <Skeleton className="h-10 w-full rounded-xl border border-border" />
-        </div>
-        <div className="mt-1 flex items-center justify-center gap-1.5 py-1">
-          <Skeleton className="h-2.5 w-24 rounded-md" />
-          <Skeleton className="w-3 h-3 rounded-sm" />
-        </div>
+      {/* Actions: pay button + more-actions icon button */}
+      <div className="flex items-center gap-2 pt-3 border-t border-border w-full">
+        <Skeleton className="h-10 flex-1 rounded-xl" />
+        <Skeleton className="h-10 w-10 rounded-xl shrink-0" />
       </div>
     </div>
   )

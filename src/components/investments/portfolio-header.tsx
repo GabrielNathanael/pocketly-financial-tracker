@@ -64,7 +64,7 @@ export function StackedAllocationBar({
   return (
     <div className="flex flex-col gap-2">
       <div
-        className="flex h-2.5 w-full overflow-hidden rounded-full bg-secondary"
+        className="flex h-2.5 w-full overflow-hidden rounded-full celestial-bar-track"
         role="img"
         aria-label={t.investments.portfolioAllocation}
       >

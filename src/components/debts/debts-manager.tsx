@@ -322,9 +322,9 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
                       : t.debts.dueInDays.replace("{days}", String(row.daysDiff))}
                 </span>
               </span>
-              <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+              <div className="w-full celestial-bar-track h-1.5 rounded-full overflow-hidden" aria-hidden="true">
                 <div
-                  className={cn("h-full", isDebt ? "bg-destructive/70" : "bg-success/70")}
+                  className={cn("h-full", isDebt ? "celestial-bar-destructive opacity-70" : "celestial-bar-success opacity-70")}
                   style={{ width: `${row.paidPortion}%` }}
                 />
               </div>
@@ -512,17 +512,25 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
                 value: "debt",
                 label: <span>{t.debts.debtType}</span>,
                 ariaLabel: t.debts.debtType,
-                indicatorStyle: { backgroundColor: "var(--token-destructive)" },
-                indicatorClassName: "rounded-lg shadow-xs",
-                activeClassName: "text-destructive-foreground",
+                indicatorStyle: {
+                  backgroundColor: "var(--token-celestial-destructive-fill)",
+                  backgroundImage: "var(--token-celestial-destructive-iridescence)",
+                  border: "1px solid var(--token-celestial-destructive-stroke)",
+                },
+                indicatorClassName: "rounded-lg shadow-2xs",
+                activeClassName: "text-[var(--token-celestial-destructive-foreground)] font-bold",
               },
               {
                 value: "receivable",
                 label: <span>{t.debts.receivableType}</span>,
                 ariaLabel: t.debts.receivableType,
-                indicatorStyle: { backgroundColor: "var(--token-success)" },
-                indicatorClassName: "rounded-lg shadow-xs",
-                activeClassName: "text-success-foreground",
+                indicatorStyle: {
+                  backgroundColor: "var(--token-celestial-success-fill)",
+                  backgroundImage: "var(--token-celestial-success-iridescence)",
+                  border: "1px solid var(--token-celestial-success-stroke)",
+                },
+                indicatorClassName: "rounded-lg shadow-2xs",
+                activeClassName: "text-[var(--token-celestial-success-foreground)] font-bold",
               },
             ]}
           />

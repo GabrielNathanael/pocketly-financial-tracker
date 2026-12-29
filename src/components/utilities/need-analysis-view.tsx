@@ -1152,11 +1152,11 @@ export function NeedAnalysisView({
 
   if (screen === "detail" && applied) {
     const breakdownColors = [
-      "bg-chart-1",
-      "bg-chart-2",
-      "bg-chart-3",
-      "bg-chart-4",
-      "bg-chart-5",
+      "celestial-bar-primary",
+      "celestial-bar-info",
+      "celestial-bar-success",
+      "celestial-bar-warning",
+      "celestial-bar-destructive",
     ];
     return (
       <div className={`w-full max-w-3xl mx-auto flex flex-col ${isDirty ? "pb-28" : ""}`}>
@@ -1296,7 +1296,7 @@ export function NeedAnalysisView({
                     </div>
                     {topCats.length > 1 && (
                       <div className="flex flex-col gap-1.5">
-                        <div className="flex h-2 rounded-full overflow-hidden bg-secondary">
+                        <div className="flex h-2 rounded-full overflow-hidden celestial-bar-track">
                           {topCats.map((cat, i) => (
                             <div
                               key={cat.name ?? "uncategorized"}

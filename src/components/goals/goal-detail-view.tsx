@@ -190,12 +190,12 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             : t.goals.challengePresetCustomLabel
   const challengeSegmentClass = (state: ChallengePeriodState['state']) =>
     state === 'completed'
-      ? 'bg-success'
+      ? 'celestial-bar-success'
       : state === 'current'
-        ? 'bg-primary'
+        ? 'celestial-bar-primary'
         : state === 'overdue'
-          ? 'bg-destructive/70'
-          : 'bg-border'
+          ? 'celestial-bar-destructive opacity-70'
+          : 'celestial-bar-track'
 
   const handleTogglePause = async () => {
     setBusy('pause')
@@ -398,9 +398,9 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
               </div>
             </div>
           ) : (
-            <div className="h-3 w-full rounded-full bg-border overflow-hidden p-0.5">
+            <div className="h-3 w-full rounded-full celestial-bar-track overflow-hidden p-0.5">
               <div
-                className="h-full rounded-full bg-success transition-all duration-700 ease-out"
+                className="h-full rounded-full celestial-bar-success transition-all duration-700 ease-out"
                 style={{ width: `${progressPct}%` }}
               />
             </div>

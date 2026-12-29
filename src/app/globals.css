@@ -271,6 +271,27 @@
   color: var(--token-celestial-info-foreground);
 }
 
+/* Celestial progress & chart bars: luminous multi-hue gradients without heavy
+   backdrop-filter or borders so they stay crisp at h-1.5 / h-2 / h-3. */
+@utility celestial-bar-track {
+  background-color: var(--token-bar-track);
+}
+@utility celestial-bar-primary {
+  background-image: var(--token-celestial-bar-primary);
+}
+@utility celestial-bar-success {
+  background-image: var(--token-celestial-bar-success);
+}
+@utility celestial-bar-warning {
+  background-image: var(--token-celestial-bar-warning);
+}
+@utility celestial-bar-destructive {
+  background-image: var(--token-celestial-bar-destructive);
+}
+@utility celestial-bar-info {
+  background-image: var(--token-celestial-bar-info);
+}
+
 /* Card glass that looks the same on any backdrop: the glass fill composited
    over its own base (so the scrim behind a modal doesn't darken it) plus the
    sheen. Matches the split-bill per-item discount card surface. */
@@ -503,6 +524,14 @@
     --token-celestial-info-stroke: rgba(255, 255, 255, 0.78);
     --token-celestial-info-foreground: #2E2440;
 
+    /* Celestial bar tracks & fills (light) — multi-hue gradients, distinct from flat solid bg-* */
+    --token-bar-track: rgba(94, 79, 162, 0.12);
+    --token-celestial-bar-primary: linear-gradient(90deg, #8B76D6 0%, #B49DF0 55%, #8CB8F6 100%);
+    --token-celestial-bar-success: linear-gradient(90deg, #2FA98B 0%, #5ECDB3 55%, #78C8EA 100%);
+    --token-celestial-bar-warning: linear-gradient(90deg, #DC8A3B 0%, #F0B46E 55%, #F2A8B8 100%);
+    --token-celestial-bar-destructive: linear-gradient(90deg, #D15681 0%, #EA84AC 55%, #C99CEB 100%);
+    --token-celestial-bar-info: linear-gradient(90deg, #478FD4 0%, #7BB8F2 55%, #B4A2F0 100%);
+
     --token-ring: #5B57B8;
     --token-overlay: rgba(46, 36, 64, 0.42);
 
@@ -598,6 +627,14 @@
     --token-celestial-info-iridescence: linear-gradient(135deg, var(--token-celestial-info-a) 0%, var(--token-celestial-info-b) 50%, var(--token-celestial-info-c) 100%);
     --token-celestial-info-stroke: rgba(184, 216, 255, 0.28);
     --token-celestial-info-foreground: #F0F6FF;
+
+    /* Celestial bar tracks & fills (dark) — luminous aurora gradients */
+    --token-bar-track: rgba(214, 194, 255, 0.14);
+    --token-celestial-bar-primary: linear-gradient(90deg, #A290F8 0%, #C8B4FF 55%, #96CCFF 100%);
+    --token-celestial-bar-success: linear-gradient(90deg, #50CFA9 0%, #86EBD0 55%, #88D2FA 100%);
+    --token-celestial-bar-warning: linear-gradient(90deg, #F0A65E 0%, #F9CE96 55%, #F9AECA 100%);
+    --token-celestial-bar-destructive: linear-gradient(90deg, #EB769F 0%, #FAACC8 55%, #CFA8FA 100%);
+    --token-celestial-bar-info: linear-gradient(90deg, #6EAFF5 0%, #A4D2FF 55%, #C8AEFF 100%);
 
     --token-ring: #B8C2FF;
     --token-overlay: rgba(5, 3, 12, 0.72);

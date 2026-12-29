@@ -489,8 +489,8 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
               className={cn(
                 "inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
                 trendDelta >= 0
-                  ? "bg-success text-success-foreground"
-                  : "bg-destructive text-destructive-foreground",
+                  ? "celestial-success-chip"
+                  : "celestial-destructive-chip",
               )}
             >
               {trendDelta >= 0 ? (

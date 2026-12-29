@@ -2408,7 +2408,7 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
                         </span>
                       </div>
                     </div>
-                    <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full celestial-bar-track overflow-hidden">
                       <ViewportAnimation
                         className="h-full w-full"
                         resetKey={`${reportChartResetKey}:${acc.account?.id ?? idx}:${acc.percentage}`}
@@ -2419,7 +2419,7 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
                               width: `${Math.min(100, Math.max(2, acc.percentage))}%`,
                             }}
                             className={cn(
-                              "h-full bg-chart-1 rounded-full transition-[width] duration-700 ease-in-out",
+                              "h-full celestial-bar-primary rounded-full transition-[width] duration-700 ease-in-out",
                               isInViewport && "chart-bar-enter",
                             )}
                           />

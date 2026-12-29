@@ -7,9 +7,14 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   History,
+  Edit2,
+  Trash2,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   getRecurringPaymentHistoryPage,
+  updateRecurringPaymentTx,
+  deleteRecurringPaymentTx,
   type RecurringHistoryTx,
   type RecurringListItem,
 } from '@/actions/recurring'
@@ -19,6 +24,10 @@ import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { BottomSheet } from '@/components/ui/bottom-sheet'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { DatePicker } from '@/components/ui/date-picker'
 
 interface RecurringHistoryViewProps {
   recurring: RecurringListItem
@@ -43,6 +52,14 @@ export function RecurringHistoryView({
     setHistory(initialHistory)
   }
   const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [editTarget, setEditTarget] = useState<RecurringHistoryTx | null>(null)
+  const [editAmount, setEditAmount] = useState('')
+  const [editDate, setEditDate] = useState('')
+  const [editDesc, setEditDesc] = useState('')
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<RecurringHistoryTx | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [totalCount, setTotalCount] = useState(totalHistory)
 
   const handleLoadMore = async (showAll = false) => {
     if (isLoadingMore || history.length >= totalHistory) return
@@ -96,7 +113,7 @@ export function RecurringHistoryView({
             {t.recurring.paymentHistory}
           </h2>
           <span className="text-xs font-mono text-foreground-secondary">
-            {t.recurring.historyCount.replace('{count}', String(totalHistory))}
+            {t.recurring.historyCount.replace('{count}', String(totalCount))}
           </span>
         </div>
 
@@ -110,69 +127,99 @@ export function RecurringHistoryView({
               {history.map((tx) => {
                 const isTxExpense = tx.type === 'expense'
                 return (
-                  <Link
+                  <div
                     key={tx.id}
-                    href={`/transactions/${tx.id}`}
-                    className="p-3 rounded-xl glass flex items-center gap-3 group cursor-pointer transition-all hover:ring-1 hover:ring-primary/30"
+                    className="p-3 rounded-xl glass flex items-center gap-3 group transition-all hover:ring-1 hover:ring-primary/30"
                   >
-                    <div
-                      className={cn(
-                        'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform border',
-                        isTxExpense
-                          ? 'celestial-destructive-chip'
- : 'celestial-success-chip',
-                      )}
+                    <Link
+                      href={`/transactions/${tx.id}`}
+                      className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
                     >
-                      {isTxExpense ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownLeft className="w-4 h-4" />}
-                    </div>
-                    <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
-                          {tx.description || recurring.name}
-                        </span>
-                        <div className="flex flex-col items-end shrink-0">
-                          <span
-                            className={cn(
-                              'text-xs font-mono font-bold',
-                              isTxExpense ? 'text-destructive' : 'text-success',
-                            )}
-                          >
-                            {isTxExpense ? '-' : '+'}
-                            <MoneyValue amount={Number(tx.amount)} currency={tx.currency} className="text-xs font-bold text-inherit" />
-                          </span>
-                        </div>
+                      <div
+                        className={cn(
+                          'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform border',
+                          isTxExpense
+                            ? 'celestial-destructive-chip'
+                            : 'celestial-success-chip',
+                        )}
+                      >
+                        {isTxExpense ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownLeft className="w-4 h-4" />}
                       </div>
-                      <div className="flex flex-col gap-1 text-[10px] text-foreground-secondary">
-                        <div className="flex items-center gap-2">
-                          <span className="whitespace-nowrap shrink-0">
-                            {formatDate(instantToDateStringInTimeZone(tx.transaction_date, timeZone), 'd MMM yyyy', language)}
+                      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                            {tx.description || recurring.name}
                           </span>
-                          {(!tx.payments || tx.payments.length <= 1) && tx.account && (
-                            <span className="truncate">{tx.account.name}</span>
-                          )}
+                          <div className="flex flex-col items-end shrink-0">
+                            <span
+                              className={cn(
+                                'text-xs font-mono font-bold',
+                                isTxExpense ? 'text-destructive' : 'text-success',
+                              )}
+                            >
+                              {isTxExpense ? '-' : '+'}
+                              <MoneyValue amount={Number(tx.amount)} currency={tx.currency} className="text-xs font-bold text-inherit" />
+                            </span>
+                          </div>
                         </div>
-                        {tx.payments && tx.payments.length > 1 ? (
-                          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            {tx.payments.slice(0, 3).map((leg) => (
-                              <span
-                                key={leg.account_id}
-                                className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
-                              >
-                                <span className="truncate">
-                                  {leg.account?.name || tx.account?.name || ''}
+                        <div className="flex flex-col gap-1 text-[10px] text-foreground-secondary">
+                          <div className="flex items-center gap-2">
+                            <span className="whitespace-nowrap shrink-0">
+                              {formatDate(instantToDateStringInTimeZone(tx.transaction_date, timeZone), 'd MMM yyyy', language)}
+                            </span>
+                            {(!tx.payments || tx.payments.length <= 1) && tx.account && (
+                              <span className="truncate">{tx.account.name}</span>
+                            )}
+                          </div>
+                          {tx.payments && tx.payments.length > 1 ? (
+                            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              {tx.payments.slice(0, 3).map((leg) => (
+                                <span
+                                  key={leg.account_id}
+                                  className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
+                                >
+                                  <span className="truncate">
+                                    {leg.account?.name || tx.account?.name || ''}
+                                  </span>
                                 </span>
-                              </span>
-                            ))}
-                            {tx.payments.length > 3 && (
-                              <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
-                                +{tx.payments.length - 3}
-                              </span>
-                            )}
-                          </span>
-                        ) : null}
+                              ))}
+                              {tx.payments.length > 3 && (
+                                <span className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                                  +{tx.payments.length - 3}
+                                </span>
+                              )}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
+                    </Link>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditTarget(tx)
+                          setEditAmount(String(tx.amount))
+                          setEditDate(instantToDateStringInTimeZone(tx.transaction_date, timeZone))
+                          setEditDesc(tx.description || '')
+                        }}
+                        aria-label={t.common.edit}
+                        title={t.common.edit}
+                        className="p-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(tx)}
+                        aria-label={t.common.delete}
+                        title={t.common.delete}
+                        className="p-1.5 rounded-lg text-foreground-secondary hover:text-destructive hover:bg-destructive/12 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                  </Link>
+                  </div>
                 )
               })}
             </div>
@@ -212,6 +259,132 @@ export function RecurringHistoryView({
           </div>
         )}
       </div>
+
+      <BottomSheet
+        isOpen={!!editTarget}
+        onClose={() => !isSavingEdit && setEditTarget(null)}
+        title={t.common.edit}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!editTarget) return
+            const amt = Number(editAmount)
+            if (!Number.isFinite(amt) || amt <= 0) {
+              toast.error(language === 'en' ? 'Amount must be greater than 0' : 'Nominal harus lebih dari 0')
+              return
+            }
+            setIsSavingEdit(true)
+            try {
+              const res = await updateRecurringPaymentTx(recurring.id, editTarget.id, {
+                amount: amt,
+                transactionDate: editDate || undefined,
+                description: editDesc.trim() || null,
+              })
+              if (res.error) {
+                toast.error(res.error)
+              } else {
+                const nextIso = editDate ? `${editDate}T12:00:00.000Z` : editTarget.transaction_date
+                setHistory((prev) =>
+                  prev.map((row) =>
+                    row.id === editTarget.id
+                      ? { ...row, amount: amt, transaction_date: nextIso, description: editDesc.trim() || null }
+                      : row,
+                  ),
+                )
+                setEditTarget(null)
+                toast.success(t.recurring.saveSuccess)
+              }
+            } finally {
+              setIsSavingEdit(false)
+            }
+          }}
+          className="flex flex-col gap-3"
+        >
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-semibold text-foreground">
+              {language === 'en' ? 'Amount' : 'Nominal'} ({editTarget?.currency || recurring.currency})
+            </label>
+            <Input
+              type="number"
+              min="0"
+              step="any"
+              value={editAmount}
+              onChange={(e) => setEditAmount(e.target.value)}
+              required
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-semibold text-foreground">
+              {language === 'en' ? 'Date' : 'Tanggal'}
+            </label>
+            <DatePicker
+              value={editDate}
+              onChange={(val) => setEditDate(val)}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-semibold text-foreground">
+              {language === 'en' ? 'Description (optional)' : 'Deskripsi (opsional)'}
+            </label>
+            <Input
+              type="text"
+              value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+            />
+          </div>
+          <div className="flex items-center gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSavingEdit}
+              onClick={() => setEditTarget(null)}
+              className="flex-1 h-10 rounded-xl"
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              isLoading={isSavingEdit}
+              className="flex-1 h-10 rounded-xl"
+            >
+              {t.common.save}
+            </Button>
+          </div>
+        </form>
+      </BottomSheet>
+
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        onClose={() => !isDeleting && setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return
+          setIsDeleting(true)
+          try {
+            const res = await deleteRecurringPaymentTx(recurring.id, deleteTarget.id)
+            if (res.error) {
+              toast.error(res.error)
+            } else {
+              setHistory((prev) => prev.filter((row) => row.id !== deleteTarget.id))
+              setTotalCount((c) => Math.max(0, c - 1))
+              setDeleteTarget(null)
+              toast.success(t.recurring.deleteSuccess)
+            }
+          } finally {
+            setIsDeleting(false)
+          }
+        }}
+        title={t.common.delete}
+        message={
+          language === 'en'
+            ? 'Delete this payment transaction? Account balance will be reversed automatically.'
+            : 'Hapus transaksi pembayaran ini? Saldo akun akan dikembalikan otomatis.'
+        }
+        isLoading={isDeleting}
+        variant="danger"
+      />
     </div>
   )
 }

@@ -43,10 +43,10 @@ export function PercentageSlider({
         </div>
 
         {/* Track background */}
-        <div className="relative h-1.5 w-full rounded-full bg-border">
+        <div className="relative h-1.5 w-full rounded-full celestial-bar-track">
           {/* Filled range */}
           <div
-            className="absolute h-full rounded-full bg-success"
+            className="absolute h-full rounded-full celestial-bar-success"
             style={{ width: `${safeValue}%` }}
           />
         </div>
@@ -86,7 +86,7 @@ export function PercentageSlider({
         />
 
         <div
-          className="absolute top-0 -translate-y-1/4 z-10 h-4 w-4 rounded-full border-2 border-surface bg-success shadow-md pointer-events-none"
+          className="absolute top-0 -translate-y-1/4 z-10 h-4 w-4 rounded-full border-2 border-surface celestial-bar-success shadow-md pointer-events-none"
           style={{
             left: `calc(${safeValue}% - ${safeValue === 0 ? "0px" : safeValue === 100 ? "16px" : "8px"})`,
           }}

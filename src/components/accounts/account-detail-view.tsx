@@ -297,7 +297,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                   </span>
                 </div>
                 <div
-                  className="h-1.5 w-full overflow-hidden rounded-full bg-border"
+                  className="h-1.5 w-full overflow-hidden rounded-full celestial-bar-track"
                   role="progressbar"
                   aria-label={t.accounts.creditCard.utilizationLabel}
                   aria-valuemin={0}
@@ -308,10 +308,10 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                     className={cn(
                       'h-full rounded-full transition-all duration-300 ease-out',
                       utilization >= 90
-                        ? 'bg-destructive'
+                        ? 'celestial-bar-destructive'
                         : utilization >= 70
-                          ? 'bg-warning'
-                          : 'bg-success'
+                          ? 'celestial-bar-warning'
+                          : 'celestial-bar-success'
                     )}
                     style={{ width: `${utilization}%` }}
                   />

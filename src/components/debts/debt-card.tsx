@@ -106,17 +106,17 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
                 ? Math.min(100, Math.max(0, ((st.remaining.paidTotal + st.remaining.writtenOffTotal) / st.remaining.totalDue) * 100))
                 : 100
               return (
-                <div key={inst.sequence} className="h-1.5 flex-1 rounded-full bg-secondary overflow-hidden">
+                <div key={inst.sequence} className="h-1.5 flex-1 rounded-full celestial-bar-track overflow-hidden">
                   <div
                     className={cn(
                       'h-full rounded-full transition-all duration-300',
                       st.state === 'settled'
-                        ? 'bg-success'
+                        ? 'celestial-bar-success'
                         : st.state === 'overdue'
-                          ? 'bg-destructive'
+                          ? 'celestial-bar-destructive'
                           : isDebt
-                            ? 'bg-destructive/70'
-                            : 'bg-success/70',
+                            ? 'celestial-bar-destructive opacity-70'
+                            : 'celestial-bar-success opacity-70',
                     )}
                     style={{ width: `${st.state === 'settled' ? 100 : paidPortion}%` }}
                   />
@@ -125,11 +125,11 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
             })}
           </div>
         ) : (
-          <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+          <div className="w-full celestial-bar-track h-1.5 rounded-full overflow-hidden" aria-hidden="true">
             <div
               className={cn(
                 'h-full transition-all duration-300',
-                isPaid ? 'bg-success' : isDebt ? 'bg-destructive' : 'bg-success',
+                isPaid ? 'celestial-bar-success' : isDebt ? 'celestial-bar-destructive' : 'celestial-bar-success',
               )}
               style={{ width: `${progress}%` }}
             />

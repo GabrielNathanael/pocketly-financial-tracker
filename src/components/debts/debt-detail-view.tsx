@@ -323,11 +323,11 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
                   ? Math.min(100, Math.max(0, ((st.remaining.paidTotal + st.remaining.writtenOffTotal) / st.remaining.totalDue) * 100))
                   : 100
                 return (
-                  <div key={inst.sequence} className="h-2 flex-1 rounded-full bg-secondary overflow-hidden">
+                  <div key={inst.sequence} className="h-2 flex-1 rounded-full celestial-bar-track overflow-hidden">
                     <div
                       className={cn(
                         'h-full rounded-full transition-all duration-300',
-                        st.state === 'settled' ? 'bg-success' : st.state === 'overdue' ? 'bg-destructive' : isDebt ? 'bg-destructive/70' : 'bg-success/70',
+                        st.state === 'settled' ? 'celestial-bar-success' : st.state === 'overdue' ? 'celestial-bar-destructive' : isDebt ? 'celestial-bar-destructive opacity-70' : 'celestial-bar-success opacity-70',
                       )}
                       style={{ width: `${st.state === 'settled' ? 100 : portion}%` }}
                     />
@@ -336,9 +336,9 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
               })}
             </div>
           ) : (
-            <div className="w-full bg-secondary h-2 rounded-full overflow-hidden" aria-hidden="true">
+            <div className="w-full celestial-bar-track h-2 rounded-full overflow-hidden" aria-hidden="true">
               <div
-                className={cn('h-full transition-all duration-300', isPaid ? 'bg-success' : isDebt ? 'bg-destructive' : 'bg-success')}
+                className={cn('h-full transition-all duration-300', isPaid ? 'celestial-bar-success' : isDebt ? 'celestial-bar-destructive' : 'celestial-bar-success')}
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -624,9 +624,9 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
                     </div>
                   </div>
 
-                  <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+                  <div className="w-full celestial-bar-track h-1.5 rounded-full overflow-hidden" aria-hidden="true">
                     <div
-                      className={cn('h-full transition-all', st.state === 'settled' ? 'bg-success' : st.state === 'overdue' ? 'bg-destructive' : isDebt ? 'bg-destructive/70' : 'bg-success/70')}
+                      className={cn('h-full transition-all', st.state === 'settled' ? 'celestial-bar-success' : st.state === 'overdue' ? 'celestial-bar-destructive' : isDebt ? 'celestial-bar-destructive opacity-70' : 'celestial-bar-success opacity-70')}
                       style={{ width: `${paidPortion}%` }}
                     />
                   </div>

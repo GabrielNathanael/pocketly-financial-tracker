@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import {
   processRecurringPayment,
   toggleRecurringActive,
+  updateRecurringTransaction,
   deleteRecurringTransaction,
   type RecurringListItem,
 } from '@/actions/recurring'
@@ -23,6 +24,7 @@ import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { RecurringFormModal } from '@/components/recurring/recurring-form-modal'
 import {
   ArrowLeft,
@@ -36,6 +38,7 @@ import {
   Edit2,
   Trash2,
   Repeat,
+  MoreVertical,
 } from 'lucide-react'
 
 interface RecurringDetailViewProps {
@@ -58,7 +61,7 @@ export function RecurringDetailView({
   const router = useRouter()
   const { t, language } = useLanguage()
   const displayCurrency = usePreferredCurrency()
-  const [busy, setBusy] = useState<'pay' | 'toggle' | 'delete' | null>(null)
+  const [busy, setBusy] = useState<'pay' | 'toggle' | 'auto' | 'delete' | null>(null)
 
   // Local copies so pay/toggle/edit can patch from action results
   // instead of a full route refresh. Reset on fresh props.
@@ -78,6 +81,7 @@ export function RecurringDetailView({
   const accounts = accountsState
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [isActionsOpen, setIsActionsOpen] = useState(false)
 
   const isExpense = recurring.type === 'expense'
   const isPaused = !recurring.is_active
@@ -176,7 +180,11 @@ export function RecurringDetailView({
         toast.error(res.error)
         return
       }
-      setRecurringState((prev) => ({ ...prev, is_active: nextActive }))
+      setRecurringState((prev) => ({
+        ...prev,
+        is_active: nextActive,
+        auto_process: nextActive ? prev.auto_process : false,
+      }))
       toast.success(nextActive ? t.recurring.scheduleResumed : t.recurring.schedulePaused)
     } catch {
       toast.error(t.recurring.unexpectedError)
@@ -334,29 +342,15 @@ export function RecurringDetailView({
           </div>
         )}
 
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-            {t.recurring.autoProcessLabel}
-          </span>
-          <span
-            className={cn(
-              'flex items-center gap-1.5 text-xs font-bold',
-              recurring.auto_process ? 'text-success' : 'text-foreground-secondary',
-            )}
-          >
-            <Repeat className="w-3.5 h-3.5" />
-            {recurring.auto_process ? t.recurring.autoProcessOn : t.recurring.autoProcessOff}
-          </span>
-        </div>
       </div>
 
       {/* Actions */}
-      <div className="flex flex-col gap-2 pt-3 border-t border-border w-full">
+      <div className="flex items-center gap-2 pt-3 border-t border-border w-full">
         <Button
           size="sm"
           disabled={busy !== null}
           onClick={() => void handlePay()}
-          className="w-full h-10 py-0 px-3 cursor-pointer text-xs font-bold !glass-soft rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
+          className="flex-1 h-10 py-0 px-3 cursor-pointer text-xs font-bold !glass-soft rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
         >
           {busy === 'pay' ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -366,39 +360,105 @@ export function RecurringDetailView({
           {t.recurring.payNowRecord}
         </Button>
 
-        <div className="grid grid-cols-3 gap-2 w-full">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy !== null}
+          onClick={() => setIsActionsOpen(true)}
+          aria-label={language === 'en' ? 'More actions' : 'Aksi lainnya'}
+          className="h-10 w-10 p-0 cursor-pointer rounded-xl flex items-center justify-center shrink-0"
+        >
+          <MoreVertical className="w-4 h-4" />
+        </Button>
+      </div>
+
+      <BottomSheet
+        isOpen={isActionsOpen}
+        onClose={() => setIsActionsOpen(false)}
+        title={language === 'en' ? 'More actions' : 'Aksi lainnya'}
+      >
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={async () => {
+              const next = !recurring.auto_process
+              setBusy('auto')
+              try {
+                const res = await updateRecurringTransaction(recurring.id, { autoProcess: next })
+                if (res.error) {
+                  toast.error(res.error)
+                } else {
+                  setRecurringState((prev) => ({ ...prev, auto_process: next }))
+                  toast.success(t.recurring.saveSuccess)
+                }
+              } finally {
+                setBusy(null)
+              }
+            }}
+            className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl glass hover:glass-strong transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
+              {busy === 'auto' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-foreground-secondary" />
+              ) : (
+                <Repeat className={cn('w-4 h-4', recurring.auto_process ? 'text-success' : 'text-foreground-secondary')} />
+              )}
+              {t.recurring.autoProcessLabel}
+            </span>
+            <span
+              className={cn(
+                'inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold',
+                recurring.auto_process ? 'celestial-success-chip' : 'glass-soft text-foreground-secondary',
+              )}
+            >
+              {recurring.auto_process ? t.recurring.autoProcessOn : t.recurring.autoProcessOff}
+            </span>
+          </button>
+
           <Button
             variant="outline"
             size="sm"
             disabled={busy !== null}
-            onClick={() => setEditOpen(true)}
-            className="h-10 py-0 px-2 gap-1.5 cursor-pointer text-xs justify-center rounded-xl w-full"
+            onClick={() => {
+              setIsActionsOpen(false)
+              setEditOpen(true)
+            }}
+            className="w-full h-10 justify-start gap-2 rounded-xl cursor-pointer text-xs"
           >
-            <Edit2 className="w-3.5 h-3.5" />
+            <Edit2 className="w-4 h-4" />
             {t.common.edit}
           </Button>
+
           <Button
             variant="outline"
             size="sm"
             disabled={busy !== null}
-            onClick={() => void handleToggle()}
-            className="h-10 py-0 px-2 gap-1.5 cursor-pointer text-xs justify-center rounded-xl w-full"
+            onClick={() => {
+              setIsActionsOpen(false)
+              void handleToggle()
+            }}
+            className="w-full h-10 justify-start gap-2 rounded-xl cursor-pointer text-xs"
           >
-            {isPaused ? <PlayCircle className="w-3.5 h-3.5" /> : <PauseCircle className="w-3.5 h-3.5" />}
+            {isPaused ? <PlayCircle className="w-4 h-4" /> : <PauseCircle className="w-4 h-4" />}
             {isPaused ? t.recurring.activate : t.recurring.pause}
           </Button>
+
           <Button
             variant="danger"
             size="sm"
             disabled={busy !== null}
-            onClick={() => setDeleteOpen(true)}
-            className="h-10 py-0 px-2 gap-1.5 cursor-pointer text-xs justify-center rounded-xl w-full"
+            onClick={() => {
+              setIsActionsOpen(false)
+              setDeleteOpen(true)
+            }}
+            className="w-full h-10 justify-start gap-2 rounded-xl cursor-pointer text-xs"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-4 h-4" />
             {t.common.delete}
           </Button>
         </div>
-      </div>
+      </BottomSheet>
 
       <RecurringFormModal
         isOpen={editOpen}
