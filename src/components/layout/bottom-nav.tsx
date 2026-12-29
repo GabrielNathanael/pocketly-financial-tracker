@@ -291,7 +291,7 @@ export function BottomNav({
   return (
     <>
       {/* 1. Mobile Bottom Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 glass-strong pb-safe md:hidden print:hidden">
+      <nav className="fixed bottom-0 left-0 right-0 z-40 glass-strong pb-safe md:hidden print:hidden rounded-t-2xl">
         <div className="flex items-center justify-around h-16 px-1">
           {mobileNavItems.map((item, idx) => {
             if (item.isAction) {

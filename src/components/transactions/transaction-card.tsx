@@ -20,6 +20,21 @@ import { cn } from "@/lib/utils/cn";
 import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import { Pencil, Trash2 } from "lucide-react";
 
+/** Date-only inputs are anchored to 12:00 in the effective tz (storage convention). */
+function isNoonAnchor(iso: string, timeZone: string): boolean {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const hour = parts.find((p) => p.type === "hour")?.value;
+  const minute = parts.find((p) => p.type === "minute")?.value;
+  return hour === "12" && minute === "00";
+}
+
 interface TransactionCardProps {
   transaction: EnrichedTransaction;
   bulkMode?: boolean;
@@ -322,7 +337,9 @@ export function TransactionCard({
             </span>
             <span className="block text-[9px]">
               {formatInstantInTimeZone(
-                transaction.created_at,
+                isNoonAnchor(transaction.transaction_date, timeZone)
+                  ? transaction.created_at
+                  : transaction.transaction_date,
                 timeZone,
                 {
                   hour: "2-digit",

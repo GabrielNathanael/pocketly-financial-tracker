@@ -3729,7 +3729,25 @@ export function handleGenericTransactions(
     })),
   );
   const hasSplitsKey = Array.isArray(oldVal.splits) || Array.isArray(newVal.splits);
-  if (splitsDiff.length > 0) {
+  const isSingleLeg = oldSplits.length === 1 && newSplits.length === 1;
+  const isSingleLegAccountMove =
+    isSingleLeg &&
+    splitsDiff.length === 2 &&
+    splitsDiff.some((e) => e.kind === "removed") &&
+    splitsDiff.some((e) => e.kind === "added");
+  const isSingleLegSameAccountChange = isSingleLeg && splitsDiff.length > 0 && !isSingleLegAccountMove;
+
+  if (isSingleLegAccountMove) {
+    // A 1:1 leg move is a plain account change on a normal (non-split)
+    // transaction — render as Account, not "Split Payment".
+    const oldLeg = oldSplits[0];
+    const newLeg = newSplits[0];
+    changes.push({
+      field: isId ? "Akun" : "Account",
+      from: splitLegLabel(oldLeg),
+      to: splitLegLabel(newLeg),
+    });
+  } else if (splitsDiff.length > 0 && !isSingleLegSameAccountChange) {
     const legById = (legs: TxSplitLeg[]) =>
       new Map(legs.map((l) => [l.accountId, l]));
     const oldLegById = legById(oldSplits);
@@ -3756,6 +3774,8 @@ export function handleGenericTransactions(
       to: toParts.length > 0 ? toParts.join(", ") : undefined,
     });
   }
+  // Single-leg same-account amount/currency changes are already reported by
+  // the dedicated Amount/Currency diffs above, so no extra split row.
 
   // The generic primary-account line is redundant once legs are diffed
   // (or either snapshot carries legs at all).

@@ -36,6 +36,8 @@ export const debts = {
     amountLabel: "Nominal Pokok Utang / Piutang",
     currencyLabel: "Mata Uang",
     disbursementAccountLabel: "Rekening Sumber / Penerima Dana",
+    disbursementAccountSourceLabel: "Rekening Sumber Dana",
+    disbursementAccountReceivingLabel: "Rekening Penerima Dana",
     recordDisbursementCheck: "Sinkronkan saldo rekening langsung sekarang",
     disbursementDeductDesc:
       "Saldo rekening akan otomatis terpotong (Pengeluaran) saat pinjaman dibuat.",
@@ -233,6 +235,8 @@ export const debts = {
     amountLabel: "Principal Nominal",
     currencyLabel: "Currency",
     disbursementAccountLabel: "Disbursement / Receipt Account",
+    disbursementAccountSourceLabel: "Source Account",
+    disbursementAccountReceivingLabel: "Receiving Account",
     recordDisbursementCheck: "Synchronize account balance immediately",
     disbursementDeductDesc:
       "Account balance will be automatically debited (Expense) upon creation.",

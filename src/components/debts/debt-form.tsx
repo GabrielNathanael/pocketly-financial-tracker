@@ -771,7 +771,10 @@ export function DebtForm({
           {recordTransaction && (
             <div className="flex flex-col gap-1.5 pt-2 border-t border-border">
               <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-                {t.debts.disbursementAccountLabel} ({currency})
+                {type === "receivable"
+                  ? t.debts.disbursementAccountSourceLabel
+                  : t.debts.disbursementAccountReceivingLabel}{" "}
+                ({currency})
               </label>
               {matchingAccounts.length > 0 ? (
                 <Select value={accountId} onValueChange={setAccountId}>

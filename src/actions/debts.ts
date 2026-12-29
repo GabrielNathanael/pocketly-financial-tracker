@@ -1187,6 +1187,13 @@ async function normalizePaymentDate(value: string): Promise<{ dateStr: string; t
   const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
     ? trimmed
     : instantToDateStringInTimeZone(trimmed, timeZone);
+  // Keep same-day entries on a real timestamp so they sort naturally with
+  // other "now" transactions (e.g. disbursement). Backdated date-only
+  // inputs stay anchored to noon in the effective timezone.
+  const todayStr = instantToDateStringInTimeZone(new Date().toISOString(), timeZone);
+  if (dateStr === todayStr) {
+    return { dateStr, txDateIso: new Date().toISOString() };
+  }
   return { dateStr, txDateIso: zonedDateToUtc(dateStr, timeZone, 12, 0, 0) };
 }
 
