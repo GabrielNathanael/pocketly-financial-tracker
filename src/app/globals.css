@@ -498,7 +498,7 @@
     --token-celestial-success-c: rgba(198, 236, 218, 0.56);
     --token-celestial-success-iridescence: linear-gradient(135deg, var(--token-celestial-success-a) 0%, var(--token-celestial-success-b) 50%, var(--token-celestial-success-c) 100%);
     --token-celestial-success-stroke: rgba(255, 255, 255, 0.78);
-    --token-celestial-success-foreground: #2E2440;
+    --token-celestial-success-foreground: #0E4D3F;
 
     --token-celestial-warning-fill: rgba(255, 255, 255, 0.58);
     --token-celestial-warning-a: rgba(246, 208, 166, 0.60);
@@ -506,7 +506,7 @@
     --token-celestial-warning-c: rgba(252, 228, 186, 0.54);
     --token-celestial-warning-iridescence: linear-gradient(135deg, var(--token-celestial-warning-a) 0%, var(--token-celestial-warning-b) 50%, var(--token-celestial-warning-c) 100%);
     --token-celestial-warning-stroke: rgba(255, 255, 255, 0.78);
-    --token-celestial-warning-foreground: #2E2440;
+    --token-celestial-warning-foreground: #6E3B0C;
 
     --token-celestial-destructive-fill: rgba(255, 255, 255, 0.58);
     --token-celestial-destructive-a: rgba(244, 174, 206, 0.60);
@@ -514,7 +514,7 @@
     --token-celestial-destructive-c: rgba(248, 196, 198, 0.54);
     --token-celestial-destructive-iridescence: linear-gradient(135deg, var(--token-celestial-destructive-a) 0%, var(--token-celestial-destructive-b) 50%, var(--token-celestial-destructive-c) 100%);
     --token-celestial-destructive-stroke: rgba(255, 255, 255, 0.78);
-    --token-celestial-destructive-foreground: #2E2440;
+    --token-celestial-destructive-foreground: #7A1F40;
 
     --token-celestial-info-fill: rgba(255, 255, 255, 0.58);
     --token-celestial-info-a: rgba(154, 208, 246, 0.58);
@@ -522,7 +522,7 @@
     --token-celestial-info-c: rgba(182, 224, 248, 0.54);
     --token-celestial-info-iridescence: linear-gradient(135deg, var(--token-celestial-info-a) 0%, var(--token-celestial-info-b) 50%, var(--token-celestial-info-c) 100%);
     --token-celestial-info-stroke: rgba(255, 255, 255, 0.78);
-    --token-celestial-info-foreground: #2E2440;
+    --token-celestial-info-foreground: #144577;
 
     /* Celestial bar tracks & fills (light) — multi-hue gradients, distinct from flat solid bg-* */
     --token-bar-track: rgba(94, 79, 162, 0.12);
@@ -1334,16 +1334,35 @@ path:focus-visible {
   color: var(--token-foreground-secondary) !important;
 }
 
-[data-sonner-toast][data-type="success"] { --celestial-status: var(--token-success); }
-[data-sonner-toast][data-type="error"] { --celestial-status: var(--token-destructive); }
-[data-sonner-toast][data-type="warning"] { --celestial-status: var(--token-warning); }
-[data-sonner-toast][data-type="info"] { --celestial-status: var(--token-info); }
+[data-sonner-toast][data-type="success"] {
+  --celestial-status: var(--token-success);
+  --celestial-toast-iridescence: var(--token-celestial-success-iridescence);
+  --celestial-toast-fg: var(--token-celestial-success-foreground);
+}
+[data-sonner-toast][data-type="error"] {
+  --celestial-status: var(--token-destructive);
+  --celestial-toast-iridescence: var(--token-celestial-destructive-iridescence);
+  --celestial-toast-fg: var(--token-celestial-destructive-foreground);
+}
+[data-sonner-toast][data-type="warning"] {
+  --celestial-status: var(--token-warning);
+  --celestial-toast-iridescence: var(--token-celestial-warning-iridescence);
+  --celestial-toast-fg: var(--token-celestial-warning-foreground);
+}
+[data-sonner-toast][data-type="info"] {
+  --celestial-status: var(--token-info);
+  --celestial-toast-iridescence: var(--token-celestial-info-iridescence);
+  --celestial-toast-fg: var(--token-celestial-info-foreground);
+}
 
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"][data-type] {
+  background-image:
+    var(--celestial-toast-iridescence, var(--token-glass-iridescence)),
+    linear-gradient(var(--token-glass-fill), var(--token-glass-fill)),
+    var(--token-glass-sheen) !important;
+  color: var(--celestial-toast-fg, var(--token-foreground)) !important;
   border-color: color-mix(in srgb, var(--celestial-status) 45%, transparent) !important;
-  box-shadow:
-    inset 3px 0 0 var(--celestial-status),
-    var(--token-glass-shadow) !important;
+  box-shadow: var(--token-glass-shadow) !important;
 }
 
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-icon] {

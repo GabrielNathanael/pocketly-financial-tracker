@@ -240,14 +240,72 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
           <ArrowLeft className="w-4 h-4" />
           <span>{t.debts.backToDebts}</span>
         </Link>
-        <Link
-          href={`/debts/${debt.id}/history`}
-          title={t.debts.viewFullHistory}
-          aria-label={t.debts.viewFullHistory}
-          className="h-9 w-9 flex items-center justify-center rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0"
-        >
-          <History className="w-4 h-4" />
-        </Link>
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            href={`/debts/${debt.id}/history`}
+            title={t.debts.viewFullHistory}
+            aria-label={t.debts.viewFullHistory}
+            className="h-9 w-9 flex items-center justify-center rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0"
+          >
+            <History className="w-4 h-4" />
+          </Link>
+          <Popover open={isActionsOpen} onOpenChange={setIsActionsOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className="h-9 w-9 rounded-xl shrink-0 px-0"
+                aria-label={language === 'en' ? 'More actions' : 'Opsi lainnya'}
+                title={language === 'en' ? 'More actions' : 'Opsi lainnya'}
+              >
+                <MoreVertical className="w-4 h-4" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" side="bottom" sideOffset={8} className="w-72 p-2">
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => { setIsActionsOpen(false); setIsEditOpen(true) }}
+                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
+                >
+                  <Edit2 className="w-4 h-4 text-foreground-secondary shrink-0" />
+                  <span className="text-sm font-semibold text-foreground">{t.common.edit}</span>
+                </button>
+                {!isPaid && (
+                  <button
+                    type="button"
+                    onClick={() => { setIsActionsOpen(false); setWriteOffAmount(''); setWriteOffError(null); setIsWriteOffOpen(true) }}
+                    className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
+                  >
+                    <Eraser className="w-4 h-4 text-foreground-secondary shrink-0" />
+                    <span className="text-sm font-semibold text-foreground">{isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setIsActionsOpen(false); setDeleteTransactions(true); setShowDeleteDebtConfirm(true) }}
+                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 text-destructive shrink-0" />
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-sm font-semibold text-destructive">{t.debts.rollbackShort}</span>
+                    <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Delete record and linked transactions' : 'Hapus catatan dan transaksi terkait'}</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setIsActionsOpen(false); setDeleteTransactions(false); setShowDeleteDebtConfirm(true) }}
+                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 text-warning shrink-0" />
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-sm font-semibold text-warning">{language === 'en' ? 'Delete record' : 'Hapus catatan'}</span>
+                    <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Keep linked transactions' : 'Transaksi terkait tetap ada'}</span>
+                  </div>
+                </button>
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
       {ratesAsOf && showConverted && (
         <FxAsOfNote asOf={ratesAsOf} className="-mt-2 block" />
@@ -257,9 +315,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
       <div className="p-4 sm:p-6 rounded-2xl glass-soft flex flex-col gap-4 sm:gap-5 min-w-0">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 glass-soft ${
-              isDebt ? 'text-destructive' : 'text-success'
-            }`}>
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 glass-soft text-foreground">
               {isDebt ? <ArrowDownRight className="w-5 h-5" /> : <ArrowUpRight className="w-5 h-5" />}
             </div>
             <div className="flex flex-col min-w-0">
@@ -273,7 +329,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'success'} className="shrink-0">
+            <Badge variant={isPaid ? 'success' : 'info'} className="shrink-0">
               {isPaid ? (isWrittenOff ? (isDebt ? t.debts.forgivenStatus : t.debts.writtenOffStatus) : t.debts.paidStatus) : t.debts.activeStatus}
             </Badge>
             {isPaid && !isWrittenOff && <Mascot mood="trophy" interactive={false} showTip={false} className="w-12 h-12 object-contain" />}
@@ -488,75 +544,26 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
         )}
 
         {/* Actions */}
-        <div className="flex items-center gap-2 pt-2 border-t border-border">
-          {!isPaid ? (
+        {!isPaid ? (
+          <div className="pt-2 border-t border-border">
             <Button
               onClick={() => openPayment(summary.nextDueAmount > 0 ? summary.nextDueAmount : undefined)}
-              className="h-10 flex-1 rounded-xl gap-1.5 min-w-0 text-xs px-3 font-bold"
+              className="h-10 w-full rounded-xl gap-1.5 min-w-0 text-xs px-3 font-bold"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span className="truncate">{t.debts.recordPayment}</span>
             </Button>
-          ) : (
-            <div className="flex-1" />
-          )}
-          <Popover open={isActionsOpen} onOpenChange={setIsActionsOpen}>
-            <PopoverTrigger asChild>
-              <Button
-                variant="outline"
-                className="h-10 w-10 rounded-xl shrink-0 px-0"
-                aria-label={language === 'en' ? 'More actions' : 'Opsi lainnya'}
-                title={language === 'en' ? 'More actions' : 'Opsi lainnya'}
-              >
-                <MoreVertical className="w-4 h-4" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" side="bottom" sideOffset={8} className="w-72 p-2">
-              <div className="flex flex-col gap-1">
-                <button
-                  type="button"
-                  onClick={() => { setIsActionsOpen(false); setIsEditOpen(true) }}
-                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
-                >
-                  <Edit2 className="w-4 h-4 text-foreground-secondary shrink-0" />
-                  <span className="text-sm font-semibold text-foreground">{t.common.edit}</span>
-                </button>
-                {!isPaid && (
-                  <button
-                    type="button"
-                    onClick={() => { setIsActionsOpen(false); setWriteOffAmount(''); setWriteOffError(null); setIsWriteOffOpen(true) }}
-                    className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
-                  >
-                    <Eraser className="w-4 h-4 text-foreground-secondary shrink-0" />
-                    <span className="text-sm font-semibold text-foreground">{isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => { setIsActionsOpen(false); setDeleteTransactions(true); setShowDeleteDebtConfirm(true) }}
-                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4 text-destructive shrink-0" />
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-sm font-semibold text-destructive">{t.debts.rollbackShort}</span>
-                    <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Delete record and linked transactions' : 'Hapus catatan dan transaksi terkait'}</span>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setIsActionsOpen(false); setDeleteTransactions(false); setShowDeleteDebtConfirm(true) }}
-                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4 text-warning shrink-0" />
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-sm font-semibold text-warning">{language === 'en' ? 'Delete record' : 'Hapus catatan'}</span>
-                    <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Keep linked transactions' : 'Transaksi terkait tetap ada'}</span>
-                  </div>
-                </button>
-              </div>
-            </PopoverContent>
-          </Popover>
-        </div>
+          </div>
+        ) : (
+          <div className="pt-2 border-t border-border">
+            <div className="rounded-xl celestial-success-chip px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold">
+              <span>{isWrittenOff ? t.debts.writtenOffStatus : t.debts.paidStatus}</span>
+              <span className="font-mono font-bold text-foreground">
+                <MoneyValue amount={summary.totalPaid} currency={debt.currency} />
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Schedule */}

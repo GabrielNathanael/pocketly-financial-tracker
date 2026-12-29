@@ -807,22 +807,20 @@ export function GoalFormModal({
         )}
 
         {/* Footer Actions */}
-        <div className="pt-3 border-t border-border flex items-center justify-end gap-2">
+        <div className="pt-3 border-t border-border flex items-center gap-2">
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={onClose}
-            className="text-xs cursor-pointer"
+            className="flex-1 h-10 rounded-xl text-xs cursor-pointer"
           >
             {t.common.cancel}
           </Button>
           <Button
             type="submit"
-            size="sm"
             disabled={loading}
             isLoading={loading}
-            className="h-9 text-xs font-bold cursor-pointer !glass-soft"
+            className="flex-1 h-10 rounded-xl text-xs font-bold cursor-pointer"
           >
             {t.common.save}
           </Button>

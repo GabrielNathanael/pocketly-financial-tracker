@@ -294,7 +294,7 @@ export function DebtPaymentModal({
                     className={cn(
                       "rounded-xl border px-3 py-2.5 flex flex-col items-start gap-1 min-w-0 text-left cursor-pointer transition-all",
                       isSelected
-                        ? "glass-soft border-primary/40 text-foreground"
+                        ? "celestial-primary-chip border font-bold"
                         : "glass-soft border-border text-foreground-secondary hover:text-foreground",
                     )}
                   >
@@ -435,12 +435,13 @@ export function DebtPaymentModal({
           </p>
         )}
 
-        <div className="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-border">
+        <div className="flex items-center gap-2 mt-2 pt-2 border-t border-border">
           <Button
             type="button"
             variant="outline"
             onClick={onClose}
             disabled={isLoading}
+            className="flex-1 h-10 rounded-xl"
           >
             {t.common.cancel}
           </Button>
@@ -448,6 +449,7 @@ export function DebtPaymentModal({
             type="submit"
             isLoading={isLoading}
             disabled={matchingAccounts.length === 0}
+            className="flex-1 h-10 rounded-xl"
           >
             {t.common.save}
           </Button>

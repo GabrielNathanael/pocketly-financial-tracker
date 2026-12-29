@@ -286,12 +286,13 @@ function DebtPaymentEditForm({
         </p>
       )}
 
-      <div className="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-border">
+      <div className="flex items-center gap-2 mt-2 pt-2 border-t border-border">
         <Button
           type="button"
           variant="outline"
           onClick={onClose}
           disabled={isLoading}
+          className="flex-1 h-10 rounded-xl"
         >
           {t.common.cancel}
         </Button>
@@ -299,6 +300,7 @@ function DebtPaymentEditForm({
           type="submit"
           isLoading={isLoading}
           disabled={matchingAccounts.length === 0}
+          className="flex-1 h-10 rounded-xl"
         >
           {t.common.save}
         </Button>

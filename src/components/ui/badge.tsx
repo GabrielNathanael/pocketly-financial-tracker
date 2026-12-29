@@ -10,15 +10,15 @@ interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 export function Badge({ className, variant = 'default', children, ...props }: BadgeProps) {
   const variants = {
     default:
-      'glass-soft text-secondary-foreground',
+      'celestial-primary-chip',
     success:
-      'glass-soft text-success',
+      'celestial-success-chip',
     warning:
-      'glass-soft text-warning',
+      'celestial-warning-chip',
     danger:
-      'glass-soft text-destructive',
+      'celestial-destructive-chip',
     info:
-      'glass-soft text-info',
+      'celestial-info-chip',
     outline:
       'glass-soft text-foreground-secondary',
     flat:

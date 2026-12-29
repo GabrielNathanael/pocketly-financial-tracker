@@ -52,9 +52,7 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
     <div className="p-4 rounded-xl glass flex flex-col gap-3 transition-all hover:ring-1 hover:ring-border-strong min-w-0">
       <div className="flex items-start justify-between gap-2">
         <Link href={`/debts/${debt.id}`} className="flex items-center gap-2.5 min-w-0 group cursor-pointer flex-1">
-          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 glass-soft ${
-            isDebt ? 'text-destructive' : 'text-success'
-          }`}>
+          <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 glass-soft text-foreground">
             {isDebt ? <ArrowDownRight className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
           </div>
 
@@ -76,7 +74,7 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
           </div>
         </Link>
 
-        <Badge variant={isPaid ? 'success' : isDebt ? 'danger' : 'success'} className="shrink-0">
+        <Badge variant={isPaid ? 'success' : 'info'} className="shrink-0">
           {isPaid ? (isWrittenOff ? t.debts.writtenOffStatus : t.debts.paidStatus) : t.debts.activeStatus}
         </Badge>
       </div>

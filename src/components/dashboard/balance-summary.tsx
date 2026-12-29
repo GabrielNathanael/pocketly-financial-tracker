@@ -107,8 +107,8 @@ export function BalanceSummary({
           {/* Income this month */}
           <div className="flex flex-col gap-1 min-w-0">
             <div className="flex items-center gap-1 text-[11px] font-medium text-foreground-secondary">
-              <div className="w-4 h-4 rounded-full celestial-success-chip flex items-center justify-center shrink-0">
-                <ArrowUpRight className="w-3 h-3 text-success" />
+              <div className="w-4 h-4 rounded-full glass-soft text-foreground flex items-center justify-center shrink-0">
+                <ArrowUpRight className="w-3 h-3" />
               </div>
               <span className="truncate">{t.dashboard.incomeMonth}</span>
             </div>
@@ -124,8 +124,8 @@ export function BalanceSummary({
           {/* Expense this month */}
           <div className="flex flex-col gap-1 min-w-0">
             <div className="flex items-center gap-1 text-[11px] font-medium text-foreground-secondary">
-              <div className="w-4 h-4 rounded-full celestial-destructive-chip flex items-center justify-center shrink-0">
-                <ArrowDownRight className="w-3 h-3 text-destructive" />
+              <div className="w-4 h-4 rounded-full glass-soft text-foreground flex items-center justify-center shrink-0">
+                <ArrowDownRight className="w-3 h-3" />
               </div>
               <span className="truncate">{t.dashboard.expenseMonth}</span>
             </div>

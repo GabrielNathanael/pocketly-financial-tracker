@@ -104,14 +104,7 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
                   onClick={() => setSelectedDeposit(dep)}
                   className="w-full text-left p-3 rounded-xl glass flex items-center gap-3 group transition-all cursor-pointer hover:ring-1 hover:ring-border-strong focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <div
-                    className={cn(
-                      'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform border',
-                      isDeposit
-                        ? 'celestial-success-chip'
- : 'celestial-destructive-chip',
-                    )}
-                  >
+                  <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform glass-soft text-foreground">
                     {isDeposit ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
                   </div>
 

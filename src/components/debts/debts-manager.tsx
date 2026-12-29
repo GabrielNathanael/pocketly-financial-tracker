@@ -298,10 +298,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
       ) : (
         rows.map((row) => (
           <div key={`${row.debt.id}-${row.sequence}`} className="p-3 rounded-xl glass flex items-start gap-3 min-w-0">
-            <div className={cn(
-              "w-8 h-8 rounded-lg glass-soft flex items-center justify-center shrink-0",
-              isDebt ? "text-destructive" : "text-success",
-            )}>
+            <div className="w-8 h-8 rounded-lg glass-soft text-foreground flex items-center justify-center shrink-0">
               {isDebt ? <ArrowDownRight className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
             </div>
             <div className="flex-1 min-w-0 flex flex-col gap-1">

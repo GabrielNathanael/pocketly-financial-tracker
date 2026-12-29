@@ -344,7 +344,7 @@ export function QuickAddMemoTagsDrawers({
             value={freeTextMemo}
             onChange={(e) => onFreeTextMemoChange(e.target.value)}
             placeholder={t.quickAdd.memoPlaceholder}
-            className="w-full p-2 rounded-lg glass text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none"
+            className="w-full p-2 rounded-lg bg-surface border border-border text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
       )}

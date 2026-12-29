@@ -587,21 +587,19 @@ export function RecurringFormModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="pt-3 border-t border-border flex items-center justify-end gap-2">
+        <div className="pt-3 border-t border-border flex items-center gap-2">
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={onClose}
-            className="text-xs cursor-pointer"
+            className="flex-1 h-10 rounded-xl text-xs cursor-pointer"
           >
             {t.common.cancel}
           </Button>
           <Button
             type="submit"
-            size="sm"
             disabled={loading}
-            className="text-xs font-bold !glass-soft cursor-pointer"
+            className="flex-1 h-10 rounded-xl text-xs font-bold cursor-pointer"
           >
             {loading ? t.common.loading : t.common.save}
           </Button>

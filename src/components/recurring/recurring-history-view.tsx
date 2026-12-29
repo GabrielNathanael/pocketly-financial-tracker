@@ -135,14 +135,7 @@ export function RecurringHistoryView({
                       href={`/transactions/${tx.id}`}
                       className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
                     >
-                      <div
-                        className={cn(
-                          'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform border',
-                          isTxExpense
-                            ? 'celestial-destructive-chip'
-                            : 'celestial-success-chip',
-                        )}
-                      >
+                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform glass-soft text-foreground">
                         {isTxExpense ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownLeft className="w-4 h-4" />}
                       </div>
                       <div className="flex-1 min-w-0 flex flex-col gap-0.5">
