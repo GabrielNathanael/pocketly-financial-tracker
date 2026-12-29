@@ -23,7 +23,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
 import { AlertCircle, Check, ChevronDown, AlignLeft } from "lucide-react";
-import { InfoPopover } from "@/components/utilities/tool-ui";
+import { FieldInfo } from "@/components/investments/field-info";
 import {
   useDraftState,
   clearFormDraft,
@@ -754,16 +754,17 @@ export function DebtForm({
               <span className="text-xs font-bold text-foreground">
                 {t.debts.recordDisbursementCheck}
               </span>
-              <InfoPopover
-                contentClassName="!bg-transparent !border-transparent !shadow-none"
-                text={
-                  recordTransaction
-                    ? type === "receivable"
-                      ? t.debts.disbursementDeductDesc
-                      : t.debts.disbursementCreditDesc
-                    : t.debts.skipDisbursementDesc
-                }
-              />
+              <span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+                <FieldInfo
+                  text={
+                    recordTransaction
+                      ? type === "receivable"
+                        ? t.debts.disbursementDeductDesc
+                        : t.debts.disbursementCreditDesc
+                      : t.debts.skipDisbursementDesc
+                  }
+                />
+              </span>
             </div>
           </label>
 
