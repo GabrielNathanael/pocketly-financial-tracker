@@ -50,3 +50,7 @@ scratch/
 /docs
 supabase/.temp/
 scripts/
+
+# local scratch / temp
+tmp/
+tmpfix.py

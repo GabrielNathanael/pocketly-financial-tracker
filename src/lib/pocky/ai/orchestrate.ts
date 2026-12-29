@@ -1833,6 +1833,7 @@ async function runLlmTurnInner(
   const proposalTools = proposalToolsForFamilies(
     actionFamilies,
     Math.max(0, TOOL_SEARCH_MAX_TOTAL - readDeclarationCount),
+    familySelectionMessage,
   );
 
   const [contextSlice, memoryRows, historyWindow] = await Promise.all([

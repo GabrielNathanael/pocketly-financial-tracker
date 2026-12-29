@@ -349,9 +349,13 @@ export function GoalDepositModal({
               ),
               ariaLabel: t.goals.depositBtn,
               title: t.goals.depositBtn,
-              indicatorStyle: { backgroundColor: "var(--token-success)" },
+              indicatorStyle: {
+                backgroundColor: "var(--token-celestial-success-fill)",
+                backgroundImage: "var(--token-celestial-success-iridescence)",
+                border: "1px solid var(--token-celestial-success-stroke)",
+              },
               indicatorClassName: "rounded-md shadow-2xs",
-              activeClassName: "text-success-foreground",
+              activeClassName: "text-[var(--token-celestial-success-foreground)] font-bold",
             },
             {
               value: "withdraw",
@@ -363,9 +367,13 @@ export function GoalDepositModal({
               ),
               ariaLabel: t.goals.withdrawBtn,
               title: t.goals.withdrawBtn,
-              indicatorStyle: { backgroundColor: "var(--token-destructive)" },
+              indicatorStyle: {
+                backgroundColor: "var(--token-celestial-destructive-fill)",
+                backgroundImage: "var(--token-celestial-destructive-iridescence)",
+                border: "1px solid var(--token-celestial-destructive-stroke)",
+              },
               indicatorClassName: "rounded-md shadow-2xs",
-              activeClassName: "text-destructive-foreground",
+              activeClassName: "text-[var(--token-celestial-destructive-foreground)] font-bold",
             },
           ]}
           value={type}
@@ -495,31 +503,21 @@ export function GoalDepositModal({
         )}
 
         {/* Footer Actions */}
-        <div className="pt-3 border-t border-border flex items-center justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onClose}
-            className="text-xs cursor-pointer"
-          >
-            {t.common.cancel}
-          </Button>
+        <div className="mt-auto pt-3 border-t border-border">
           <Button
             type="submit"
-            size="sm"
             disabled={loading || matchingAccounts.length === 0}
             isLoading={loading}
-            className="h-9 text-xs font-bold cursor-pointer !glass-soft"
+            className="w-full py-2.5 h-auto font-bold text-xs rounded-xl active:scale-95 shadow-sm"
           >
             {type === "deposit" ? (
               <span className="inline-flex items-center gap-1.5">
-                <ArrowDownRight className="h-3.5 w-3.5 text-success" />
+                <ArrowDownRight className="h-3.5 w-3.5" />
                 {t.goals.depositBtn}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5">
-                <ArrowUpRight className="h-3.5 w-3.5 text-destructive" />
+                <ArrowUpRight className="h-3.5 w-3.5" />
                 {t.goals.withdrawBtn}
               </span>
             )}

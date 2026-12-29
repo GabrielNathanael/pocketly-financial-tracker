@@ -312,6 +312,34 @@ export const etfTradeCardPayloadSchema = z.object({
   tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
+export const stockTradeUpdateCardPayloadSchema = z.object({
+  id: z.string().uuid(),
+  ticker: z.string().trim().min(1).max(20).optional(),
+  lots: z.number().finite().positive().optional(),
+  netAmount: z.number().finite().positive(),
+  tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+export const cryptoTradeUpdateCardPayloadSchema = z.object({
+  id: z.string().uuid(),
+  quantity: z.number().finite().positive(),
+  grossAmount: z.number().finite().positive(),
+  pricePerUnit: z.number().finite().positive(),
+  feeAmount: z.number().finite().min(0).optional(),
+  tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+export const etfTradeUpdateCardPayloadSchema = z.object({
+  id: z.string().uuid(),
+  quantity: z.number().finite().positive(),
+  pricePerUnit: z.number().finite().positive(),
+  feeAmount: z.number().finite().min(0).optional(),
+  tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
 export const tagRuleCardPayloadSchema = z.object({
   field: z.enum(["description", "category", "account", "type"]),
   operator: z.enum(["contains", "equals"]),
@@ -379,6 +407,50 @@ export const investmentAssetEventCardPayloadSchema = z.object({
   notes: z.string().trim().max(500).nullable().optional(),
 });
 
+export const investmentAssetEventUpdateCardPayloadSchema = z.object({
+  id: z.string().uuid(),
+  quantityDelta: z.number().finite().optional(),
+  unitPrice: z.number().finite().min(0).optional(),
+  grossAmount: z.number().finite().min(0),
+  feeAmount: z.number().finite().min(0).optional(),
+  taxAmount: z.number().finite().min(0).optional(),
+  accountId: z.string().uuid().nullable().optional(),
+  skipCashImpact: z.boolean().optional(),
+  eventDate: pockyDateStringSchema.optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+export const depositRolloverCardPayloadSchema = z
+  .object({
+    assetId: z.string().uuid(),
+    eventDate: pockyDateStringSchema.optional(),
+    newStartDate: pockyDateStringSchema,
+    newMaturityDate: pockyDateStringSchema,
+    newInterestRate: z.number().finite().min(0).max(1000).nullable().optional(),
+    newTaxRate: z.number().finite().min(0).max(100).nullable().optional(),
+    grossAmount: z.number().finite().min(0).optional(),
+    taxAmount: z.number().finite().min(0).optional(),
+    capitalizeInterest: z.boolean().optional(),
+    notes: z.string().trim().max(500).nullable().optional(),
+  })
+  .refine((v) => v.newMaturityDate > v.newStartDate, {
+    message: "Tanggal jatuh tempo baru harus setelah tanggal mulai baru",
+    path: ["newMaturityDate"],
+  });
+
+export const legacyInvestmentIncomeCardPayloadSchema = z.object({
+  assetKind: z.enum(["stock", "crypto", "etf"]),
+  symbol: z.string().trim().min(1).max(32),
+  /** Net amount credited to account (gross - feeAmount). */
+  amount: z.number().finite().positive(),
+  feeAmount: z.number().finite().min(0).optional(),
+  currency: z.string().regex(/^[A-Za-z]{3}$/),
+  accountId: z.string().uuid().nullable().optional(),
+  skipCashImpact: z.boolean().optional(),
+  incomeDate: pockyDateStringSchema.optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
 /** Payload schema every action kind must pass before it can execute. */
 export const POCKY_CARD_PAYLOAD_SCHEMAS = {
   transaction: transactionCardPayloadSchema,
@@ -413,6 +485,9 @@ export const POCKY_CARD_PAYLOAD_SCHEMAS = {
   stockTrade: stockTradeCardPayloadSchema,
   cryptoTrade: cryptoTradeCardPayloadSchema,
   etfTrade: etfTradeCardPayloadSchema,
+  stockTradeUpdate: stockTradeUpdateCardPayloadSchema,
+  cryptoTradeUpdate: cryptoTradeUpdateCardPayloadSchema,
+  etfTradeUpdate: etfTradeUpdateCardPayloadSchema,
   stockTradeDelete: entityDeleteCardPayloadSchema,
   cryptoTradeDelete: entityDeleteCardPayloadSchema,
   etfTradeDelete: entityDeleteCardPayloadSchema,
@@ -425,4 +500,9 @@ export const POCKY_CARD_PAYLOAD_SCHEMAS = {
   pinnedTemplateDelete: entityDeleteCardPayloadSchema,
   investmentAsset: investmentAssetCardPayloadSchema,
   investmentAssetEvent: investmentAssetEventCardPayloadSchema,
+  investmentAssetEventUpdate: investmentAssetEventUpdateCardPayloadSchema,
+  investmentAssetEventDelete: entityDeleteCardPayloadSchema,
+  depositRollover: depositRolloverCardPayloadSchema,
+  legacyInvestmentIncome: legacyInvestmentIncomeCardPayloadSchema,
+  legacyInvestmentIncomeDelete: entityDeleteCardPayloadSchema,
 } as const satisfies Record<PockyActionKind, z.ZodType>;

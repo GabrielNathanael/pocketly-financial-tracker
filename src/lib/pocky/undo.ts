@@ -56,12 +56,19 @@ import {
 } from "@/actions/recurring";
 import { deleteDebt, deleteDebtPayment, updateDebt } from "@/actions/debts";
 import { createTransfer, deleteTransfer } from "@/actions/transfers";
-import { createInvestmentCashTransfer, deleteCryptoTrade } from "@/actions/crypto";
-import { deleteEtfTrade } from "@/actions/etf";
-import { deleteStockTrade } from "@/actions/investments";
+import { createInvestmentCashTransfer, deleteCryptoTrade, updateCryptoTrade } from "@/actions/crypto";
+import { deleteEtfTrade, updateEtfTrade } from "@/actions/etf";
 import {
+  deleteStockTrade,
+  updateStockTrade,
+  createLegacyInvestmentIncome,
+  deleteLegacyInvestmentIncome,
+} from "@/actions/investments";
+import {
+  addInvestmentAssetEvent,
   deleteInvestmentAsset,
   deleteInvestmentAssetEvent,
+  updateInvestmentAssetEvent,
 } from "@/actions/investment-assets";
 import { createTagRule, deleteTagRule, setTagRuleActive } from "@/actions/tag-rules";
 import { restoreTransactionTags } from "@/actions/tag-manager";
@@ -227,7 +234,7 @@ export async function undoPockyActionWithClient(
   try {
     undo = await runWithPockyAuditSource({}, () =>
       action === "update"
-        ? restoreUpdatedEntity(snapshot, language)
+        ? restoreUpdatedEntity(supabase, userId, snapshot, language)
         : action === "delete"
           ? restoreDeletedEntity(supabase, userId, parsed.data, snapshot, language)
           : deleteCreatedEntity(supabase, receipt.kind, entityId, language),
@@ -275,9 +282,171 @@ export async function undoPockyActionWithClient(
  * captured `transactions.tags` arrays back (only that column, no tag rules).
  */
 async function restoreUpdatedEntity(
+  supabase: PockySupabase,
+  userId: string,
   snapshotValue: unknown,
   language: PockyLanguage,
 ): Promise<{ error?: string }> {
+  if (snapshotValue && typeof snapshotValue === "object") {
+    const customKind = (snapshotValue as { kind?: unknown }).kind;
+    if (customKind === "stockTradeUpdate") {
+      const snap = snapshotValue as {
+        id?: string;
+        accountId?: string | null;
+        ticker?: string;
+        lots?: number;
+        netAmount?: number;
+        tradeDate?: string;
+        notes?: string | null;
+        skipCashImpact?: boolean;
+      };
+      if (!snap.id || !snap.ticker || !(snap.netAmount && snap.netAmount > 0)) {
+        return { error: copy(COPY.notUndoable, language) };
+      }
+      const result = await updateStockTrade({
+        id: snap.id,
+        ...(snap.accountId ? { accountId: snap.accountId } : {}),
+        ticker: snap.ticker,
+        ...(snap.lots && snap.lots > 0 ? { lots: snap.lots } : {}),
+        netAmount: snap.netAmount,
+        ...(snap.tradeDate ? { tradeDate: snap.tradeDate } : {}),
+        notes: snap.notes ?? null,
+        skipCashImpact: Boolean(snap.skipCashImpact),
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      return {};
+    }
+    if (customKind === "cryptoTradeUpdate") {
+      const snap = snapshotValue as {
+        id?: string;
+        accountId?: string | null;
+        quantity?: number;
+        grossAmount?: number;
+        requestedAmount?: number;
+        feeAmount?: number;
+        pricePerUnit?: number;
+        tradeDate?: string;
+        notes?: string | null;
+        skipCashImpact?: boolean;
+      };
+      if (
+        !snap.id ||
+        !(snap.quantity && snap.quantity > 0) ||
+        !(snap.grossAmount && snap.grossAmount > 0) ||
+        !(snap.pricePerUnit && snap.pricePerUnit > 0)
+      ) {
+        return { error: copy(COPY.notUndoable, language) };
+      }
+      const result = await updateCryptoTrade({
+        id: snap.id,
+        ...(snap.accountId ? { accountId: snap.accountId } : {}),
+        quantity: snap.quantity,
+        grossAmount: snap.grossAmount,
+        requestedAmount: snap.requestedAmount ?? snap.grossAmount,
+        feeAmount: snap.feeAmount ?? 0,
+        pricePerUnit: snap.pricePerUnit,
+        ...(snap.tradeDate ? { tradeDate: snap.tradeDate } : {}),
+        notes: snap.notes ?? null,
+        skipCashImpact: Boolean(snap.skipCashImpact),
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      return {};
+    }
+    if (customKind === "etfTradeUpdate") {
+      const snap = snapshotValue as {
+        id?: string;
+        accountId?: string | null;
+        quantity?: number;
+        pricePerUnit?: number;
+        feeAmount?: number;
+        tradeDate?: string;
+        notes?: string | null;
+        skipCashImpact?: boolean;
+      };
+      if (
+        !snap.id ||
+        !(snap.quantity && snap.quantity > 0) ||
+        !(snap.pricePerUnit && snap.pricePerUnit > 0)
+      ) {
+        return { error: copy(COPY.notUndoable, language) };
+      }
+      const result = await updateEtfTrade({
+        id: snap.id,
+        ...(snap.accountId ? { accountId: snap.accountId } : {}),
+        quantity: snap.quantity,
+        pricePerUnit: snap.pricePerUnit,
+        feeAmount: snap.feeAmount ?? 0,
+        ...(snap.tradeDate ? { tradeDate: snap.tradeDate } : {}),
+        notes: snap.notes ?? null,
+        skipCashImpact: Boolean(snap.skipCashImpact),
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      return {};
+    }
+    if (customKind === "depositRollover") {
+      const snap = snapshotValue as {
+        eventId?: string;
+        assetId?: string;
+        prevStartDate?: string | null;
+        prevMaturityDate?: string | null;
+        prevInterestRate?: number | null;
+        prevTaxRate?: number | null;
+        prevStatus?: string | null;
+      };
+      if (!snap.eventId || !snap.assetId) {
+        return { error: copy(COPY.notUndoable, language) };
+      }
+      const del = await deleteInvestmentAssetEvent(snap.eventId);
+      if (del.error) return { error: del.error };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error: restoreErr } = await (supabase.from("investment_assets") as any)
+        .update({
+          start_date: snap.prevStartDate ?? null,
+          maturity_date: snap.prevMaturityDate ?? null,
+          interest_rate: snap.prevInterestRate ?? null,
+          tax_rate: snap.prevTaxRate ?? null,
+          ...(snap.prevStatus ? { status: snap.prevStatus } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", snap.assetId)
+        .eq("user_id", userId);
+      if (restoreErr) return { error: restoreErr.message };
+      return {};
+    }
+  }
+  if (
+    snapshotValue &&
+    typeof snapshotValue === "object" &&
+    (snapshotValue as { kind?: unknown }).kind === "investmentAssetEventUpdate"
+  ) {
+    const snap = snapshotValue as {
+      id?: string;
+      quantityDelta?: number;
+      unitPrice?: number;
+      grossAmount?: number;
+      feeAmount?: number;
+      taxAmount?: number;
+      accountId?: string | null;
+      skipCashImpact?: boolean;
+      eventDate?: string;
+      notes?: string | null;
+    };
+    if (!snap.id) return { error: copy(COPY.notUndoable, language) };
+    const result = await updateInvestmentAssetEvent({
+      id: snap.id,
+      quantityDelta: snap.quantityDelta,
+      unitPrice: snap.unitPrice,
+      grossAmount: snap.grossAmount ?? 0,
+      feeAmount: snap.feeAmount ?? 0,
+      taxAmount: snap.taxAmount ?? 0,
+      accountId: snap.accountId ?? null,
+      skipCashImpact: Boolean(snap.skipCashImpact),
+      ...(snap.eventDate ? { eventDate: snap.eventDate } : {}),
+      notes: snap.notes ?? null,
+    });
+    if (result.error) return { error: result.error };
+    return {};
+  }
   const entity = readEntitySnapshot(snapshotValue);
   if (entity) {
     switch (entity.module) {
@@ -419,6 +588,69 @@ async function restoreDeletedEntity(
   snapshotValue: unknown,
   language: PockyLanguage,
 ): Promise<{ error?: string }> {
+  if (snapshotValue && typeof snapshotValue === "object") {
+    const customKind = (snapshotValue as { kind?: unknown }).kind;
+    if (customKind === "investmentAssetEventDelete") {
+      const snap = snapshotValue as {
+        assetId?: string;
+        eventType?: "buy" | "sell" | "income" | "revalue";
+        accountId?: string | null;
+        skipCashImpact?: boolean;
+        quantityDelta?: number;
+        unitPrice?: number;
+        grossAmount?: number;
+        feeAmount?: number;
+        taxAmount?: number;
+        eventDate?: string;
+        notes?: string | null;
+      };
+      if (!snap.assetId || !snap.eventType) return { error: copy(COPY.notUndoable, language) };
+      const result = await addInvestmentAssetEvent({
+        assetId: snap.assetId,
+        eventType: snap.eventType,
+        accountId: snap.skipCashImpact ? null : snap.accountId ?? null,
+        skipCashImpact: Boolean(snap.skipCashImpact),
+        quantityDelta: snap.quantityDelta ?? 0,
+        unitPrice: snap.unitPrice ?? 0,
+        grossAmount: snap.grossAmount ?? 0,
+        feeAmount: snap.feeAmount ?? 0,
+        taxAmount: snap.taxAmount ?? 0,
+        ...(snap.eventDate ? { eventDate: snap.eventDate } : {}),
+        notes: snap.notes ?? null,
+      });
+      if (result.error) return { error: result.error };
+      return {};
+    }
+    if (customKind === "legacyInvestmentIncomeDelete") {
+      const snap = snapshotValue as {
+        assetKind?: "stock" | "crypto" | "etf";
+        symbol?: string;
+        amount?: number;
+        feeAmount?: number;
+        currency?: string;
+        accountId?: string | null;
+        skipCashImpact?: boolean;
+        incomeDate?: string;
+        notes?: string | null;
+      };
+      if (!snap.assetKind || !snap.symbol || !(snap.amount && snap.amount > 0) || !snap.currency) {
+        return { error: copy(COPY.notUndoable, language) };
+      }
+      const result = await createLegacyInvestmentIncome({
+        assetKind: snap.assetKind,
+        symbol: snap.symbol,
+        amount: snap.amount,
+        feeAmount: snap.feeAmount ?? 0,
+        currency: snap.currency,
+        accountId: snap.skipCashImpact ? null : snap.accountId ?? null,
+        skipCashImpact: Boolean(snap.skipCashImpact),
+        ...(snap.incomeDate ? { incomeDate: snap.incomeDate } : {}),
+        notes: snap.notes ?? null,
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      return {};
+    }
+  }
   const snapshot = readEntitySnapshot(snapshotValue);
   if (!snapshot || !isEntityDeleteSnapshot(snapshot)) {
     return { error: copy(COPY.notUndoable, language) };
@@ -1555,6 +1787,8 @@ async function deleteCreatedEntity(
       return deleteInvestmentAsset(entityId);
     case "investmentAssetEvent":
       return deleteInvestmentAssetEvent(entityId);
+    case "legacyInvestmentIncome":
+      return deleteLegacyInvestmentIncome(entityId);
     case "tagRule":
       return deleteTagRule(entityId);
     case "pinnedTemplate":

@@ -1,6 +1,6 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
-import { getDebtRow, getDebtPaymentsPage } from '@/actions/debts'
+import { getDebtRow, getDebtPaymentsPage, getDebtWriteOffs } from '@/actions/debts'
 import { getAccounts } from '@/actions/accounts'
 import { DebtHistoryView } from '@/components/debts/debt-history-view'
 
@@ -14,10 +14,11 @@ interface DebtHistoryPageProps {
 
 export default async function DebtHistoryPage({ params }: DebtHistoryPageProps) {
   const { id } = await params
-  const [debt, accounts, firstPage] = await Promise.all([
+  const [debt, accounts, firstPage, writeOffs] = await Promise.all([
     getDebtRow(id),
     getAccounts(),
     getDebtPaymentsPage(id, 0, HISTORY_PAGE_SIZE),
+    getDebtWriteOffs(id),
   ])
 
   if (!debt) {
@@ -30,6 +31,7 @@ export default async function DebtHistoryPage({ params }: DebtHistoryPageProps) 
       accounts={accounts}
       initialPayments={firstPage.payments}
       totalPayments={firstPage.total}
+      writeOffs={writeOffs}
     />
   )
 }

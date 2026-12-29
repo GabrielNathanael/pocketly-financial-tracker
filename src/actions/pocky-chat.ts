@@ -46,22 +46,28 @@ import {
   categoryCardPayloadSchema,
   categoryUpdateCardPayloadSchema,
   cryptoTradeCardPayloadSchema,
+  cryptoTradeUpdateCardPayloadSchema,
   debtCardPayloadSchema,
   debtPaymentCardPayloadSchema,
   debtUpdateCardPayloadSchema,
+  depositRolloverCardPayloadSchema,
   entityDeleteCardPayloadSchema,
   entityToggleCardPayloadSchema,
   etfTradeCardPayloadSchema,
+  etfTradeUpdateCardPayloadSchema,
   goalCardPayloadSchema,
   goalDepositCardPayloadSchema,
   goalUpdateCardPayloadSchema,
   investmentCashTransferCardPayloadSchema,
   investmentAssetCardPayloadSchema,
   investmentAssetEventCardPayloadSchema,
+  investmentAssetEventUpdateCardPayloadSchema,
+  legacyInvestmentIncomeCardPayloadSchema,
   pinnedTemplateCardPayloadSchema,
   recurringCardPayloadSchema,
   refreshPricesCardPayloadSchema,
   stockTradeCardPayloadSchema,
+  stockTradeUpdateCardPayloadSchema,
   tagMergeCardPayloadSchema,
   tagRemoveCardPayloadSchema,
   tagRuleCardPayloadSchema,
@@ -149,18 +155,28 @@ import { createTransfer, deleteTransfer } from "@/actions/transfers";
 import { createCategory, deleteCategory, updateCategory } from "@/actions/categories";
 import { refreshAssetPricesAction } from "@/actions/asset-prices";
 import { fetchAndSaveForexRates } from "@/actions/exchange-rate";
-import { recordStockBuy, recordStockSell, deleteStockTrade } from "@/actions/investments";
+import {
+  recordStockBuy,
+  recordStockSell,
+  updateStockTrade,
+  deleteStockTrade,
+  createLegacyInvestmentIncome,
+  deleteLegacyInvestmentIncome,
+} from "@/actions/investments";
 import {
   addInvestmentAssetEvent,
   createInvestmentAssetAndBuy,
+  deleteInvestmentAssetEvent,
+  updateInvestmentAssetEvent,
 } from "@/actions/investment-assets";
 import {
   recordCryptoBuy,
   recordCryptoSell,
+  updateCryptoTrade,
   deleteCryptoTrade,
   createInvestmentCashTransfer,
 } from "@/actions/crypto";
-import { recordEtfTrade, deleteEtfTrade } from "@/actions/etf";
+import { recordEtfTrade, updateEtfTrade, deleteEtfTrade } from "@/actions/etf";
 import { createTagRule, deleteTagRule, setTagRuleActive } from "@/actions/tag-rules";
 import { mergeTags, removeTagEverywhere, captureTagSnapshot } from "@/actions/tag-manager";
 import { createDbPinnedTemplate, deleteDbPinnedTemplate } from "@/actions/pinned";
@@ -2624,6 +2640,359 @@ async function executeConfirmedCard(
           "investment_asset_events",
         ),
         ...(result.eventId ? {} : { undoUnavailable: true }),
+      };
+    }
+    case "stockTradeUpdate": {
+      const parsed = stockTradeUpdateCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const payload = parsed.data;
+      const { data: before } = await supabase
+        .from("stock_trades")
+        .select("*")
+        .eq("id", payload.id)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!before) return { error: copy(COPY.entityMissing, language) };
+      const skipCashImpact = Boolean((before as { skip_cash_impact?: boolean }).skip_cash_impact);
+      const result = await updateStockTrade({
+        id: payload.id,
+        ticker: payload.ticker ?? String(before.ticker),
+        ...(payload.lots !== undefined ? { lots: payload.lots } : {}),
+        netAmount: payload.netAmount,
+        ...(payload.tradeDate ? { tradeDate: payload.tradeDate } : {}),
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+        skipCashImpact,
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        receipt: {
+          kind: "stockTradeUpdate",
+          entityId: payload.id,
+          entityTable: "stock_trades",
+          action: "update",
+          snapshot: {
+            kind: "stockTradeUpdate",
+            id: before.id,
+            accountId: before.account_id ?? null,
+            ticker: String(before.ticker),
+            lots: Number(before.lots) || 0,
+            netAmount: Number(before.net_amount) || 0,
+            tradeDate: String(before.trade_date || ""),
+            notes: before.notes ?? null,
+            skipCashImpact,
+          } as Json,
+        },
+      };
+    }
+    case "cryptoTradeUpdate": {
+      const parsed = cryptoTradeUpdateCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const payload = parsed.data;
+      const { data: before } = await supabase
+        .from("crypto_trades")
+        .select("*")
+        .eq("id", payload.id)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!before) return { error: copy(COPY.entityMissing, language) };
+      const skipCashImpact = Boolean((before as { skip_cash_impact?: boolean }).skip_cash_impact);
+      const feeAmount =
+        payload.feeAmount !== undefined ? payload.feeAmount : Number(before.fee_amount) || 0;
+      const result = await updateCryptoTrade({
+        id: payload.id,
+        quantity: payload.quantity,
+        grossAmount: payload.grossAmount,
+        requestedAmount: payload.grossAmount,
+        feeAmount,
+        pricePerUnit: payload.pricePerUnit,
+        ...(payload.tradeDate ? { tradeDate: payload.tradeDate } : {}),
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+        skipCashImpact,
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        receipt: {
+          kind: "cryptoTradeUpdate",
+          entityId: payload.id,
+          entityTable: "crypto_trades",
+          action: "update",
+          snapshot: {
+            kind: "cryptoTradeUpdate",
+            id: before.id,
+            accountId: before.account_id ?? null,
+            quantity: Number(before.quantity) || 0,
+            grossAmount: Number(before.gross_amount) || 0,
+            requestedAmount: Number(before.requested_amount ?? before.gross_amount) || 0,
+            feeAmount: Number(before.fee_amount) || 0,
+            pricePerUnit: Number(before.price_per_unit) || 0,
+            tradeDate: String(before.trade_date || ""),
+            notes: before.notes ?? null,
+            skipCashImpact,
+          } as Json,
+        },
+      };
+    }
+    case "etfTradeUpdate": {
+      const parsed = etfTradeUpdateCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const payload = parsed.data;
+      const { data: before } = await supabase
+        .from("etf_trades")
+        .select("*")
+        .eq("id", payload.id)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!before) return { error: copy(COPY.entityMissing, language) };
+      const skipCashImpact = Boolean((before as { skip_cash_impact?: boolean }).skip_cash_impact);
+      const feeAmount =
+        payload.feeAmount !== undefined ? payload.feeAmount : Number(before.fee_amount) || 0;
+      const result = await updateEtfTrade({
+        id: payload.id,
+        quantity: payload.quantity,
+        pricePerUnit: payload.pricePerUnit,
+        feeAmount,
+        ...(payload.tradeDate ? { tradeDate: payload.tradeDate } : {}),
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+        skipCashImpact,
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        receipt: {
+          kind: "etfTradeUpdate",
+          entityId: payload.id,
+          entityTable: "etf_trades",
+          action: "update",
+          snapshot: {
+            kind: "etfTradeUpdate",
+            id: before.id,
+            accountId: before.account_id ?? null,
+            quantity: Number(before.quantity) || 0,
+            pricePerUnit: Number(before.price_per_unit) || 0,
+            feeAmount: Number(before.fee_amount) || 0,
+            tradeDate: String(before.trade_date || ""),
+            notes: before.notes ?? null,
+            skipCashImpact,
+          } as Json,
+        },
+      };
+    }
+    case "depositRollover": {
+      const parsed = depositRolloverCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const payload = parsed.data;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: before } = await (supabase.from("investment_assets") as any)
+        .select("id, asset_class, start_date, maturity_date, interest_rate, tax_rate, status")
+        .eq("id", payload.assetId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!before) return { error: copy(COPY.entityMissing, language) };
+      if (before.asset_class !== "deposit") {
+        return { error: copy(COPY.invalidPayload, language) };
+      }
+      const result = await addInvestmentAssetEvent({
+        assetId: payload.assetId,
+        eventType: "rollover",
+        accountId: null,
+        skipCashImpact: true,
+        quantityDelta: 0,
+        unitPrice: 0,
+        grossAmount: payload.grossAmount ?? 0,
+        feeAmount: 0,
+        taxAmount: payload.taxAmount ?? 0,
+        capitalizeInterest: payload.capitalizeInterest === true,
+        newStartDate: payload.newStartDate,
+        newMaturityDate: payload.newMaturityDate,
+        ...(payload.newInterestRate !== undefined ? { newInterestRate: payload.newInterestRate } : {}),
+        ...(payload.newTaxRate !== undefined ? { newTaxRate: payload.newTaxRate } : {}),
+        eventDate: payload.eventDate ?? payload.newStartDate,
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+      });
+      if (result.error) return { error: result.error };
+      if (!result.eventId) {
+        return {
+          success: true,
+          redirectTo: "/investments",
+          undoUnavailable: true,
+        };
+      }
+      return {
+        success: true,
+        redirectTo: "/investments",
+        receipt: {
+          kind: "depositRollover",
+          entityId: payload.assetId,
+          entityTable: "investment_assets",
+          action: "update",
+          snapshot: {
+            kind: "depositRollover",
+            eventId: result.eventId,
+            assetId: payload.assetId,
+            prevStartDate: before.start_date ?? null,
+            prevMaturityDate: before.maturity_date ?? null,
+            prevInterestRate:
+              before.interest_rate !== null && before.interest_rate !== undefined
+                ? Number(before.interest_rate)
+                : null,
+            prevTaxRate:
+              before.tax_rate !== null && before.tax_rate !== undefined
+                ? Number(before.tax_rate)
+                : null,
+            prevStatus: before.status ?? null,
+          } as Json,
+        },
+      };
+    }
+    case "investmentAssetEventUpdate": {
+      const parsed = investmentAssetEventUpdateCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const payload = parsed.data;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: before } = await (supabase.from("investment_asset_events") as any)
+        .select("*")
+        .eq("id", payload.id)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!before) return { error: copy(COPY.invalidPayload, language) };
+      const result = await updateInvestmentAssetEvent({
+        id: payload.id,
+        ...(payload.quantityDelta !== undefined ? { quantityDelta: payload.quantityDelta } : {}),
+        ...(payload.unitPrice !== undefined ? { unitPrice: payload.unitPrice } : {}),
+        grossAmount: payload.grossAmount,
+        feeAmount: payload.feeAmount ?? 0,
+        taxAmount: payload.taxAmount ?? 0,
+        ...(payload.accountId !== undefined ? { accountId: payload.accountId } : {}),
+        ...(payload.skipCashImpact !== undefined ? { skipCashImpact: payload.skipCashImpact } : {}),
+        ...(payload.eventDate ? { eventDate: payload.eventDate } : {}),
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+      });
+      if (result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        receipt: {
+          kind: "investmentAssetEventUpdate",
+          entityId: payload.id,
+          entityTable: "investment_asset_events",
+          action: "update",
+          snapshot: {
+            kind: "investmentAssetEventUpdate",
+            id: before.id,
+            quantityDelta: Number(before.quantity_delta) || 0,
+            unitPrice: Number(before.unit_price) || 0,
+            grossAmount: Number(before.gross_amount) || 0,
+            feeAmount: Number(before.fee_amount) || 0,
+            taxAmount: Number(before.tax_amount) || 0,
+            accountId: before.account_id ?? null,
+            skipCashImpact: Boolean(before.skip_cash_impact),
+            eventDate: String(before.event_date || ""),
+            notes: before.notes ?? null,
+          } as Json,
+        },
+      };
+    }
+    case "investmentAssetEventDelete": {
+      const parsed = entityDeleteCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const targetId = parsed.data.targetId;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: before } = await (supabase.from("investment_asset_events") as any)
+        .select("*")
+        .eq("id", targetId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!before) return { error: copy(COPY.invalidPayload, language) };
+      const result = await deleteInvestmentAssetEvent(targetId);
+      if (result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        receipt: {
+          kind: "investmentAssetEventDelete",
+          entityId: targetId,
+          entityTable: "investment_asset_events",
+          action: "delete",
+          snapshot: {
+            kind: "investmentAssetEventDelete",
+            assetId: before.asset_id,
+            eventType: before.event_type,
+            accountId: before.account_id ?? null,
+            skipCashImpact: Boolean(before.skip_cash_impact),
+            quantityDelta: Number(before.quantity_delta) || 0,
+            unitPrice: Number(before.unit_price) || 0,
+            grossAmount: Number(before.gross_amount) || 0,
+            feeAmount: Number(before.fee_amount) || 0,
+            taxAmount: Number(before.tax_amount) || 0,
+            eventDate: String(before.event_date || ""),
+            notes: before.notes ?? null,
+          } as Json,
+        },
+      };
+    }
+    case "legacyInvestmentIncome": {
+      const parsed = legacyInvestmentIncomeCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const payload = parsed.data;
+      const result = await createLegacyInvestmentIncome({
+        assetKind: payload.assetKind,
+        symbol: payload.symbol,
+        amount: payload.amount,
+        feeAmount: payload.feeAmount ?? 0,
+        currency: payload.currency,
+        accountId: payload.skipCashImpact ? null : payload.accountId ?? null,
+        skipCashImpact: payload.skipCashImpact === true,
+        ...(payload.incomeDate ? { incomeDate: payload.incomeDate } : {}),
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      const id = "id" in result && typeof result.id === "string" ? result.id : null;
+      return {
+        success: true,
+        redirectTo: "/investments",
+        ...createdEntity("legacyInvestmentIncome", id, "legacy_investment_incomes"),
+        ...(id ? {} : { undoUnavailable: true }),
+      };
+    }
+    case "legacyInvestmentIncomeDelete": {
+      const parsed = entityDeleteCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const targetId = parsed.data.targetId;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: before } = await (supabase.from("legacy_investment_incomes") as any)
+        .select("*")
+        .eq("id", targetId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!before) return { error: copy(COPY.invalidPayload, language) };
+      const result = await deleteLegacyInvestmentIncome(targetId);
+      if ("error" in result && result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        receipt: {
+          kind: "legacyInvestmentIncomeDelete",
+          entityId: targetId,
+          entityTable: "legacy_investment_incomes",
+          action: "delete",
+          snapshot: {
+            kind: "legacyInvestmentIncomeDelete",
+            assetKind: before.asset_kind,
+            symbol: before.symbol,
+            amount: Number(before.amount) || 0,
+            feeAmount: Number(before.fee_amount) || 0,
+            currency: before.currency,
+            accountId: before.account_id ?? null,
+            skipCashImpact: !before.transaction_id,
+            incomeDate: String(before.income_date || ""),
+            notes: before.notes ?? null,
+          } as Json,
+        },
       };
     }
     case "tagRule": {

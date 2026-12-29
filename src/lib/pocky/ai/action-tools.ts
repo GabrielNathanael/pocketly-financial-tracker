@@ -2602,6 +2602,431 @@ function buildInvestmentAssetEventCard(
   };
 }
 
+// ---- Legacy investment income (dividend / crypto reward) ------------------
+
+const legacyInvestmentIncomeSchema = z.object({
+  assetKind: z.enum(["stock", "crypto", "etf"]).describe('"stock", "crypto", or "etf"'),
+  symbol: z.string().trim().min(1).max(32).describe("Ticker or symbol, e.g. BBCA, BTC, VOO"),
+  amount: z.coerce.number().finite().positive().describe("Gross dividend/reward amount before any fee"),
+  feeAmount: z.coerce.number().finite().min(0).optional().describe("Optional fee deducted from gross"),
+  currency: z.string().trim().regex(/^[A-Za-z]{3}$/).optional().describe("ISO currency code (defaults to account currency or IDR)"),
+  accountName: z.string().trim().optional().describe("Destination account name (same currency)"),
+  skipCashImpact: z.boolean().optional().describe("True to record without changing account balance"),
+  date: z.string().trim().optional().describe("YYYY-MM-DD (defaults to today)"),
+  notes: z.string().trim().max(500).optional().describe("Optional note"),
+});
+
+function buildLegacyInvestmentIncomeCard(
+  args: z.infer<typeof legacyInvestmentIncomeSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  const symbol = args.symbol.trim().toUpperCase();
+  const skip = args.skipCashImpact === true;
+  let account: ProposalAccount | null = null;
+  if (!skip) {
+    if (!args.accountName?.trim()) {
+      return {
+        error: refusal({
+          error: "account_required",
+          message: entities.language === "id"
+            ? "Sebutkan akun tujuan atau aktifkan tanpa dampak saldo."
+            : "Specify the destination account or set skipCashImpact to true.",
+        }),
+      };
+    }
+    const found = matchUniqueAccount(args.accountName, entities.accounts);
+    if (!found) {
+      return { error: noUnique("account", args.accountName, entities.accounts) };
+    }
+    account = found;
+  }
+  const currency = (account?.currency || args.currency || "IDR").toUpperCase();
+  const gross = entities.money.round(args.amount, currency);
+  const fee = entities.money.round(Math.max(0, args.feeAmount ?? 0), currency);
+  if (fee >= gross) {
+    return {
+      error: refusal({
+        error: "invalid_fee",
+        message: entities.language === "id"
+          ? "Biaya harus lebih kecil dari nominal bruto."
+          : "Fee must be less than gross amount.",
+      }),
+    };
+  }
+  const net = entities.money.round(gross - fee, currency);
+  const date = args.date && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : entities.today;
+  return {
+    card: {
+      kind: "legacyInvestmentIncome",
+      title: strings.legacyInvestmentIncomeActionTitle,
+      description: `${symbol} ${entities.money.format(net, currency)}`,
+      details: [
+        { label: strings.editInvestmentAssetName, value: symbol },
+        { label: strings.editAmount, value: entities.money.format(net, currency) },
+        ...(fee > 0 ? [{ label: strings.editInvestmentAssetFee, value: entities.money.format(fee, currency) }] : []),
+        ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+        { label: strings.editTradeDate, value: date },
+      ],
+      payload: {
+        assetKind: args.assetKind,
+        symbol,
+        amount: net,
+        feeAmount: fee,
+        currency,
+        accountId: skip ? null : account?.id ?? null,
+        skipCashImpact: skip,
+        incomeDate: date,
+        ...(args.notes ? { notes: args.notes } : {}),
+      },
+    },
+  };
+}
+
+const legacyInvestmentIncomeDeleteSchema = z.object({
+  id: z.string().uuid().describe("Exact UUID of the legacy investment income record to delete"),
+  label: z.string().trim().max(120).optional().describe("Short label such as 'BTC reward 100k' for the card"),
+});
+
+function buildLegacyInvestmentIncomeDeleteCard(
+  args: z.infer<typeof legacyInvestmentIncomeDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  const label = args.label?.trim() || args.id.slice(0, 8);
+  return {
+    card: {
+      kind: "legacyInvestmentIncomeDelete",
+      title: strings.legacyInvestmentIncomeDeleteActionTitle,
+      description: label,
+      details: [{ label: strings.editInvestmentAssetName, value: label }],
+      payload: { targetId: args.id, name: label },
+    },
+  };
+}
+
+const investmentAssetEventUpdateSchema = z.object({
+  id: z.string().uuid().describe("Exact UUID of the generalized investment asset event to edit"),
+  grossAmount: z.coerce.number().finite().min(0).describe("Updated gross amount"),
+  quantityDelta: z.coerce.number().finite().optional().describe("Updated quantity change (positive for buy/in, negative for sell/out); omit when unchanged"),
+  unitPrice: z.coerce.number().finite().min(0).optional().describe("Updated unit price; omit when unchanged"),
+  feeAmount: z.coerce.number().finite().min(0).optional().describe("Updated fee amount; omit when unchanged"),
+  taxAmount: z.coerce.number().finite().min(0).optional().describe("Updated tax amount; omit when unchanged"),
+  accountName: z.string().trim().optional().describe("Funding/cash account name when the event still touches cash; omit when unchanged"),
+  skipCashImpact: z.boolean().optional().describe("True to detach the event from account cash impact; omit when unchanged"),
+  date: z.string().trim().optional().describe("Event date (YYYY-MM-DD); omit when unchanged"),
+  notes: z.string().trim().max(500).optional().describe("Updated note; omit when unchanged"),
+});
+
+function buildInvestmentAssetEventUpdateCard(
+  args: z.infer<typeof investmentAssetEventUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  let accountId: string | null | undefined = undefined;
+  let accountLabel: string | null = null;
+  if (args.skipCashImpact === true) {
+    accountId = null;
+  } else if (args.accountName?.trim()) {
+    const found = matchUniqueAccount(args.accountName, entities.accounts);
+    if (!found) {
+      return { error: noUnique("account", args.accountName, entities.accounts) };
+    }
+    accountId = found.id;
+    accountLabel = found.name;
+  }
+  const date = args.date && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : undefined;
+  return {
+    card: {
+      kind: "investmentAssetEventUpdate",
+      title: strings.investmentAssetEventUpdateActionTitle,
+      description: `${args.id.slice(0, 8)} ${args.grossAmount}`,
+      details: [
+        { label: strings.editAmount, value: String(args.grossAmount) },
+        ...(accountLabel ? [{ label: strings.editAccount, value: accountLabel }] : []),
+        ...(date ? [{ label: strings.editTradeDate, value: date }] : []),
+      ],
+      payload: {
+        id: args.id,
+        grossAmount: args.grossAmount,
+        ...(args.quantityDelta !== undefined ? { quantityDelta: args.quantityDelta } : {}),
+        ...(args.unitPrice !== undefined ? { unitPrice: args.unitPrice } : {}),
+        ...(args.feeAmount !== undefined ? { feeAmount: args.feeAmount } : {}),
+        ...(args.taxAmount !== undefined ? { taxAmount: args.taxAmount } : {}),
+        ...(accountId !== undefined ? { accountId } : {}),
+        ...(args.skipCashImpact !== undefined ? { skipCashImpact: args.skipCashImpact } : {}),
+        ...(date ? { eventDate: date } : {}),
+        ...(args.notes !== undefined ? { notes: args.notes } : {}),
+      },
+    },
+  };
+}
+
+const investmentAssetEventDeleteSchema = z.object({
+  id: z.string().uuid().describe("Exact UUID of the generalized investment asset event to delete"),
+  label: z.string().trim().max(120).optional().describe("Short label for the confirmation card"),
+});
+
+function buildInvestmentAssetEventDeleteCard(
+  args: z.infer<typeof investmentAssetEventDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  const label = args.label?.trim() || args.id.slice(0, 8);
+  return {
+    card: {
+      kind: "investmentAssetEventDelete",
+      title: strings.investmentAssetEventDeleteActionTitle,
+      description: label,
+      details: [{ label: strings.editInvestmentAssetName, value: label }],
+      payload: { targetId: args.id, name: label },
+    },
+  };
+}
+
+// ---- Legacy trade updates & deposit rollover ------------------------------
+
+const stockTradeUpdateSchema = z.object({
+  id: z.string().uuid().describe("Exact UUID of the stock trade to edit"),
+  ticker: z.string().trim().min(1).max(20).optional().describe("Optional updated ticker symbol (e.g. BBCA)"),
+  lots: z.coerce.number().finite().positive().optional().describe("Optional updated lot count"),
+  netAmount: z.coerce.number().finite().positive().describe("Updated net trade amount"),
+  tradeDate: dateStringSchema.optional().describe("Optional updated trade date YYYY-MM-DD"),
+  notes: z.string().trim().max(500).optional().describe("Optional note"),
+});
+
+function buildStockTradeUpdateCard(
+  args: z.infer<typeof stockTradeUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  const ticker = args.ticker?.trim().toUpperCase();
+  const label = ticker || args.id.slice(0, 8);
+  return {
+    card: {
+      kind: "stockTradeUpdate",
+      title: strings.stockTradeUpdateActionTitle,
+      description: `${label} ${args.netAmount}`,
+      details: [
+        ...(ticker ? [{ label: strings.editTicker, value: ticker }] : []),
+        ...(args.lots !== undefined ? [{ label: strings.editLots, value: String(args.lots) }] : []),
+        { label: strings.editAmount, value: String(args.netAmount) },
+        ...(args.tradeDate ? [{ label: strings.editTradeDate, value: args.tradeDate }] : []),
+      ],
+      payload: {
+        id: args.id,
+        ...(ticker ? { ticker } : {}),
+        ...(args.lots !== undefined ? { lots: args.lots } : {}),
+        netAmount: args.netAmount,
+        ...(args.tradeDate ? { tradeDate: args.tradeDate } : {}),
+        ...(args.notes !== undefined ? { notes: args.notes } : {}),
+      },
+    },
+  };
+}
+
+const cryptoTradeUpdateSchema = z.object({
+  id: z.string().uuid().describe("Exact UUID of the crypto trade to edit"),
+  quantity: z.coerce.number().finite().positive().describe("Updated coin quantity"),
+  grossAmount: z.coerce.number().finite().positive().optional().describe("Updated gross trade amount"),
+  pricePerUnit: z.coerce.number().finite().positive().optional().describe("Updated price per coin"),
+  feeAmount: z.coerce.number().finite().min(0).optional().describe("Optional updated fee amount"),
+  tradeDate: dateStringSchema.optional().describe("Optional updated trade date YYYY-MM-DD"),
+  notes: z.string().trim().max(500).optional().describe("Optional note"),
+});
+
+function buildCryptoTradeUpdateCard(
+  args: z.infer<typeof cryptoTradeUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  let grossAmount = args.grossAmount;
+  let pricePerUnit = args.pricePerUnit;
+  if (grossAmount === undefined && pricePerUnit === undefined) {
+    return { error: refusal({ error: "amount_or_price_required" }) };
+  }
+  if (grossAmount === undefined && pricePerUnit !== undefined) {
+    grossAmount = pricePerUnit * args.quantity;
+  } else if (pricePerUnit === undefined && grossAmount !== undefined) {
+    pricePerUnit = grossAmount / args.quantity;
+  }
+  const gross = grossAmount as number;
+  const price = pricePerUnit as number;
+  return {
+    card: {
+      kind: "cryptoTradeUpdate",
+      title: strings.cryptoTradeUpdateActionTitle,
+      description: `${args.id.slice(0, 8)} ${gross}`,
+      details: [
+        { label: strings.editQuantity, value: String(args.quantity) },
+        { label: strings.editAssetPrice, value: String(price) },
+        { label: strings.editAmount, value: String(gross) },
+        ...(args.feeAmount !== undefined && args.feeAmount > 0
+          ? [{ label: strings.editInvestmentAssetFee, value: String(args.feeAmount) }]
+          : []),
+        ...(args.tradeDate ? [{ label: strings.editTradeDate, value: args.tradeDate }] : []),
+      ],
+      payload: {
+        id: args.id,
+        quantity: args.quantity,
+        grossAmount: gross,
+        pricePerUnit: price,
+        ...(args.feeAmount !== undefined ? { feeAmount: args.feeAmount } : {}),
+        ...(args.tradeDate ? { tradeDate: args.tradeDate } : {}),
+        ...(args.notes !== undefined ? { notes: args.notes } : {}),
+      },
+    },
+  };
+}
+
+const etfTradeUpdateSchema = z.object({
+  id: z.string().uuid().describe("Exact UUID of the ETF trade to edit"),
+  quantity: z.coerce.number().finite().positive().describe("Updated ETF unit quantity"),
+  grossAmount: z.coerce.number().finite().positive().optional().describe("Updated gross trade amount"),
+  pricePerUnit: z.coerce.number().finite().positive().optional().describe("Updated price per unit"),
+  feeAmount: z.coerce.number().finite().min(0).optional().describe("Optional updated broker fee"),
+  tradeDate: dateStringSchema.optional().describe("Optional updated trade date YYYY-MM-DD"),
+  notes: z.string().trim().max(500).optional().describe("Optional note"),
+});
+
+function buildEtfTradeUpdateCard(
+  args: z.infer<typeof etfTradeUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  let pricePerUnit = args.pricePerUnit;
+  if (pricePerUnit === undefined) {
+    if (args.grossAmount === undefined) {
+      return { error: refusal({ error: "amount_or_price_required" }) };
+    }
+    pricePerUnit = args.grossAmount / args.quantity;
+  }
+  const gross = args.grossAmount ?? pricePerUnit * args.quantity;
+  return {
+    card: {
+      kind: "etfTradeUpdate",
+      title: strings.etfTradeUpdateActionTitle,
+      description: `${args.id.slice(0, 8)} ${gross}`,
+      details: [
+        { label: strings.editQuantity, value: String(args.quantity) },
+        { label: strings.editAssetPrice, value: String(pricePerUnit) },
+        { label: strings.editAmount, value: String(gross) },
+        ...(args.feeAmount !== undefined && args.feeAmount > 0
+          ? [{ label: strings.editInvestmentAssetFee, value: String(args.feeAmount) }]
+          : []),
+        ...(args.tradeDate ? [{ label: strings.editTradeDate, value: args.tradeDate }] : []),
+      ],
+      payload: {
+        id: args.id,
+        quantity: args.quantity,
+        pricePerUnit,
+        ...(args.feeAmount !== undefined ? { feeAmount: args.feeAmount } : {}),
+        ...(args.tradeDate ? { tradeDate: args.tradeDate } : {}),
+        ...(args.notes !== undefined ? { notes: args.notes } : {}),
+      },
+    },
+  };
+}
+
+const depositRolloverSchema = z.object({
+  assetName: z.string().trim().min(1).max(160).describe("Existing deposit asset name"),
+  newStartDate: dateStringSchema.describe("New deposit start date YYYY-MM-DD"),
+  newMaturityDate: dateStringSchema.describe("New deposit maturity date YYYY-MM-DD"),
+  newInterestRate: z.coerce.number().finite().min(0).max(1000).optional().describe("Optional new annual interest rate (%)"),
+  newTaxRate: z.coerce.number().finite().min(0).max(100).optional().describe("Optional new tax rate (%)"),
+  grossAmount: z.coerce.number().finite().min(0).optional().describe("Optional gross interest amount when capitalizing"),
+  taxAmount: z.coerce.number().finite().min(0).optional().describe("Optional tax on capitalized interest"),
+  capitalizeInterest: z.boolean().optional().describe("True to roll net interest into principal"),
+  date: dateStringSchema.optional().describe("Event date YYYY-MM-DD (defaults to newStartDate)"),
+  notes: z.string().trim().max(500).optional().describe("Optional note"),
+});
+
+function buildDepositRolloverCard(
+  args: z.infer<typeof depositRolloverSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  const assets = entities.investmentAssets;
+  if (!assets) {
+    return { error: refusal({ error: "not_available", resource: "investment assets" }) };
+  }
+  const asset = matchUniqueRowByName(assets, (row) => [row.name, row.code, row.institution], args.assetName);
+  if (!asset) {
+    return {
+      error: noUnique(
+        "investment asset",
+        args.assetName,
+        assets.map((row) => ({ id: row.id, name: row.name })),
+      ),
+    };
+  }
+  if (asset.asset_class !== "deposit") {
+    return {
+      error: refusal({
+        error: "rollover_deposit_only",
+        name: asset.name,
+        assetClass: asset.asset_class,
+      }),
+    };
+  }
+  if (args.newMaturityDate <= args.newStartDate) {
+    return {
+      error: refusal({
+        error: "invalid_maturity_date",
+        message:
+          entities.language === "id"
+            ? "Tanggal jatuh tempo baru harus setelah tanggal mulai baru."
+            : "New maturity date must be after the new start date.",
+      }),
+    };
+  }
+  const currency = normalizeCurrencyCodeStrict(asset.currency) ?? DEFAULT_CURRENCY;
+  const capitalize = args.capitalizeInterest === true;
+  const gross = entities.money.round(args.grossAmount ?? 0, currency);
+  const tax = entities.money.round(args.taxAmount ?? 0, currency);
+  const eventDate = args.date ?? args.newStartDate;
+  return {
+    card: {
+      kind: "depositRollover",
+      title: strings.depositRolloverActionTitle,
+      description: `${asset.name} ${args.newStartDate} -> ${args.newMaturityDate}`,
+      details: [
+        { label: strings.editInvestmentAssetName, value: asset.name },
+        { label: strings.editRolloverStartDate, value: args.newStartDate },
+        { label: strings.editRolloverMaturityDate, value: args.newMaturityDate },
+        ...(args.newInterestRate !== undefined
+          ? [{ label: strings.editRolloverInterestRate, value: `${args.newInterestRate}%` }]
+          : []),
+        ...(args.newTaxRate !== undefined
+          ? [{ label: strings.editRolloverTaxRate, value: `${args.newTaxRate}%` }]
+          : []),
+        ...(capitalize && gross > 0
+          ? [{ label: strings.editAmount, value: entities.money.format(gross, currency) }]
+          : []),
+        ...(capitalize && tax > 0
+          ? [{ label: strings.editInvestmentAssetTax, value: entities.money.format(tax, currency) }]
+          : []),
+        {
+          label: strings.editRolloverCapitalize,
+          value: capitalize ? strings.editRolloverCapitalizeYes : strings.editRolloverCapitalizeNo,
+        },
+      ],
+      payload: {
+        assetId: asset.id,
+        eventDate,
+        newStartDate: args.newStartDate,
+        newMaturityDate: args.newMaturityDate,
+        ...(args.newInterestRate !== undefined ? { newInterestRate: args.newInterestRate } : {}),
+        ...(args.newTaxRate !== undefined ? { newTaxRate: args.newTaxRate } : {}),
+        ...(gross > 0 ? { grossAmount: gross } : {}),
+        ...(tax > 0 ? { taxAmount: tax } : {}),
+        capitalizeInterest: capitalize,
+        ...(args.notes !== undefined ? { notes: args.notes } : {}),
+      },
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Tag rule proposals
 // ---------------------------------------------------------------------------
@@ -5189,6 +5614,119 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     build: buildInvestmentAssetEventCard,
   }),
   defineProposalTool({
+    name: "proposeInvestmentAssetEventUpdate",
+    domain: "wealth",
+    kind: "investmentAssetEventUpdate",
+    description:
+      "Prepare a pending draft card to edit ONE existing generalized investment asset event (buy/sell/income/revalue) by exact event UUID. Nothing is updated until the user confirms.",
+    params: [
+      "id",
+      "grossAmount",
+      "quantityDelta?",
+      "unitPrice?",
+      "feeAmount?",
+      "taxAmount?",
+      "accountName?",
+      "skipCashImpact?",
+      "date?",
+      "notes?",
+    ],
+    schema: investmentAssetEventUpdateSchema,
+    build: buildInvestmentAssetEventUpdateCard,
+  }),
+  defineProposalTool({
+    name: "proposeInvestmentAssetEventDelete",
+    domain: "wealth",
+    kind: "investmentAssetEventDelete",
+    description:
+      "Prepare a pending draft card to delete ONE existing generalized investment asset event by exact event UUID. Nothing is deleted until the user confirms.",
+    params: ["id", "label?"],
+    schema: investmentAssetEventDeleteSchema,
+    build: buildInvestmentAssetEventDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeLegacyInvestmentIncome",
+    domain: "wealth",
+    kind: "legacyInvestmentIncome",
+    description:
+      "Prepare a pending draft card to record a dividend (stock/ETF) or staking reward (crypto) with optional feeAmount. Enter gross amount; net (gross - fee) is credited to the account. Nothing is saved until the user confirms.",
+    params: [
+      "assetKind",
+      "symbol",
+      "amount",
+      "feeAmount?",
+      "currency?",
+      "accountName?",
+      "skipCashImpact?",
+      "date?",
+      "notes?",
+    ],
+    schema: legacyInvestmentIncomeSchema,
+    build: buildLegacyInvestmentIncomeCard,
+  }),
+  defineProposalTool({
+    name: "proposeLegacyInvestmentIncomeDelete",
+    domain: "wealth",
+    kind: "legacyInvestmentIncomeDelete",
+    description:
+      "Prepare a pending draft card to delete ONE existing legacy investment income (dividend/reward) record by exact UUID. Nothing is deleted until the user confirms.",
+    params: ["id", "label?"],
+    schema: legacyInvestmentIncomeDeleteSchema,
+    build: buildLegacyInvestmentIncomeDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeStockTradeUpdate",
+    domain: "wealth",
+    kind: "stockTradeUpdate",
+    description:
+      "Prepare a pending draft card to edit ONE existing stock trade by exact UUID. Nothing is updated until the user confirms.",
+    params: ["id", "netAmount", "ticker?", "lots?", "tradeDate?", "notes?"],
+    schema: stockTradeUpdateSchema,
+    build: buildStockTradeUpdateCard,
+  }),
+  defineProposalTool({
+    name: "proposeCryptoTradeUpdate",
+    domain: "wealth",
+    kind: "cryptoTradeUpdate",
+    description:
+      "Prepare a pending draft card to edit ONE existing crypto trade by exact UUID. Pass quantity and grossAmount or pricePerUnit. Nothing is updated until the user confirms.",
+    params: ["id", "quantity", "grossAmount?", "pricePerUnit?", "feeAmount?", "tradeDate?", "notes?"],
+    schema: cryptoTradeUpdateSchema,
+    build: buildCryptoTradeUpdateCard,
+  }),
+  defineProposalTool({
+    name: "proposeEtfTradeUpdate",
+    domain: "wealth",
+    kind: "etfTradeUpdate",
+    description:
+      "Prepare a pending draft card to edit ONE existing ETF trade by exact UUID. Pass quantity and grossAmount or pricePerUnit. Nothing is updated until the user confirms.",
+    params: ["id", "quantity", "grossAmount?", "pricePerUnit?", "feeAmount?", "tradeDate?", "notes?"],
+    schema: etfTradeUpdateSchema,
+    build: buildEtfTradeUpdateCard,
+  }),
+  defineProposalTool({
+    name: "proposeDepositRollover",
+    domain: "wealth",
+    kind: "depositRollover",
+    needs: ["investmentAssets"],
+    description:
+      "Prepare a pending draft card to roll over (perpanjang) ONE existing deposit asset matched by assetName. Provide newStartDate and newMaturityDate, plus optional newInterestRate, newTaxRate, and capitalizeInterest with grossAmount/taxAmount. Nothing is saved until the user confirms.",
+    params: [
+      "assetName",
+      "newStartDate",
+      "newMaturityDate",
+      "newInterestRate?",
+      "newTaxRate?",
+      "grossAmount?",
+      "taxAmount?",
+      "capitalizeInterest?",
+      "date?",
+      "notes?",
+    ],
+    schema: depositRolloverSchema,
+    build: buildDepositRolloverCard,
+  }),
+  defineProposalTool({
     name: "proposeTagRuleCreate",
     domain: "insight",
     kind: "tagRule",
@@ -5528,7 +6066,7 @@ export function proposalToolNames(): string[] {
  * (TOOL_SEARCH_MAX_TOTAL); orchestrate passes the remaining budget so the
  * whole declaration set stays within the per-turn limit.
  */
-export const POCKY_PROPOSAL_TOOLS_PER_TURN_MAX = 12;
+export const POCKY_PROPOSAL_TOOLS_PER_TURN_MAX = 16;
 
 /**
  * Proposal tools of the selected families, capped at `max` and never above
@@ -5538,9 +6076,55 @@ export const POCKY_PROPOSAL_TOOLS_PER_TURN_MAX = 12;
  * starve the second family entirely. No family means no proposal tools: the
  * model asks for the missing detail instead of seeing a catalog it cannot use.
  */
+const INVESTMENT_UPDATE_CUE_RE = /\b(?:edit|ubah|ganti|koreksi|revisi|update)\b/i;
+const INVESTMENT_DELETE_CUE_RE = /\b(?:hapus|delete|remove|batal(?:kan)?)\b/i;
+const INVESTMENT_ROLLOVER_CUE_RE = /\b(?:rollover|perpanjang|deposito|deposit|aro|jatuh\s*tempo)\b/i;
+const INVESTMENT_INCOME_CUE_RE = /\b(?:dividen|dividend|reward|staking|kupon|coupon|bunga|interest|distribusi)\b/i;
+
+function investmentToolPriority(tool: PockyProposalToolDefinition, message: string): number {
+  const wantsUpdate = INVESTMENT_UPDATE_CUE_RE.test(message);
+  const wantsDelete = INVESTMENT_DELETE_CUE_RE.test(message);
+  const wantsRollover = INVESTMENT_ROLLOVER_CUE_RE.test(message);
+  const wantsIncome = INVESTMENT_INCOME_CUE_RE.test(message);
+  const kind = tool.kind;
+  if (wantsRollover && (kind === "depositRollover" || kind === "investmentAsset" || kind === "investmentAssetEvent")) {
+    return 0;
+  }
+  if (
+    wantsIncome &&
+    (kind === "legacyInvestmentIncome" ||
+      kind === "legacyInvestmentIncomeDelete" ||
+      kind === "investmentAssetEvent" ||
+      kind === "investmentAssetEventUpdate")
+  ) {
+    return 0;
+  }
+  if (
+    wantsUpdate &&
+    (kind === "stockTradeUpdate" ||
+      kind === "cryptoTradeUpdate" ||
+      kind === "etfTradeUpdate" ||
+      kind === "investmentAssetEventUpdate")
+  ) {
+    return 0;
+  }
+  if (
+    wantsDelete &&
+    (kind === "stockTradeDelete" ||
+      kind === "cryptoTradeDelete" ||
+      kind === "etfTradeDelete" ||
+      kind === "investmentAssetEventDelete" ||
+      kind === "legacyInvestmentIncomeDelete")
+  ) {
+    return 0;
+  }
+  return 1;
+}
+
 export function proposalToolsForFamilies(
   families: readonly PockyActionFamily[],
   max: number = POCKY_PROPOSAL_TOOLS_PER_TURN_MAX,
+  message?: string,
 ): PockyProposalToolDefinition[] {
   const requested = Math.floor(Number(max));
   const cap = Math.min(
@@ -5555,17 +6139,21 @@ export function proposalToolsForFamilies(
   });
   if (matching.length <= cap) return matching.slice(0, cap);
 
+  const prioritized = message
+    ? [...matching].sort((a, b) => investmentToolPriority(a, message) - investmentToolPriority(b, message))
+    : matching;
+
   // Guarantee one tool per family first (most specific family first), then
-  // fill the rest in registry order.
+  // fill the rest in prioritized registry order.
   const selected = new Set<PockyProposalToolDefinition>();
   for (const family of families) {
     if (selected.size >= cap) break;
-    const first = matching.find(
+    const first = prioritized.find(
       (tool) => !selected.has(tool) && actionFamilyFor(tool.kind) === family,
     );
     if (first) selected.add(first);
   }
-  for (const tool of matching) {
+  for (const tool of prioritized) {
     if (selected.size >= cap) break;
     selected.add(tool);
   }

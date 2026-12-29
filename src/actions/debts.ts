@@ -717,6 +717,42 @@ export async function getDebtRow(id: string): Promise<Debt | null> {
   return data as Debt
 }
 
+export interface DebtWriteOffEvent {
+  id: string
+  debt_id: string
+  amount: number
+  principal_amount: number
+  interest_amount: number
+  fee_amount: number
+  currency: string
+  note: string | null
+  created_at: string
+}
+
+/** Write-off history for a debt (per-event), newest first. */
+export async function getDebtWriteOffs(debtId: string): Promise<DebtWriteOffEvent[]> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return []
+
+  const { data: ownedDebt } = await supabase
+    .from('debts')
+    .select('id')
+    .eq('id', debtId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (!ownedDebt) return []
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.from('debt_write_offs') as any)
+    .select('id, debt_id, amount, principal_amount, interest_amount, fee_amount, currency, note, created_at')
+    .eq('debt_id', debtId)
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false })
+
+  if (error || !data) return []
+  return data as DebtWriteOffEvent[]
+}
+
 /** One page of a debt's payments (with allocations), newest first, + exact total. */
 export async function getDebtPaymentsPage(
   debtId: string,
@@ -1711,6 +1747,26 @@ export async function writeOffDebt(input: { debtId: string; amount: number }) {
     debt.id,
     writeOffPersisted ? patchedInstallments : undefined,
   )
+
+  // Store per-event write-off history (best-effort; main write-off already applied).
+  const appliedPrincipal = roundMoney(allocations.reduce((s, a) => s + a.principal_amount, 0), debtCurrency)
+  const appliedInterest = roundMoney(allocations.reduce((s, a) => s + a.interest_amount, 0), debtCurrency)
+  const appliedFee = roundMoney(allocations.reduce((s, a) => s + a.fee_amount, 0), debtCurrency)
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (supabase.from('debt_write_offs') as any).insert({
+      user_id: user.id,
+      debt_id: debt.id,
+      amount: roundMoney(appliedTotal, debtCurrency),
+      principal_amount: appliedPrincipal,
+      interest_amount: appliedInterest,
+      fee_amount: appliedFee,
+      currency: debtCurrency,
+    })
+  } catch {
+    // Non-blocking: write-off was applied; history row can be missing if migration not applied.
+  }
+
   revalidateDebtPaths(debt.id)
   return { success: true, appliedAmount: roundMoney(appliedTotal, debtCurrency) }
 }

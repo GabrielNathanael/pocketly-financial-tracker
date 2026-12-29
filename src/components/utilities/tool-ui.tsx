@@ -117,7 +117,13 @@ export function ToolSection({
 }
 
 /** Circled-i button (tap/click) opening a compact explanation popover. */
-export function InfoPopover({ text }: { text: string }) {
+export function InfoPopover({
+  text,
+  contentClassName,
+}: {
+  text: string;
+  contentClassName?: string;
+}) {
   const { t } = useLanguage();
   return (
     <Popover>
@@ -133,7 +139,10 @@ export function InfoPopover({ text }: { text: string }) {
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-auto max-w-[min(320px,calc(100vw-2rem))] p-2.5 text-xs leading-relaxed"
+        className={cn(
+          "w-auto max-w-[min(320px,calc(100vw-2rem))] p-2.5 text-xs leading-relaxed",
+          contentClassName,
+        )}
       >
         {text}
       </PopoverContent>

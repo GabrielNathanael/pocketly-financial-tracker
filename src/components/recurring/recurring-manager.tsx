@@ -794,8 +794,8 @@ export function RecurringManager({
           gridColumnsClassName="grid-cols-2 sm:grid-cols-4"
           paddingPx={4}
           gapPx={4}
-          containerClassName="glass-soft rounded-xl w-full sm:w-auto sm:min-w-[420px]"
-          buttonClassName="px-2 sm:px-3 py-1.5 text-xs min-w-0 leading-tight sm:whitespace-nowrap sm:overflow-hidden"
+          containerClassName="glass-soft rounded-xl w-full sm:w-auto sm:min-w-[460px]"
+          buttonClassName="px-2 sm:px-3 py-1.5 text-xs min-w-0 leading-tight whitespace-normal break-words"
           options={[
             {
               value: 'all',

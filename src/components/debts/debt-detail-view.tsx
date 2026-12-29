@@ -11,7 +11,7 @@ import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezo
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Modal } from '@/components/ui/modal'
+
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DatePicker } from '@/components/ui/date-picker'
 import { Slider } from '@/components/ui/slider'
@@ -44,7 +44,7 @@ import {
   History,
   Clock,
   Eraser,
-  Check,
+  MoreVertical,
 } from 'lucide-react'
 
 interface DebtDetailViewProps {
@@ -72,6 +72,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
   const [writeOffAmount, setWriteOffAmount] = useState('')
   const [writeOffError, setWriteOffError] = useState<string | null>(null)
   const [isWritingOff, setIsWritingOff] = useState(false)
+  const [isActionsOpen, setIsActionsOpen] = useState(false)
 
   const [rescheduleTarget, setRescheduleTarget] = useState<{ id: string; sequence: number; dueDate: string } | null>(null)
   const [newDueDate, setNewDueDate] = useState('')
@@ -224,10 +225,6 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
       default: return 'glass-soft text-foreground-secondary border-border'
     }
   }
-
-  const recentPayments = [...debt.payments]
-    .sort((a, b) => new Date(b.payment_date).getTime() - new Date(a.payment_date).getTime())
-    .slice(0, 5)
 
   const showSegments = summary.installmentCount > 1 && summary.installmentCount <= 12
 
@@ -490,71 +487,80 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
         )}
 
         {/* Actions */}
-        <div className="flex flex-col gap-2 pt-2 border-t border-border">
-          {!isPaid && (
+        <div className="flex items-center gap-2 pt-2 border-t border-border">
+          {!isPaid ? (
             <Button
               onClick={() => openPayment(summary.nextDueAmount > 0 ? summary.nextDueAmount : undefined)}
-              className="h-10 w-full rounded-xl gap-1.5 min-w-0 text-xs px-3 font-bold"
+              className="h-10 flex-1 rounded-xl gap-1.5 min-w-0 text-xs px-3 font-bold"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span className="truncate">{t.debts.recordPayment}</span>
             </Button>
+          ) : (
+            <div className="flex-1" />
           )}
-
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setIsEditOpen(true)}
-              className="h-10 flex-1 rounded-xl gap-1.5 min-w-0 text-xs px-2 whitespace-nowrap"
-            >
-              <Edit2 className="w-3.5 h-3.5 shrink-0" />
-              {t.common.edit}
-            </Button>
-            {!isPaid && (
-              <Button
-                variant="outline"
-                onClick={() => { setWriteOffAmount(''); setWriteOffError(null); setIsWriteOffOpen(true) }}
-                className="h-10 sm:flex-1 rounded-xl gap-1.5 min-w-0 text-xs px-3 sm:px-2 whitespace-nowrap shrink-0"
-                title={isDebt ? t.debts.writeOffTitleDebt : t.debts.writeOffTitleReceivable}
-              >
-                <Eraser className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">
-                  {isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}
-                </span>
-                <span className="sr-only">
-                  {isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}
-                </span>
-              </Button>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setDeleteTransactions(true)
-                setShowDeleteDebtConfirm(true)
-              }}
-              className="text-[11px] font-bold text-destructive hover:underline cursor-pointer px-1 py-1"
-              title={t.debts.deleteRollbackConfirmMsg}
-            >
-              {t.debts.rollbackShort}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDeleteTransactions(false)
-                setShowDeleteDebtConfirm(true)
-              }}
-              className="text-[11px] font-bold text-warning hover:underline cursor-pointer px-1 py-1 inline-flex items-center gap-1"
-              title={t.debts.deleteKeepConfirmMsg}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              {t.common.delete}
-            </button>
-          </div>
+          <Button
+            variant="outline"
+            onClick={() => setIsActionsOpen(true)}
+            className="h-10 w-10 rounded-xl shrink-0 px-0"
+            aria-label={language === 'en' ? 'More actions' : 'Opsi lainnya'}
+            title={language === 'en' ? 'More actions' : 'Opsi lainnya'}
+          >
+            <MoreVertical className="w-4 h-4" />
+          </Button>
         </div>
       </div>
+
+      {/* Actions Menu */}
+      <BottomSheet
+        isOpen={isActionsOpen}
+        onClose={() => setIsActionsOpen(false)}
+        title={language === 'en' ? 'Actions' : 'Opsi'}
+        className="max-w-md"
+      >
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => { setIsActionsOpen(false); setIsEditOpen(true) }}
+            className="flex items-center gap-3 w-full p-3 rounded-xl glass hover:glass-soft transition-colors text-left cursor-pointer"
+          >
+            <Edit2 className="w-4 h-4 text-foreground-secondary shrink-0" />
+            <span className="text-sm font-semibold text-foreground">{t.common.edit}</span>
+          </button>
+          {!isPaid && (
+            <button
+              type="button"
+              onClick={() => { setIsActionsOpen(false); setWriteOffAmount(''); setWriteOffError(null); setIsWriteOffOpen(true) }}
+              className="flex items-center gap-3 w-full p-3 rounded-xl glass hover:glass-soft transition-colors text-left cursor-pointer"
+            >
+              <Eraser className="w-4 h-4 text-foreground-secondary shrink-0" />
+              <span className="text-sm font-semibold text-foreground">{isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { setIsActionsOpen(false); setDeleteTransactions(true); setShowDeleteDebtConfirm(true) }}
+            className="flex items-center gap-3 w-full p-3 rounded-xl glass hover:glass-soft transition-colors text-left cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4 text-destructive shrink-0" />
+            <div className="flex flex-col min-w-0">
+              <span className="text-sm font-semibold text-destructive">{t.debts.rollbackShort}</span>
+              <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Delete record and linked transactions' : 'Hapus catatan dan transaksi terkait'}</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setIsActionsOpen(false); setDeleteTransactions(false); setShowDeleteDebtConfirm(true) }}
+            className="flex items-center gap-3 w-full p-3 rounded-xl glass hover:glass-soft transition-colors text-left cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4 text-warning shrink-0" />
+            <div className="flex flex-col min-w-0">
+              <span className="text-sm font-semibold text-warning">{language === 'en' ? 'Delete record' : 'Hapus catatan'}</span>
+              <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Keep linked transactions' : 'Transaksi terkait tetap ada'}</span>
+            </div>
+          </button>
+        </div>
+      </BottomSheet>
 
       {/* Schedule */}
       <section className="flex flex-col gap-2.5">
@@ -663,57 +669,6 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
         )}
       </section>
 
-      {/* Recent payments */}
-      <section className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <h2 className="text-sm font-bold text-foreground">{t.debts.installmentsTitle}</h2>
-          <Link href={`/debts/${debt.id}/history`} className="text-[11px] font-bold text-primary hover:underline shrink-0">
-            {t.debts.viewFullHistory}
-          </Link>
-        </div>
-        {recentPayments.length === 0 ? (
-          <p className="p-4 text-center glass-soft rounded-xl text-foreground-secondary text-xs">
-            {t.debts.installmentsEmpty}
-          </p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {recentPayments.map((p) => {
-              const allocs = p.allocations ?? []
-              const allocPrincipal = allocs.reduce((s, a) => s + toNum(a.principal_amount), 0)
-              const allocInterest = allocs.reduce((s, a) => s + toNum(a.interest_amount), 0)
-              const allocFee = allocs.reduce((s, a) => s + toNum(a.fee_amount), 0)
-              const hasSplit = allocInterest > 0 || allocFee > 0
-              return (
-                <div key={p.id} className="p-3 rounded-xl glass flex items-center justify-between gap-3 min-w-0">
-                  <div className="flex flex-col min-w-0">
-                    <MoneyValue amount={toNum(p.amount)} currency={debt.currency} className="text-xs sm:text-sm font-bold text-foreground break-words [overflow-wrap:anywhere] font-mono tnum" />
-                    <span className="text-[10px] text-foreground-secondary font-mono">{formatDate(p.payment_date, 'd MMM yyyy', language)}</span>
-                    {hasSplit && (
-                      <span className="flex flex-wrap gap-1 mt-0.5 text-[9px] font-mono">
-                        <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-0.5">
-                          <span className="font-sans text-foreground-secondary">{t.debts.principalLabel}</span>
-                          <MoneyValue amount={allocPrincipal} currency={debt.currency} className="font-semibold" />
-                        </span>
-                        <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-0.5">
-                          <span className="font-sans text-foreground-secondary">{t.debts.interestRemaining}</span>
-                          <MoneyValue amount={allocInterest} currency={debt.currency} className="font-semibold" />
-                        </span>
-                        {allocFee > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-0.5">
-                            <span className="font-sans text-foreground-secondary">{t.debts.feeRemaining}</span>
-                            <MoneyValue amount={allocFee} currency={debt.currency} className="font-semibold" />
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                  <CheckBadge settled={summary.isSettled} />
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </section>
 
       {/* Edit Sheet */}
       <BottomSheet
@@ -747,19 +702,27 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
       />
 
       {/* Write-off Modal */}
-      <Modal
+      <BottomSheet
         isOpen={isWriteOffOpen}
         onClose={() => setIsWriteOffOpen(false)}
         title={isDebt ? t.debts.writeOffTitleDebt : t.debts.writeOffTitleReceivable}
-        maxWidth="sm"
-        mobileSheet
+        className="max-w-md"
       >
-        <form onSubmit={handleWriteOff} className="flex flex-col gap-3.5">
-          <p className="text-xs text-foreground-secondary leading-relaxed">{isDebt ? t.debts.writeOffDescDebt : t.debts.writeOffDescReceivable}</p>
-          <div className="p-3 rounded-lg glass-soft flex items-center justify-between gap-2 text-xs font-mono">
-            <span className="text-foreground-secondary font-sans">{t.debts.totalRemaining}:</span>
-            <MoneyValue amount={summary.totalRemaining} currency={debt.currency} className="font-bold break-words [overflow-wrap:anywhere]" />
+        <form onSubmit={handleWriteOff} className="flex flex-col gap-4">
+          <p className="text-sm text-foreground-secondary leading-relaxed">
+            {isDebt ? t.debts.writeOffDescDebt : t.debts.writeOffDescReceivable}
+          </p>
+          <div className="p-3.5 rounded-xl glass-soft flex flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-secondary">
+              {t.debts.totalRemaining}
+            </span>
+            <MoneyValue
+              amount={summary.totalRemaining}
+              currency={debt.currency}
+              className="text-base font-bold font-mono tnum break-words [overflow-wrap:anywhere]"
+            />
           </div>
+
           <Input
             label={t.debts.writeOffAmount}
             type="number"
@@ -770,55 +733,66 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
             onChange={(e) => setWriteOffAmount(e.target.value)}
             currency={debt.currency}
             required
-            autoFocus
             className="font-mono font-bold text-sm tnum"
           />
-          {writeOffError && <p className="text-xs font-semibold text-destructive">{writeOffError}</p>}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-            <Button type="button" variant="outline" onClick={() => setIsWriteOffOpen(false)} disabled={isWritingOff}>
+
+          {writeOffError && (
+            <p className="text-xs font-semibold text-destructive">{writeOffError}</p>
+          )}
+
+          <div className="flex items-center gap-2 pt-2 border-t border-border">
+            <Button type="button" variant="outline" onClick={() => setIsWriteOffOpen(false)} disabled={isWritingOff} className="flex-1">
               {t.common.cancel}
             </Button>
-            <Button type="submit" isLoading={isWritingOff}>
-              {isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}
+            <Button type="submit" isLoading={isWritingOff} className="flex-1">
+              {t.common.save}
             </Button>
           </div>
         </form>
-      </Modal>
+      </BottomSheet>
 
       {/* Reschedule Modal */}
-      <Modal
+      <BottomSheet
         isOpen={!!rescheduleTarget}
         onClose={() => setRescheduleTarget(null)}
         title={t.debts.rescheduleTitle}
-        maxWidth="sm"
-        mobileSheet
+        className="max-w-md"
       >
-        <form onSubmit={handleReschedule} className="flex flex-col gap-3.5">
+        <form onSubmit={handleReschedule} className="flex flex-col gap-4">
           {rescheduleTarget && (
-            <p className="text-xs text-foreground-secondary">
-              {t.debts.installmentOf
-                .replace('{n}', String(rescheduleTarget.sequence))
-                .replace('{m}', String(summary.installmentCount))}
-              {rescheduleTarget.dueDate && <span className="block mt-0.5 font-mono">{formatDate(rescheduleTarget.dueDate, 'd MMM yyyy', language)}</span>}
-            </p>
+            <div className="p-3.5 rounded-xl glass-soft flex flex-col gap-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-secondary">
+                {t.debts.installmentOf
+                  .replace('{n}', String(rescheduleTarget.sequence))
+                  .replace('{m}', String(summary.installmentCount))}
+              </span>
+              {rescheduleTarget.dueDate && (
+                <span className="text-sm font-semibold text-foreground font-mono">
+                  {formatDate(rescheduleTarget.dueDate, 'd MMM yyyy', language)}
+                </span>
+              )}
+            </div>
           )}
+
           <div className="flex flex-col gap-1.5">
             <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.debts.newDueDateLabel}
             </label>
             <DatePicker value={newDueDate} onChange={setNewDueDate} />
           </div>
+
           {rescheduleError && <p className="text-xs font-semibold text-destructive">{rescheduleError}</p>}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-            <Button type="button" variant="outline" onClick={() => setRescheduleTarget(null)} disabled={isRescheduling}>
+
+          <div className="flex items-center gap-2 pt-2 border-t border-border">
+            <Button type="button" variant="outline" onClick={() => setRescheduleTarget(null)} disabled={isRescheduling} className="flex-1">
               {t.common.cancel}
             </Button>
-            <Button type="submit" isLoading={isRescheduling} disabled={!newDueDate}>
+            <Button type="submit" isLoading={isRescheduling} disabled={!newDueDate} className="flex-1">
               {t.debts.rescheduleBtn}
             </Button>
           </div>
         </form>
-      </Modal>
+      </BottomSheet>
 
       {/* Delete Debt Confirm Dialog */}
       <ConfirmDialog
@@ -830,14 +804,5 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
         isLoading={isDeletingDebt}
       />
     </div>
-  )
-}
-
-function CheckBadge({ settled }: { settled: boolean }) {
-  if (!settled) return null
-  return (
-    <span className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-full celestial-success-chip border">
-      <Check className="w-3 h-3" />
-    </span>
   )
 }

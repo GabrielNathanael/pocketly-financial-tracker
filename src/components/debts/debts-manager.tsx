@@ -477,7 +477,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
         gridColumnsClassName="grid-cols-3"
         paddingPx={4}
         gapPx={4}
-        containerClassName="glass-soft rounded-xl w-full sm:max-w-md"
+        containerClassName="glass-soft rounded-xl w-full"
         buttonClassName="px-2 sm:px-3 py-1.5 text-xs min-w-0 leading-tight"
         value={view}
         onChange={(value) => setView(value as ViewMode)}
@@ -495,14 +495,14 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
       />
 
       {/* Filter bar: shared SegmentedSwitch + selects */}
-      <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           <SegmentedSwitch
             ariaLabel={t.debts.typeLabel}
             layout="grid"
             gridColumnsClassName="grid-cols-3"
             paddingPx={4}
             gapPx={4}
-            containerClassName="glass-soft rounded-xl w-full lg:w-auto lg:shrink-0"
+            containerClassName="glass-soft rounded-xl w-full lg:flex-1"
             buttonClassName="px-2 sm:px-3 py-1.5 text-xs min-w-0 leading-tight whitespace-nowrap"
             value={typeFilter}
             onChange={(value) => setTypeFilter(value as DebtType | "all")}
@@ -527,12 +527,12 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
             ]}
           />
 
-        <div className="grid grid-cols-2 gap-2 lg:contents">
+        <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-1">
           <Select
             value={statusFilter}
             onValueChange={(val) => setStatusFilter(val as DebtStatus | "all")}
           >
-            <SelectTrigger className="h-9 sm:h-8 text-[11px] w-full lg:w-32">
+            <SelectTrigger className="h-9 sm:h-8 text-[11px] w-full lg:flex-1">
               <SelectValue placeholder={t.debts.allStatus} />
             </SelectTrigger>
             <SelectContent>
@@ -548,7 +548,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
               value={agingFilter}
               onValueChange={(val) => setAgingFilter(val as AgingBucket | "all")}
             >
-              <SelectTrigger className="h-9 sm:h-8 text-[11px] w-full lg:w-40" aria-label={t.debts.agingFilterLabel}>
+              <SelectTrigger className="h-9 sm:h-8 text-[11px] w-full lg:flex-1" aria-label={t.debts.agingFilterLabel}>
                 <SelectValue placeholder={t.debts.agingFilterLabel} />
               </SelectTrigger>
               <SelectContent>

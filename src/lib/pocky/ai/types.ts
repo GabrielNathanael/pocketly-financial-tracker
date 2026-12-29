@@ -132,6 +132,9 @@ export type PockyActionKind =
   | "stockTrade"
   | "cryptoTrade"
   | "etfTrade"
+  | "stockTradeUpdate"
+  | "cryptoTradeUpdate"
+  | "etfTradeUpdate"
   | "stockTradeDelete"
   | "cryptoTradeDelete"
   | "etfTradeDelete"
@@ -143,7 +146,12 @@ export type PockyActionKind =
   | "pinnedTemplate"
   | "pinnedTemplateDelete"
   | "investmentAsset"
-  | "investmentAssetEvent";
+  | "investmentAssetEvent"
+  | "investmentAssetEventUpdate"
+  | "investmentAssetEventDelete"
+  | "depositRollover"
+  | "legacyInvestmentIncome"
+  | "legacyInvestmentIncomeDelete";
 
 /** A draft the user must confirm before anything is written to the ledger. */
 export interface PockyActionCard {
@@ -196,6 +204,9 @@ export const POCKY_ACTION_KINDS = [
   "stockTrade",
   "cryptoTrade",
   "etfTrade",
+  "stockTradeUpdate",
+  "cryptoTradeUpdate",
+  "etfTradeUpdate",
   "stockTradeDelete",
   "cryptoTradeDelete",
   "etfTradeDelete",
@@ -208,6 +219,11 @@ export const POCKY_ACTION_KINDS = [
   "pinnedTemplateDelete",
   "investmentAsset",
   "investmentAssetEvent",
+  "investmentAssetEventUpdate",
+  "investmentAssetEventDelete",
+  "depositRollover",
+  "legacyInvestmentIncome",
+  "legacyInvestmentIncomeDelete",
 ] as const satisfies readonly PockyActionKind[];
 
 /** Bounds applied to any card read back from storage or the client. */

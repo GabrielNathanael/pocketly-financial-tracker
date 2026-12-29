@@ -485,27 +485,26 @@ export function GoalFormModal({
               aria-label={t.goals.memoNoteLabel}
               aria-expanded={showMemo}
               className={cn(
-                'h-9 px-3 rounded-lg border transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1.5 text-xs font-medium',
+                'h-9 w-9 rounded-lg border transition-colors cursor-pointer shrink-0 flex items-center justify-center text-xs font-medium',
                 showMemo
                   ? 'glass-soft border border-primary/20'
                   : 'glass-soft text-foreground-secondary hover:text-foreground'
               )}
             >
               <AlignLeft className="w-3.5 h-3.5" />
-              <span>Memo</span>
             </button>
           </div>
         </div>
 
         {/* Expandable Memo Drawer */}
         {showMemo && (
-          <div className="p-3 rounded-2xl glass-soft animate-in fade-in duration-150">
+          <div className="p-3 rounded-xl glass animate-in fade-in duration-150">
             <textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={t.goals.memoPlaceholder}
-              className="glass-soft w-full p-2 rounded-lg text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none"
+              className="w-full p-2 rounded-lg glass text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none"
             />
           </div>
         )}

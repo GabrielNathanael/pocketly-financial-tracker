@@ -1028,6 +1028,51 @@ const TOGGLE_ENTITY_FIELDS: readonly DraftFieldConfig[] = [
   { id: "statusLabel", labelKey: "editStatus", control: "readonly" },
 ];
 
+const DEPOSIT_ROLLOVER_CAPITALIZE_CHOICES = [
+  { value: "false", labelKey: "editRolloverCapitalizeNo" },
+  { value: "true", labelKey: "editRolloverCapitalizeYes" },
+] as const satisfies ReadonlyArray<{ value: string; labelKey: PockyTextKey }>;
+
+const STOCK_TRADE_UPDATE_FIELDS: readonly DraftFieldConfig[] = [
+  { id: "ticker", labelKey: "editTicker", control: "text", maxLength: 20 },
+  { id: "lots", labelKey: "editLots", control: "number" },
+  { id: "netAmount", labelKey: "editAmount", control: "amount" },
+  { id: "tradeDate", labelKey: "editTradeDate", control: "date" },
+  { id: "notes", labelKey: "editNotes", control: "notes", maxLength: 500 },
+];
+
+const CRYPTO_TRADE_UPDATE_FIELDS: readonly DraftFieldConfig[] = [
+  { id: "quantity", labelKey: "editQuantity", control: "decimal" },
+  { id: "grossAmount", labelKey: "editAmount", control: "amount" },
+  { id: "feeAmount", labelKey: "editInvestmentAssetFee", control: "amount" },
+  { id: "tradeDate", labelKey: "editTradeDate", control: "date" },
+  { id: "notes", labelKey: "editNotes", control: "notes", maxLength: 500 },
+];
+
+const ETF_TRADE_UPDATE_FIELDS: readonly DraftFieldConfig[] = [
+  { id: "quantity", labelKey: "editQuantity", control: "decimal" },
+  { id: "pricePerUnit", labelKey: "editAssetPrice", control: "amount" },
+  { id: "feeAmount", labelKey: "editInvestmentAssetFee", control: "amount" },
+  { id: "tradeDate", labelKey: "editTradeDate", control: "date" },
+  { id: "notes", labelKey: "editNotes", control: "notes", maxLength: 500 },
+];
+
+const DEPOSIT_ROLLOVER_FIELDS: readonly DraftFieldConfig[] = [
+  { id: "newStartDate", labelKey: "editRolloverStartDate", control: "date" },
+  { id: "newMaturityDate", labelKey: "editRolloverMaturityDate", control: "date" },
+  { id: "newInterestRate", labelKey: "editRolloverInterestRate", control: "decimal" },
+  { id: "newTaxRate", labelKey: "editRolloverTaxRate", control: "decimal" },
+  {
+    id: "capitalizeInterest",
+    labelKey: "editRolloverCapitalize",
+    control: "select",
+    choices: DEPOSIT_ROLLOVER_CAPITALIZE_CHOICES,
+  },
+  { id: "grossAmount", labelKey: "editAmount", control: "amount" },
+  { id: "taxAmount", labelKey: "editInvestmentAssetTax", control: "amount" },
+  { id: "notes", labelKey: "editNotes", control: "notes", maxLength: 500 },
+];
+
 /** The same editor for every draft kind - only this config differs. */
 const DRAFT_FIELDS: Record<PockyActionCard["kind"], readonly DraftFieldConfig[]> = {
   transaction: [
@@ -1152,8 +1197,22 @@ const DRAFT_FIELDS: Record<PockyActionCard["kind"], readonly DraftFieldConfig[]>
   stockTrade: STOCK_BUY_FIELDS,
   cryptoTrade: CRYPTO_BUY_FIELDS,
   etfTrade: ETF_BUY_FIELDS,
+  stockTradeUpdate: STOCK_TRADE_UPDATE_FIELDS,
+  cryptoTradeUpdate: CRYPTO_TRADE_UPDATE_FIELDS,
+  etfTradeUpdate: ETF_TRADE_UPDATE_FIELDS,
   investmentAsset: INVESTMENT_ASSET_FIELDS,
   investmentAssetEvent: INVESTMENT_ASSET_EVENT_FIELDS,
+  investmentAssetEventUpdate: INVESTMENT_ASSET_EVENT_FIELDS,
+  investmentAssetEventDelete: DELETE_ENTITY_FIELDS,
+  depositRollover: DEPOSIT_ROLLOVER_FIELDS,
+  legacyInvestmentIncome: [
+    { id: "symbol", labelKey: "editInvestmentAssetName", control: "readonly" },
+    { id: "accountId", labelKey: "editAccount", control: "account" },
+    { id: "amount", labelKey: "editAmount", control: "amount" },
+    { id: "feeAmount", labelKey: "editInvestmentAssetFee", control: "amount" },
+    { id: "incomeDate", labelKey: "editTradeDate", control: "date" },
+  ],
+  legacyInvestmentIncomeDelete: DELETE_ENTITY_FIELDS,
   tagRule: TAG_RULE_DESCRIPTION_FIELDS,
   tagMerge: TAG_MERGE_FIELDS,
   tagRemove: TAG_REMOVE_FIELDS,
@@ -1600,6 +1659,57 @@ function readDraftFieldValues(
             ? payload.tradeDate
             : getTodayDateStringInTimeZone(timeZone),
       };
+    case "stockTradeUpdate":
+      return {
+        ticker: typeof payload.ticker === "string" ? payload.ticker : "",
+        lots: typeof payload.lots === "number" ? String(payload.lots) : "",
+        netAmount: readAmountString(payload.netAmount),
+        tradeDate:
+          typeof payload.tradeDate === "string" && isValidDateString(payload.tradeDate)
+            ? payload.tradeDate
+            : "",
+        notes: typeof payload.notes === "string" ? payload.notes : "",
+      };
+    case "cryptoTradeUpdate":
+      return {
+        quantity: typeof payload.quantity === "number" ? String(payload.quantity) : "",
+        grossAmount: readAmountString(payload.grossAmount),
+        feeAmount: readAmountString(payload.feeAmount),
+        tradeDate:
+          typeof payload.tradeDate === "string" && isValidDateString(payload.tradeDate)
+            ? payload.tradeDate
+            : "",
+        notes: typeof payload.notes === "string" ? payload.notes : "",
+      };
+    case "etfTradeUpdate":
+      return {
+        quantity: typeof payload.quantity === "number" ? String(payload.quantity) : "",
+        pricePerUnit: readAmountString(payload.pricePerUnit),
+        feeAmount: readAmountString(payload.feeAmount),
+        tradeDate:
+          typeof payload.tradeDate === "string" && isValidDateString(payload.tradeDate)
+            ? payload.tradeDate
+            : "",
+        notes: typeof payload.notes === "string" ? payload.notes : "",
+      };
+    case "depositRollover":
+      return {
+        newStartDate:
+          typeof payload.newStartDate === "string" && isValidDateString(payload.newStartDate)
+            ? payload.newStartDate
+            : getTodayDateStringInTimeZone(timeZone),
+        newMaturityDate:
+          typeof payload.newMaturityDate === "string" && isValidDateString(payload.newMaturityDate)
+            ? payload.newMaturityDate
+            : getTodayDateStringInTimeZone(timeZone),
+        newInterestRate:
+          typeof payload.newInterestRate === "number" ? String(payload.newInterestRate) : "",
+        newTaxRate: typeof payload.newTaxRate === "number" ? String(payload.newTaxRate) : "",
+        capitalizeInterest: payload.capitalizeInterest === true ? "true" : "false",
+        grossAmount: readAmountString(payload.grossAmount),
+        taxAmount: readAmountString(payload.taxAmount),
+        notes: typeof payload.notes === "string" ? payload.notes : "",
+      };
     case "investmentAsset":
       return {
         name: typeof payload.name === "string" ? payload.name : "",
@@ -1613,6 +1723,7 @@ function readDraftFieldValues(
         skipCashImpact: payload.skipCashImpact === true ? "true" : "false",
       };
     case "investmentAssetEvent":
+    case "investmentAssetEventUpdate":
       return {
         eventType:
           payload.eventType === "buy" ||
@@ -1632,6 +1743,17 @@ function readDraftFieldValues(
             ? payload.eventDate
             : getTodayDateStringInTimeZone(timeZone),
         skipCashImpact: payload.skipCashImpact === true ? "true" : "false",
+      };
+    case "legacyInvestmentIncome":
+      return {
+        symbol: typeof payload.symbol === "string" ? payload.symbol : "",
+        accountId: typeof payload.accountId === "string" ? payload.accountId : "",
+        amount: readAmountString(payload.amount),
+        feeAmount: readAmountString(payload.feeAmount),
+        incomeDate:
+          typeof payload.incomeDate === "string" && isValidDateString(payload.incomeDate)
+            ? payload.incomeDate
+            : getTodayDateStringInTimeZone(timeZone),
       };
     case "tagRule": {
       const field =
@@ -1683,6 +1805,8 @@ function readDraftFieldValues(
     case "debtDelete":
     case "debtPaymentDelete":
     case "stockTradeDelete":
+    case "investmentAssetEventDelete":
+    case "legacyInvestmentIncomeDelete":
     case "cryptoTradeDelete":
     case "etfTradeDelete":
       return {
@@ -1760,7 +1884,18 @@ function resolveAmountCurrency(
         options?.accounts.find((item) => item.id === values.accountId)?.currency
       );
     case "investmentAssetEvent":
+    case "investmentAssetEventUpdate":
       return options?.accounts.find((item) => item.id === values.accountId)?.currency;
+    case "stockTradeUpdate":
+    case "cryptoTradeUpdate":
+    case "etfTradeUpdate":
+    case "depositRollover":
+      return readDraftCurrency(card.payload.currency);
+    case "legacyInvestmentIncome":
+      return (
+        readDraftCurrency(card.payload.currency) ??
+        options?.accounts.find((item) => item.id === values.accountId)?.currency
+      );
     case "category":
     case "categoryUpdate":
     case "accountUpdate":
@@ -1789,6 +1924,8 @@ function resolveAmountCurrency(
     case "debtDelete":
     case "debtPaymentDelete":
     case "stockTradeDelete":
+    case "investmentAssetEventDelete":
+    case "legacyInvestmentIncomeDelete":
     case "cryptoTradeDelete":
     case "etfTradeDelete":
     case "tagRuleToggle":
@@ -1889,6 +2026,8 @@ function validateDraftFieldValues(
     kind === "stockTradeDelete" ||
     kind === "cryptoTradeDelete" ||
     kind === "etfTradeDelete" ||
+    kind === "investmentAssetEventDelete" ||
+    kind === "legacyInvestmentIncomeDelete" ||
     kind === "tagRuleToggle" ||
     kind === "recurringPause"
   ) {
@@ -1930,7 +2069,7 @@ function validateDraftFieldValues(
     return null;
   }
 
-  if (kind === "investmentAssetEvent") {
+  if (kind === "investmentAssetEvent" || kind === "investmentAssetEventUpdate") {
     if (!isValidDateString(values.eventDate)) return "editInvalidDate";
     const eventType = values.eventType;
     const grossAmount = values.grossAmount === "" ? NaN : Number(values.grossAmount);
@@ -1956,6 +2095,72 @@ function validateDraftFieldValues(
     }
     const skip = eventType === "revalue" ? true : values.skipCashImpact === "true";
     if (!skip && eventType !== "revalue" && !values.accountId) return "editMissingFields";
+    return null;
+  }
+
+  if (kind === "stockTradeUpdate") {
+    const netAmount = Number(values.netAmount);
+    if (!Number.isFinite(netAmount) || netAmount <= 0) return "editInvalidAmount";
+    if (values.lots !== "") {
+      const lots = Number(values.lots);
+      if (!Number.isFinite(lots) || lots <= 0) return "editInvalidAmount";
+    }
+    if (values.tradeDate && !isValidDateString(values.tradeDate)) return "editInvalidDate";
+    return null;
+  }
+
+  if (kind === "cryptoTradeUpdate") {
+    const quantity = Number(values.quantity);
+    const grossAmount = Number(values.grossAmount);
+    const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+    if (!Number.isFinite(quantity) || quantity <= 0) return "editInvalidAmount";
+    if (!Number.isFinite(grossAmount) || grossAmount <= 0) return "editInvalidAmount";
+    if (!Number.isFinite(feeAmount) || feeAmount < 0) return "editInvalidAmount";
+    if (values.tradeDate && !isValidDateString(values.tradeDate)) return "editInvalidDate";
+    return null;
+  }
+
+  if (kind === "etfTradeUpdate") {
+    const quantity = Number(values.quantity);
+    const pricePerUnit = Number(values.pricePerUnit);
+    const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+    if (!Number.isFinite(quantity) || quantity <= 0) return "editInvalidAmount";
+    if (!Number.isFinite(pricePerUnit) || pricePerUnit <= 0) return "editInvalidAmount";
+    if (!Number.isFinite(feeAmount) || feeAmount < 0) return "editInvalidAmount";
+    if (values.tradeDate && !isValidDateString(values.tradeDate)) return "editInvalidDate";
+    return null;
+  }
+
+  if (kind === "depositRollover") {
+    if (!isValidDateString(values.newStartDate) || !isValidDateString(values.newMaturityDate)) {
+      return "editInvalidDate";
+    }
+    if (values.newMaturityDate <= values.newStartDate) return "editInvalidDate";
+    if (values.newInterestRate !== "") {
+      const rate = Number(values.newInterestRate);
+      if (!Number.isFinite(rate) || rate < 0 || rate > 1000) return "editInvalidAmount";
+    }
+    if (values.newTaxRate !== "") {
+      const taxRate = Number(values.newTaxRate);
+      if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) return "editInvalidAmount";
+    }
+    if (values.grossAmount !== "") {
+      const gross = Number(values.grossAmount);
+      if (!Number.isFinite(gross) || gross < 0) return "editInvalidAmount";
+    }
+    if (values.taxAmount !== "") {
+      const tax = Number(values.taxAmount);
+      if (!Number.isFinite(tax) || tax < 0) return "editInvalidAmount";
+    }
+    return null;
+  }
+
+  if (kind === "legacyInvestmentIncome") {
+    if (!isValidDateString(values.incomeDate)) return "editInvalidDate";
+    const amount = Number(values.amount);
+    const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+    if (!Number.isFinite(amount) || amount <= 0) return "editInvalidAmount";
+    if (!Number.isFinite(feeAmount) || feeAmount < 0) return "editInvalidAmount";
     return null;
   }
 
@@ -2260,6 +2465,68 @@ function buildDraftPayload(
         tradeDate: values.tradeDate,
       };
     }
+    case "stockTradeUpdate": {
+      const ticker = values.ticker.trim().toUpperCase();
+      const lots = values.lots === "" ? undefined : Number(values.lots);
+      const netAmount = Number(values.netAmount);
+      return {
+        ...payload,
+        ...(ticker ? { ticker } : {}),
+        ...(lots !== undefined && Number.isFinite(lots) ? { lots } : {}),
+        netAmount,
+        ...(values.tradeDate ? { tradeDate: values.tradeDate } : {}),
+        notes: values.notes.trim() || null,
+      };
+    }
+    case "cryptoTradeUpdate": {
+      const quantity = Number(values.quantity);
+      const grossAmount = Number(values.grossAmount);
+      const feeAmount = values.feeAmount === "" ? undefined : Number(values.feeAmount);
+      return {
+        ...payload,
+        quantity,
+        grossAmount,
+        pricePerUnit: quantity > 0 ? grossAmount / quantity : payload.pricePerUnit,
+        ...(feeAmount !== undefined && Number.isFinite(feeAmount) ? { feeAmount } : {}),
+        ...(values.tradeDate ? { tradeDate: values.tradeDate } : {}),
+        notes: values.notes.trim() || null,
+      };
+    }
+    case "etfTradeUpdate": {
+      const quantity = Number(values.quantity);
+      const pricePerUnit = Number(values.pricePerUnit);
+      const feeAmount = values.feeAmount === "" ? undefined : Number(values.feeAmount);
+      return {
+        ...payload,
+        quantity,
+        pricePerUnit,
+        ...(feeAmount !== undefined && Number.isFinite(feeAmount) ? { feeAmount } : {}),
+        ...(values.tradeDate ? { tradeDate: values.tradeDate } : {}),
+        notes: values.notes.trim() || null,
+      };
+    }
+    case "depositRollover": {
+      const capitalize = values.capitalizeInterest === "true";
+      const newInterestRate =
+        values.newInterestRate === "" ? undefined : Number(values.newInterestRate);
+      const newTaxRate = values.newTaxRate === "" ? undefined : Number(values.newTaxRate);
+      const grossAmount = values.grossAmount === "" ? undefined : Number(values.grossAmount);
+      const taxAmount = values.taxAmount === "" ? undefined : Number(values.taxAmount);
+      return {
+        ...payload,
+        newStartDate: values.newStartDate,
+        newMaturityDate: values.newMaturityDate,
+        eventDate: values.newStartDate,
+        capitalizeInterest: capitalize,
+        ...(newInterestRate !== undefined && Number.isFinite(newInterestRate)
+          ? { newInterestRate }
+          : {}),
+        ...(newTaxRate !== undefined && Number.isFinite(newTaxRate) ? { newTaxRate } : {}),
+        ...(grossAmount !== undefined && Number.isFinite(grossAmount) ? { grossAmount } : {}),
+        ...(taxAmount !== undefined && Number.isFinite(taxAmount) ? { taxAmount } : {}),
+        notes: values.notes.trim() || null,
+      };
+    }
     case "investmentAsset": {
       const grossAmount = Number(values.grossAmount);
       const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
@@ -2273,7 +2540,8 @@ function buildDraftPayload(
         eventDate: values.eventDate,
       };
     }
-    case "investmentAssetEvent": {
+    case "investmentAssetEvent":
+    case "investmentAssetEventUpdate": {
       const grossAmount = values.grossAmount === "" ? undefined : Number(values.grossAmount);
       const quantityDelta = values.quantityDelta === "" ? undefined : Number(values.quantityDelta);
       const unitPrice = values.unitPrice === "" ? undefined : Number(values.unitPrice);
@@ -2290,6 +2558,17 @@ function buildDraftPayload(
         feeAmount,
         taxAmount,
         eventDate: values.eventDate,
+      };
+    }
+    case "legacyInvestmentIncome": {
+      const amount = Number(values.amount);
+      const feeAmount = values.feeAmount === "" ? 0 : Number(values.feeAmount);
+      return {
+        ...payload,
+        accountId: payload.skipCashImpact === true ? null : values.accountId || null,
+        amount: Number.isFinite(amount) ? amount : payload.amount,
+        feeAmount: Number.isFinite(feeAmount) ? feeAmount : 0,
+        incomeDate: values.incomeDate,
       };
     }
     case "tagRule": {
@@ -2329,6 +2608,8 @@ function buildDraftPayload(
     case "debtDelete":
     case "debtPaymentDelete":
     case "stockTradeDelete":
+    case "investmentAssetEventDelete":
+    case "legacyInvestmentIncomeDelete":
     case "cryptoTradeDelete":
     case "etfTradeDelete":
     case "tagRuleToggle":
@@ -2810,6 +3091,68 @@ function buildDraftSummary(
         ],
       };
     }
+    case "stockTradeUpdate": {
+      const ticker = values.ticker.trim().toUpperCase();
+      return {
+        title: strings.stockTradeUpdateActionTitle,
+        description: `${ticker || "-"} ${values.netAmount || "-"}`,
+        details: [
+          ...(ticker ? [{ label: strings.editTicker, value: ticker }] : []),
+          ...(values.lots ? [{ label: strings.editLots, value: values.lots }] : []),
+          { label: strings.editAmount, value: values.netAmount || "-" },
+          ...(values.tradeDate ? [{ label: strings.editTradeDate, value: values.tradeDate }] : []),
+        ],
+      };
+    }
+    case "cryptoTradeUpdate": {
+      const feeNum = Number(values.feeAmount) || 0;
+      return {
+        title: strings.cryptoTradeUpdateActionTitle,
+        description: `${values.quantity || "-"} ${values.grossAmount || "-"}`,
+        details: [
+          { label: strings.editQuantity, value: values.quantity || "-" },
+          { label: strings.editAmount, value: values.grossAmount || "-" },
+          ...(feeNum > 0 ? [{ label: strings.editInvestmentAssetFee, value: String(feeNum) }] : []),
+          ...(values.tradeDate ? [{ label: strings.editTradeDate, value: values.tradeDate }] : []),
+        ],
+      };
+    }
+    case "etfTradeUpdate": {
+      const feeNum = Number(values.feeAmount) || 0;
+      return {
+        title: strings.etfTradeUpdateActionTitle,
+        description: `${values.quantity || "-"} ${values.pricePerUnit || "-"}`,
+        details: [
+          { label: strings.editQuantity, value: values.quantity || "-" },
+          { label: strings.editAssetPrice, value: values.pricePerUnit || "-" },
+          ...(feeNum > 0 ? [{ label: strings.editInvestmentAssetFee, value: String(feeNum) }] : []),
+          ...(values.tradeDate ? [{ label: strings.editTradeDate, value: values.tradeDate }] : []),
+        ],
+      };
+    }
+    case "depositRollover": {
+      const capitalize = values.capitalizeInterest === "true";
+      return {
+        title: strings.depositRolloverActionTitle,
+        description: `${values.newStartDate} -> ${values.newMaturityDate}`,
+        details: [
+          { label: strings.editRolloverStartDate, value: values.newStartDate || "-" },
+          { label: strings.editRolloverMaturityDate, value: values.newMaturityDate || "-" },
+          ...(values.newInterestRate
+            ? [{ label: strings.editRolloverInterestRate, value: `${values.newInterestRate}%` }]
+            : []),
+          ...(values.newTaxRate
+            ? [{ label: strings.editRolloverTaxRate, value: `${values.newTaxRate}%` }]
+            : []),
+          {
+            label: strings.editRolloverCapitalize,
+            value: capitalize
+              ? strings.editRolloverCapitalizeYes
+              : strings.editRolloverCapitalizeNo,
+          },
+        ],
+      };
+    }
     case "investmentAsset": {
       const currency = readDraftCurrency(card.payload.currency);
       const amount = Number(values.grossAmount);
@@ -2829,19 +3172,36 @@ function buildDraftSummary(
         ],
       };
     }
-    case "investmentAssetEvent": {
+    case "investmentAssetEvent":
+    case "investmentAssetEventUpdate": {
       const account = options?.accounts.find((item) => item.id === values.accountId);
       const amountRaw = values.grossAmount === "" ? values.unitPrice : values.grossAmount;
       const amountNum = Number(amountRaw);
       const amountLabel = Number.isFinite(amountNum) ? String(amountNum) : String(amountRaw || "-");
+      const isEdit = card.kind === "investmentAssetEventUpdate";
       return {
-        title: strings.investmentAssetEventActionTitle,
+        title: isEdit ? strings.investmentAssetEventUpdateActionTitle : strings.investmentAssetEventActionTitle,
         description: `${String(values.eventType || "-")} ${amountLabel}`,
         details: [
           { label: strings.editInvestmentAssetEventType, value: String(values.eventType || "-") },
           ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
           { label: strings.editAmount, value: amountLabel },
           { label: strings.editTradeDate, value: values.eventDate || "-" },
+        ],
+      };
+    }
+    case "legacyInvestmentIncome": {
+      const account = options?.accounts.find((item) => item.id === values.accountId);
+      const feeNum = Number(values.feeAmount) || 0;
+      return {
+        title: strings.legacyInvestmentIncomeActionTitle,
+        description: `${String(values.symbol || "-")} ${String(values.amount || "-")}`,
+        details: [
+          { label: strings.editInvestmentAssetName, value: String(values.symbol || "-") },
+          ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+          { label: strings.editAmount, value: String(values.amount || "-") },
+          ...(feeNum > 0 ? [{ label: strings.editInvestmentAssetFee, value: String(feeNum) }] : []),
+          { label: strings.editTradeDate, value: values.incomeDate || "-" },
         ],
       };
     }
@@ -2913,6 +3273,8 @@ function buildDraftSummary(
     case "debtDelete":
     case "debtPaymentDelete":
     case "stockTradeDelete":
+    case "investmentAssetEventDelete":
+    case "legacyInvestmentIncomeDelete":
     case "cryptoTradeDelete":
     case "etfTradeDelete":
     case "tagRuleToggle":
@@ -3205,11 +3567,13 @@ function DraftEditor({
         <SegmentedSwitch
           ariaLabel={t.pocky.goalModeRegular}
           layout="grid"
+          paddingPx={2}
+          gapPx={0}
           value={goalMode}
           onChange={handleGoalModeChange}
-          containerClassName="glass w-full rounded-xl"
-          buttonClassName="h-7 rounded-lg px-2 text-xs"
-          indicatorClassName="glass-soft rounded-lg shadow-2xs"
+          containerClassName="glass rounded-lg w-full"
+          buttonClassName="rounded-md text-xs py-1.5"
+          indicatorClassName="glass-soft rounded-md shadow-2xs"
           options={[
             {
               value: "regular",

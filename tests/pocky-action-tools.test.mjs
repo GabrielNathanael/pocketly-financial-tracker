@@ -204,6 +204,14 @@ test("the shipped proposal set is small and separate from the read registry", ()
     "proposeEtfTrade",
     "proposeInvestmentAsset",
     "proposeInvestmentAssetEvent",
+    "proposeInvestmentAssetEventUpdate",
+    "proposeInvestmentAssetEventDelete",
+    "proposeLegacyInvestmentIncome",
+    "proposeLegacyInvestmentIncomeDelete",
+    "proposeStockTradeUpdate",
+    "proposeCryptoTradeUpdate",
+    "proposeEtfTradeUpdate",
+    "proposeDepositRollover",
     "proposeTagRuleCreate",
     "proposeTagRuleToggle",
     "proposeTagRuleDelete",
@@ -250,6 +258,14 @@ test("the shipped proposal set is small and separate from the read registry", ()
       "etfTrade",
       "investmentAsset",
       "investmentAssetEvent",
+      "investmentAssetEventUpdate",
+      "investmentAssetEventDelete",
+      "legacyInvestmentIncome",
+      "legacyInvestmentIncomeDelete",
+      "stockTradeUpdate",
+      "cryptoTradeUpdate",
+      "etfTradeUpdate",
+      "depositRollover",
       "tagRule",
       "tagRuleToggle",
       "tagRuleDelete",
@@ -1331,7 +1347,7 @@ test("proposeStockTrade refuses a bank account, a missing one and bad arguments"
       { side: "buy", ticker: "BBCA", lots: 1, netAmount: 1000, accountName: "BCA" },
       investmentEntities(),
     ),
-    { error: "not_investment_account", account: "BCA Utama", type: "bank" },
+    { error: "account_type_not_allowed", account: "BCA Utama", type: "bank", allowedTypes: ["investment"] },
   );
   expectError(
     propose(
@@ -3074,6 +3090,14 @@ test("family gating offers only the selected families' proposal tools", () => {
       "proposeEtfTrade",
       "proposeInvestmentAsset",
       "proposeInvestmentAssetEvent",
+      "proposeInvestmentAssetEventUpdate",
+      "proposeInvestmentAssetEventDelete",
+      "proposeLegacyInvestmentIncome",
+      "proposeLegacyInvestmentIncomeDelete",
+      "proposeStockTradeUpdate",
+      "proposeCryptoTradeUpdate",
+      "proposeEtfTradeUpdate",
+      "proposeDepositRollover",
       "proposeStockTradeDelete",
       "proposeCryptoTradeDelete",
       "proposeEtfTradeDelete",
@@ -3142,7 +3166,7 @@ test("family gating offers only the selected families' proposal tools", () => {
     proposalToolsForFamilies(["price"]).map((tool) => tool.name),
     ["proposeRefreshPrices"],
   );
-  assert.equal(proposalToolsForFamilies(["investment", "tag"]).length, 12);
+  assert.equal(proposalToolsForFamilies(["investment", "tag"]).length, 16);
   assert.deepEqual(proposalToolsForFamilies([]), []);
   assert.equal(proposalToolsForFamilies(["investment", "tag"], 2).length, 2);
   // A small cap never starves the second family: one tool each.
@@ -3156,7 +3180,7 @@ test("family gating offers only the selected families' proposal tools", () => {
   assert.equal(proposalToolsForFamilies(["investment", "tag"], 0).length, 0);
   assert.equal(
     proposalToolsForFamilies(["investment", "tag"], 999).length,
-    Math.min(13, POCKY_PROPOSAL_TOOLS_PER_TURN_MAX),
+    POCKY_PROPOSAL_TOOLS_PER_TURN_MAX,
   );
 });
 

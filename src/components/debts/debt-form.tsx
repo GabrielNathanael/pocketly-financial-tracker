@@ -22,7 +22,8 @@ import { MoneyValue } from "@/components/ui/money-display";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
-import { AlertCircle, Check, ChevronDown } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, AlignLeft } from "lucide-react";
+import { InfoPopover } from "@/components/utilities/tool-ui";
 import {
   useDraftState,
   clearFormDraft,
@@ -105,6 +106,11 @@ export function DebtForm({
     formKey,
     "notes",
     initialData?.notes || "",
+  );
+  const [showMemo, setShowMemo] = useDraftState<boolean>(
+    formKey,
+    "showMemo",
+    !!initialData?.notes,
   );
   const [accountId, setAccountId] = useDraftState<string>(
     formKey,
@@ -253,7 +259,7 @@ export function DebtForm({
         const res = await updateDebt(initialData.id, {
           counterpartyName,
           dueDate: isMultiInstallmentEdit ? undefined : dueDate || null,
-          notes: notes || null,
+          notes: showMemo && notes.trim() ? notes.trim() : null,
         });
         if (res.error) {
           setError(res.error);
@@ -272,7 +278,7 @@ export function DebtForm({
           initialAmount: numericAmount,
           currency,
           dueDate: effectiveFirstDue,
-          notes: notes || null,
+          notes: showMemo && notes.trim() ? notes.trim() : null,
           accountId: shouldRecordTransaction ? accountId : null,
           recordTransaction: shouldRecordTransaction,
           schedule: {
@@ -371,10 +377,10 @@ export function DebtForm({
           ariaLabel={t.debts.typeLabel}
           layout="grid"
           gridColumnsClassName="grid-cols-2"
-          paddingPx={4}
-          gapPx={8}
-          containerClassName="glass-soft rounded-xl w-full"
-          buttonClassName="py-2 text-xs min-w-0"
+          paddingPx={2}
+          gapPx={0}
+          containerClassName="glass rounded-lg w-full"
+          buttonClassName="rounded-md text-xs py-1.5 min-w-0"
           value={type}
           onChange={(value) => setType(value as DebtType)}
           options={[
@@ -382,17 +388,25 @@ export function DebtForm({
               value: "debt",
               label: <span className="truncate">{t.debts.debtType}</span>,
               ariaLabel: t.debts.debtType,
-              indicatorStyle: { backgroundColor: "var(--token-destructive)" },
-              indicatorClassName: "rounded-lg shadow-xs",
-              activeClassName: "text-destructive-foreground",
+              indicatorStyle: {
+                backgroundColor: "var(--token-celestial-destructive-fill)",
+                backgroundImage: "var(--token-celestial-destructive-iridescence)",
+                border: "1px solid var(--token-celestial-destructive-stroke)",
+              },
+              indicatorClassName: "rounded-md shadow-2xs",
+              activeClassName: "text-[var(--token-celestial-destructive-foreground)] font-bold",
             },
             {
               value: "receivable",
               label: <span className="truncate">{t.debts.receivableType}</span>,
               ariaLabel: t.debts.receivableType,
-              indicatorStyle: { backgroundColor: "var(--token-success)" },
-              indicatorClassName: "rounded-lg shadow-xs",
-              activeClassName: "text-success-foreground",
+              indicatorStyle: {
+                backgroundColor: "var(--token-celestial-success-fill)",
+                backgroundImage: "var(--token-celestial-success-iridescence)",
+                border: "1px solid var(--token-celestial-success-stroke)",
+              },
+              indicatorClassName: "rounded-md shadow-2xs",
+              activeClassName: "text-[var(--token-celestial-success-foreground)] font-bold",
             },
           ]}
         />
@@ -402,15 +416,46 @@ export function DebtForm({
         <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
           {t.debts.counterpartyLabel}
         </label>
-        <AutocompleteInput
-          value={counterpartyName}
-          onValueChange={setCounterpartyName}
-          suggestions={counterpartySuggestions}
-          placeholder={t.debts.counterpartyPlaceholder}
-          suggestionsLabel={t.debts.counterpartySuggestionsLabel}
-          aria-label={t.debts.counterpartyLabel}
-        />
+        <div className="flex items-center gap-2">
+          <AutocompleteInput
+            value={counterpartyName}
+            onValueChange={setCounterpartyName}
+            suggestions={counterpartySuggestions}
+            placeholder={t.debts.counterpartyPlaceholder}
+            suggestionsLabel={t.debts.counterpartySuggestionsLabel}
+            aria-label={t.debts.counterpartyLabel}
+            className="flex-1 min-w-0"
+          />
+          <button
+            type="button"
+            onClick={() => setShowMemo(!showMemo)}
+            title={t.quickAdd.memoTitle}
+            aria-label={t.quickAdd.memoTitle}
+            aria-expanded={showMemo}
+            className={cn(
+              "h-9 w-9 rounded-lg border transition-colors cursor-pointer shrink-0 flex items-center justify-center text-xs font-medium",
+              showMemo
+                ? "glass-soft border border-primary/20"
+                : "glass-soft text-foreground-secondary hover:text-foreground",
+            )}
+          >
+            <AlignLeft className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
+
+      {/* Expandable Memo Drawer */}
+      {showMemo && (
+        <div className="p-3 rounded-xl glass animate-in fade-in duration-150">
+          <textarea
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t.debts.notesPlaceholder}
+            className="w-full p-2 rounded-lg glass text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none resize-y"
+          />
+        </div>
+      )}
 
       {!isEditing && (
         <div className="flex flex-col gap-3">
@@ -705,17 +750,20 @@ export function DebtForm({
                 <Check className="h-3 w-3" strokeWidth={3} />
               </span>
             </span>
-            <div className="flex flex-col gap-0.5">
+            <div className="flex items-center gap-1.5 min-w-0">
               <span className="text-xs font-bold text-foreground">
                 {t.debts.recordDisbursementCheck}
               </span>
-              <span className="text-[11px] text-foreground-secondary">
-                {recordTransaction
-                  ? type === "receivable"
-                    ? t.debts.disbursementDeductDesc
-                    : t.debts.disbursementCreditDesc
-                  : t.debts.skipDisbursementDesc}
-              </span>
+              <InfoPopover
+                contentClassName="!bg-transparent !border-transparent !shadow-none"
+                text={
+                  recordTransaction
+                    ? type === "receivable"
+                      ? t.debts.disbursementDeductDesc
+                      : t.debts.disbursementCreditDesc
+                    : t.debts.skipDisbursementDesc
+                }
+              />
             </div>
           </label>
 
@@ -794,19 +842,6 @@ export function DebtForm({
         )
       )}
 
-      {/* Free-Text Notes */}
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {t.debts.notesLabel}
-        </label>
-        <textarea
-          rows={3}
-          placeholder={t.debts.notesPlaceholder}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          className="glass-soft w-full px-3.5 py-2.5 rounded-xl text-xs text-foreground placeholder:text-foreground-secondary focus:outline-none focus:ring-2 focus:ring-ring transition-all resize-y min-h-17.5 leading-relaxed"
-        />
-      </div>
 
       <div className="flex items-center gap-2 pt-2">
         {isEditing && (

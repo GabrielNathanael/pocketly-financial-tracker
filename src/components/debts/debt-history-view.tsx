@@ -1,9 +1,9 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { EnrichedDebtPayment, deleteDebtPayment, getDebtPaymentsPage } from '@/actions/debts'
+import { EnrichedDebtPayment, deleteDebtPayment, getDebtPaymentsPage, type DebtWriteOffEvent } from '@/actions/debts'
 import { Account, Debt } from '@/types/database'
 import { MoneyValue } from '@/components/ui/money-display'
 import { formatDate } from '@/lib/utils/date'
@@ -20,6 +20,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clock,
+  Eraser,
   Pencil,
   Trash2,
 } from 'lucide-react'
@@ -29,9 +30,10 @@ interface DebtHistoryViewProps {
   accounts: Account[]
   initialPayments: EnrichedDebtPayment[]
   totalPayments: number
+  writeOffs?: DebtWriteOffEvent[]
 }
 
-export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments }: DebtHistoryViewProps) {
+export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments, writeOffs = [] }: DebtHistoryViewProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
   // Server-paginated payments: first page arrives as props, load-more
@@ -92,6 +94,26 @@ export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments
     }
   }
 
+  const timeline = useMemo(() => {
+    const items: Array<
+      | { kind: 'payment'; date: string; createdAt: string; payment: EnrichedDebtPayment }
+      | { kind: 'writeoff'; date: string; createdAt: string; writeOff: DebtWriteOffEvent }
+    > = []
+    for (const p of payments) {
+      items.push({ kind: 'payment', date: p.payment_date, createdAt: p.created_at || p.payment_date, payment: p })
+    }
+    for (const w of writeOffs) {
+      const d = w.created_at ? String(w.created_at).slice(0, 10) : ''
+      items.push({ kind: 'writeoff', date: d, createdAt: w.created_at, writeOff: w })
+    }
+    items.sort((a, b) => {
+      const byDate = new Date(b.date).getTime() - new Date(a.date).getTime()
+      if (byDate !== 0) return byDate
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    })
+    return items
+  }, [payments, writeOffs])
+
   const sortedPayments = [...payments].sort(
     (a, b) => new Date(b.payment_date).getTime() - new Date(a.payment_date).getTime()
   )
@@ -139,125 +161,145 @@ export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments
         </div>
       </div>
 
-      {/* Payment installments list */}
-      {sortedPayments.length === 0 ? (
+      {/* History list (payments + write-offs merged) */}
+      {timeline.length === 0 ? (
         <div className="p-8 text-center glass-soft rounded-2xl text-foreground-secondary text-xs">
           {t.debts.installmentsEmpty}
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          {sortedPayments.map((p, idx) => (
-            <div
-              key={p.id}
-              className="flex items-center justify-between p-3 sm:p-3.5 rounded-xl glass transition-all hover:ring-1 hover:ring-border-strong gap-3"
-            >
-              {p.linked_transaction_id ? (
-                <Link
-                  href={`/transactions/${p.linked_transaction_id}`}
-                  className="flex items-center gap-3 min-w-0 flex-1 hover:opacity-80 transition-opacity cursor-pointer group"
-                >
-                  <div className="w-7 h-7 rounded-full celestial-success-chip border flex items-center justify-center text-xs font-bold shrink-0 group-hover:scale-105 transition-transform">
-                    {totalPayments - idx}
-                  </div>
-                  <div className="flex flex-col min-w-0">
-                    <MoneyValue
-                      amount={p.amount}
-                      currency={debt.currency}
-                      className="text-xs sm:text-sm font-bold text-foreground break-words [overflow-wrap:anywhere] group-hover:text-success transition-colors"
-                    />
-                    <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-foreground-secondary">
-                      <Clock className="w-3 h-3 shrink-0" />
-                      <span>
-                        {formatDate(p.payment_date, 'd MMM yyyy', language)}
-                        {(() => {
-                          const allocs = p.allocations ?? []
-                          const interest = allocs.reduce((s, a) => s + toNum(a.interest_amount), 0)
-                          const fee = allocs.reduce((s, a) => s + toNum(a.fee_amount), 0)
-                          if (interest <= 0 && fee <= 0) return null
-                          return (
-                            <>
-                              <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
-                                <span className="font-sans">{t.debts.interestRemaining}</span>
-                                <MoneyValue amount={interest} currency={debt.currency} className="font-mono font-semibold" />
-                              </span>
-                              {fee > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
-                                  <span className="font-sans">{t.debts.feeRemaining}</span>
-                                  <MoneyValue amount={fee} currency={debt.currency} className="font-mono font-semibold" />
-                                </span>
-                              )}
-                            </>
-                          )
-                        })()}
-                      </span>
+          {timeline.map((item, idx) => {
+            if (item.kind === 'writeoff') {
+              const w = item.writeOff
+              const hasSplit = (Number(w.interest_amount) > 0 || Number(w.fee_amount) > 0)
+              return (
+                <div key={`wo-${w.id}`} className="flex items-center justify-between p-3 sm:p-3.5 rounded-xl glass transition-all hover:ring-1 hover:ring-border-strong gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-7 h-7 rounded-full celestial-warning-chip border flex items-center justify-center shrink-0">
+                      <Eraser className="w-3.5 h-3.5" />
                     </div>
-                  </div>
-                </Link>
-              ) : (
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="w-7 h-7 rounded-full celestial-success-chip border flex items-center justify-center text-xs font-bold shrink-0">
-                    {totalPayments - idx}
-                  </div>
-                  <div className="flex flex-col min-w-0">
-                    <MoneyValue
-                      amount={p.amount}
-                      currency={debt.currency}
-                      className="text-xs sm:text-sm font-bold text-foreground break-words [overflow-wrap:anywhere]"
-                    />
-                    <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-foreground-secondary">
-                      <Clock className="w-3 h-3 shrink-0" />
-                      <span>
-                        {formatDate(p.payment_date, 'd MMM yyyy', language)}
-                        {(() => {
-                          const allocs = p.allocations ?? []
-                          const interest = allocs.reduce((s, a) => s + toNum(a.interest_amount), 0)
-                          const fee = allocs.reduce((s, a) => s + toNum(a.fee_amount), 0)
-                          if (interest <= 0 && fee <= 0) return null
-                          return (
-                            <>
+                    <div className="flex flex-col min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <MoneyValue amount={toNum(w.amount)} currency={debt.currency} className="text-xs sm:text-sm font-bold text-foreground break-words [overflow-wrap:anywhere]" />
+                        <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md celestial-warning-chip border shrink-0">
+                          {isDebt ? t.debts.forgivenStatus : t.debts.writtenOffStatus}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-foreground-secondary">
+                        <Clock className="w-3 h-3 shrink-0" />
+                        <span>{formatDate(item.date, 'd MMM yyyy', language)}</span>
+                        {hasSplit && (
+                          <>
+                            <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
+                              <span className="font-sans">{t.debts.principalLabel}</span>
+                              <MoneyValue amount={toNum(w.principal_amount)} currency={debt.currency} className="font-mono font-semibold" />
+                            </span>
+                            {Number(w.interest_amount) > 0 && (
                               <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
                                 <span className="font-sans">{t.debts.interestRemaining}</span>
-                                <MoneyValue amount={interest} currency={debt.currency} className="font-mono font-semibold" />
+                                <MoneyValue amount={toNum(w.interest_amount)} currency={debt.currency} className="font-mono font-semibold" />
                               </span>
-                              {fee > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
-                                  <span className="font-sans">{t.debts.feeRemaining}</span>
-                                  <MoneyValue amount={fee} currency={debt.currency} className="font-mono font-semibold" />
-                                </span>
-                              )}
-                            </>
-                          )
-                        })()}
-                      </span>
+                            )}
+                            {Number(w.fee_amount) > 0 && (
+                              <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
+                                <span className="font-sans">{t.debts.feeRemaining}</span>
+                                <MoneyValue amount={toNum(w.fee_amount)} currency={debt.currency} className="font-mono font-semibold" />
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              )}
+              )
+            }
 
-              {/* Edit / delete installment */}
-              <div className="flex items-center gap-1 shrink-0">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setEditingPayment(p)}
-                  className="h-auto w-auto p-1.5 text-foreground-secondary hover:text-foreground rounded-md"
-                  title={t.common.edit}
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </Button>
-                <button
-                  type="button"
-                  disabled={Boolean(deletingPaymentId)}
-                  onClick={() => setConfirmDeletePaymentId(p.id)}
-                  className="p-1.5 text-foreground-secondary hover:text-destructive rounded-md transition-colors cursor-pointer disabled:opacity-50"
-                  title={t.common.delete}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+            const p = item.payment
+            const paymentIndex = sortedPayments.findIndex((sp) => sp.id === p.id)
+            const number = paymentIndex >= 0 ? totalPayments - paymentIndex : totalPayments - idx
+            return (
+              <div key={p.id} className="flex items-center justify-between p-3 sm:p-3.5 rounded-xl glass transition-all hover:ring-1 hover:ring-border-strong gap-3">
+                {p.linked_transaction_id ? (
+                  <Link href={`/transactions/${p.linked_transaction_id}`} className="flex items-center gap-3 min-w-0 flex-1 hover:opacity-80 transition-opacity cursor-pointer group">
+                    <div className="w-7 h-7 rounded-full celestial-success-chip border flex items-center justify-center text-xs font-bold shrink-0 group-hover:scale-105 transition-transform">{number}</div>
+                    <div className="flex flex-col min-w-0">
+                      <MoneyValue amount={p.amount} currency={debt.currency} className="text-xs sm:text-sm font-bold text-foreground break-words [overflow-wrap:anywhere] group-hover:text-success transition-colors" />
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-foreground-secondary">
+                        <Clock className="w-3 h-3 shrink-0" />
+                        <span>
+                          {formatDate(p.payment_date, 'd MMM yyyy', language)}
+                          {(() => {
+                            const allocs = p.allocations ?? []
+                            const interest = allocs.reduce((s, a) => s + toNum(a.interest_amount), 0)
+                            const fee = allocs.reduce((s, a) => s + toNum(a.fee_amount), 0)
+                            if (interest <= 0 && fee <= 0) return null
+                            return (
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
+                                  <span className="font-sans">{t.debts.interestRemaining}</span>
+                                  <MoneyValue amount={interest} currency={debt.currency} className="font-mono font-semibold" />
+                                </span>
+                                {fee > 0 && (
+                                  <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
+                                    <span className="font-sans">{t.debts.feeRemaining}</span>
+                                    <MoneyValue amount={fee} currency={debt.currency} className="font-mono font-semibold" />
+                                  </span>
+                                )}
+                              </>
+                            )
+                          })()}
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                ) : (
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-7 h-7 rounded-full celestial-success-chip border flex items-center justify-center text-xs font-bold shrink-0">{number}</div>
+                    <div className="flex flex-col min-w-0">
+                      <MoneyValue amount={p.amount} currency={debt.currency} className="text-xs sm:text-sm font-bold text-foreground break-words [overflow-wrap:anywhere]" />
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-foreground-secondary">
+                        <Clock className="w-3 h-3 shrink-0" />
+                        <span>
+                          {formatDate(p.payment_date, 'd MMM yyyy', language)}
+                          {(() => {
+                            const allocs = p.allocations ?? []
+                            const interest = allocs.reduce((s, a) => s + toNum(a.interest_amount), 0)
+                            const fee = allocs.reduce((s, a) => s + toNum(a.fee_amount), 0)
+                            if (interest <= 0 && fee <= 0) return null
+                            return (
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
+                                  <span className="font-sans">{t.debts.interestRemaining}</span>
+                                  <MoneyValue amount={interest} currency={debt.currency} className="font-mono font-semibold" />
+                                </span>
+                                {fee > 0 && (
+                                  <span className="inline-flex items-center gap-1 rounded glass-soft px-1.5 py-px text-[9px]">
+                                    <span className="font-sans">{t.debts.feeRemaining}</span>
+                                    <MoneyValue amount={fee} currency={debt.currency} className="font-mono font-semibold" />
+                                  </span>
+                                )}
+                              </>
+                            )
+                          })()}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Edit / delete installment */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button type="button" variant="ghost" size="icon" onClick={() => setEditingPayment(p)} className="h-auto w-auto p-1.5 text-foreground-secondary hover:text-foreground rounded-md" title={t.common.edit}>
+                    <Pencil className="w-3.5 h-3.5" />
+                  </Button>
+                  <button type="button" disabled={Boolean(deletingPaymentId)} onClick={() => setConfirmDeletePaymentId(p.id)} className="p-1.5 text-foreground-secondary hover:text-destructive rounded-md transition-colors cursor-pointer disabled:opacity-50" title={t.common.delete}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
 
           {/* Pagination */}
           {payments.length < totalPayments && (
@@ -266,23 +308,10 @@ export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments
                 {t.common.showing} <span className="font-bold text-foreground">{payments.length}</span> / {totalPayments}
               </span>
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleLoadMore(false)}
-                  disabled={isLoadingMore}
-                  isLoading={isLoadingMore}
-                  className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer"
-                >
+                <Button variant="outline" size="sm" onClick={() => void handleLoadMore(false)} disabled={isLoadingMore} isLoading={isLoadingMore} className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer">
                   {t.common.loadMore} (+{Math.min(30, totalPayments - payments.length)})
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void handleLoadMore(true)}
-                  disabled={isLoadingMore}
-                  className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer"
-                >
+                <Button variant="ghost" size="sm" onClick={() => void handleLoadMore(true)} disabled={isLoadingMore} className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer">
                   {t.common.showAll}
                 </Button>
               </div>
