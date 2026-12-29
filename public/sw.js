@@ -7,7 +7,7 @@ const CACHE_NAME = 'pocketly-pwa-v2';
 const MASCOT_CACHE = 'pocketly-mascot-v22';
 // Custom navigation SVG icons get their own cache-first cache.
 // Bump this version whenever any icon in /icons/ changes.
-const ICONS_CACHE = 'pocketly-icons-v1';
+const ICONS_CACHE = 'pocketly-icons-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

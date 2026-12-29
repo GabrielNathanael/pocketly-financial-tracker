@@ -123,7 +123,7 @@ export function BottomNav({
       isMore: true,
       onClick: () => setIsMoreMenuOpen(true),
       icon: Compass,
-      svgIcon: "/icons/compass.svg",
+      svgIcon: "/icons/more.svg",
       isActive:
         pathname.startsWith("/budget") ||
         pathname.startsWith("/split-bill") ||
@@ -291,7 +291,7 @@ export function BottomNav({
   return (
     <>
       {/* 1. Mobile Bottom Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 glass-strong pb-safe md:hidden print:hidden rounded-t-2xl">
+      <nav className="fixed bottom-0 left-0 right-0 z-40 glass-strong pb-safe md:hidden print:hidden rounded-t-3xl">
         <div className="flex items-center justify-around h-16 px-1">
           {mobileNavItems.map((item, idx) => {
             if (item.isAction) {
