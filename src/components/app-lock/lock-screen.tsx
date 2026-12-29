@@ -42,7 +42,7 @@ export function AppLockScreen({ credentialId, onUnlocked }: AppLockScreenProps) 
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-canvas/95 backdrop-blur-sm p-4">
-      <div className="w-full max-w-sm rounded-2xl glass-strong p-6 flex flex-col items-center text-center gap-4">
+      <div className="w-full max-w-sm rounded-2xl glass-soft p-6 flex flex-col items-center text-center gap-4">
         <Mascot mood={error ? (failCount >= 3 ? "alarm" : "worried") : "sleepy"} interactive={false} showTip={false} className="w-20 h-20 object-contain" />
 
         <div className="flex flex-col gap-1.5">
@@ -53,7 +53,7 @@ export function AppLockScreen({ credentialId, onUnlocked }: AppLockScreenProps) 
         </div>
 
         {error && (
-          <div className="w-full rounded-lg bg-destructive-muted text-destructive border border-destructive/20 px-3 py-2 text-xs font-medium">
+          <div className="w-full rounded-lg celestial-destructive-chip border px-3 py-2 text-xs font-medium">
             {error}
           </div>
         )}

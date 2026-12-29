@@ -39,13 +39,13 @@ export default function SplitBillHistoryLoading() {
             <Skeleton className="w-10 h-10 shrink-0 rounded-xl glass-soft" />
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <Skeleton className="h-3.5 w-28 sm:w-36 rounded-md glass-strong" />
-                <Skeleton className="h-4 w-12 shrink-0 rounded-full glass-strong" />
+                <Skeleton className="h-3.5 w-28 sm:w-36 rounded-md glass-soft" />
+                <Skeleton className="h-4 w-12 shrink-0 rounded-full glass-soft" />
               </div>
-              <Skeleton className="h-2.5 w-24 sm:w-28 mt-1 rounded-md glass-strong" />
-              <Skeleton className="h-3.5 w-20 sm:w-24 mt-0.5 rounded-md glass-strong" />
+              <Skeleton className="h-2.5 w-24 sm:w-28 mt-1 rounded-md glass-soft" />
+              <Skeleton className="h-3.5 w-20 sm:w-24 mt-0.5 rounded-md glass-soft" />
             </div>
-            <Skeleton className="w-8 h-8 shrink-0 rounded-lg glass-strong" />
+            <Skeleton className="w-8 h-8 shrink-0 rounded-lg glass-soft" />
           </div>
         ))}
       </div>

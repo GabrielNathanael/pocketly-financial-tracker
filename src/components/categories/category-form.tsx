@@ -866,7 +866,7 @@ export function CategoryForm({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       {error && (
-        <div className="p-3 rounded-lg bg-destructive-muted border border-destructive/20 text-destructive text-xs font-medium flex items-start gap-2">
+        <div className="p-3 rounded-lg celestial-destructive-chip border text-xs font-medium flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span className="leading-relaxed">{error}</span>
         </div>
@@ -908,7 +908,7 @@ export function CategoryForm({
             <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.categories.nameLabel}
             </label>
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-warning bg-warning-muted border border-warning/20 px-2 py-0.5 rounded-md">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold celestial-warning-chip border px-2 py-0.5 rounded-md">
               <ShieldCheck className="w-3 h-3" />
               {t.categories.systemProtected}
             </span>

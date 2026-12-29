@@ -119,8 +119,8 @@ export function RecurringHistoryView({
                       className={cn(
                         'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform border',
                         isTxExpense
-                          ? 'bg-destructive-muted text-destructive border-destructive/20'
-                          : 'bg-success-muted text-success border-success/20',
+                          ? 'celestial-destructive-chip'
+ : 'celestial-success-chip',
                       )}
                     >
                       {isTxExpense ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownLeft className="w-4 h-4" />}

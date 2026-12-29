@@ -64,30 +64,30 @@ export default function BudgetLoading() {
           >
             <div className="flex items-center justify-between gap-3 min-w-0">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <Skeleton className="w-8 h-8 rounded-lg glass-strong shrink-0" />
+                <Skeleton className="w-8 h-8 rounded-lg glass-soft shrink-0" />
                 <div className="flex flex-col gap-1.5 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
-                    <Skeleton className="h-4 w-10 rounded glass-strong shrink-0" />
+                    <Skeleton className="h-3.5 w-24 rounded-md glass-soft" />
+                    <Skeleton className="h-4 w-10 rounded glass-soft shrink-0" />
                   </div>
-                  <Skeleton className="h-2.5 w-20 rounded-md glass-strong" />
+                  <Skeleton className="h-2.5 w-20 rounded-md glass-soft" />
                 </div>
               </div>
-              <Skeleton className="h-7 w-14 rounded-md glass-strong shrink-0" />
+              <Skeleton className="h-7 w-14 rounded-md glass-soft shrink-0" />
             </div>
-            <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
+            <Skeleton className="h-1.5 w-full rounded-full glass-soft" />
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 text-xs pt-0.5">
               <div className="flex flex-col gap-1 min-w-0">
-                <Skeleton className="h-2.5 w-10 rounded glass-strong" />
-                <Skeleton className="h-4 w-16 rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-10 rounded glass-soft" />
+                <Skeleton className="h-4 w-16 rounded-md glass-soft" />
               </div>
               <div className="flex flex-col items-end sm:items-center gap-1 min-w-0">
-                <Skeleton className="h-2.5 w-8 rounded glass-strong" />
-                <Skeleton className="h-4 w-14 rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-8 rounded glass-soft" />
+                <Skeleton className="h-4 w-14 rounded-md glass-soft" />
               </div>
               <div className="col-span-2 sm:col-span-1 flex flex-col items-start sm:items-end gap-1 min-w-0">
-                <Skeleton className="h-2.5 w-12 rounded glass-strong" />
-                <Skeleton className="h-4 w-16 rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-12 rounded glass-soft" />
+                <Skeleton className="h-4 w-16 rounded-md glass-soft" />
               </div>
             </div>
           </div>

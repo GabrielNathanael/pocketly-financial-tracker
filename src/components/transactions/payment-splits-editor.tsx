@@ -47,7 +47,7 @@ interface PaymentSplitsEditorProps {
  * Compact mobile layout (progressive disclosure: split is an explicit
  * opt-in next to the single-account select):
  * - Off: one account select + a "Split payment" switch (celestial
- *   `gloss-strong` track when on, matching the bulk-mode chip).
+ *   `glass-soft` track when on, matching the bulk-mode chip).
  * - On: each leg is one compact card (label + delete in its header) with
  *   fields stacked vertically full-width inside (account select, then
  *   shared `NumberInput` amount) — never side by side on narrow screens.
@@ -249,7 +249,7 @@ export function PaymentSplitsEditor({
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {qa.splitPaymentLabel}
           </span>
-          <span className="gloss-strong rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none">
+          <span className="glass-soft rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none">
             {legs.length}
           </span>
           {markIcon}
@@ -330,7 +330,7 @@ export function PaymentSplitsEditor({
                   type="button"
                   onClick={() => handleFillRemaining(index)}
                   disabled={disabled}
-                  className="gloss-strong inline-flex min-h-8 cursor-pointer items-center gap-1 self-start rounded-full border border-primary/20 px-2.5 text-[10px] font-bold shadow-2xs transition-opacity hover:opacity-75 disabled:opacity-50"
+                  className="glass-soft inline-flex min-h-8 cursor-pointer items-center gap-1 self-start rounded-full border border-primary/20 px-2.5 text-[10px] font-bold shadow-2xs transition-opacity hover:opacity-75 disabled:opacity-50"
                 >
                   <CornerDownLeft className="h-3 w-3 shrink-0" />
                   <span>

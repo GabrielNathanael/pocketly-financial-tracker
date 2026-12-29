@@ -275,7 +275,7 @@ function BudgetForm({
           searchPlaceholder={t.common.currency}
         />
         {isCurrencyChange && (
-          <div className="rounded-lg border border-warning/30 bg-warning-muted p-3 flex flex-col gap-2">
+          <div className="rounded-lg border celestial-warning-chip p-3 flex flex-col gap-2">
             <p className="text-[11px] text-warning">
               {language === 'en'
                 ? 'Changing currency will NOT convert amounts. The numeric value stays the same. Confirm you understand.'

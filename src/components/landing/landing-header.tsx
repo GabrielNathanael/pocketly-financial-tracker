@@ -75,7 +75,7 @@ export function LandingHeader() {
                 className="fixed inset-0 z-40"
                 onClick={() => setIsMobileMenuOpen(false)}
               />
-              <div className="absolute right-0 mt-2 w-56 p-3 rounded-2xl glass-strong z-50 flex flex-col gap-3 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 mt-2 w-56 p-3 rounded-2xl glass-soft z-50 flex flex-col gap-3 animate-in fade-in zoom-in-95 duration-150">
                 <div className="flex items-center justify-between pb-2 border-b border-border">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
                     {language === "id" ? "Preferensi" : "Preferences"}
@@ -186,7 +186,7 @@ export function LandingHeader() {
 
         <Link
           href="/login"
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold gloss-strong hover:opacity-90 active:scale-95 transition-all shadow-xs shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold glass-soft hover:opacity-90 active:scale-95 transition-all shadow-xs shrink-0"
         >
           <span>{language === "id" ? "Coba Demo" : "Try Demo"}</span>
           <ArrowRight className="w-3.5 h-3.5" />

@@ -335,7 +335,7 @@ export function TransactionDetailView({
       {managedBanner && (
         <div className="p-4 rounded-xl glass ring-1 ring-primary/30 flex flex-col gap-3">
           <div className="flex items-start gap-2.5">
-            <span className="w-9 h-9 rounded-lg gloss-strong border border-primary/20 text-primary flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-lg glass-soft border border-primary/20 text-primary flex items-center justify-center shrink-0">
               {managedBanner.icon}
             </span>
             <div className="flex flex-col gap-0.5 min-w-0">
@@ -434,7 +434,7 @@ export function TransactionDetailView({
                 <span className="min-w-0 flex-1 truncate text-xs font-bold text-foreground">
                   {t.quickAdd.splitPaymentLabel}
                 </span>
-                <span className="gloss-strong rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none">
+                <span className="glass-soft rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none">
                   {transaction.payments?.length ?? 0}
                 </span>
               </div>
@@ -538,7 +538,7 @@ export function TransactionDetailView({
                   type="button"
                   key={tag}
                   onClick={() => router.push(`/tags?tag=${encodeURIComponent(tag)}`)}
-                  className="px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20 text-xs font-bold text-primary shadow-2xs hover:bg-primary/20"
+                  className="px-2.5 py-1 rounded-lg celestial-primary-chip text-xs font-bold shadow-2xs hover:brightness-95 dark:hover:brightness-110"
                 >
                   #{tag}
                 </button>

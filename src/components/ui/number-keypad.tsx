@@ -127,7 +127,7 @@ export function NumberKeypad({
   const clearClass =
     "min-h-16 glass-soft rounded-xl font-mono text-lg font-bold text-destructive transition-all hover:glass active:scale-95 sm:min-h-19";
   const doneClass =
-    "flex w-full min-h-14 items-center justify-center gap-1.5 rounded-xl gloss-strong text-sm font-bold shadow-md transition-all hover:brightness-105 active:scale-95";
+    "flex w-full min-h-14 items-center justify-center gap-1.5 rounded-xl glass-soft text-sm font-bold shadow-md transition-all hover:brightness-105 active:scale-95";
   const key = (value: string) => (
     <button
       key={value}

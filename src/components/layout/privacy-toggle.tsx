@@ -27,7 +27,7 @@ export function PrivacyToggle({ className, variant = 'header' }: PrivacyTogglePr
         className={cn(
           'p-1.5 rounded-lg transition-colors duration-200 cursor-pointer flex items-center justify-center',
           isPrivate
-            ? 'gloss-strong border border-primary/20 hover:opacity-90'
+            ? 'glass-soft border border-primary/20 hover:opacity-90'
             : 'bg-camera-ink/10 text-camera-ink hover:bg-camera-ink/20 border border-camera-ink/20',
           className
         )}
@@ -47,7 +47,7 @@ export function PrivacyToggle({ className, variant = 'header' }: PrivacyTogglePr
         className={cn(
           'w-8 h-8 rounded-lg flex items-center justify-center border transition-colors duration-200 cursor-pointer relative',
           isPrivate
-            ? 'gloss-strong border border-primary/20'
+            ? 'glass-soft border border-primary/20'
             : 'glass text-foreground-secondary hover:text-foreground hover:glass-strong',
           className
         )}
@@ -62,7 +62,7 @@ export function PrivacyToggle({ className, variant = 'header' }: PrivacyTogglePr
       </button>
 
       {/* Downward tooltip */}
-      <div className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md gloss-strong text-[10px] font-medium whitespace-nowrap shadow-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+      <div className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md glass-soft text-[10px] font-medium whitespace-nowrap shadow-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
         {label}
       </div>
     </div>

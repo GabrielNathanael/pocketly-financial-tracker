@@ -434,7 +434,7 @@ export function GoalFormModal({
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         {/* Error Alert Banner */}
         {errorMsg && (
-          <div role="alert" className="p-3 rounded-lg bg-destructive-muted border border-destructive/20 flex items-center gap-2 text-xs text-destructive">
+          <div role="alert"className="p-3 rounded-lg celestial-destructive-chip border flex items-center gap-2 text-xs">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -451,7 +451,7 @@ export function GoalFormModal({
             onChange={(v) => handleSelectMode(v as GoalMode)}
             containerClassName="glass rounded-lg w-full"
             buttonClassName="rounded-md text-xs py-1.5"
-            indicatorClassName="gloss-strong rounded-md shadow-2xs"
+            indicatorClassName="glass-soft rounded-md shadow-2xs"
             options={[
               { value: 'regular', label: t.goals.goalModeRegularLabel, ariaLabel: t.goals.goalModeRegularLabel },
               { value: 'challenge', label: t.goals.goalModeChallengeLabel, ariaLabel: t.goals.goalModeChallengeLabel },
@@ -487,7 +487,7 @@ export function GoalFormModal({
               className={cn(
                 'h-9 px-3 rounded-lg border transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1.5 text-xs font-medium',
                 showMemo
-                  ? 'gloss-strong border border-primary/20'
+                  ? 'glass-soft border border-primary/20'
                   : 'glass-soft text-foreground-secondary hover:text-foreground'
               )}
             >
@@ -524,7 +524,7 @@ export function GoalFormModal({
             triggerClassName="w-full text-xs font-bold h-9"
           />
           {isCurrencyChange && (
-            <div className="rounded-lg border border-warning/30 bg-warning-muted p-3 flex flex-col gap-2">
+            <div className="rounded-lg border celestial-warning-chip p-3 flex flex-col gap-2">
               <p className="text-[11px] text-foreground">
                 {language === 'en'
                   ? 'Changing currency will NOT convert amounts. The numeric value stays the same. Confirm you understand.'
@@ -823,7 +823,7 @@ export function GoalFormModal({
             size="sm"
             disabled={loading}
             isLoading={loading}
-            className="h-9 text-xs font-bold cursor-pointer !gloss-strong"
+            className="h-9 text-xs font-bold cursor-pointer !glass-soft"
           >
             {t.common.save}
           </Button>

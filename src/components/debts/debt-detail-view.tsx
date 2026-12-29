@@ -218,9 +218,9 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
 
   const stateChipClass = (state: ReturnType<typeof installmentStatus>['state']): string => {
     switch (state) {
-      case 'settled': return 'bg-success-muted text-success border-success/20'
-      case 'overdue': return 'bg-destructive-muted text-destructive border-destructive/20'
-      case 'due_today': return 'bg-warning-muted text-warning border-warning/20'
+      case'settled': return'celestial-success-chip'
+      case'overdue': return'celestial-destructive-chip'
+      case'due_today': return'celestial-warning-chip'
       default: return 'glass-soft text-foreground-secondary border-border'
     }
   }
@@ -256,7 +256,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
       )}
 
       {/* Main Debt Overview Card */}
-      <div className="p-4 sm:p-6 rounded-2xl glass-strong flex flex-col gap-4 sm:gap-5 min-w-0">
+      <div className="p-4 sm:p-6 rounded-2xl glass-soft flex flex-col gap-4 sm:gap-5 min-w-0">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 glass-soft ${
@@ -308,8 +308,8 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
                 {dueDiffLabel(nextDaysDiff) && (
                   <span className={cn(
                     'inline-flex rounded-md px-1.5 py-0.5 border',
-                    (nextDaysDiff ?? 0) < 0 && 'bg-destructive-muted text-destructive border-destructive/20',
-                    (nextDaysDiff ?? 0) === 0 && 'bg-warning-muted text-warning border-warning/20',
+                    (nextDaysDiff ?? 0) < 0 && 'celestial-destructive-chip',
+                    (nextDaysDiff ?? 0) === 0 && 'celestial-warning-chip',
                     (nextDaysDiff ?? 0) > 0 && 'glass-soft border-border',
                   )}>
                     {dueDiffLabel(nextDaysDiff)}
@@ -326,7 +326,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
                   ? Math.min(100, Math.max(0, ((st.remaining.paidTotal + st.remaining.writtenOffTotal) / st.remaining.totalDue) * 100))
                   : 100
                 return (
-                  <div key={inst.sequence} className="h-2 flex-1 rounded-full bg-surface-muted overflow-hidden">
+                  <div key={inst.sequence} className="h-2 flex-1 rounded-full bg-secondary overflow-hidden">
                     <div
                       className={cn(
                         'h-full rounded-full transition-all duration-300',
@@ -339,7 +339,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
               })}
             </div>
           ) : (
-            <div className="w-full bg-surface-muted h-2 rounded-full overflow-hidden" aria-hidden="true">
+            <div className="w-full bg-secondary h-2 rounded-full overflow-hidden" aria-hidden="true">
               <div
                 className={cn('h-full transition-all duration-300', isPaid ? 'bg-success' : isDebt ? 'bg-destructive' : 'bg-success')}
                 style={{ width: `${progress}%` }}
@@ -618,7 +618,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
                     </div>
                   </div>
 
-                  <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+                  <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden" aria-hidden="true">
                     <div
                       className={cn('h-full transition-all', st.state === 'settled' ? 'bg-success' : st.state === 'overdue' ? 'bg-destructive' : isDebt ? 'bg-destructive/70' : 'bg-success/70')}
                       style={{ width: `${paidPortion}%` }}
@@ -756,7 +756,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
       >
         <form onSubmit={handleWriteOff} className="flex flex-col gap-3.5">
           <p className="text-xs text-foreground-secondary leading-relaxed">{isDebt ? t.debts.writeOffDescDebt : t.debts.writeOffDescReceivable}</p>
-          <div className="p-3 rounded-lg glass-strong flex items-center justify-between gap-2 text-xs font-mono">
+          <div className="p-3 rounded-lg glass-soft flex items-center justify-between gap-2 text-xs font-mono">
             <span className="text-foreground-secondary font-sans">{t.debts.totalRemaining}:</span>
             <MoneyValue amount={summary.totalRemaining} currency={debt.currency} className="font-bold break-words [overflow-wrap:anywhere]" />
           </div>
@@ -836,7 +836,7 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
 function CheckBadge({ settled }: { settled: boolean }) {
   if (!settled) return null
   return (
-    <span className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-full bg-success-muted text-success border border-success/20">
+    <span className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-full celestial-success-chip border">
       <Check className="w-3 h-3" />
     </span>
   )

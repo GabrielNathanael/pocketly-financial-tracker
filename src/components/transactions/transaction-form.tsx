@@ -1296,7 +1296,7 @@ export function TransactionForm({
   return (
     <form onSubmit={handleSave} className="flex flex-col gap-4">
       {error && (
-        <div className="p-3 rounded-lg bg-destructive-muted border border-destructive/20 text-xs text-destructive flex items-center justify-between">
+        <div className="p-3 rounded-lg celestial-destructive-chip border text-xs flex items-center justify-between">
           <span>{error}</span>
           <button
             type="button"
@@ -1380,7 +1380,7 @@ export function TransactionForm({
           className={cn(
             "absolute right-2 top-2 z-10 rounded-lg p-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
             isPinned
-              ? "bg-primary/10 text-primary"
+              ? "celestial-primary-chip"
               : "text-foreground-secondary hover:text-foreground",
           )}
         >
@@ -1463,9 +1463,9 @@ export function TransactionForm({
         />
         {/* OCR Scanning Status Banner */}
         {isScanning && (
-          <div className="p-2.5 rounded-xl bg-info-muted text-info border border-info/20 flex items-center gap-2 animate-pulse">
-            <Loader2 className="w-4 h-4 text-info animate-spin shrink-0" />
-            <span className="text-xs font-medium text-foreground truncate">
+          <div className="p-2.5 rounded-xl celestial-info flex items-center gap-2 animate-pulse">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <span className="text-xs font-medium truncate">
               {t.quickAdd.scanningReceipt}
             </span>
           </div>
@@ -1489,7 +1489,7 @@ export function TransactionForm({
             className={cn(
               "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
               showItemsBreakdown
-                ? "gloss-strong border border-primary/20 shadow-xs"
+                ? "glass-soft border border-primary/20 shadow-xs"
                 : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
@@ -1509,7 +1509,7 @@ export function TransactionForm({
             className={cn(
               "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
               showFreeMemo
-                ? "gloss-strong border border-primary/20 shadow-xs"
+                ? "glass-soft border border-primary/20 shadow-xs"
                 : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
@@ -1524,7 +1524,7 @@ export function TransactionForm({
             className={cn(
               "py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
               showTags
-                ? "gloss-strong border border-primary/20 shadow-xs"
+                ? "glass-soft border border-primary/20 shadow-xs"
                 : "glass-soft text-foreground-secondary hover:text-foreground",
             )}
           >
@@ -1820,7 +1820,7 @@ export function TransactionForm({
                       className={cn(
                         "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all cursor-pointer active:scale-95",
                         hasItemDiscount(item)
-                          ? "gloss-strong border border-primary/20 shadow-xs"
+                          ? "glass-soft border border-primary/20 shadow-xs"
                           : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
                       )}
                     >
@@ -1847,7 +1847,7 @@ export function TransactionForm({
                           paddingPx={2}
                           gapPx={0}
                           containerClassName="shrink-0 rounded-md border border-border"
-                          indicatorClassName="gloss-strong"
+                          indicatorClassName="glass-soft"
                           buttonClassName="rounded px-2 py-1"
                           options={[
                             { value: "%", label: "%", title: "%" },
@@ -2074,7 +2074,7 @@ export function TransactionForm({
               expectedTotal > numericAmount &&
               numericAmount > 0)
           }
-          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold gloss-strong hover:opacity-90 active:scale-95 transition-all shadow-sm cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold glass-soft hover:opacity-90 active:scale-95 transition-all shadow-sm cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
         >
           {isLoading ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

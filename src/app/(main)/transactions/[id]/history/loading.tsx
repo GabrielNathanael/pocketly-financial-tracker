@@ -25,15 +25,15 @@ export default function TransactionAuditLogLoading() {
             {/* Badge + Title row */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Skeleton className="h-5 w-16 rounded-md glass-strong" />
-                <Skeleton className="h-4 w-28 rounded-md glass-strong" />
+                <Skeleton className="h-5 w-16 rounded-md glass-soft" />
+                <Skeleton className="h-4 w-28 rounded-md glass-soft" />
               </div>
-              <Skeleton className="h-3.5 w-32 rounded-md glass-strong shrink-0" />
+              <Skeleton className="h-3.5 w-32 rounded-md glass-soft shrink-0" />
             </div>
 
             {/* Summary text */}
-            <Skeleton className="h-3.5 w-full rounded-md glass-strong" />
-            <Skeleton className="h-3.5 w-4/5 rounded-md glass-strong" />
+            <Skeleton className="h-3.5 w-full rounded-md glass-soft" />
+            <Skeleton className="h-3.5 w-4/5 rounded-md glass-soft" />
 
             {/* Changes diff block */}
             {i === 1 && (

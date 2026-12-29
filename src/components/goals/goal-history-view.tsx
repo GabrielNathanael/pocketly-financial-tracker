@@ -108,8 +108,8 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
                     className={cn(
                       'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform border',
                       isDeposit
-                        ? 'bg-success-muted text-success border-success/20'
-                        : 'bg-destructive-muted text-destructive border-destructive/20',
+                        ? 'celestial-success-chip'
+ : 'celestial-destructive-chip',
                     )}
                   >
                     {isDeposit ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
@@ -209,7 +209,7 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
         >
           <div className="flex flex-col gap-4 pt-1">
             {/* Amount Badge Card */}
-            <div className="p-4 rounded-xl glass-strong flex flex-col items-center justify-center text-center">
+            <div className="p-4 rounded-xl glass-soft flex flex-col items-center justify-center text-center">
               <span className="text-[10px] uppercase font-bold tracking-wider text-foreground-secondary">
                 {selectedDeposit.type === 'deposit'
                   ? t.goals.allocatedFundsAmountLabel

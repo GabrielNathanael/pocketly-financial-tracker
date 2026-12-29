@@ -39,14 +39,14 @@ export function AvatarPicker({
               className={cn(
                 "relative rounded-2xl p-1 transition-colors",
                 selected
-                  ? "gloss-strong"
+                  ? "glass-soft"
                   : "glass-soft hover:ring-1 hover:ring-foreground-muted",
               )}
               aria-label={`${o.style}-${o.seed}`}
             >
               <DiceAvatar name="" style={o.style} seed={o.seed} size="xl" className="w-full h-auto aspect-square" />
               {selected && (
-                <span className="gloss-strong absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center">
+                <span className="glass-soft absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center">
                   <Check className="w-3 h-3 stroke-3" />
                 </span>
               )}

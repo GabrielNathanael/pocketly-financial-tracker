@@ -2490,7 +2490,7 @@ export function SplitBillDetailClient({
               onClick={openScanSheet}
               className="glass-soft text-left p-4 rounded-xl hover:outline-1 hover:outline-border-strong transition-all"
             >
-              <div className="w-10 h-10 rounded-lg bg-info-muted text-info border border-info/20 flex items-center justify-center mb-3">
+              <div className="w-10 h-10 rounded-lg celestial-info-chip flex items-center justify-center mb-3">
                 <Camera className="w-5 h-5" />
               </div>
               <p className="font-bold text-sm">{t.splitBill.startScan}</p>
@@ -2506,7 +2506,7 @@ export function SplitBillDetailClient({
               }}
               className="glass-soft text-left p-4 rounded-xl hover:outline-1 hover:outline-border-strong transition-all"
             >
-              <div className="w-10 h-10 rounded-lg bg-success-muted text-success border border-success/20 flex items-center justify-center mb-3">
+              <div className="w-10 h-10 rounded-lg celestial-success-chip border flex items-center justify-center mb-3">
                 <PenLine className="w-5 h-5" />
               </div>
               <p className="font-bold text-sm">{t.splitBill.startManual}</p>
@@ -2603,7 +2603,7 @@ export function SplitBillDetailClient({
               </Button>
               <button
                 onClick={() => setShowDeleteConfirm(true)}
-                className="p-2 rounded-lg text-foreground-secondary hover:bg-destructive-muted hover:text-destructive transition-colors"
+                className="p-2 rounded-lg text-foreground-secondary hover:bg-destructive/12 hover:text-destructive transition-colors"
                 title={t.splitBill.delete}
               >
                 <Trash2 className="w-4 h-4" />
@@ -2656,7 +2656,7 @@ export function SplitBillDetailClient({
                   onClick={() => setShowDeleteConfirm(true)}
                   title={t.splitBill.delete}
                   aria-label={t.splitBill.delete}
-                  className="w-10 h-10 rounded-full flex items-center justify-center text-foreground-secondary hover:text-destructive hover:bg-destructive-muted shrink-0"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-foreground-secondary hover:text-destructive hover:bg-destructive/12 shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -2757,7 +2757,7 @@ export function SplitBillDetailClient({
                     className={cn(
                       "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
                       step === s.id
-                        ? "gloss-strong border-transparent"
+                        ? "glass-soft border-transparent"
                         : "glass-soft text-foreground-secondary hover:text-foreground",
                     )}
                   >
@@ -2873,7 +2873,7 @@ export function SplitBillDetailClient({
                         return (
                           <div
                             key={it.key}
-                            className="gloss-strong rounded-lg p-3 flex items-start justify-between gap-3"
+                            className="glass-soft rounded-lg p-3 flex items-start justify-between gap-3"
                           >
                             <div className="min-w-0">
                               <p className="text-sm font-semibold truncate">
@@ -2885,7 +2885,7 @@ export function SplitBillDetailClient({
                                   {fmtMoney(toNum(it.unit_price), currency)}
                                 </span>
                                 {disc > 0 && (
-                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-destructive-muted text-destructive border border-destructive/20">
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md celestial-destructive-chip border">
                                     −{fmtMoney(disc, currency)}
                                   </span>
                                 )}
@@ -2939,7 +2939,7 @@ export function SplitBillDetailClient({
                                     return next;
                                   });
                                 }}
-                                className="p-2 rounded-lg text-foreground-secondary hover:bg-destructive-muted hover:text-destructive shrink-0 transition-colors"
+                                className="p-2 rounded-lg text-foreground-secondary hover:bg-destructive/12 hover:text-destructive shrink-0 transition-colors"
                                 title={t.splitBill.delete}
                                 aria-label={t.splitBill.delete}
                               >
@@ -3194,7 +3194,7 @@ export function SplitBillDetailClient({
                                     new Set(prev).add(it.key),
                                   )
                                 }
-                                className="self-start inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold gloss-strong hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer shadow-xs"
+                                className="self-start inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold glass-soft hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer shadow-xs"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 {t.splitBill.addItemDiscount}
@@ -3233,7 +3233,7 @@ export function SplitBillDetailClient({
                 <div
                   className={cn(
                     "grid grid-cols-[1fr_auto] gap-3 text-sm items-start",
-                    !editingDetails && "gloss-strong rounded-lg px-3 py-2",
+                    !editingDetails && "glass-soft rounded-lg px-3 py-2",
                   )}
                 >
                   <span className="text-foreground-secondary min-w-0">
@@ -3422,7 +3422,7 @@ export function SplitBillDetailClient({
                                         prev.filter((x) => x.key !== c.key),
                                       )
                                     }
-                                    className="p-1.5 rounded-md text-foreground-secondary hover:bg-destructive-muted hover:text-destructive shrink-0 transition-colors"
+                                    className="p-1.5 rounded-md text-foreground-secondary hover:bg-destructive/12 hover:text-destructive shrink-0 transition-colors"
                                     title={t.splitBill.delete}
                                     aria-label={t.splitBill.delete}
                                   >
@@ -3452,7 +3452,7 @@ export function SplitBillDetailClient({
                       return (
                         <div
                           key={c.key}
-                          className="gloss-strong rounded-lg px-3 py-2 grid grid-cols-[1fr_auto] gap-3 text-sm items-start"
+                          className="glass-soft rounded-lg px-3 py-2 grid grid-cols-[1fr_auto] gap-3 text-sm items-start"
                         >
                           <span className="text-foreground-secondary truncate min-w-0">
                             {c.name || kindLabel}
@@ -3531,7 +3531,7 @@ export function SplitBillDetailClient({
                       </div>
                     </div>
                   ) : (
-                    <div className="gloss-strong rounded-lg px-3 py-2">
+                    <div className="glass-soft rounded-lg px-3 py-2">
                       <p className="text-[10px] uppercase tracking-wide font-semibold text-foreground-secondary">
                         {t.splitBill.billTotalLabel}
                       </p>
@@ -3553,7 +3553,7 @@ export function SplitBillDetailClient({
                     </div>
                   )}
                   {hasTargetMismatch && (
-                    <div className="text-[11px] text-warning bg-warning-muted border border-warning/30 rounded-lg px-2 py-1.5 mt-2">
+                    <div className="text-[11px] celestial-warning-chip border rounded-lg px-2 py-1.5 mt-2">
                       {t.splitBill.targetMismatch.replace(
                         "{diff}",
                         fmtMoney(computedVsTargetDiff, currency),
@@ -3719,7 +3719,7 @@ export function SplitBillDetailClient({
                         className={cn(
                           "px-3 py-1.5 text-xs font-semibold transition-colors",
                           splitMode === "proportional"
-                            ? "gloss-strong"
+                            ? "glass-soft"
                             : "text-foreground-secondary",
                         )}
                       >
@@ -3731,7 +3731,7 @@ export function SplitBillDetailClient({
                         className={cn(
                           "px-3 py-1.5 text-xs font-semibold transition-colors border-l border-border",
                           splitMode === "equal"
-                            ? "gloss-strong"
+                            ? "glass-soft"
                             : "text-foreground-secondary",
                         )}
                       >
@@ -3765,7 +3765,7 @@ export function SplitBillDetailClient({
                               className={cn(
                                 "px-3 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-2",
                                 active
-                                  ? "gloss-strong border-primary ring-2 ring-primary/60 text-primary"
+                                  ? "glass-soft border-primary ring-2 ring-primary/60 text-primary"
                                   : "glass-soft text-foreground hover:text-primary",
                               )}
                               aria-pressed={active}
@@ -3876,11 +3876,11 @@ export function SplitBillDetailClient({
                                               ? "glass-soft text-foreground-secondary"
                                               : isShareMode
                                                 ? ok
-                                                  ? "bg-primary/10 text-primary border border-primary/20"
-                                                  : "bg-warning-muted text-warning border border-warning/20"
+                                                  ? "celestial-primary-chip"
+ : "celestial-warning-chip border"
                                                 : ok
-                                                  ? "bg-success-muted text-success border border-success/20"
-                                                  : "bg-warning-muted text-warning border border-warning/20",
+                                                  ? "celestial-success-chip border"
+ : "celestial-warning-chip border",
                                           )}
                                         >
                                           {isEqualMode
@@ -4054,8 +4054,8 @@ export function SplitBillDetailClient({
                               className={cn(
                                 "text-xs font-semibold p-2.5 rounded-lg border",
                                 canViewSummary
-                                  ? "text-success bg-success-muted border-success/20"
-                                  : "text-warning bg-warning-muted border-warning/20",
+                                  ? "celestial-success-chip"
+ : "celestial-warning-chip",
                               )}
                             >
                               {splitMode === "equal"
@@ -4273,9 +4273,9 @@ export function SplitBillDetailClient({
                       className={cn(
                         "flex items-center gap-2 p-2 rounded-lg transition-colors",
                         added
-                          ? "bg-success-muted border border-success/20"
+                          ? "celestial-success-chip border"
                           : picked
-                            ? "gloss-strong"
+                            ? "glass-soft"
                             : "glass-soft",
                       )}
                     >
@@ -4330,7 +4330,7 @@ export function SplitBillDetailClient({
                           className={cn(
                             "shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors",
                             picked
-                              ? "gloss-strong border-transparent"
+                              ? "glass-soft border-transparent"
                               : "border-border-strong/30 hover:border-foreground-muted",
                           )}
                           title={
@@ -4358,7 +4358,7 @@ export function SplitBillDetailClient({
                       <button
                         onClick={() => removeContact(c.id)}
                         className={cn(
-                          "shrink-0 p-1.5 rounded-md hover:bg-destructive-muted hover:text-destructive transition-colors",
+                          "shrink-0 p-1.5 rounded-md hover:bg-destructive/12 hover:text-destructive transition-colors",
                           picked ? "" : "text-foreground-secondary",
                         )}
                         aria-label={t.splitBill.delete}
@@ -4433,7 +4433,7 @@ export function SplitBillDetailClient({
 
             {shareSheetHasQtyAssignments &&
               shareSheetItem.distribution_mode !== "share" && (
-                <p className="rounded-lg border border-warning/30 bg-warning-muted px-2.5 py-2 text-[11px] font-semibold text-warning">
+                <p className="rounded-lg border celestial-warning-chip px-2.5 py-2 text-[11px] font-semibold">
                   {t.splitBill.shareItemReplaceQtyWarning}
                 </p>
               )}
@@ -4482,7 +4482,7 @@ export function SplitBillDetailClient({
                       className={cn(
                         "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border",
                         checked
-                          ? "border-primary bg-primary text-primary-foreground"
+                          ? "celestial-primary-chip"
                           : "border-border bg-surface text-transparent",
                       )}
                     >

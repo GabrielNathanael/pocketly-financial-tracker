@@ -603,7 +603,7 @@ export function RecurringManager({
           size="sm"
           aria-label={t.recurring.addBtn}
           title={t.recurring.addBtn}
-          className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !gloss-strong shrink-0 whitespace-nowrap"
+          className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !glass-soft shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span className="hidden sm:inline">{t.recurring.addBtn}</span>
@@ -613,7 +613,7 @@ export function RecurringManager({
       {/* Scorecard: 4 Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {/* Card 1: Monthly Outflow */}
-        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-soft flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.monthlyCommitment}
@@ -636,7 +636,7 @@ export function RecurringManager({
         </div>
 
         {/* Card 2: Monthly Inflow */}
-        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-soft flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.monthlyIncome}
@@ -659,7 +659,7 @@ export function RecurringManager({
         </div>
 
         {/* Card 3: Net Cashflow */}
-        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-soft flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.netCommitment}
@@ -689,7 +689,7 @@ export function RecurringManager({
         </div>
 
         {/* Card 4: Due in 7 Days */}
-        <div className="p-3 sm:p-3.5 rounded-xl glass-strong flex flex-col justify-between gap-1.5">
+        <div className="p-3 sm:p-3.5 rounded-xl glass-soft flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1 min-h-5.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary leading-tight">
               {t.recurring.dueSoonBadge}
@@ -897,8 +897,8 @@ export function RecurringManager({
                         className={cn(
                           'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border',
                           isIncome
-                            ? 'bg-success-muted text-success border border-success/20'
-                            : 'bg-destructive-muted text-destructive border border-destructive/20'
+                            ? 'celestial-success-chip border'
+ : 'celestial-destructive-chip border'
                         )}
                       >
                         <DynamicIcon
@@ -1053,7 +1053,7 @@ export function RecurringManager({
                     <button
                       type="button"
                       onClick={() => setDeletingId(item.id)}
-                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-destructive hover:bg-destructive-muted transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-foreground-secondary hover:text-destructive hover:bg-destructive/12 transition-colors cursor-pointer"
                       title={t.common.delete}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1069,7 +1069,7 @@ export function RecurringManager({
                       'text-xs font-bold gap-1.5 cursor-pointer h-8 px-3.5 whitespace-nowrap shrink-0',
                       isDueNow
                         ? 'bg-destructive hover:bg-destructive-hover text-destructive-foreground'
-                        : '!gloss-strong'
+                        : '!glass-soft'
                     )}
                   >
                     {processingId === item.id ? (

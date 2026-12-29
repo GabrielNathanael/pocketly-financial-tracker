@@ -22,7 +22,7 @@ export function MutationImportCard() {
       </div>
       <Link
         href="/settings/import-mutation"
-        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl gloss-strong text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
+        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl glass-soft text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
       >
         <span>{s.mutationOpenBtn}</span>
         <ArrowRight className="w-3.5 h-3.5" />

@@ -72,7 +72,7 @@ function CheckToggle({
       <span
         className={cn(
           "mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
-          checked ? "gloss-strong border-primary/20" : "border-border",
+          checked ? "glass-soft border-primary/20" : "border-border",
         )}
       >
         {checked && <Check className="w-3 h-3" />}
@@ -624,7 +624,7 @@ export function MutationImportView({
                       onClick={() => updateRow(row.rowIndex, { included: !row.included })}
                       className={cn(
                         "mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors cursor-pointer",
-                        row.included ? "gloss-strong border-primary/20" : "border-border",
+                        row.included ? "glass-soft border-primary/20" : "border-border",
                       )}
                     >
                       {row.included && <Check className="w-3 h-3" />}
@@ -633,22 +633,22 @@ export function MutationImportView({
                       <span className="font-mono text-[11px] text-foreground-secondary">{row.date}</span>
                       <span className="flex flex-wrap gap-1 pt-0.5">
                         {row.flags.includes("already_imported") && (
-                          <span className="rounded-md bg-warning-muted px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                          <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
                             {s.mutationFlagAlready}
                           </span>
                         )}
                         {row.flags.includes("duplicate_transaction") && (
-                          <span className="rounded-md bg-warning-muted px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                          <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
                             {s.mutationFlagDuplicateTx}
                           </span>
                         )}
                         {row.flags.includes("duplicate_transfer") && (
-                          <span className="rounded-md bg-warning-muted px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                          <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
                             {s.mutationFlagDuplicateTransfer}
                           </span>
                         )}
                         {row.duplicateInFile && (
-                          <span className="rounded-md bg-warning-muted px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                          <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
                             {s.mutationDuplicateInFile}
                           </span>
                         )}
@@ -656,7 +656,7 @@ export function MutationImportView({
                           <button
                             type="button"
                             onClick={() => updateRow(row.rowIndex, { kind: "transfer" })}
-                            className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-md celestial-primary-chip px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer"
                           >
                             <ArrowLeftRight className="h-3 w-3" />
                             {s.mutationTransferHint}

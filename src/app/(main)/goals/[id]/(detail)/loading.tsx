@@ -21,7 +21,7 @@ export default function GoalDetailLoading() {
       </div>
 
       {/* Hero: icon + status/category, percentage, segmented tracker, amount labels */}
-      <div className="p-4 sm:p-5 rounded-2xl glass-strong flex flex-col gap-4">
+      <div className="p-4 sm:p-5 rounded-2xl glass-soft flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Skeleton className="w-12 h-12 rounded-xl shrink-0" />
@@ -66,25 +66,25 @@ export default function GoalDetailLoading() {
       {/* Target / Schedule info: one grouped card with divided rows */}
       <div className="rounded-2xl glass divide-y divide-border/60">
         <div className="px-3 py-3 sm:px-3.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <Skeleton className="h-2.5 w-24 rounded-md glass-strong" />
-          <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
+          <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
+          <Skeleton className="h-3.5 w-24 rounded-md glass-soft" />
         </div>
         <div className="px-3 py-3 sm:px-3.5 flex items-center justify-between">
-          <Skeleton className="h-2.5 w-24 rounded-md glass-strong" />
-          <Skeleton className="h-3.5 w-20 rounded-md glass-strong" />
+          <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
+          <Skeleton className="h-3.5 w-20 rounded-md glass-soft" />
         </div>
         <div className="px-3 py-3 sm:px-3.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <Skeleton className="h-2.5 w-28 rounded-md glass-strong" />
-          <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
+          <Skeleton className="h-2.5 w-28 rounded-md glass-soft" />
+          <Skeleton className="h-3.5 w-24 rounded-md glass-soft" />
         </div>
         <div className="px-3 py-3 sm:px-3.5 grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1 min-w-0">
-            <Skeleton className="h-2.5 w-20 rounded-md glass-strong" />
-            <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
+            <Skeleton className="h-2.5 w-20 rounded-md glass-soft" />
+            <Skeleton className="h-3.5 w-24 rounded-md glass-soft" />
           </div>
           <div className="flex flex-col gap-1 min-w-0">
-            <Skeleton className="h-2.5 w-20 rounded-md glass-strong" />
-            <Skeleton className="h-3.5 w-24 rounded-md glass-strong" />
+            <Skeleton className="h-2.5 w-20 rounded-md glass-soft" />
+            <Skeleton className="h-3.5 w-24 rounded-md glass-soft" />
           </div>
         </div>
       </div>

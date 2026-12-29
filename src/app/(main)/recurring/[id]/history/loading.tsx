@@ -34,15 +34,15 @@ export default function RecurringHistoryLoading() {
                 key={i}
                 className="p-3 rounded-xl glass shadow-2xs flex items-center gap-3"
               >
-                <Skeleton className="w-7 h-7 rounded-lg shrink-0 glass-strong" />
+                <Skeleton className="w-7 h-7 rounded-lg shrink-0 glass-soft" />
                 <div className="flex-1 min-w-0 flex flex-col gap-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <Skeleton className="h-3 w-40 rounded-md glass-strong" />
-                    <Skeleton className="h-3 w-20 rounded-md shrink-0 glass-strong" />
+                    <Skeleton className="h-3 w-40 rounded-md glass-soft" />
+                    <Skeleton className="h-3 w-20 rounded-md shrink-0 glass-soft" />
                   </div>
                   <div className="flex items-center gap-2">
-                    <Skeleton className="h-2.5 w-20 rounded-md glass-strong" />
-                    <Skeleton className="h-2.5 w-24 rounded-md glass-strong" />
+                    <Skeleton className="h-2.5 w-20 rounded-md glass-soft" />
+                    <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
                   </div>
                 </div>
               </div>

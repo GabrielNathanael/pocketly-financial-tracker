@@ -198,7 +198,7 @@ export function ImportDataCard() {
               className={cn(
                 "mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
                 confirmed
-                  ? "gloss-strong border-primary/20"
+                  ? "glass-soft border-primary/20"
                   : "border-border",
               )}
             >

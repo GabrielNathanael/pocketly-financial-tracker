@@ -322,7 +322,7 @@ export function AgeOfMoneyView() {
               size="hero"
             />
             <div aria-hidden="true" className="flex flex-col gap-1.5 px-2 min-w-0">
-              <div className="relative h-2 rounded-full bg-muted">
+              <div className="relative h-2 rounded-full bg-secondary">
                 {scalePercent !== null ? (
                   <>
                     <div
@@ -362,7 +362,7 @@ export function AgeOfMoneyView() {
               />
               <div
                 aria-hidden="true"
-                className="h-2 rounded-full bg-muted overflow-hidden"
+                className="h-2 rounded-full bg-secondary overflow-hidden"
               >
                 <div
                   className="h-full rounded-full bg-foreground transition-all"

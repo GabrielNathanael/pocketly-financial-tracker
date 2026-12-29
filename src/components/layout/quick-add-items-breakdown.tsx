@@ -393,7 +393,7 @@ export function QuickAddItemsEditList({
               className={cn(
                 "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all cursor-pointer active:scale-95",
                 hasSharedItemDiscount(item, currentCurrency)
-                  ? "gloss-strong border border-primary/20 shadow-xs"
+                  ? "glass-soft border border-primary/20 shadow-xs"
                   : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
               )}
             >
@@ -420,7 +420,7 @@ export function QuickAddItemsEditList({
                   paddingPx={2}
                   gapPx={0}
                   containerClassName="shrink-0 rounded-md border border-border"
-                  indicatorClassName="gloss-strong"
+                  indicatorClassName="glass-soft"
                   buttonClassName="rounded px-2 py-1"
                   options={[
                     { value: "%", label: "%", title: "%" },

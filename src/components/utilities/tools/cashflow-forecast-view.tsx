@@ -604,7 +604,7 @@ export function CashflowForecastView() {
               tone={forecast.lowest < 0 ? "danger" : "default"}
             />
             {forecast.lowest < 0 && lowestDateLabel ? (
-              <div className="flex items-center gap-2.5 rounded-xl border border-destructive/20 bg-destructive-muted px-3.5 py-3 min-w-0">
+              <div className="flex items-center gap-2.5 rounded-xl border celestial-destructive-chip px-3.5 py-3 min-w-0">
                 <Mascot mood="alarm" interactive={false} showTip={false} className="w-9 h-9 shrink-0" />
                 <p className="min-w-0 flex-1 text-xs font-bold text-destructive break-words">
                   {t.utilities.cashflowForecastBelowZeroBanner.replace(

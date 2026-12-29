@@ -475,7 +475,7 @@ function DraftCard({
             item.blocked ? onMarkPress(item, "amount") : onEdit(item)
           }
           className={cn(
-            "gloss-strong flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-primary/20 shadow-2xs transition-all hover:brightness-105 disabled:opacity-50 cursor-pointer",
+            "glass-soft flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-primary/20 shadow-2xs transition-all hover:brightness-105 disabled:opacity-50 cursor-pointer",
             item.blocked && "opacity-40",
             hasWarning &&
               !item.blocked &&
@@ -815,7 +815,7 @@ export function QuickAddBulkReviewView({
   return (
     <div className="flex flex-col gap-3">
       {saveSummary && saveSummary.failed > 0 && (
-        <div className="flex items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive-muted px-3 py-2 text-[11px] text-foreground">
+        <div className="flex items-center gap-1.5 rounded-xl border celestial-destructive-chip px-3 py-2 text-[11px] text-foreground">
           <TriangleAlert className="w-3.5 h-3.5 shrink-0 text-destructive" />
           {qa.bulkSavePartial
             .replace("{created}", String(saveSummary.created))
@@ -989,7 +989,7 @@ export function QuickAddBulkReviewView({
             type="button"
             disabled={isSaving || readyDrafts.length === 0}
             onClick={onSaveAll}
-            className="gloss-strong flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary/20 py-2.5 text-xs font-bold shadow-2xs transition-all hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            className="glass-soft flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary/20 py-2.5 text-xs font-bold shadow-2xs transition-all hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             {readyDrafts.length === 0

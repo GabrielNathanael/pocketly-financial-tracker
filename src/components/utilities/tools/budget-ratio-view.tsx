@@ -674,7 +674,7 @@ export function BudgetRatioView() {
                 </Badge>
               </div>
               <div
-                className="flex h-3 w-full overflow-hidden rounded-full bg-muted"
+                className="flex h-3 w-full overflow-hidden rounded-full bg-secondary"
                 role="img"
                 aria-label={t.utilities.budgetRatioExpenseComposition}
               >
@@ -833,7 +833,7 @@ export function BudgetRatioView() {
                           </span>
                         </p>
                       </div>
-                      <div className="relative h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div className="relative h-2 w-full overflow-hidden rounded-full bg-secondary">
                         <div
                           className={`absolute left-0 top-0 h-full rounded-full ${fillClass}`}
                           style={{ width: `${fillPct}%` }}

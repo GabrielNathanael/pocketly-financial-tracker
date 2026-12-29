@@ -197,7 +197,7 @@ export function CameraCaptureModal({
             onClick={handleCapture}
             disabled={isStarting || !!error}
             className={cn(
-              "flex w-full items-center justify-center gap-2 rounded-xl gloss-strong py-3 text-sm font-bold transition-all hover:brightness-105 active:scale-95 disabled:opacity-50",
+              "flex w-full items-center justify-center gap-2 rounded-xl glass-soft py-3 text-sm font-bold transition-all hover:brightness-105 active:scale-95 disabled:opacity-50",
             )}
           >
             <Camera className="h-4 w-4" />

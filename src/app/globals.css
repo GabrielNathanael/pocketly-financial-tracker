@@ -13,10 +13,7 @@
   --color-canvas: var(--token-canvas); /* App/page base background */
   --color-surface: var(--token-surface); /* Default elevated surface (cards, panels, inputs) */
   --color-surface-subtle: var(--token-surface-subtle); /* Slightly recessed/subtle section background */
-  --color-surface-muted: var(--token-surface-muted); /* Muted containers, tracks, chips, table stripes */
   --color-surface-inverse: var(--token-surface-inverse); /* High-contrast/inverse surface (hero, dark-on-light blocks) */
-  --color-surface-inverse-hover: var(--token-surface-inverse-hover); /* Hover state for inverse surfaces */
-  --color-surface-contrast: var(--token-surface-contrast); /* Contrasting surface on inverse/dark contexts */
 
   /* Borders / dividers */
   --color-border: var(--token-border); /* Default borders and dividers */
@@ -33,44 +30,29 @@
   --color-primary: var(--token-primary); /* Primary actions, active/selected emphasis */
   --color-primary-hover: var(--token-primary-hover); /* Hover state for primary */
   --color-primary-foreground: var(--token-primary-foreground); /* Text/icons on primary backgrounds */
-  --color-primary-muted: var(--token-primary-muted); /* Soft primary background/badge tint */
 
   /* Secondary actions / neutral emphasis */
   --color-secondary: var(--token-secondary); /* Secondary/subtle controls and surfaces */
-  --color-secondary-hover: var(--token-secondary-hover); /* Hover state for secondary */
   --color-secondary-foreground: var(--token-secondary-foreground); /* Text/icons on secondary backgrounds */
 
-  /* Accent highlights */
-  --color-accent: var(--token-accent); /* Soft accent/highlight backgrounds */
-  --color-accent-foreground: var(--token-accent-foreground); /* Text/icons on accent backgrounds */
-
   /* Muted UI */
-  --color-muted: var(--token-muted); /* Muted backgrounds for low-emphasis UI */
-  --color-muted-foreground: var(--token-muted-foreground); /* Text/icons on or alongside muted UI */
 
   /* Status: destructive (errors, negative, danger) */
   --color-destructive: var(--token-destructive); /* Destructive actions, errors, negative values */
   --color-destructive-hover: var(--token-destructive-hover); /* Hover state for destructive */
   --color-destructive-foreground: var(--token-destructive-foreground); /* Text/icons on destructive backgrounds */
-  --color-destructive-muted: var(--token-destructive-muted); /* Soft destructive background/badge tint */
 
   /* Status: success (positive, completed) */
   --color-success: var(--token-success); /* Success states, positive values, confirmations */
-  --color-success-hover: var(--token-success-hover); /* Hover state for success */
   --color-success-foreground: var(--token-success-foreground); /* Text/icons on success backgrounds */
-  --color-success-muted: var(--token-success-muted); /* Soft success background/badge tint */
 
   /* Status: warning (caution, attention) */
   --color-warning: var(--token-warning); /* Warning/caution states and highlights */
-  --color-warning-hover: var(--token-warning-hover); /* Hover state for warning */
   --color-warning-foreground: var(--token-warning-foreground); /* Text/icons on warning backgrounds */
-  --color-warning-muted: var(--token-warning-muted); /* Soft warning background/badge tint */
 
   /* Status: info (neutral informational) */
   --color-info: var(--token-info); /* Informational states and accents */
-  --color-info-hover: var(--token-info-hover); /* Hover state for info */
   --color-info-foreground: var(--token-info-foreground); /* Text/icons on info backgrounds */
-  --color-info-muted: var(--token-info-muted); /* Soft info background/badge tint */
 
   /* Decorative aurora tints (hero glow, empty states, charts) */
   --color-aurora-lavender: var(--token-aurora-lavender);
@@ -82,7 +64,6 @@
   --color-camera-scrim: var(--token-camera-scrim);
   --color-camera-ink: var(--token-camera-ink);
   --color-camera-void: var(--token-camera-void);
-  --color-on-color-ink: var(--token-on-color-ink);
   --color-glass-fill: var(--token-glass-fill);
   --color-glass-stroke: var(--token-glass-stroke);
   --color-glass-iridescence: var(--token-glass-iridescence);
@@ -99,73 +80,55 @@
 
 /* Iridescent celestial surfaces. Gradient-valued semantic tokens consumed by role,
    never as raw palette colors. Each gradient has its own matching foreground token. */
-/* gloss-strong matches the Lihat Detail / glass-soft treatment in both modes:
-   translucent glass fill + iridescence + stroke + frosted blur + foreground. */
-@utility gloss-strong {
-  background-color: var(--token-glass-fill);
-  background-image: var(--token-glass-iridescence);
-  border: 1px solid var(--token-glass-stroke);
-  backdrop-filter: blur(var(--token-glass-blur));
-  -webkit-backdrop-filter: blur(var(--token-glass-blur));
-  color: var(--token-foreground) !important;
-}
-
 /* Celestial asset icon surfaces: same recipe as glass-soft (fill + iridescence + stroke),
    with per-asset token sets so each class has a distinct celestial hue. */
 @utility asset-icon-mutual-fund {
   background-color: var(--token-asset-icon-mutual-fund-base);
-  background-image: var(--token-asset-icon-mutual-fund-iridescence);
+  background-image: var(--token-asset-icon-mutual-fund-sheen), var(--token-asset-icon-mutual-fund-iridescence);
   border: 1px solid var(--token-asset-icon-mutual-fund-stroke);
   color: var(--token-asset-icon-mutual-fund-foreground);
 }
 @utility asset-icon-bond {
   background-color: var(--token-asset-icon-bond-base);
-  background-image: var(--token-asset-icon-bond-iridescence);
+  background-image: var(--token-asset-icon-bond-sheen), var(--token-asset-icon-bond-iridescence);
   border: 1px solid var(--token-asset-icon-bond-stroke);
   color: var(--token-asset-icon-bond-foreground);
 }
 @utility asset-icon-deposit {
   background-color: var(--token-asset-icon-deposit-base);
-  background-image: var(--token-asset-icon-deposit-iridescence);
+  background-image: var(--token-asset-icon-deposit-sheen), var(--token-asset-icon-deposit-iridescence);
   border: 1px solid var(--token-asset-icon-deposit-stroke);
   color: var(--token-asset-icon-deposit-foreground);
 }
 @utility asset-icon-gold {
   background-color: var(--token-asset-icon-gold-base);
-  background-image: var(--token-asset-icon-gold-iridescence);
+  background-image: var(--token-asset-icon-gold-sheen), var(--token-asset-icon-gold-iridescence);
   border: 1px solid var(--token-asset-icon-gold-stroke);
   color: var(--token-asset-icon-gold-foreground);
 }
 @utility asset-icon-other {
   background-color: var(--token-asset-icon-other-base);
-  background-image: var(--token-asset-icon-other-iridescence);
+  background-image: var(--token-asset-icon-other-sheen), var(--token-asset-icon-other-iridescence);
   border: 1px solid var(--token-asset-icon-other-stroke);
   color: var(--token-asset-icon-other-foreground);
 }
 @utility asset-icon-stock {
   background-color: var(--token-asset-icon-stock-base);
-  background-image: var(--token-asset-icon-stock-iridescence);
+  background-image: var(--token-asset-icon-stock-sheen), var(--token-asset-icon-stock-iridescence);
   border: 1px solid var(--token-asset-icon-stock-stroke);
   color: var(--token-asset-icon-stock-foreground);
 }
 @utility asset-icon-crypto {
   background-color: var(--token-asset-icon-crypto-base);
-  background-image: var(--token-asset-icon-crypto-iridescence);
+  background-image: var(--token-asset-icon-crypto-sheen), var(--token-asset-icon-crypto-iridescence);
   border: 1px solid var(--token-asset-icon-crypto-stroke);
   color: var(--token-asset-icon-crypto-foreground);
 }
 @utility asset-icon-etf {
   background-color: var(--token-asset-icon-etf-base);
-  background-image: var(--token-asset-icon-etf-iridescence);
+  background-image: var(--token-asset-icon-etf-sheen), var(--token-asset-icon-etf-iridescence);
   border: 1px solid var(--token-asset-icon-etf-stroke);
   color: var(--token-asset-icon-etf-foreground);
-}
-
-/* Any text forced white by solid-primary utilities would vanish on the light
-   iridescent gradient. Keep the whole subtree on the matching foreground. */
-.gloss-strong [class*="text-primary-foreground"],
-.gloss-strong [class*="bg-primary-foreground"] {
-  color: var(--token-foreground) !important;
 }
 
 @utility gloss-surface {
@@ -178,13 +141,6 @@
   box-shadow:
     0 0 14px 3px var(--token-aurora-lavender),
     0 0 34px 8px var(--token-aurora-azure);
-}
-
-/* User-chosen colors: token-based scrim guarantees light ink stays readable
-   no matter which swatch the user picked, in both light and dark mode. */
-@utility on-color-surface {
-  background-image: linear-gradient(var(--token-overlay), var(--token-overlay));
-  color: var(--token-on-color-ink);
 }
 
 /* Liquid glass: translucent fill + frosted blur + iridescent sheen + fine stroke.
@@ -242,6 +198,79 @@
   -webkit-backdrop-filter: blur(var(--token-glass-blur));
 }
 
+/* Celestial semantic surfaces (4-layer: fill + iridescence + stroke + blur + paired foreground).
+   Use the -chip variants (3-layer, no backdrop-filter) for dense badges/pills inside cards. */
+@utility celestial-primary {
+  background-color: var(--token-celestial-primary-fill);
+  background-image: var(--token-celestial-primary-iridescence);
+  border: 1px solid var(--token-celestial-primary-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+  color: var(--token-celestial-primary-foreground);
+}
+@utility celestial-primary-chip {
+  background-color: var(--token-celestial-primary-fill);
+  background-image: var(--token-celestial-primary-iridescence);
+  border: 1px solid var(--token-celestial-primary-stroke);
+  color: var(--token-celestial-primary-foreground);
+}
+@utility celestial-success {
+  background-color: var(--token-celestial-success-fill);
+  background-image: var(--token-celestial-success-iridescence);
+  border: 1px solid var(--token-celestial-success-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+  color: var(--token-celestial-success-foreground);
+}
+@utility celestial-success-chip {
+  background-color: var(--token-celestial-success-fill);
+  background-image: var(--token-celestial-success-iridescence);
+  border: 1px solid var(--token-celestial-success-stroke);
+  color: var(--token-celestial-success-foreground);
+}
+@utility celestial-warning {
+  background-color: var(--token-celestial-warning-fill);
+  background-image: var(--token-celestial-warning-iridescence);
+  border: 1px solid var(--token-celestial-warning-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+  color: var(--token-celestial-warning-foreground);
+}
+@utility celestial-warning-chip {
+  background-color: var(--token-celestial-warning-fill);
+  background-image: var(--token-celestial-warning-iridescence);
+  border: 1px solid var(--token-celestial-warning-stroke);
+  color: var(--token-celestial-warning-foreground);
+}
+@utility celestial-destructive {
+  background-color: var(--token-celestial-destructive-fill);
+  background-image: var(--token-celestial-destructive-iridescence);
+  border: 1px solid var(--token-celestial-destructive-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+  color: var(--token-celestial-destructive-foreground);
+}
+@utility celestial-destructive-chip {
+  background-color: var(--token-celestial-destructive-fill);
+  background-image: var(--token-celestial-destructive-iridescence);
+  border: 1px solid var(--token-celestial-destructive-stroke);
+  color: var(--token-celestial-destructive-foreground);
+}
+@utility celestial-info {
+  background-color: var(--token-celestial-info-fill);
+  background-image: var(--token-celestial-info-iridescence);
+  border: 1px solid var(--token-celestial-info-stroke);
+  backdrop-filter: blur(var(--token-glass-blur));
+  -webkit-backdrop-filter: blur(var(--token-glass-blur));
+  color: var(--token-celestial-info-foreground);
+}
+@utility celestial-info-chip {
+  background-color: var(--token-celestial-info-fill);
+  background-image: var(--token-celestial-info-iridescence);
+  border: 1px solid var(--token-celestial-info-stroke);
+  color: var(--token-celestial-info-foreground);
+}
+
 /* Card glass that looks the same on any backdrop: the glass fill composited
    over its own base (so the scrim behind a modal doesn't darken it) plus the
    sheen. Matches the split-bill per-item discount card surface. */
@@ -265,8 +294,11 @@
   .glass,
   .glass-strong,
   .glass-soft,
-  .gloss-strong,
-  .\!gloss-strong {
+  .celestial-primary,
+  .celestial-success,
+  .celestial-warning,
+  .celestial-destructive,
+  .celestial-info {
     backdrop-filter: blur(var(--token-glass-blur));
   }
 }
@@ -280,7 +312,6 @@
     --token-camera-scrim: #0A080E;
     --token-camera-ink: #FFFFFF;
     --token-camera-void: #141019;
-    --token-on-color-ink: #FFFFFF;
 
     /* Print statements stay neutral regardless of the active theme */
     --token-print-canvas: #FFFFFF;
@@ -302,85 +333,85 @@
     --token-glass-iridescence-x: linear-gradient(90deg, var(--token-glass-iridescence-a) 0%, var(--token-glass-iridescence-b) 50%, var(--token-glass-iridescence-c) 100%);
 
     /* Asset icon celestial layers (per class) — new hues, layered (base + iridescence a/b/c + sheen + stroke + foreground) */
-    /* Mutual Fund: sapphire ion */
-    --token-asset-icon-mutual-fund-base: rgba(234, 240, 252, 0.92);
-    --token-asset-icon-mutual-fund-a: rgba(88, 120, 236, 0.50);
-    --token-asset-icon-mutual-fund-b: rgba(130, 160, 248, 0.34);
-    --token-asset-icon-mutual-fund-c: rgba(180, 200, 255, 0.44);
+    /* Mutual Fund: sapphire ion -> lavender -> ice */
+    --token-asset-icon-mutual-fund-base: rgba(232, 238, 255, 0.90);
+    --token-asset-icon-mutual-fund-a: rgba(110, 138, 244, 0.46);
+    --token-asset-icon-mutual-fund-b: rgba(164, 146, 244, 0.34);
+    --token-asset-icon-mutual-fund-c: rgba(162, 212, 252, 0.42);
     --token-asset-icon-mutual-fund-iridescence: linear-gradient(135deg, var(--token-asset-icon-mutual-fund-a) 0%, var(--token-asset-icon-mutual-fund-b) 48%, var(--token-asset-icon-mutual-fund-c) 100%);
-    --token-asset-icon-mutual-fund-sheen: linear-gradient(150deg, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0.10) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-mutual-fund-stroke: rgba(92, 122, 226, 0.38);
-    --token-asset-icon-mutual-fund-foreground: #4560C8;
+    --token-asset-icon-mutual-fund-sheen: linear-gradient(150deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
+    --token-asset-icon-mutual-fund-stroke: rgba(96, 126, 232, 0.42);
+    --token-asset-icon-mutual-fund-foreground: #2D439F;
 
-    /* Bond: seafoam orbit */
-    --token-asset-icon-bond-base: rgba(232, 250, 246, 0.92);
-    --token-asset-icon-bond-a: rgba(72, 200, 190, 0.48);
-    --token-asset-icon-bond-b: rgba(130, 228, 214, 0.34);
-    --token-asset-icon-bond-c: rgba(184, 246, 236, 0.44);
+    /* Bond: seafoam -> aqua -> sky */
+    --token-asset-icon-bond-base: rgba(228, 250, 245, 0.90);
+    --token-asset-icon-bond-a: rgba(74, 206, 190, 0.46);
+    --token-asset-icon-bond-b: rgba(126, 210, 244, 0.34);
+    --token-asset-icon-bond-c: rgba(168, 238, 224, 0.42);
     --token-asset-icon-bond-iridescence: linear-gradient(135deg, var(--token-asset-icon-bond-a) 0%, var(--token-asset-icon-bond-b) 48%, var(--token-asset-icon-bond-c) 100%);
-    --token-asset-icon-bond-sheen: linear-gradient(150deg, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0.10) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-bond-stroke: rgba(70, 182, 172, 0.38);
-    --token-asset-icon-bond-foreground: #1F9C90;
+    --token-asset-icon-bond-sheen: linear-gradient(150deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
+    --token-asset-icon-bond-stroke: rgba(62, 182, 168, 0.42);
+    --token-asset-icon-bond-foreground: #0E635A;
 
-    /* Deposit: magenta nova */
-    --token-asset-icon-deposit-base: rgba(252, 236, 248, 0.92);
-    --token-asset-icon-deposit-a: rgba(224, 96, 200, 0.48);
-    --token-asset-icon-deposit-b: rgba(244, 150, 226, 0.34);
-    --token-asset-icon-deposit-c: rgba(252, 206, 244, 0.44);
+    /* Deposit: orchid magenta -> lavender -> blush */
+    --token-asset-icon-deposit-base: rgba(252, 234, 248, 0.90);
+    --token-asset-icon-deposit-a: rgba(228, 114, 210, 0.46);
+    --token-asset-icon-deposit-b: rgba(182, 140, 244, 0.34);
+    --token-asset-icon-deposit-c: rgba(252, 192, 228, 0.42);
     --token-asset-icon-deposit-iridescence: linear-gradient(135deg, var(--token-asset-icon-deposit-a) 0%, var(--token-asset-icon-deposit-b) 48%, var(--token-asset-icon-deposit-c) 100%);
-    --token-asset-icon-deposit-sheen: linear-gradient(150deg, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0.10) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-deposit-stroke: rgba(210, 92, 188, 0.38);
-    --token-asset-icon-deposit-foreground: #B83FA6;
+    --token-asset-icon-deposit-sheen: linear-gradient(150deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
+    --token-asset-icon-deposit-stroke: rgba(212, 98, 194, 0.42);
+    --token-asset-icon-deposit-foreground: #842376;
 
-    /* Gold: tangerine flare */
-    --token-asset-icon-gold-base: rgba(252, 242, 236, 0.94);
-    --token-asset-icon-gold-a: rgba(244, 128, 72, 0.52);
-    --token-asset-icon-gold-b: rgba(252, 176, 120, 0.36);
-    --token-asset-icon-gold-c: rgba(255, 218, 186, 0.46);
+    /* Gold: tangerine peach -> blush -> buttercream */
+    --token-asset-icon-gold-base: rgba(255, 242, 232, 0.92);
+    --token-asset-icon-gold-a: rgba(246, 162, 96, 0.48);
+    --token-asset-icon-gold-b: rgba(248, 168, 186, 0.34);
+    --token-asset-icon-gold-c: rgba(255, 218, 148, 0.44);
     --token-asset-icon-gold-iridescence: linear-gradient(135deg, var(--token-asset-icon-gold-a) 0%, var(--token-asset-icon-gold-b) 48%, var(--token-asset-icon-gold-c) 100%);
-    --token-asset-icon-gold-sheen: linear-gradient(150deg, rgba(255,255,255,0.86) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-gold-stroke: rgba(232, 122, 72, 0.40);
-    --token-asset-icon-gold-foreground: #D45E2A;
+    --token-asset-icon-gold-sheen: linear-gradient(150deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
+    --token-asset-icon-gold-stroke: rgba(226, 134, 72, 0.44);
+    --token-asset-icon-gold-foreground: #8C3B10;
 
-    /* Other: ultraviolet */
-    --token-asset-icon-other-base: rgba(244, 238, 252, 0.92);
-    --token-asset-icon-other-a: rgba(154, 96, 236, 0.52);
-    --token-asset-icon-other-b: rgba(196, 140, 248, 0.36);
-    --token-asset-icon-other-c: rgba(228, 190, 255, 0.44);
+    /* Other: ultraviolet -> blush -> sky */
+    --token-asset-icon-other-base: rgba(242, 236, 255, 0.90);
+    --token-asset-icon-other-a: rgba(162, 118, 244, 0.48);
+    --token-asset-icon-other-b: rgba(236, 164, 212, 0.34);
+    --token-asset-icon-other-c: rgba(154, 206, 250, 0.42);
     --token-asset-icon-other-iridescence: linear-gradient(135deg, var(--token-asset-icon-other-a) 0%, var(--token-asset-icon-other-b) 48%, var(--token-asset-icon-other-c) 100%);
-    --token-asset-icon-other-sheen: linear-gradient(150deg, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0.10) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-other-stroke: rgba(150, 98, 226, 0.38);
-    --token-asset-icon-other-foreground: #7A44C8;
+    --token-asset-icon-other-sheen: linear-gradient(150deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
+    --token-asset-icon-other-stroke: rgba(148, 102, 228, 0.42);
+    --token-asset-icon-other-foreground: #502698;
 
-    /* Stock: arctic ice */
-    --token-asset-icon-stock-base: rgba(236, 246, 252, 0.92);
-    --token-asset-icon-stock-a: rgba(96, 170, 236, 0.50);
-    --token-asset-icon-stock-b: rgba(150, 210, 248, 0.34);
-    --token-asset-icon-stock-c: rgba(200, 236, 255, 0.44);
+    /* Stock: arctic sky -> periwinkle -> lavender */
+    --token-asset-icon-stock-base: rgba(232, 245, 255, 0.90);
+    --token-asset-icon-stock-a: rgba(96, 178, 246, 0.48);
+    --token-asset-icon-stock-b: rgba(144, 164, 246, 0.34);
+    --token-asset-icon-stock-c: rgba(188, 174, 246, 0.40);
     --token-asset-icon-stock-iridescence: linear-gradient(135deg, var(--token-asset-icon-stock-a) 0%, var(--token-asset-icon-stock-b) 48%, var(--token-asset-icon-stock-c) 100%);
-    --token-asset-icon-stock-sheen: linear-gradient(150deg, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0.10) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-stock-stroke: rgba(90, 160, 224, 0.38);
-    --token-asset-icon-stock-foreground: #2E78C4;
+    --token-asset-icon-stock-sheen: linear-gradient(150deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
+    --token-asset-icon-stock-stroke: rgba(84, 158, 228, 0.42);
+    --token-asset-icon-stock-foreground: #184E8A;
 
-    /* Crypto: electric citron */
-    --token-asset-icon-crypto-base: rgba(248, 250, 232, 0.92);
-    --token-asset-icon-crypto-a: rgba(210, 210, 72, 0.48);
-    --token-asset-icon-crypto-b: rgba(236, 236, 130, 0.34);
-    --token-asset-icon-crypto-c: rgba(248, 248, 190, 0.44);
+    /* Crypto: solar citron -> peach -> mint */
+    --token-asset-icon-crypto-base: rgba(249, 250, 228, 0.92);
+    --token-asset-icon-crypto-a: rgba(226, 212, 86, 0.46);
+    --token-asset-icon-crypto-b: rgba(246, 192, 146, 0.32);
+    --token-asset-icon-crypto-c: rgba(162, 226, 196, 0.40);
     --token-asset-icon-crypto-iridescence: linear-gradient(135deg, var(--token-asset-icon-crypto-a) 0%, var(--token-asset-icon-crypto-b) 48%, var(--token-asset-icon-crypto-c) 100%);
-    --token-asset-icon-crypto-sheen: linear-gradient(150deg, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0.10) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-crypto-stroke: rgba(190, 190, 70, 0.38);
-    --token-asset-icon-crypto-foreground: #8A8F1E;
+    --token-asset-icon-crypto-sheen: linear-gradient(150deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
+    --token-asset-icon-crypto-stroke: rgba(196, 184, 68, 0.44);
+    --token-asset-icon-crypto-foreground: #58550C;
 
-    /* ETF: comet pink */
-    --token-asset-icon-etf-base: rgba(252, 238, 244, 0.92);
-    --token-asset-icon-etf-a: rgba(236, 120, 160, 0.48);
-    --token-asset-icon-etf-b: rgba(248, 170, 196, 0.34);
-    --token-asset-icon-etf-c: rgba(255, 216, 228, 0.44);
+    /* ETF: comet pink -> peach -> lavender */
+    --token-asset-icon-etf-base: rgba(254, 236, 244, 0.90);
+    --token-asset-icon-etf-a: rgba(240, 132, 178, 0.46);
+    --token-asset-icon-etf-b: rgba(248, 194, 172, 0.34);
+    --token-asset-icon-etf-c: rgba(192, 162, 242, 0.42);
     --token-asset-icon-etf-iridescence: linear-gradient(135deg, var(--token-asset-icon-etf-a) 0%, var(--token-asset-icon-etf-b) 48%, var(--token-asset-icon-etf-c) 100%);
-    --token-asset-icon-etf-sheen: linear-gradient(150deg, rgba(255,255,255,0.84) 0%, rgba(255,255,255,0.10) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-etf-stroke: rgba(224, 112, 152, 0.38);
-    --token-asset-icon-etf-foreground: #C44E7A;
+    --token-asset-icon-etf-sheen: linear-gradient(150deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.12) 44%, rgba(255,255,255,0) 72%);
+    --token-asset-icon-etf-stroke: rgba(224, 114, 158, 0.42);
+    --token-asset-icon-etf-foreground: #8C254E;
     --token-glass-shadow: 0 8px 32px rgba(46, 36, 64, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.62);
     --token-glass-blur: 18px;
     /* Base under glass-card: reproduces the fill of a glass card stacked on a
@@ -395,27 +426,14 @@
     --token-chart-4: #F6D9BE;
     --token-chart-5: #B8E0CC;
 
-    /* Backward-compatible aliases */
-    --canvas: #F8F4FD;
-    --surface: #FDFBFF;
-    --surface-sub: #F1E8FB;
-    --border: #E7DDF0;
-    --border-active: #B88CD8;
-    --ink-primary: #2E2440;
-    --ink-secondary: #6B5C80;
-    --ink-muted: #6E607F;
-
     /* Semantic tokens (light) - Celestial (soft pastel sky) */
     --token-canvas: #F8F4FD;
     --token-surface: #FDFBFF;
     --token-surface-subtle: #F1E8FB;
-    --token-surface-muted: #E7D9F4;
     --token-surface-inverse: #3A2C52;
-    --token-surface-inverse-hover: #4B3A68;
-    --token-surface-contrast: #FFFFFF;
 
     --token-border: #E7DDF0;
-    --token-border-strong: #B88CD8;
+    --token-border-strong: #9DA4E6;
     --token-border-inverse: #6C5A8A;
 
     --token-foreground: #2E2440;
@@ -423,43 +441,69 @@
     --token-foreground-muted: #6E607F;
     --token-foreground-inverse: #FFFFFF;
 
-    --token-primary: #7B52A8;
-    --token-primary-hover: #69418F;
+    --token-primary: #5E4FA2;
+    --token-primary-hover: #4E408C;
     --token-primary-foreground: #FFFFFF;
-    --token-primary-muted: #F1ECF8;
 
     --token-secondary: #E9E2F2;
-    --token-secondary-hover: #E3D0F3;
     --token-secondary-foreground: #46325F;
 
-    --token-accent: #F0E6D2;
-    --token-accent-foreground: #5B421A;
-
-    --token-muted: #EDE9F2;
-    --token-muted-foreground: #6B5C80;
-
-    /* Celestial status palette - harmonized with aurora (lavender/pink/blue/peach/mint) */
-    --token-destructive: #C06B8E;
-    --token-destructive-hover: #A85A7A;
+    /* Text/icon & solid-button tokens (light) — vivid Celestial hues, WCAG AA ≥ 4.7:1 on #FDFBFF */
+    --token-destructive: #B83A65;
+    --token-destructive-hover: #9F3056;
     --token-destructive-foreground: #FFFFFF;
-    --token-destructive-muted: #FBE9F0;
 
-    --token-success: #3F9C86;
-    --token-success-hover: #358A75;
+    --token-success: #1B7F68;
     --token-success-foreground: #FFFFFF;
-    --token-success-muted: #E7F6F1;
 
-    --token-warning: #C58A4F;
-    --token-warning-hover: #B37A42;
+    --token-warning: #A85E18;
     --token-warning-foreground: #FFFFFF;
-    --token-warning-muted: #FBF0E3;
 
-    --token-info: #5F8FC0;
-    --token-info-hover: #517FAF;
+    --token-info: #2A6DB0;
     --token-info-foreground: #FFFFFF;
-    --token-info-muted: #EAF2FA;
 
-    --token-ring: #7B52A8;
+    /* Celestial semantic 4-layer palette (light) — true glass-soft 3-hue iridescence + ink #2E2440 */
+    --token-celestial-primary-fill: rgba(255, 255, 255, 0.58);
+    --token-celestial-primary-a: rgba(199, 180, 240, 0.58);
+    --token-celestial-primary-b: rgba(242, 187, 216, 0.44);
+    --token-celestial-primary-c: rgba(169, 210, 244, 0.52);
+    --token-celestial-primary-iridescence: linear-gradient(135deg, var(--token-celestial-primary-a) 0%, var(--token-celestial-primary-b) 50%, var(--token-celestial-primary-c) 100%);
+    --token-celestial-primary-stroke: rgba(255, 255, 255, 0.78);
+    --token-celestial-primary-foreground: #2E2440;
+
+    --token-celestial-success-fill: rgba(255, 255, 255, 0.58);
+    --token-celestial-success-a: rgba(162, 226, 200, 0.58);
+    --token-celestial-success-b: rgba(169, 222, 244, 0.46);
+    --token-celestial-success-c: rgba(198, 236, 218, 0.56);
+    --token-celestial-success-iridescence: linear-gradient(135deg, var(--token-celestial-success-a) 0%, var(--token-celestial-success-b) 50%, var(--token-celestial-success-c) 100%);
+    --token-celestial-success-stroke: rgba(255, 255, 255, 0.78);
+    --token-celestial-success-foreground: #2E2440;
+
+    --token-celestial-warning-fill: rgba(255, 255, 255, 0.58);
+    --token-celestial-warning-a: rgba(246, 208, 166, 0.60);
+    --token-celestial-warning-b: rgba(248, 192, 206, 0.44);
+    --token-celestial-warning-c: rgba(252, 228, 186, 0.54);
+    --token-celestial-warning-iridescence: linear-gradient(135deg, var(--token-celestial-warning-a) 0%, var(--token-celestial-warning-b) 50%, var(--token-celestial-warning-c) 100%);
+    --token-celestial-warning-stroke: rgba(255, 255, 255, 0.78);
+    --token-celestial-warning-foreground: #2E2440;
+
+    --token-celestial-destructive-fill: rgba(255, 255, 255, 0.58);
+    --token-celestial-destructive-a: rgba(244, 174, 206, 0.60);
+    --token-celestial-destructive-b: rgba(214, 178, 242, 0.46);
+    --token-celestial-destructive-c: rgba(248, 196, 198, 0.54);
+    --token-celestial-destructive-iridescence: linear-gradient(135deg, var(--token-celestial-destructive-a) 0%, var(--token-celestial-destructive-b) 50%, var(--token-celestial-destructive-c) 100%);
+    --token-celestial-destructive-stroke: rgba(255, 255, 255, 0.78);
+    --token-celestial-destructive-foreground: #2E2440;
+
+    --token-celestial-info-fill: rgba(255, 255, 255, 0.58);
+    --token-celestial-info-a: rgba(154, 208, 246, 0.58);
+    --token-celestial-info-b: rgba(199, 180, 240, 0.46);
+    --token-celestial-info-c: rgba(182, 224, 248, 0.54);
+    --token-celestial-info-iridescence: linear-gradient(135deg, var(--token-celestial-info-a) 0%, var(--token-celestial-info-b) 50%, var(--token-celestial-info-c) 100%);
+    --token-celestial-info-stroke: rgba(255, 255, 255, 0.78);
+    --token-celestial-info-foreground: #2E2440;
+
+    --token-ring: #5B57B8;
     --token-overlay: rgba(46, 36, 64, 0.42);
 
     /* Aurora wash behind the canvas (lavender / azure / pink / peach) */
@@ -470,7 +514,6 @@
 
     /* Celestial iridescence: gradient-valued semantic tokens (lavender -> pink -> blue) */
     --token-gloss-surface: linear-gradient(120deg, rgba(199, 180, 240, 0.38) 0%, rgba(242, 187, 216, 0.32) 50%, rgba(169, 210, 244, 0.38) 100%);
-    --token-gloss-foreground: #2E2440;
     --token-gloss-foreground-surface: #2E2440;
 
     /* Starfield layer behind the canvas (dark only; `none` keeps light clean) */
@@ -478,27 +521,14 @@
   }
 
   .dark {
-    /* Backward-compatible aliases */
-    --canvas: #0F0A1C;
-    --surface: #18112B;
-    --surface-sub: #211738;
-    --border: #392B57;
-    --border-active: #D3B0F7;
-    --ink-primary: #F7F2FF;
-    --ink-secondary: #C9BBE0;
-    --ink-muted: #AFA1C8;
-
     /* Semantic tokens (dark) - Celestial Night (deep space + luminous aurora) */
     --token-canvas: #0F0A1C;
     --token-surface: #18112B;
     --token-surface-subtle: #211738;
-    --token-surface-muted: #2C2047;
     --token-surface-inverse: #F0E7FA;
-    --token-surface-inverse-hover: #FAF4FF;
-    --token-surface-contrast: #2C2047;
 
     --token-border: #392B57;
-    --token-border-strong: #C6A2F0;
+    --token-border-strong: #A6B2F8;
     --token-border-inverse: #6C5A8A;
 
     --token-foreground: #F7F2FF;
@@ -506,43 +536,70 @@
     --token-foreground-muted: #AFA1C8;
     --token-foreground-inverse: #18112B;
 
-    --token-primary: #D3B0F7;
-    --token-primary-hover: #E3C9FF;
-    --token-primary-foreground: #1C1030;
-    --token-primary-muted: rgba(211, 176, 247, 0.2);
+    --token-primary: #B8C2FF;
+    --token-primary-hover: #CDD5FF;
+    --token-primary-foreground: #14132E;
 
     --token-secondary: #2A1E44;
-    --token-secondary-hover: #372852;
     --token-secondary-foreground: #F7F2FF;
 
-    --token-accent: #3E3223;
-    --token-accent-foreground: #F9E4B8;
 
-    --token-muted: #241A3B;
-    --token-muted-foreground: #B7A8D0;
+    /* Celestial status palette (dark) - harmonized with aurora & WCAG AA ≥ 8.6:1 */
+    --token-destructive: #F59BB9;
+    --token-destructive-hover: #F8B1C9;
+    --token-destructive-foreground: #2E0D1B;
 
-    /* Celestial status palette (dark) - harmonized with aurora */
-    --token-destructive: #F0B4CC;
-    --token-destructive-hover: #F5C6D8;
-    --token-destructive-foreground: #2A1018;
-    --token-destructive-muted: rgba(240, 180, 204, 0.22);
+    --token-success: #7AE2C4;
+    --token-success-foreground: #0B241E;
 
-    --token-success: #A5DDCF;
-    --token-success-hover: #B8E6DB;
-    --token-success-foreground: #10241A;
-    --token-success-muted: rgba(165, 221, 207, 0.22);
+    --token-warning: #F6C188;
+    --token-warning-foreground: #2C1808;
 
-    --token-warning: #F0C9A2;
-    --token-warning-hover: #F5D6B4;
-    --token-warning-foreground: #2A1810;
-    --token-warning-muted: rgba(240, 201, 162, 0.22);
+    --token-info: #96C8FF;
+    --token-info-foreground: #0C1E38;
 
-    --token-info: #BCD4F0;
-    --token-info-hover: #CBDFF4;
-    --token-info-foreground: #0F1E2C;
-    --token-info-muted: rgba(188, 212, 240, 0.24);
+    /* Celestial semantic 4-layer palette (dark) — luminous 3-hue aurora iridescence */
+    --token-celestial-primary-fill: rgba(40, 30, 68, 0.56);
+    --token-celestial-primary-a: rgba(186, 155, 255, 0.44);
+    --token-celestial-primary-b: rgba(255, 168, 216, 0.34);
+    --token-celestial-primary-c: rgba(148, 198, 255, 0.40);
+    --token-celestial-primary-iridescence: linear-gradient(135deg, var(--token-celestial-primary-a) 0%, var(--token-celestial-primary-b) 50%, var(--token-celestial-primary-c) 100%);
+    --token-celestial-primary-stroke: rgba(214, 194, 255, 0.28);
+    --token-celestial-primary-foreground: #F7F2FF;
 
-    --token-ring: #D3B0F7;
+    --token-celestial-success-fill: rgba(26, 46, 56, 0.58);
+    --token-celestial-success-a: rgba(120, 232, 196, 0.40);
+    --token-celestial-success-b: rgba(132, 212, 248, 0.32);
+    --token-celestial-success-c: rgba(164, 240, 214, 0.36);
+    --token-celestial-success-iridescence: linear-gradient(135deg, var(--token-celestial-success-a) 0%, var(--token-celestial-success-b) 50%, var(--token-celestial-success-c) 100%);
+    --token-celestial-success-stroke: rgba(176, 242, 220, 0.28);
+    --token-celestial-success-foreground: #F0FFF9;
+
+    --token-celestial-warning-fill: rgba(54, 38, 34, 0.60);
+    --token-celestial-warning-a: rgba(250, 200, 142, 0.42);
+    --token-celestial-warning-b: rgba(252, 174, 196, 0.32);
+    --token-celestial-warning-c: rgba(255, 226, 174, 0.36);
+    --token-celestial-warning-iridescence: linear-gradient(135deg, var(--token-celestial-warning-a) 0%, var(--token-celestial-warning-b) 50%, var(--token-celestial-warning-c) 100%);
+    --token-celestial-warning-stroke: rgba(252, 214, 172, 0.28);
+    --token-celestial-warning-foreground: #FFF6EA;
+
+    --token-celestial-destructive-fill: rgba(58, 30, 56, 0.60);
+    --token-celestial-destructive-a: rgba(250, 158, 202, 0.42);
+    --token-celestial-destructive-b: rgba(198, 162, 252, 0.34);
+    --token-celestial-destructive-c: rgba(252, 184, 196, 0.36);
+    --token-celestial-destructive-iridescence: linear-gradient(135deg, var(--token-celestial-destructive-a) 0%, var(--token-celestial-destructive-b) 50%, var(--token-celestial-destructive-c) 100%);
+    --token-celestial-destructive-stroke: rgba(252, 186, 218, 0.28);
+    --token-celestial-destructive-foreground: #FFF0F6;
+
+    --token-celestial-info-fill: rgba(30, 38, 70, 0.58);
+    --token-celestial-info-a: rgba(140, 198, 255, 0.42);
+    --token-celestial-info-b: rgba(186, 155, 255, 0.34);
+    --token-celestial-info-c: rgba(164, 222, 255, 0.38);
+    --token-celestial-info-iridescence: linear-gradient(135deg, var(--token-celestial-info-a) 0%, var(--token-celestial-info-b) 50%, var(--token-celestial-info-c) 100%);
+    --token-celestial-info-stroke: rgba(184, 216, 255, 0.28);
+    --token-celestial-info-foreground: #F0F6FF;
+
+    --token-ring: #B8C2FF;
     --token-overlay: rgba(5, 3, 12, 0.72);
 
     /* Luminous aurora: the light source has to be BRIGHTER than the night
@@ -554,7 +611,6 @@
     --token-aurora-peach: rgba(255, 170, 155, 0.10);
 
     --token-gloss-surface: linear-gradient(120deg, rgba(190, 160, 255, 0.34) 0%, rgba(255, 170, 220, 0.26) 50%, rgba(150, 200, 255, 0.34) 100%);
-    --token-gloss-foreground: #1C1030;
     --token-gloss-foreground-surface: #F7F2FF;
 
     /* Liquid glass — dark. Colorful iridescence (not gray) so the glass
@@ -573,85 +629,85 @@
     --token-glass-card-base: #241A3D;
 
     /* Asset icon celestial layers (per class) — new hues, layered (base + iridescence a/b/c + sheen + stroke + foreground) */
-    /* Mutual Fund: sapphire ion */
-    --token-asset-icon-mutual-fund-base: rgba(34, 44, 92, 0.80);
-    --token-asset-icon-mutual-fund-a: rgba(96, 126, 255, 0.52);
-    --token-asset-icon-mutual-fund-b: rgba(136, 164, 255, 0.32);
-    --token-asset-icon-mutual-fund-c: rgba(184, 204, 255, 0.34);
+    /* Mutual Fund: aurora periwinkle -> lavender -> ice */
+    --token-asset-icon-mutual-fund-base: rgba(34, 36, 78, 0.56);
+    --token-asset-icon-mutual-fund-a: rgba(140, 168, 255, 0.46);
+    --token-asset-icon-mutual-fund-b: rgba(186, 155, 255, 0.38);
+    --token-asset-icon-mutual-fund-c: rgba(154, 214, 255, 0.42);
     --token-asset-icon-mutual-fund-iridescence: linear-gradient(135deg, var(--token-asset-icon-mutual-fund-a) 0%, var(--token-asset-icon-mutual-fund-b) 48%, var(--token-asset-icon-mutual-fund-c) 100%);
     --token-asset-icon-mutual-fund-sheen: linear-gradient(150deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.06) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-mutual-fund-stroke: rgba(132, 156, 255, 0.36);
-    --token-asset-icon-mutual-fund-foreground: #DCE6FF;
+    --token-asset-icon-mutual-fund-stroke: rgba(206, 214, 255, 0.32);
+    --token-asset-icon-mutual-fund-foreground: #F4F6FF;
 
-    /* Bond: seafoam orbit */
-    --token-asset-icon-bond-base: rgba(24, 68, 66, 0.78);
-    --token-asset-icon-bond-a: rgba(80, 214, 200, 0.48);
-    --token-asset-icon-bond-b: rgba(130, 236, 220, 0.30);
-    --token-asset-icon-bond-c: rgba(176, 248, 238, 0.30);
+    /* Bond: seafoam -> aqua -> sky */
+    --token-asset-icon-bond-base: rgba(26, 48, 56, 0.56);
+    --token-asset-icon-bond-a: rgba(112, 228, 206, 0.44);
+    --token-asset-icon-bond-b: rgba(138, 214, 250, 0.36);
+    --token-asset-icon-bond-c: rgba(176, 242, 226, 0.40);
     --token-asset-icon-bond-iridescence: linear-gradient(135deg, var(--token-asset-icon-bond-a) 0%, var(--token-asset-icon-bond-b) 48%, var(--token-asset-icon-bond-c) 100%);
     --token-asset-icon-bond-sheen: linear-gradient(150deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.06) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-bond-stroke: rgba(110, 226, 212, 0.34);
-    --token-asset-icon-bond-foreground: #D0FAF4;
+    --token-asset-icon-bond-stroke: rgba(176, 244, 232, 0.32);
+    --token-asset-icon-bond-foreground: #F0FFFC;
 
-    /* Deposit: magenta nova */
-    --token-asset-icon-deposit-base: rgba(72, 30, 68, 0.80);
-    --token-asset-icon-deposit-a: rgba(236, 104, 214, 0.50);
-    --token-asset-icon-deposit-b: rgba(252, 156, 232, 0.30);
-    --token-asset-icon-deposit-c: rgba(255, 206, 246, 0.30);
+    /* Deposit: orchid pink -> lavender -> blush */
+    --token-asset-icon-deposit-base: rgba(58, 30, 62, 0.56);
+    --token-asset-icon-deposit-a: rgba(242, 146, 222, 0.44);
+    --token-asset-icon-deposit-b: rgba(186, 155, 255, 0.36);
+    --token-asset-icon-deposit-c: rgba(252, 196, 228, 0.40);
     --token-asset-icon-deposit-iridescence: linear-gradient(135deg, var(--token-asset-icon-deposit-a) 0%, var(--token-asset-icon-deposit-b) 48%, var(--token-asset-icon-deposit-c) 100%);
     --token-asset-icon-deposit-sheen: linear-gradient(150deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.06) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-deposit-stroke: rgba(244, 140, 224, 0.34);
-    --token-asset-icon-deposit-foreground: #FFE0FA;
+    --token-asset-icon-deposit-stroke: rgba(248, 200, 236, 0.32);
+    --token-asset-icon-deposit-foreground: #FFF2FC;
 
-    /* Gold: tangerine flare */
-    --token-asset-icon-gold-base: rgba(78, 44, 28, 0.82);
-    --token-asset-icon-gold-a: rgba(255, 132, 80, 0.54);
-    --token-asset-icon-gold-b: rgba(255, 182, 126, 0.32);
-    --token-asset-icon-gold-c: rgba(255, 220, 186, 0.30);
+    /* Gold: soft peach -> blush -> buttercream */
+    --token-asset-icon-gold-base: rgba(58, 40, 32, 0.58);
+    --token-asset-icon-gold-a: rgba(252, 186, 128, 0.46);
+    --token-asset-icon-gold-b: rgba(250, 168, 192, 0.34);
+    --token-asset-icon-gold-c: rgba(255, 226, 174, 0.42);
     --token-asset-icon-gold-iridescence: linear-gradient(135deg, var(--token-asset-icon-gold-a) 0%, var(--token-asset-icon-gold-b) 48%, var(--token-asset-icon-gold-c) 100%);
     --token-asset-icon-gold-sheen: linear-gradient(150deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.06) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-gold-stroke: rgba(255, 160, 112, 0.36);
-    --token-asset-icon-gold-foreground: #FFE4D2;
+    --token-asset-icon-gold-stroke: rgba(255, 218, 176, 0.32);
+    --token-asset-icon-gold-foreground: #FFF8EE;
 
-    /* Other: ultraviolet */
-    --token-asset-icon-other-base: rgba(52, 36, 88, 0.84);
-    --token-asset-icon-other-a: rgba(162, 104, 248, 0.54);
-    --token-asset-icon-other-b: rgba(198, 146, 255, 0.34);
-    --token-asset-icon-other-c: rgba(228, 194, 255, 0.32);
+    /* Other: lilac -> blush -> sky */
+    --token-asset-icon-other-base: rgba(44, 30, 74, 0.56);
+    --token-asset-icon-other-a: rgba(186, 150, 255, 0.46);
+    --token-asset-icon-other-b: rgba(255, 168, 216, 0.36);
+    --token-asset-icon-other-c: rgba(148, 198, 255, 0.42);
     --token-asset-icon-other-iridescence: linear-gradient(135deg, var(--token-asset-icon-other-a) 0%, var(--token-asset-icon-other-b) 48%, var(--token-asset-icon-other-c) 100%);
     --token-asset-icon-other-sheen: linear-gradient(150deg, rgba(255,255,255,0.26) 0%, rgba(255,255,255,0.06) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-other-stroke: rgba(186, 140, 255, 0.38);
-    --token-asset-icon-other-foreground: #F0E4FF;
+    --token-asset-icon-other-stroke: rgba(214, 194, 255, 0.32);
+    --token-asset-icon-other-foreground: #F7F2FF;
 
-    /* Stock: arctic ice */
-    --token-asset-icon-stock-base: rgba(30, 52, 84, 0.80);
-    --token-asset-icon-stock-a: rgba(96, 170, 255, 0.52);
-    --token-asset-icon-stock-b: rgba(140, 210, 255, 0.32);
-    --token-asset-icon-stock-c: rgba(190, 236, 255, 0.34);
+    /* Stock: aurora sky -> periwinkle -> lavender */
+    --token-asset-icon-stock-base: rgba(28, 42, 72, 0.56);
+    --token-asset-icon-stock-a: rgba(128, 196, 255, 0.46);
+    --token-asset-icon-stock-b: rgba(164, 176, 255, 0.36);
+    --token-asset-icon-stock-c: rgba(186, 155, 255, 0.40);
     --token-asset-icon-stock-iridescence: linear-gradient(135deg, var(--token-asset-icon-stock-a) 0%, var(--token-asset-icon-stock-b) 48%, var(--token-asset-icon-stock-c) 100%);
     --token-asset-icon-stock-sheen: linear-gradient(150deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.06) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-stock-stroke: rgba(130, 194, 255, 0.36);
-    --token-asset-icon-stock-foreground: #D6EEFF;
+    --token-asset-icon-stock-stroke: rgba(182, 218, 255, 0.32);
+    --token-asset-icon-stock-foreground: #F0F7FF;
 
-    /* Crypto: electric citron */
-    --token-asset-icon-crypto-base: rgba(64, 66, 24, 0.80);
-    --token-asset-icon-crypto-a: rgba(220, 224, 90, 0.50);
-    --token-asset-icon-crypto-b: rgba(240, 242, 140, 0.32);
-    --token-asset-icon-crypto-c: rgba(248, 250, 190, 0.30);
+    /* Crypto: starlight lemon -> peach -> mint */
+    --token-asset-icon-crypto-base: rgba(52, 50, 28, 0.58);
+    --token-asset-icon-crypto-a: rgba(242, 232, 134, 0.44);
+    --token-asset-icon-crypto-b: rgba(252, 198, 162, 0.36);
+    --token-asset-icon-crypto-c: rgba(172, 234, 206, 0.38);
     --token-asset-icon-crypto-iridescence: linear-gradient(135deg, var(--token-asset-icon-crypto-a) 0%, var(--token-asset-icon-crypto-b) 48%, var(--token-asset-icon-crypto-c) 100%);
     --token-asset-icon-crypto-sheen: linear-gradient(150deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.06) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-crypto-stroke: rgba(228, 232, 120, 0.34);
-    --token-asset-icon-crypto-foreground: #F6F8C8;
+    --token-asset-icon-crypto-stroke: rgba(242, 236, 178, 0.32);
+    --token-asset-icon-crypto-foreground: #FDFFE8;
 
-    /* ETF: comet pink */
-    --token-asset-icon-etf-base: rgba(74, 36, 56, 0.80);
-    --token-asset-icon-etf-a: rgba(244, 126, 170, 0.50);
-    --token-asset-icon-etf-b: rgba(252, 176, 204, 0.32);
-    --token-asset-icon-etf-c: rgba(255, 216, 230, 0.30);
+    /* ETF: comet pink -> peach -> lavender */
+    --token-asset-icon-etf-base: rgba(58, 34, 54, 0.56);
+    --token-asset-icon-etf-a: rgba(250, 158, 202, 0.46);
+    --token-asset-icon-etf-b: rgba(252, 196, 182, 0.34);
+    --token-asset-icon-etf-c: rgba(198, 168, 252, 0.40);
     --token-asset-icon-etf-iridescence: linear-gradient(135deg, var(--token-asset-icon-etf-a) 0%, var(--token-asset-icon-etf-b) 48%, var(--token-asset-icon-etf-c) 100%);
     --token-asset-icon-etf-sheen: linear-gradient(150deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.06) 44%, rgba(255,255,255,0) 72%);
-    --token-asset-icon-etf-stroke: rgba(248, 156, 192, 0.34);
-    --token-asset-icon-etf-foreground: #FFE2EC;
+    --token-asset-icon-etf-stroke: rgba(252, 196, 222, 0.32);
+    --token-asset-icon-etf-foreground: #FFF2F7;
 
     --token-chart-1: #CBB4F5;
     --token-chart-2: #F5C4DE;
@@ -1264,6 +1320,6 @@ path:focus-visible {
 }
 
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button]:hover {
-  background: var(--token-surface-muted) !important;
+  background: var(--token-secondary) !important;
   color: var(--token-foreground) !important;
 }

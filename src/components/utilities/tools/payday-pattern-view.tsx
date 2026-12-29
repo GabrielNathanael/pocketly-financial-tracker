@@ -879,7 +879,7 @@ export function PaydayPatternView() {
                       </p>
                       <div
                         aria-hidden="true"
-                        className="mt-1 h-1.5 w-full max-w-40 rounded-full bg-muted overflow-hidden"
+                        className="mt-1 h-1.5 w-full max-w-40 rounded-full bg-secondary overflow-hidden"
                       >
                         <div
                           className="h-full rounded-full bg-foreground transition-all"

@@ -56,7 +56,7 @@ export function BalanceSummary({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="p-5 sm:p-6 rounded-xl glass-strong flex flex-col gap-4">
+      <div className="p-5 sm:p-6 rounded-xl glass-soft flex flex-col gap-4">
         {/* Header row */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -66,7 +66,7 @@ export function BalanceSummary({
             <button
               type="button"
               onClick={() => togglePrivacyMode()}
-              className="p-1 rounded-md text-foreground-secondary hover:text-foreground hover:bg-surface-muted transition-colors cursor-pointer shrink-0"
+              className="p-1 rounded-md text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer shrink-0"
               title={privacyTooltip}
               aria-label={privacyTooltip}
             >

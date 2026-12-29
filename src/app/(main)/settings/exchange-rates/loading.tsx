@@ -22,7 +22,7 @@ export default function ExchangeRatesLoading() {
             <Skeleton className="h-2.5 w-44 max-w-full rounded-md" />
             <Skeleton className="h-2.5 w-36 max-w-full rounded-md" />
           </div>
-          <Skeleton className="h-8 w-32 rounded-lg glass-strong border border-border shrink-0 self-start sm:self-auto" />
+          <Skeleton className="h-8 w-32 rounded-lg glass-soft border border-border shrink-0 self-start sm:self-auto" />
         </div>
 
         <Skeleton className="h-10 w-full rounded-xl glass-soft" />

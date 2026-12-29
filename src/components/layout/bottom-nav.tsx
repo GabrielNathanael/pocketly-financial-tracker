@@ -14,7 +14,7 @@ import {
   Wallet,
   Scale,
   Tags,
-  Coins,
+  Gem,
   Settings,
   LogOut,
   Search,
@@ -212,7 +212,7 @@ export function BottomNav({
         {
           label: t.nav.netWorth,
           href: "/net-worth",
-          icon: Coins,
+          icon: Gem,
           isActive: pathname.startsWith("/net-worth"),
         },
       ],
@@ -277,7 +277,7 @@ export function BottomNav({
                 <button
                   key={idx}
                   onClick={item.onClick}
-                  className="flex flex-col items-center justify-center -mt-5 gloss-strong w-12 h-12 rounded-full shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                  className="flex flex-col items-center justify-center -mt-5 glass-soft w-12 h-12 rounded-full shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
                   aria-label={item.label}
                 >
                   <item.icon className="w-5 h-5 stroke-[2.5]" />
@@ -352,7 +352,7 @@ export function BottomNav({
           <button
             type="button"
             onClick={() => setIsQuickAddOpen(true)}
-            className="w-full h-9 rounded-xl gloss-strong text-xs font-bold transition-all hover:brightness-105 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+            className="w-full h-9 rounded-xl glass-soft text-xs font-bold transition-all hover:brightness-105 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer shadow-xs"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>{t.nav.quickLog}</span>
@@ -389,7 +389,7 @@ export function BottomNav({
                     className={cn(
                       "px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer",
                       item.isActive
-                        ? "gloss-strong font-bold"
+                        ? "glass-soft font-bold"
                         : "text-foreground-secondary hover:glass-soft hover:text-foreground",
                     )}
                   >
@@ -415,7 +415,7 @@ export function BottomNav({
           <form action={logout}>
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-2 py-1.5 rounded-lg bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 transition-colors border border-destructive/20 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-1.5 rounded-lg celestial-destructive-chip font-bold text-xs hover:opacity-90 transition-colors border cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>{t.nav.signOut}</span>

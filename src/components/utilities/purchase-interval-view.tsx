@@ -857,7 +857,7 @@ export function PurchaseIntervalView({
                 {cycleStatus}
               </span>
             </div>
-            <div className="h-2 rounded-full bg-muted overflow-hidden">
+            <div className="h-2 rounded-full bg-secondary overflow-hidden">
               <div
                 className="h-full rounded-full bg-chart-2 transition-all"
                 style={{ width: `${cycleProgress ?? 0}%` }}

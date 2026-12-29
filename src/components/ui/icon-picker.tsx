@@ -145,7 +145,7 @@ export function IconPicker({
       className={cn(
         "p-2.5 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
         value === entry
-          ? "gloss-strong border-primary/30"
+          ? "glass-soft border-primary/30"
           : "glass-soft text-foreground hover:text-foreground",
       )}
     >

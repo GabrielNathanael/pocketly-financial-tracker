@@ -991,7 +991,7 @@ export function AssetTradeSheet({
           ]}
         >
           {insufficientBalance && (
-            <p className="rounded-xl border border-destructive/20 bg-destructive-muted p-2.5 text-[11px] font-bold text-destructive">
+            <p className="rounded-xl border celestial-destructive-chip p-2.5 text-[11px] font-bold">
               {i18n.etf.insufficient}
             </p>
           )}

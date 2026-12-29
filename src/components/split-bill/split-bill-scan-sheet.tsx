@@ -318,7 +318,7 @@ export function SplitBillScanSheet({
                   <button
                     type="button"
                     onClick={() => removeScanImageEntry(img.id)}
-                    className="absolute top-0 right-0 bg-camera-scrim/70 text-camera-ink rounded-bl-md p-0.5 hover:bg-destructive-muted hover:text-destructive transition-colors"
+                    className="absolute top-0 right-0 bg-camera-scrim/70 text-camera-ink rounded-bl-md p-0.5 hover:bg-destructive/12 hover:text-destructive transition-colors"
                     aria-label={
                       language === "id" ? "Hapus foto" : "Remove photo"
                     }

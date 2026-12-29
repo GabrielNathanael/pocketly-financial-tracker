@@ -75,9 +75,9 @@ function FieldSkeleton() {
 function MetricTileSkeleton() {
   return (
     <div className="glass-soft rounded-xl p-3.5 min-w-0">
-      <Skeleton className="h-2.5 w-20 max-w-full rounded-md glass-strong" />
-      <Skeleton className="mt-1.5 h-5 w-24 max-w-full rounded-md glass-strong" />
-      <Skeleton className="mt-1 h-3 w-16 max-w-full rounded-md glass-strong" />
+      <Skeleton className="h-2.5 w-20 max-w-full rounded-md glass-soft" />
+      <Skeleton className="mt-1.5 h-5 w-24 max-w-full rounded-md glass-soft" />
+      <Skeleton className="mt-1 h-3 w-16 max-w-full rounded-md glass-soft" />
     </div>
   );
 }
@@ -97,15 +97,15 @@ function TableBlockSkeleton({ minWidthClass = "min-w-[540px]" }: { minWidthClass
       <div className={cn("p-3 flex flex-col gap-2.5", minWidthClass)}>
         <div className="flex items-center gap-3">
           {[0, 1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-2.5 flex-1 rounded-md glass-strong" />
+            <Skeleton key={i} className="h-2.5 flex-1 rounded-md glass-soft" />
           ))}
         </div>
         {[0, 1, 2, 3].map((r) => (
           <div key={r} className="flex items-center gap-3">
-            <Skeleton className="h-3.5 w-8 rounded-md glass-strong shrink-0" />
-            <Skeleton className="h-3.5 flex-1 rounded-md glass-strong" />
-            <Skeleton className="h-3.5 flex-1 rounded-md glass-strong" />
-            <Skeleton className="h-3.5 flex-1 rounded-md glass-strong" />
+            <Skeleton className="h-3.5 w-8 rounded-md glass-soft shrink-0" />
+            <Skeleton className="h-3.5 flex-1 rounded-md glass-soft" />
+            <Skeleton className="h-3.5 flex-1 rounded-md glass-soft" />
+            <Skeleton className="h-3.5 flex-1 rounded-md glass-soft" />
           </div>
         ))}
       </div>
@@ -122,10 +122,10 @@ function ListBlockSkeleton({ rows = 3 }: { rows?: number }) {
           className="glass-soft rounded-xl px-3.5 py-3 flex items-start justify-between gap-3 min-w-0"
         >
           <div className="flex flex-col gap-1.5 min-w-0">
-            <Skeleton className="h-3.5 w-28 max-w-full rounded-md glass-strong" />
-            <Skeleton className="h-2.5 w-20 max-w-full rounded-md glass-strong" />
+            <Skeleton className="h-3.5 w-28 max-w-full rounded-md glass-soft" />
+            <Skeleton className="h-2.5 w-20 max-w-full rounded-md glass-soft" />
           </div>
-          <Skeleton className="h-4 w-16 rounded-md glass-strong shrink-0" />
+          <Skeleton className="h-4 w-16 rounded-md glass-soft shrink-0" />
         </li>
       ))}
     </ul>
@@ -137,9 +137,9 @@ function CardsBlockSkeleton({ count = 3 }: { count?: number }) {
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
       {[0, 1, 2].slice(0, count).map((i) => (
         <div key={i} className="glass-soft rounded-xl p-3.5 flex flex-col gap-2 min-w-0">
-          <Skeleton className="h-3.5 w-24 max-w-full rounded-md glass-strong" />
-          <Skeleton className="h-2.5 w-full rounded-md glass-strong" />
-          <Skeleton className="h-2.5 w-2/3 rounded-md glass-strong" />
+          <Skeleton className="h-3.5 w-24 max-w-full rounded-md glass-soft" />
+          <Skeleton className="h-2.5 w-full rounded-md glass-soft" />
+          <Skeleton className="h-2.5 w-2/3 rounded-md glass-soft" />
         </div>
       ))}
     </div>
@@ -155,7 +155,7 @@ function ChartBlockSkeleton() {
         {CHART_BAR_HEIGHTS.map((h, i) => (
           <Skeleton
             key={i}
-            className="flex-1 rounded-md glass-strong"
+            className="flex-1 rounded-md glass-soft"
             // Fixed heights keep the chart block stable before data arrives.
             style={{ height: `${h}%` }}
           />
@@ -163,7 +163,7 @@ function ChartBlockSkeleton() {
       </div>
       <div className="flex gap-2">
         {[0, 1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-2.5 flex-1 rounded-md glass-strong" />
+          <Skeleton key={i} className="h-2.5 flex-1 rounded-md glass-soft" />
         ))}
       </div>
     </div>
@@ -194,9 +194,9 @@ function ExtraBlock({
 function HeroMetricSkeleton() {
   return (
     <div className="glass-soft rounded-xl p-5 min-w-0">
-      <Skeleton className="h-2.5 w-28 max-w-full rounded-md glass-strong" />
-      <Skeleton className="mt-2 h-8 w-44 max-w-full rounded-md glass-strong" />
-      <Skeleton className="mt-1.5 h-3 w-32 max-w-full rounded-md glass-strong" />
+      <Skeleton className="h-2.5 w-28 max-w-full rounded-md glass-soft" />
+      <Skeleton className="mt-2 h-8 w-44 max-w-full rounded-md glass-soft" />
+      <Skeleton className="mt-1.5 h-3 w-32 max-w-full rounded-md glass-soft" />
     </div>
   );
 }
@@ -441,8 +441,8 @@ export function LegacyToolLoadingSkeleton({
               <div className="flex flex-col gap-1.5 min-w-0 sm:max-w-xs">
                 <Skeleton className="h-4 w-28 max-w-full rounded-md" />
                 <div className="glass-soft rounded-xl w-full p-1 grid grid-cols-2 gap-1">
-                  <Skeleton className="h-11 w-full rounded-lg glass-strong" />
-                  <Skeleton className="h-11 w-full rounded-lg glass-strong" />
+                  <Skeleton className="h-11 w-full rounded-lg glass-soft" />
+                  <Skeleton className="h-11 w-full rounded-lg glass-soft" />
                 </div>
               </div>
               <Skeleton className="h-10 w-full sm:w-44 rounded-xl" />

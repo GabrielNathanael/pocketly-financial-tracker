@@ -17,7 +17,7 @@ export function DemoCredentialsCard() {
   };
 
   return (
-    <div className="p-4 sm:p-5 rounded-2xl bg-warning-muted text-warning border border-warning/20 flex flex-col gap-3">
+    <div className="p-4 sm:p-5 rounded-2xl celestial-warning-chip border flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <Sparkles className="w-4 h-4 text-warning shrink-0" />
         <h2 className="text-xs font-bold text-warning">

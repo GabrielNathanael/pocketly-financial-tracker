@@ -44,7 +44,7 @@ import {
   BookOpen,
   ArrowRight,
   History,
-  Coins,
+  Banknote,
   Loader2,
   Clock,
 } from "lucide-react";
@@ -341,7 +341,7 @@ export function SettingsView({
               type="submit"
               variant="outline"
               size="sm"
-              className="w-full sm:w-auto gap-1.5 border-destructive/30 text-destructive hover:bg-destructive-muted hover:text-destructive"
+              className="w-full sm:w-auto gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/12 hover:text-destructive"
             >
               <LogOut className="w-3.5 h-3.5" />
               {t.settings.signOutBtn}
@@ -361,7 +361,7 @@ export function SettingsView({
           <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
-                <Coins className="w-4 h-4" />
+                <Banknote className="w-4 h-4" />
               </div>
               <div className="flex flex-col min-w-0">
                 <h3 className="text-sm font-semibold text-foreground">
@@ -477,7 +477,7 @@ export function SettingsView({
                 ariaLabel={t.settings.fxShowAllTitle}
                 layout="grid"
                 containerClassName="w-full shrink-0 glass rounded-lg sm:w-auto"
-                indicatorClassName="gloss-strong"
+                indicatorClassName="glass-soft"
                 buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
                 options={[
                   { value: "active", label: t.settings.fxShowActiveOnly, ariaLabel: t.settings.fxShowActiveOnly },
@@ -545,7 +545,7 @@ export function SettingsView({
               ariaLabel={t.settings.languageTitle}
               layout="grid"
               containerClassName="w-full shrink-0 glass rounded-lg sm:w-auto"
-              indicatorClassName="gloss-strong"
+              indicatorClassName="glass-soft"
               buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
               options={[
                 { value: "id", label: "Bahasa Indonesia", ariaLabel: "Bahasa Indonesia" },
@@ -608,7 +608,7 @@ export function SettingsView({
 
             <Link
               href="/audit-log"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl gloss-strong text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl glass-soft text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
             >
               <span>{t.auditLog.openAuditBtn}</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -632,7 +632,7 @@ export function SettingsView({
 
             <Link
               href="/guide"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl gloss-strong text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl glass-soft text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
             >
               <span>{t.settings.openGuideBtn}</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -657,7 +657,7 @@ export function SettingsView({
               {t.settings.sectionAccount}
             </h2>
           </div>
-          <div className="p-4 sm:p-5 rounded-xl bg-warning-muted text-warning border border-warning/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="p-4 sm:p-5 rounded-xl celestial-warning-chip border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2">
                 <RefreshCw className="w-4 h-4 text-warning" />
@@ -698,7 +698,7 @@ export function SettingsView({
                   setIsResettingDemo(false);
                 }
               }}
-              className="border-warning/30 text-warning hover:bg-warning-muted shrink-0 font-bold"
+              className="border-warning/30 text-warning hover:bg-warning/12 shrink-0 font-bold"
             >
               {isResettingDemo ? (
                 <>

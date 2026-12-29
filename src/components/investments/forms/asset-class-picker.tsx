@@ -1,6 +1,6 @@
 "use client";
 
-import { Coins, LineChart, TrendingUp } from "lucide-react";
+import { Bitcoin, LineChart, TrendingUp } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
 import type { GeneralizedAssetClass } from "@/lib/investments/asset-math";
@@ -48,7 +48,7 @@ export function AssetClassPicker({
       label: i18n.cryptoAsset,
       icon: (
         <span className={cn("flex h-9 w-9 items-center justify-center rounded-full border", LEGACY_ICON_BG.crypto)}>
-          <Coins className="h-4 w-4" />
+          <Bitcoin className="h-4 w-4" />
         </span>
       ),
     },
@@ -111,7 +111,7 @@ export function AssetClassPicker({
             type="button"
             onClick={() => onPick(item.value)}
             className={cn(
-              "glass flex min-h-16 flex-col items-start gap-2 rounded-2xl px-3 py-3 text-left transition-colors hover:bg-surface-muted",
+              "glass flex min-h-16 flex-col items-start gap-2 rounded-2xl px-3 py-3 text-left transition-colors hover:glass-soft",
               lastUsed === item.value && "ring-1 ring-border-strong",
             )}
           >

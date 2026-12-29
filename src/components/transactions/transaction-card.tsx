@@ -113,7 +113,7 @@ export function TransactionCard({
               onSwipeActionsChange?.(false);
               router.push(`/transactions/${transaction.id}?edit=1`);
             }}
-            className="flex h-full flex-col items-center justify-center gap-1 bg-primary text-primary-foreground"
+            className="flex h-full flex-col items-center justify-center gap-1 celestial-primary-chip"
           >
             <Pencil className="h-4 w-4" />
             <span className="text-[9px] font-semibold">{t.common.edit}</span>
@@ -200,7 +200,7 @@ export function TransactionCard({
                 }
               }}
               className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                selected ? "gloss-strong border border-primary/20" : "border-border glass-soft"
+                selected ? "glass-soft border border-primary/20" : "border-border glass-soft"
               }`}
             >
               {selected && <span className="text-[11px] font-bold">✓</span>}

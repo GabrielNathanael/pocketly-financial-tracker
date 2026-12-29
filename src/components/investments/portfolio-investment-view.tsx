@@ -1388,7 +1388,7 @@ export function PortfolioInvestmentView({
                         setIsRefreshingPrices(false);
                       }
                     }}
-                    className="flex w-full items-center rounded-lg px-2 py-2 text-left text-xs font-bold text-foreground hover:bg-surface-muted disabled:opacity-50"
+                    className="flex w-full items-center rounded-lg px-2 py-2 text-left text-xs font-bold text-foreground hover:glass-soft disabled:opacity-50"
                   >
                     {label}
                   </button>
@@ -1421,7 +1421,7 @@ export function PortfolioInvestmentView({
                   </span>
                   <span className="mt-1 break-words font-mono text-lg font-black leading-none text-foreground sm:text-2xl">
                     {isRefreshingPrices ? (
-                      <span className="inline-block h-6 w-32 animate-pulse rounded-md bg-surface-muted sm:h-8 sm:w-40" />
+                      <span className="inline-block h-6 w-32 animate-pulse rounded-md bg-secondary sm:h-8 sm:w-40" />
                     ) : (
                       formatPortfolioValue(totalPortfolioValue)
                     )}
@@ -1433,7 +1433,7 @@ export function PortfolioInvestmentView({
                   </span>
                   {isRefreshingPrices ? (
                     <>
-                      <span className="mt-1 inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
+                      <span className="mt-1 inline-block h-3.5 w-20 animate-pulse rounded bg-secondary" />
                       <span className="mt-0.5 inline-block h-2.5 w-14 animate-pulse rounded bg-surface-subtle" />
                     </>
                   ) : (
@@ -1550,7 +1550,7 @@ export function PortfolioInvestmentView({
                           {i18n.stock}
                         </span>
                         {isRefreshingPrices ? (
-                          <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
+                          <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-secondary" />
                         ) : (
                           <span className="font-mono text-xs font-bold text-foreground">
                             {formatPortfolioValue(stockValue)}
@@ -1562,7 +1562,7 @@ export function PortfolioInvestmentView({
                           {i18n.cryptoAsset}
                         </span>
                         {isRefreshingPrices ? (
-                          <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
+                          <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-secondary" />
                         ) : (
                           <span className="font-mono text-xs font-bold text-foreground">
                             {formatPortfolioValue(cryptoValue)}
@@ -1574,7 +1574,7 @@ export function PortfolioInvestmentView({
                           {i18n.etf.title}
                         </span>
                         {isRefreshingPrices ? (
-                          <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
+                          <span className="inline-block h-3.5 w-20 animate-pulse rounded bg-secondary" />
                         ) : (
                           <span className="font-mono text-xs font-bold text-foreground">
                             {formatPortfolioValue(etfValue)}
@@ -1615,7 +1615,7 @@ export function PortfolioInvestmentView({
                           {i18n.totalPortfolio}
                         </span>
                         {isRefreshingPrices ? (
-                          <span className="inline-block h-3.5 w-24 animate-pulse rounded bg-surface-muted" />
+                          <span className="inline-block h-3.5 w-24 animate-pulse rounded bg-secondary" />
                         ) : (
                           <span className="whitespace-nowrap font-mono text-xs font-black text-foreground">
                             {formatPortfolioValue(totalPortfolioValue)}
@@ -1939,7 +1939,7 @@ export function PortfolioInvestmentView({
                       return (
                         <div key={`gen-${event.id}`} className="p-3 sm:p-4">
                           <div className="flex items-start gap-3">
-                            {asset ? <GeneralizedAssetIcon assetClass={asset.asset_class as GeneralizedAssetClass} /> : <div className="h-8 w-8 shrink-0 rounded-full bg-surface-muted sm:h-9 sm:w-9" />}
+                            {asset ? <GeneralizedAssetIcon assetClass={asset.asset_class as GeneralizedAssetClass} /> : <div className="h-8 w-8 shrink-0 rounded-full bg-secondary sm:h-9 sm:w-9" />}
                             <div className="min-w-0 flex-1">
                               <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
@@ -2006,10 +2006,10 @@ export function PortfolioInvestmentView({
                                     <MoneyValue amount={pnl} currency={row.currency} showSign className={cn("mt-0.5 block text-[11px] font-bold", pnl >= 0 ? "text-success" : "text-destructive")} />
                                   )}
                                   <div className="mt-1.5 flex items-center justify-end gap-0.5">
-                                    <button type="button" onClick={() => setEditGenEvent({ event, asset: asset ?? null })} className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-secondary hover:text-foreground" title={i18n.generalized.editEvent}>
+                                    <button type="button" onClick={() => setEditGenEvent({ event, asset: asset ?? null })} className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:glass-soft hover:text-foreground" title={i18n.generalized.editEvent}>
                                       <Edit2 className="h-3.5 w-3.5" />
                                     </button>
-                                    <button type="button" onClick={() => setDeleteGenEvent(event)} className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive-muted hover:text-destructive" title={i18n.generalized.deleteEvent}>
+                                    <button type="button" onClick={() => setDeleteGenEvent(event)} className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive/12 hover:text-destructive" title={i18n.generalized.deleteEvent}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
                                   </div>
@@ -2064,7 +2064,7 @@ export function PortfolioInvestmentView({
                                         notes: income.notes || "",
                                       },
                                     })}
-                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-secondary hover:text-foreground"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:glass-soft hover:text-foreground"
                                     title={isEn ? "Edit" : "Edit"}
                                   >
                                     <Edit2 className="h-3.5 w-3.5" />
@@ -2081,7 +2081,7 @@ export function PortfolioInvestmentView({
                                       void loadTradesIfNeeded(true);
                                       toast.success(isEn ? "Income deleted" : "Income dihapus");
                                     }}
-                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive-muted hover:text-destructive"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive/12 hover:text-destructive"
                                     title={isEn ? "Delete" : "Hapus"}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -2176,7 +2176,7 @@ export function PortfolioInvestmentView({
                                         setTradeSheet({ open: true, mode: "legacy-edit", initialClass: "crypto", lockedAsset: null, legacyEdit: { id: trade.id, type: trade.type, accountId: trade.account_id ?? undefined, symbolOrTicker: trade.symbol, quantity: Number(trade.quantity), amount: Number(trade.gross_amount), requestedAmount: Number(trade.requested_amount ?? trade.gross_amount), price: Number(trade.price_per_unit), fee: Number(trade.fee_amount || 0), date: instantToDateStringInTimeZone(trade.trade_date, timeZone), notes: trade.notes || "", skipCashImpact: !!trade.skip_cash_impact } });
                                       }
                                     }}
-                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-secondary hover:text-foreground"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:glass-soft hover:text-foreground"
                                     title={isEn ? "Edit" : "Edit"}
                                   >
                                     <Edit2 className="h-3.5 w-3.5" />
@@ -2190,7 +2190,7 @@ export function PortfolioInvestmentView({
                                           ? handleDelete(activity as EnrichedStockTrade)
                                           : handleDelete(activity as EnrichedCryptoTrade)
                                     }
-                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive-muted hover:text-destructive"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive/12 hover:text-destructive"
                                     title={isEn ? "Delete" : "Hapus"}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -2794,10 +2794,10 @@ export function PortfolioInvestmentView({
                               className={cn(
                                 "rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider",
                                 asset.netPnl > 0
-                                  ? "bg-success-muted text-success border border-success/20"
+                                  ? "celestial-success-chip border"
                                   : asset.netPnl < 0
-                                    ? "bg-destructive-muted text-destructive border border-destructive/20"
-                                    : "bg-surface-muted text-foreground-secondary",
+                                    ? "celestial-destructive-chip border"
+                                    : "bg-secondary text-foreground-secondary",
                               )}
                             >
                               {asset.netPnl > 0

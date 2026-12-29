@@ -206,7 +206,7 @@ export function ReportsHeaderControls({
         <SlidersHorizontal className="w-3.5 h-3.5" />
         <span>{t.reports.exclude}</span>
         {totalExclusionCount > 0 && (
-          <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground font-bold">
+          <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-soft border border-border-strong text-foreground font-bold">
             {totalExclusionCount}
           </span>
         )}
@@ -285,7 +285,7 @@ export function ReportsHeaderControls({
               disabled={isGeneratingPdf}
               aria-label={t.reports.printBtn}
               title={t.reports.printBtn}
-              className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !gloss-strong"
+              className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !glass-soft"
             >
               <Printer className="w-3.5 h-3.5" />
               {isGeneratingPdf ? (

@@ -8,7 +8,7 @@ export function AccountDetailSkeleton() {
       <Skeleton className="h-4 w-28 rounded-md" />
 
       {/* Hero Account Overview Card (1:1 with AccountDetailView) */}
-      <div className="glass-strong p-4 sm:p-6 rounded-xl flex flex-col gap-4">
+      <div className="glass-soft p-4 sm:p-6 rounded-xl flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
           <div className="flex items-center gap-3 min-w-0">
             <Skeleton className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl shrink-0" />

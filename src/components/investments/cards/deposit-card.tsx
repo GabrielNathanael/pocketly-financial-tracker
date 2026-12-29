@@ -77,7 +77,7 @@ export function DepositCard({
             {asset.account?.name || (isEn ? "No account" : "Tanpa akun")}
           </span>
           {daysLeft !== null && daysLeft <= 30 ? (
-            <span className="inline-flex items-center rounded-full bg-warning-muted px-2 py-0.5 text-[10px] font-bold text-warning">{g.badgeMaturity}</span>
+            <span className="inline-flex items-center rounded-full celestial-warning-chip px-2 py-0.5 text-[10px] font-bold">{g.badgeMaturity}</span>
           ) : null}
         </div>
       }

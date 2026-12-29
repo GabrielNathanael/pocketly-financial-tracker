@@ -10,7 +10,7 @@ export function FinalCtaSection() {
 
   return (
     <section className="py-16 sm:py-24 px-4 sm:px-6 max-w-4xl mx-auto w-full text-center">
-      <div className="p-8 sm:p-14 rounded-3xl glass-strong text-foreground flex flex-col items-center gap-6 relative overflow-hidden">
+      <div className="p-8 sm:p-14 rounded-3xl glass-soft text-foreground flex flex-col items-center gap-6 relative overflow-hidden">
         <div className="flex flex-col gap-2.5 max-w-md mx-auto">
           <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight">
             {language === "id"

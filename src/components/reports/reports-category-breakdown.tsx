@@ -477,7 +477,7 @@ export function ReportsCategoryBreakdown({
                       className={cn(
                         "flex flex-col gap-1.5 p-2.5 rounded-lg text-left transition-colors cursor-pointer",
                         isSelected
-                          ? "glass-strong text-foreground"
+                          ? "glass-soft text-foreground"
                           : "glass-soft hover:text-foreground",
                       )}
                     >
@@ -559,7 +559,7 @@ export function ReportsCategoryBreakdown({
                         </span>
                       )}
                       {/* Progress Bar */}
-                      <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                      <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
                         <ViewportAnimation
                           className="h-full w-full"
                           resetKey={`${reportChartResetKey}:${cat.id}:${cat.percentage}`}
@@ -625,7 +625,7 @@ export function ReportsCategoryBreakdown({
               </h3>
               <button
                 onClick={() => onSelectedCategoryFilterChange(null)}
-                className="text-xs text-foreground-secondary hover:text-foreground cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-muted transition-colors shrink-0"
+                className="text-xs text-foreground-secondary hover:text-foreground cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:glass-soft transition-colors shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>{t.common.close}</span>
@@ -641,7 +641,7 @@ export function ReportsCategoryBreakdown({
                   <Link
                     key={tx.id}
                     href={`/transactions/${tx.id}`}
-                    className="w-full py-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer hover:bg-muted/50 transition-colors rounded-md"
+                    className="w-full py-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer hover:glass-soft transition-colors rounded-md"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="flex flex-col min-w-0">

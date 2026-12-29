@@ -332,7 +332,7 @@ export function DepositActionSheet({
                       "glass-soft min-h-9 rounded-xl px-3 py-1.5 text-[11px] font-bold text-foreground disabled:opacity-40",
                       newStartDate &&
                         newMaturityDate === addMonthsToIsoDate(newStartDate, months) &&
-                        "border border-foreground/20 bg-surface-muted",
+                        "border border-foreground/20 bg-secondary",
                     )}
                   >
                     {months} {isEn ? "mo" : "Bln"}

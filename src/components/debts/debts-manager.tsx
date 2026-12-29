@@ -322,7 +322,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
                       : t.debts.dueInDays.replace("{days}", String(row.daysDiff))}
                 </span>
               </span>
-              <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+              <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden" aria-hidden="true">
                 <div
                   className={cn("h-full", isDebt ? "bg-destructive/70" : "bg-success/70")}
                   style={{ width: `${row.paidPortion}%` }}
@@ -334,7 +334,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
               <button
                 type="button"
                 onClick={() => openPayment(row.debt, row.remaining)}
-                className="inline-flex items-center gap-1 rounded-md bg-primary text-primary-foreground text-[10px] font-bold px-2 py-1.5 whitespace-nowrap cursor-pointer hover:brightness-105"
+                className="inline-flex items-center gap-1 rounded-md celestial-primary-chip text-[10px] font-bold px-2 py-1.5 whitespace-nowrap cursor-pointer hover:brightness-95 dark:hover:brightness-110"
               >
                 <Plus className="w-3 h-3" />
                 {t.debts.recordPayment}
@@ -374,7 +374,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
 
       {/* Monarch-style summary cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="p-3.5 sm:p-4 rounded-xl glass-strong min-w-0 flex flex-col gap-1">
+        <div className="p-3.5 sm:p-4 rounded-xl glass-soft min-w-0 flex flex-col gap-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-md glass-soft text-destructive flex items-center justify-center shrink-0">
               <ArrowDownRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -393,7 +393,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
           </span>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl glass-strong min-w-0 flex flex-col gap-1">
+        <div className="p-3.5 sm:p-4 rounded-xl glass-soft min-w-0 flex flex-col gap-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-md glass-soft text-success flex items-center justify-center shrink-0">
               <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -412,7 +412,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
           </span>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl glass-strong min-w-0 flex flex-col gap-1">
+        <div className="p-3.5 sm:p-4 rounded-xl glass-soft min-w-0 flex flex-col gap-1">
           <div className="flex items-center gap-1.5 min-w-0">
             {overdueTotals.payable.total + overdueTotals.receivable.total > 0 ? (
               <Mascot mood="worried" interactive={false} showTip={false} className="w-10 h-10 shrink-0" />
@@ -440,7 +440,7 @@ export function DebtsManager({ debts, accounts, rates, ratesAsOf }: DebtsManager
           </span>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-xl glass-strong min-w-0 flex flex-col gap-1">
+        <div className="p-3.5 sm:p-4 rounded-xl glass-soft min-w-0 flex flex-col gap-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-md glass-soft text-primary flex items-center justify-center shrink-0">
               <Scale className="w-3.5 h-3.5 sm:w-4 sm:h-4" />

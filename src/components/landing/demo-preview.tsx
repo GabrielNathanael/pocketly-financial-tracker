@@ -29,7 +29,7 @@ export function DemoPreview() {
   const formatMask = (val: string) => (isDemoPrivate ? "••••••••" : val);
 
   return (
-    <div className="mt-12 w-full max-w-4xl rounded-2xl glass-strong overflow-hidden text-left flex flex-col animate-in fade-in zoom-in-95 duration-500">
+    <div className="mt-12 w-full max-w-4xl rounded-2xl glass-soft overflow-hidden text-left flex flex-col animate-in fade-in zoom-in-95 duration-500">
       {/* Top Window Bar (No fake URL, clean controls) */}
       <div className="px-4 py-3 glass border-b flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
@@ -76,7 +76,7 @@ export function DemoPreview() {
               <button
                 type="button"
                 onClick={() => setIsDemoPrivate(!isDemoPrivate)}
-                className="p-1 rounded-md text-foreground-secondary hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                className="p-1 rounded-md text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
                 title={
                   isDemoPrivate
                     ? "Tampilkan Saldo"
@@ -114,7 +114,7 @@ export function DemoPreview() {
           <div className="grid grid-cols-2 gap-3 pt-3 border-t border-border">
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground-secondary">
-                <div className="w-4 h-4 rounded-full bg-success-muted flex items-center justify-center text-success">
+                <div className="w-4 h-4 rounded-full celestial-success-chip flex items-center justify-center">
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </div>
                 <span>
@@ -133,7 +133,7 @@ export function DemoPreview() {
 
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground-secondary">
-                <div className="w-4 h-4 rounded-full bg-destructive-muted flex items-center justify-center text-destructive">
+                <div className="w-4 h-4 rounded-full celestial-destructive-chip flex items-center justify-center">
                   <ArrowDownRight className="w-3.5 h-3.5" />
                 </div>
                 <span>
@@ -213,8 +213,8 @@ export function DemoPreview() {
                   <div
                     className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                       tx.isIncome
-                        ? "bg-success-muted text-success border-success/20"
-                        : "bg-destructive-muted text-destructive border-destructive/20"
+                        ? "celestial-success-chip"
+ : "celestial-destructive-chip"
                     }`}
                   >
                     {tx.isIncome ? (

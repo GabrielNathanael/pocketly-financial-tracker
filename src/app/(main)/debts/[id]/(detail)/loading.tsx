@@ -18,7 +18,7 @@ export default function DebtDetailLoading() {
       </div>
 
       {/* Main Debt Overview Card */}
-      <div className="p-4 sm:p-6 rounded-2xl glass-strong flex flex-col gap-4 sm:gap-5 min-w-0">
+      <div className="p-4 sm:p-6 rounded-2xl glass-soft flex flex-col gap-4 sm:gap-5 min-w-0">
         {/* Header with Type & Status */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -44,8 +44,8 @@ export default function DebtDetailLoading() {
         <div className="grid grid-cols-2 gap-2 pt-2 sm:pt-3 border-t border-border">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="p-3 sm:p-3.5 rounded-xl glass min-w-0">
-              <Skeleton className="h-2.5 w-24 max-w-full rounded-md mb-1.5 block glass-strong" />
-              <Skeleton className="h-5 sm:h-6 w-28 max-w-full rounded-md block glass-strong" />
+              <Skeleton className="h-2.5 w-24 max-w-full rounded-md mb-1.5 block glass-soft" />
+              <Skeleton className="h-5 sm:h-6 w-28 max-w-full rounded-md block glass-soft" />
             </div>
           ))}
         </div>
@@ -85,30 +85,30 @@ export default function DebtDetailLoading() {
             <div key={i} className="p-3 rounded-xl glass flex flex-col gap-2 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-                  <Skeleton className="h-3 w-8 rounded-md glass-strong" />
-                  <Skeleton className="h-3 w-24 rounded-md glass-strong" />
-                  <Skeleton className="h-3 w-20 rounded-md glass-strong" />
+                  <Skeleton className="h-3 w-8 rounded-md glass-soft" />
+                  <Skeleton className="h-3 w-24 rounded-md glass-soft" />
+                  <Skeleton className="h-3 w-20 rounded-md glass-soft" />
                 </div>
-                <Skeleton className="h-5 w-16 rounded-md shrink-0 glass-strong" />
+                <Skeleton className="h-5 w-16 rounded-md shrink-0 glass-soft" />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div className="flex flex-col gap-1 min-w-0">
-                  <Skeleton className="h-2 w-14 max-w-full rounded-md glass-strong" />
-                  <Skeleton className="h-3.5 w-16 max-w-full rounded-md glass-strong" />
+                  <Skeleton className="h-2 w-14 max-w-full rounded-md glass-soft" />
+                  <Skeleton className="h-3.5 w-16 max-w-full rounded-md glass-soft" />
                 </div>
                 <div className="flex flex-col gap-1 min-w-0">
-                  <Skeleton className="h-2 w-14 max-w-full rounded-md glass-strong" />
-                  <Skeleton className="h-3.5 w-12 max-w-full rounded-md glass-strong" />
+                  <Skeleton className="h-2 w-14 max-w-full rounded-md glass-soft" />
+                  <Skeleton className="h-3.5 w-12 max-w-full rounded-md glass-soft" />
                 </div>
                 <div className="flex flex-col gap-1 items-end min-w-0">
-                  <Skeleton className="h-2 w-14 max-w-full rounded-md glass-strong" />
-                  <Skeleton className="h-3.5 w-12 max-w-full rounded-md glass-strong" />
+                  <Skeleton className="h-2 w-14 max-w-full rounded-md glass-soft" />
+                  <Skeleton className="h-3.5 w-12 max-w-full rounded-md glass-soft" />
                 </div>
               </div>
-              <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
+              <Skeleton className="h-1.5 w-full rounded-full glass-soft" />
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                <Skeleton className="h-3 w-44 max-w-full rounded-md glass-strong" />
-                <Skeleton className="h-8 w-28 rounded-lg glass-strong shrink-0" />
+                <Skeleton className="h-3 w-44 max-w-full rounded-md glass-soft" />
+                <Skeleton className="h-8 w-28 rounded-lg glass-soft shrink-0" />
               </div>
             </div>
           ))}
@@ -125,11 +125,11 @@ export default function DebtDetailLoading() {
           {[1, 2].map((i) => (
             <div key={i} className="p-3 rounded-xl glass min-w-0">
               <div className="flex flex-col gap-1 min-w-0">
-                <Skeleton className="h-4 w-28 max-w-full rounded-md glass-strong" />
-                <Skeleton className="h-2.5 w-24 rounded-md glass-strong" />
+                <Skeleton className="h-4 w-28 max-w-full rounded-md glass-soft" />
+                <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
                 <div className="flex flex-wrap gap-1 mt-0.5">
-                  <Skeleton className="h-4 w-24 rounded glass-strong" />
-                  <Skeleton className="h-4 w-20 rounded glass-strong" />
+                  <Skeleton className="h-4 w-24 rounded glass-soft" />
+                  <Skeleton className="h-4 w-20 rounded glass-soft" />
                 </div>
               </div>
             </div>

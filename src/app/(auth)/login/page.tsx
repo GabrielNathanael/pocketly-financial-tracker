@@ -51,7 +51,7 @@ export default function LoginPage() {
         <DemoCredentialsCard />
 
         {/* Main Sign In Form Card */}
-        <div className="p-6 sm:p-8 rounded-2xl glass-strong flex flex-col gap-6 relative overflow-hidden">
+        <div className="p-6 sm:p-8 rounded-2xl glass-soft flex flex-col gap-6 relative overflow-hidden">
           {/* Logo & Header */}
           <LoginBrandHeader />
 
@@ -93,7 +93,7 @@ export default function LoginPage() {
             </div>
 
             {error && (
-              <div className="p-2.5 rounded-lg bg-destructive-muted text-destructive border border-destructive/20 text-xs font-semibold text-center">
+              <div className="p-2.5 rounded-lg celestial-destructive-chip border text-xs font-semibold text-center">
                 {error}
               </div>
             )}

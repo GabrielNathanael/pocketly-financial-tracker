@@ -456,7 +456,7 @@ export function TagCandidatesView() {
                     <Link
                       href={`/tags?tab=rules&keyword=${encodeURIComponent(group.keyText)}&tag=${group.slug}`}
                       prefetch={false}
-                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold gloss-strong hover:brightness-105 cursor-pointer select-none text-center whitespace-normal break-words leading-snug sm:shrink-0"
+                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold glass-soft hover:brightness-105 cursor-pointer select-none text-center whitespace-normal break-words leading-snug sm:shrink-0"
                     >
                       {t.utilities.tagCandidatesCreateRule}
                     </Link>

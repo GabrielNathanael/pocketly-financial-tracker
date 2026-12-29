@@ -27,19 +27,18 @@ import { id as idLocale, enUS } from 'date-fns/locale'
 import { toast } from 'sonner'
 import {
   Plus,
+  PiggyBank,
   Search,
   Calendar,
   Sparkles,
   Trophy,
   Target,
-  PiggyBank,
   TrendingUp,
   Percent,
   Edit2,
   Trash2,
   PauseCircle,
   PlayCircle,
-  Coins,
   Repeat,
 } from 'lucide-react'
 import {
@@ -293,7 +292,7 @@ export function GoalsManager({
           size="sm"
           aria-label={t.goals.addBtn}
           title={t.goals.addBtn}
-          className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !gloss-strong shrink-0 whitespace-nowrap"
+          className="h-11 gap-1.5 rounded-full px-4 text-sm font-bold !glass-soft shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span className="hidden sm:inline">{t.goals.addBtn}</span>
@@ -581,7 +580,7 @@ export function GoalsManager({
                             {goal.name}
                           </span>
                           {isCompleted && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-success-muted text-success border border-success/20 flex items-center gap-0.5 shrink-0">
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md celestial-success-chip border flex items-center gap-0.5 shrink-0">
                               <Trophy className="w-2.5 h-2.5" />
                               {t.goals.statusCompleted}
                             </span>
@@ -610,7 +609,7 @@ export function GoalsManager({
                         className={cn(
                           'text-[10px] font-bold font-mono px-2 py-0.5 rounded-md shrink-0 border',
                           daysUntil < 0
-                            ? 'bg-destructive-muted text-destructive border-destructive/20'
+                            ? 'celestial-destructive-chip'
                             : 'glass-soft text-foreground'
                         )}
                       >
@@ -797,7 +796,7 @@ export function GoalsManager({
                       type="button"
                       onClick={() => setDeletingId(goal.id)}
                       aria-label={t.common.delete}
-                      className="h-10 w-10 flex items-center justify-center rounded-lg text-foreground-secondary hover:text-destructive hover:bg-destructive-muted transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-10 w-10 flex items-center justify-center rounded-lg text-foreground-secondary hover:text-destructive hover:bg-destructive/12 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       title={t.common.delete}
                     >
                       <Trash2 className="w-4 h-4" />
@@ -813,7 +812,7 @@ export function GoalsManager({
                         setDepositInitialAmount(String(challengeDepositAmount))
                         setDepositModalOpen(true)
                       }}
-                      className="text-xs font-bold gap-1.5 cursor-pointer h-8 px-2.5 !gloss-strong shrink-0"
+                      className="text-xs font-bold gap-1.5 cursor-pointer h-8 px-2.5 !glass-soft shrink-0"
                       aria-label={`${challengeNext?.isCurrent ? t.goals.challengeDepositThisPeriod : t.goals.challengeDepositNextPeriod} ${formatCurrency(challengeDepositAmount, goal.currency)}`}
                       title={`${challengeNext?.isCurrent ? t.goals.challengeDepositThisPeriod : t.goals.challengeDepositNextPeriod} ${formatCurrency(challengeDepositAmount, goal.currency)}`}
                     >
@@ -828,9 +827,9 @@ export function GoalsManager({
                         setDepositInitialAmount(undefined)
                         setDepositModalOpen(true)
                       }}
-                      className="text-xs font-bold gap-1.5 cursor-pointer h-8 px-3 !gloss-strong"
+                      className="text-xs font-bold gap-1.5 cursor-pointer h-8 px-3 !glass-soft"
                     >
-                      <Coins className="w-3.5 h-3.5" />
+                      <PiggyBank className="w-3.5 h-3.5" />
                       <span>{t.goals.depositWithdrawBtn}</span>
                     </Button>
                   )}

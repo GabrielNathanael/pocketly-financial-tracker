@@ -98,7 +98,7 @@ export function TagMultiSelect({
             align="start"
             sideOffset={4}
             onOpenAutoFocus={(event) => event.preventDefault()}
-            className="glass-strong z-50 w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm overflow-hidden rounded-xl p-1 text-foreground animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
+            className="glass-soft z-50 w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm overflow-hidden rounded-xl p-1 text-foreground animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
           >
             <div className="mb-1 border-b border-border p-1 pb-1.5">
               <div className="relative flex items-center">
@@ -167,7 +167,7 @@ export function TagMultiSelect({
                       className={cn(
                         "relative flex w-full cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-2.5 pr-2.5 text-left text-xs outline-none transition-colors",
                         checked
-                          ? "font-semibold gloss-strong"
+                          ? "font-semibold glass-soft"
                           : "text-foreground hover:glass-soft",
                       )}
                     >
@@ -175,7 +175,7 @@ export function TagMultiSelect({
                         className={cn(
                           "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
                           checked
-                            ? "border-primary/20 gloss-strong"
+                            ? "border-primary/20 glass-soft"
                             : "border-border",
                         )}
                       >

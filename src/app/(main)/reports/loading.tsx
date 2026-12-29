@@ -41,14 +41,14 @@ export default function ReportsLoading() {
               className="p-4 glass rounded-xl flex flex-col gap-1.5 min-w-0"
             >
               <div className="flex min-h-7 items-center">
-                <Skeleton className="h-3 w-20 rounded-md glass-strong" />
+                <Skeleton className="h-3 w-20 rounded-md glass-soft" />
               </div>
               <div className="flex min-h-7 items-center">
-                <Skeleton className="h-6 w-28 max-w-full rounded-md glass-strong" />
+                <Skeleton className="h-6 w-28 max-w-full rounded-md glass-soft" />
               </div>
               <div className="flex items-center gap-1">
-                <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
-                <Skeleton className="h-2.5 w-10 rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
+                <Skeleton className="h-2.5 w-10 rounded-md glass-soft" />
               </div>
             </div>
           ))}
@@ -58,10 +58,10 @@ export default function ReportsLoading() {
         <div className="p-5 glass rounded-xl flex flex-col gap-3.5 min-w-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
             <div className="flex items-center gap-2">
-              <Skeleton className="w-6 h-6 rounded-md glass-strong shrink-0" />
-              <Skeleton className="h-3.5 w-32 rounded-md glass-strong" />
+              <Skeleton className="w-6 h-6 rounded-md glass-soft shrink-0" />
+              <Skeleton className="h-3.5 w-32 rounded-md glass-soft" />
             </div>
-            <Skeleton className="h-8 w-36 max-w-full rounded-lg glass-strong" />
+            <Skeleton className="h-8 w-36 max-w-full rounded-lg glass-soft" />
           </div>
           <div className="overflow-hidden">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -93,19 +93,19 @@ export default function ReportsLoading() {
         {/* 5. Cashflow Trend Chart */}
         <div className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Skeleton className="h-4 w-36 rounded-md glass-strong" />
+            <Skeleton className="h-4 w-36 rounded-md glass-soft" />
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1.5">
-                <Skeleton className="w-2 h-2 rounded-full glass-strong" />
-                <Skeleton className="h-2.5 w-10 rounded-md glass-strong" />
+                <Skeleton className="w-2 h-2 rounded-full glass-soft" />
+                <Skeleton className="h-2.5 w-10 rounded-md glass-soft" />
               </div>
               <div className="flex items-center gap-1.5">
-                <Skeleton className="w-2 h-2 rounded-full glass-strong" />
-                <Skeleton className="h-2.5 w-10 rounded-md glass-strong" />
+                <Skeleton className="w-2 h-2 rounded-full glass-soft" />
+                <Skeleton className="h-2.5 w-10 rounded-md glass-soft" />
               </div>
             </div>
           </div>
-          <Skeleton className="h-[200px] w-full rounded-xl glass-strong" />
+          <Skeleton className="h-[200px] w-full rounded-xl glass-soft" />
         </div>
 
         {/* 6. Donut + Category Breakdown */}
@@ -113,18 +113,18 @@ export default function ReportsLoading() {
           <div className="lg:col-span-5 p-5 glass rounded-xl flex flex-col items-center justify-between gap-4 min-w-0">
             <div className="w-full flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Skeleton className="w-4 h-4 rounded-md glass-strong shrink-0" />
-                <Skeleton className="h-4 w-36 rounded-md glass-strong" />
+                <Skeleton className="w-4 h-4 rounded-md glass-soft shrink-0" />
+                <Skeleton className="h-4 w-36 rounded-md glass-soft" />
               </div>
             </div>
             <Skeleton className="h-8 w-60 max-w-full rounded-xl glass-soft" />
-            <Skeleton className="h-[240px] w-[240px] max-w-full rounded-full glass-strong" />
-            <Skeleton className="h-2.5 w-40 rounded-md glass-strong" />
+            <Skeleton className="h-[240px] w-[240px] max-w-full rounded-full glass-soft" />
+            <Skeleton className="h-2.5 w-40 rounded-md glass-soft" />
           </div>
           <div className="lg:col-span-7 p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <Skeleton className="h-4 w-36 rounded-md glass-strong" />
-              <Skeleton className="h-3 w-20 rounded-md glass-strong" />
+              <Skeleton className="h-4 w-36 rounded-md glass-soft" />
+              <Skeleton className="h-3 w-20 rounded-md glass-soft" />
             </div>
             <div className="flex flex-col gap-2.5">
               {[1, 2, 3, 4, 5].map((i) => (
@@ -151,53 +151,53 @@ export default function ReportsLoading() {
         <div className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <Skeleton className="w-4 h-4 rounded glass-strong shrink-0" />
-              <Skeleton className="h-3.5 w-36 rounded-md glass-strong" />
+              <Skeleton className="w-4 h-4 rounded glass-soft shrink-0" />
+              <Skeleton className="h-3.5 w-36 rounded-md glass-soft" />
             </div>
-            <Skeleton className="h-7 w-28 rounded-lg glass-strong" />
+            <Skeleton className="h-7 w-28 rounded-lg glass-soft" />
           </div>
           <div className="overflow-x-auto pb-2">
             <div className="w-full shrink-0">
               <div className="mx-auto w-full max-w-[640px] px-1">
-                <Skeleton className="h-3 w-24 rounded-md glass-strong" />
+                <Skeleton className="h-3 w-24 rounded-md glass-soft" />
                 <div className="grid grid-cols-7 gap-1 mt-2">
                   {Array.from({ length: 7 }).map((_, i) => (
-                    <Skeleton key={i} className="h-2 rounded glass-strong" />
+                    <Skeleton key={i} className="h-2 rounded glass-soft" />
                   ))}
                 </div>
                 <div className="grid grid-cols-7 gap-1 mt-1">
                   {Array.from({ length: 35 }).map((_, i) => (
-                    <Skeleton key={i} className="h-9 sm:h-10 rounded-md glass-strong" />
+                    <Skeleton key={i} className="h-9 sm:h-10 rounded-md glass-soft" />
                   ))}
                 </div>
               </div>
             </div>
           </div>
           <div className="flex justify-center">
-            <Skeleton className="h-2.5 w-56 max-w-full rounded-md glass-strong" />
+            <Skeleton className="h-2.5 w-56 max-w-full rounded-md glass-soft" />
           </div>
         </div>
 
         {/* 8. Account Utilization */}
         <div className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <Skeleton className="h-4 w-32 rounded-md glass-strong" />
-            <Skeleton className="h-3 w-14 rounded-md glass-strong" />
+            <Skeleton className="h-4 w-32 rounded-md glass-soft" />
+            <Skeleton className="h-3 w-14 rounded-md glass-soft" />
           </div>
           <div className="flex flex-col gap-3">
             {[1, 2, 3].map((i) => (
               <div key={i} className="flex flex-col gap-1.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Skeleton className="w-6 h-6 rounded-md glass-strong shrink-0" />
-                    <Skeleton className="h-3 w-24 rounded-md glass-strong" />
+                    <Skeleton className="w-6 h-6 rounded-md glass-soft shrink-0" />
+                    <Skeleton className="h-3 w-24 rounded-md glass-soft" />
                   </div>
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                    <Skeleton className="h-3 w-16 rounded-md glass-strong" />
-                    <Skeleton className="h-2.5 w-8 rounded-md glass-strong" />
+                    <Skeleton className="h-3 w-16 rounded-md glass-soft" />
+                    <Skeleton className="h-2.5 w-8 rounded-md glass-soft" />
                   </div>
                 </div>
-                <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
+                <Skeleton className="h-1.5 w-full rounded-full glass-soft" />
               </div>
             ))}
           </div>

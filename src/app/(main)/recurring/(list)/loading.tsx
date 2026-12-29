@@ -22,7 +22,7 @@ export default function RecurringLoading() {
         {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className="p-3 sm:p-3.5 rounded-xl glass-strong shadow-2xs flex flex-col justify-between gap-1.5"
+            className="p-3 sm:p-3.5 rounded-xl glass-soft shadow-2xs flex flex-col justify-between gap-1.5"
           >
             <div className="flex items-center justify-between gap-1 min-h-[22px]">
               <Skeleton className="h-2.5 w-18 rounded-md" />
@@ -81,33 +81,33 @@ export default function RecurringLoading() {
             {/* Card top: icon, name/category & frequency badge */}
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0 flex-1">
-                <Skeleton className="w-10 h-10 rounded-xl shrink-0 glass-strong" />
+                <Skeleton className="w-10 h-10 rounded-xl shrink-0 glass-soft" />
                 <div className="flex flex-col gap-1.5 min-w-0 flex-1">
-                  <Skeleton className="h-4 w-32 rounded-md glass-strong" />
-                  <Skeleton className="h-2.5 w-40 rounded-md glass-strong" />
+                  <Skeleton className="h-4 w-32 rounded-md glass-soft" />
+                  <Skeleton className="h-2.5 w-40 rounded-md glass-soft" />
                 </div>
               </div>
-              <Skeleton className="h-5 w-14 rounded-md shrink-0 glass-strong" />
+              <Skeleton className="h-5 w-14 rounded-md shrink-0 glass-soft" />
             </div>
 
             {/* Card middle: next-due details & amount */}
             <div className="flex items-end justify-between gap-3 pt-2 border-t border-border">
               <div className="flex flex-col gap-1.5">
-                <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
-                <Skeleton className="h-3.5 w-28 rounded-md glass-strong" />
-                <Skeleton className="h-2.5 w-20 rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
+                <Skeleton className="h-3.5 w-28 rounded-md glass-soft" />
+                <Skeleton className="h-2.5 w-20 rounded-md glass-soft" />
               </div>
-              <Skeleton className="h-5 sm:h-6 w-28 rounded-md glass-strong" />
+              <Skeleton className="h-5 sm:h-6 w-28 rounded-md glass-soft" />
             </div>
 
             {/* Card bottom: icon actions & process button */}
             <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 {[1, 2, 3, 4].map((j) => (
-                  <Skeleton key={j} className="w-6 h-6 rounded-lg glass-strong" />
+                  <Skeleton key={j} className="w-6 h-6 rounded-lg glass-soft" />
                 ))}
               </div>
-              <Skeleton className="h-8 w-28 rounded-lg glass-strong" />
+              <Skeleton className="h-8 w-28 rounded-lg glass-soft" />
             </div>
           </div>
         ))}

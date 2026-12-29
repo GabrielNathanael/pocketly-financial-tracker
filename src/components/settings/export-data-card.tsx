@@ -329,7 +329,7 @@ export function ExportDataCard() {
               onClick={() => setPreset(key)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                 preset === key
-                  ? "gloss-strong font-bold"
+                  ? "glass-soft font-bold"
                   : "glass text-foreground-secondary hover:text-foreground hover:glass-strong"
               }`}
             >
@@ -468,7 +468,7 @@ export function ExportDataCard() {
                     <span
                       className={`mt-px w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors ${
                         checked
-                          ? "gloss-strong"
+                          ? "glass-soft"
                           : "border-border"
                       }`}
                     >

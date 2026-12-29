@@ -23,7 +23,7 @@ export default function DebtsLoading() {
         {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className="p-3.5 sm:p-4 rounded-xl glass-strong min-w-0 flex flex-col gap-1"
+            className="p-3.5 sm:p-4 rounded-xl glass-soft min-w-0 flex flex-col gap-1"
           >
             <div className="flex items-center gap-1.5 min-w-0">
               <Skeleton className="w-6 h-6 sm:w-7 sm:h-7 rounded-md shrink-0" />
@@ -59,49 +59,49 @@ export default function DebtsLoading() {
               <div className="flex items-start gap-2.5 min-w-0">
                 <Skeleton className="w-9 h-9 rounded-lg shrink-0 glass-soft" />
                 <div className="flex flex-col gap-1 min-w-0">
-                  <Skeleton className="h-4 w-36 max-w-full rounded-md glass-strong" />
-                  <Skeleton className="h-4 w-24 max-w-full rounded-md glass-strong" />
+                  <Skeleton className="h-4 w-36 max-w-full rounded-md glass-soft" />
+                  <Skeleton className="h-4 w-24 max-w-full rounded-md glass-soft" />
                   <div className="flex items-center gap-2 mt-0.5">
-                    <Skeleton className="h-2.5 w-14 rounded-md glass-strong" />
-                    <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
+                    <Skeleton className="h-2.5 w-14 rounded-md glass-soft" />
+                    <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
                   </div>
                 </div>
               </div>
-              <Skeleton className="h-5 w-14 rounded-md shrink-0 glass-strong" />
+              <Skeleton className="h-5 w-14 rounded-md shrink-0 glass-soft" />
             </div>
 
             {/* Thermometer: label row + bar + next installment line */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
-                <Skeleton className="h-2.5 w-20 rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
+                <Skeleton className="h-2.5 w-20 rounded-md glass-soft" />
               </div>
-              <Skeleton className="h-1.5 w-full rounded-full glass-strong" />
-              <Skeleton className="h-3 w-44 max-w-full rounded-md glass-strong" />
+              <Skeleton className="h-1.5 w-full rounded-full glass-soft" />
+              <Skeleton className="h-3 w-44 max-w-full rounded-md glass-soft" />
             </div>
 
             {/* Remaining / total amounts */}
             <div className="grid grid-cols-2 gap-2">
               <div className="flex flex-col gap-1 min-w-0">
-                <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
-                <Skeleton className="h-4 w-24 max-w-full rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
+                <Skeleton className="h-4 w-24 max-w-full rounded-md glass-soft" />
               </div>
               <div className="flex flex-col gap-1 items-end min-w-0">
-                <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
-                <Skeleton className="h-4 w-24 max-w-full rounded-md glass-strong" />
+                <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
+                <Skeleton className="h-4 w-24 max-w-full rounded-md glass-soft" />
               </div>
             </div>
 
             {/* Interest/fee chips */}
             <div className="flex flex-wrap gap-1.5">
-              <Skeleton className="h-[18px] w-24 rounded-md glass-strong" />
-              <Skeleton className="h-[18px] w-20 rounded-md glass-strong" />
+              <Skeleton className="h-[18px] w-24 rounded-md glass-soft" />
+              <Skeleton className="h-[18px] w-20 rounded-md glass-soft" />
             </div>
 
             {/* Footer: mobile button full-width on top, history link below */}
             <div className="pt-2.5 border-t border-border flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
-              <Skeleton className="h-3 w-24 rounded-md glass-strong" />
-              <Skeleton className="h-8 w-full sm:w-32 rounded-lg glass-strong" />
+              <Skeleton className="h-3 w-24 rounded-md glass-soft" />
+              <Skeleton className="h-8 w-full sm:w-32 rounded-lg glass-soft" />
             </div>
           </div>
         ))}

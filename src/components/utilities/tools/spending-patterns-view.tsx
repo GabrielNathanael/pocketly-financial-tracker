@@ -95,7 +95,7 @@ function BarRow({
         </span>
       </div>
       <div
-        className="h-2.5 w-full bg-muted rounded-full overflow-hidden"
+        className="h-2.5 w-full bg-secondary rounded-full overflow-hidden"
         aria-hidden="true"
       >
         <div

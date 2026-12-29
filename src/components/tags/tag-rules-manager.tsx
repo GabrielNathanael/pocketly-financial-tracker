@@ -305,7 +305,7 @@ export function TagRulesManager({ initialRuleKeyword, initialRuleTag, initialRul
                 onClick={() => handleToggle(rule)}
                 className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
                   rule.is_active
-                    ? "border-success/20 bg-success-muted text-success"
+                    ? "celestial-success-chip"
                     : "border-transparent glass-soft text-foreground-secondary"
                 }`}
               >
@@ -326,7 +326,7 @@ export function TagRulesManager({ initialRuleKeyword, initialRuleTag, initialRul
                 type="button"
                 aria-label={t.tags.rulesDelete}
                 onClick={() => handleDelete(rule)}
-                className="rounded-lg p-2 text-foreground-secondary hover:bg-destructive-muted hover:text-destructive"
+                className="rounded-lg p-2 text-foreground-secondary hover:bg-destructive/12 hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -501,7 +501,7 @@ export function TagRulesManager({ initialRuleKeyword, initialRuleTag, initialRul
                   className={cn(
                     "relative h-5 w-9 shrink-0 rounded-full border transition-colors",
                     form.isActive
-                      ? "gloss-strong border border-primary/20"
+                      ? "glass-soft border border-primary/20"
                       : "glass-soft",
                   )}
                 >
@@ -540,7 +540,7 @@ export function TagRulesManager({ initialRuleKeyword, initialRuleTag, initialRul
                       className={cn(
                         "relative h-5 w-9 shrink-0 rounded-full border transition-colors",
                         form.applyToOld
-                          ? "gloss-strong border border-primary/20"
+                          ? "glass-soft border border-primary/20"
                           : "glass-soft",
                       )}
                     >

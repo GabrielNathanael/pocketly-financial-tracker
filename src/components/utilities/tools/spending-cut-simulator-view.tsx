@@ -440,7 +440,7 @@ export function SpendingCutSimulatorView() {
           />
         ) : analyzed && groups.length > 0 && selectedGroup ? (
         <>
-          <div className="sticky top-3 z-20 glass-strong border border-border rounded-2xl p-3 sm:p-4 flex flex-col gap-3 min-w-0">
+          <div className="sticky top-3 z-20 glass-soft border border-border rounded-2xl p-3 sm:p-4 flex flex-col gap-3 min-w-0">
             <div className="flex flex-col gap-1 min-w-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
               <div className="flex items-start gap-1 min-w-0">
                 <p className="text-xl min-[420px]:text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground break-words [overflow-wrap:anywhere] min-w-0">
@@ -576,7 +576,7 @@ export function SpendingCutSimulatorView() {
                         onClick={() => handleCategorySelect(group)}
                         className={`flex w-full flex-col gap-3 sm:flex-row sm:items-start sm:justify-between rounded-xl border px-3.5 py-3 text-left cursor-pointer transition-colors min-w-0 ${
                           isSelected
-                            ? "border-primary/60 bg-primary/10"
+                            ? "celestial-primary-chip"
                             : "glass-soft border-transparent hover:border-border"
                         }`}
                       >

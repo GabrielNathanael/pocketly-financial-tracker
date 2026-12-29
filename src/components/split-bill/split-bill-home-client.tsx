@@ -72,7 +72,7 @@ export function SplitBillHomeClient({
     "glass group flex flex-col rounded-2xl p-5 transition-colors hover:outline-1 hover:outline-foreground-muted";
   // Scan Struk = kartu utama (iridescent), Manual Input = kartu sekunder (glass)
   const cardPrimary =
-    "glass-strong group flex flex-col rounded-2xl p-5 transition-opacity hover:opacity-95";
+    "glass-soft group flex flex-col rounded-2xl p-5 transition-opacity hover:opacity-95";
 
   return (
     <div className="max-w-3xl mx-auto flex flex-col gap-5">
@@ -94,7 +94,7 @@ export function SplitBillHomeClient({
         >
           <History className="w-5 h-5 text-foreground" />
           {total > 0 && (
-            <span className="gloss-strong absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full text-[10px] font-bold flex items-center justify-center">
+            <span className="glass-soft absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full text-[10px] font-bold flex items-center justify-center">
               {total}
             </span>
           )}
@@ -181,7 +181,7 @@ export function SplitBillHomeClient({
                       className={cn(
                         "text-[10px] px-2 py-0.5 rounded-full font-semibold border",
                         b.status === "balanced"
-                          ? "bg-success-muted text-success border-success/20"
+                          ? "celestial-success-chip"
                           : "glass-soft text-foreground-secondary border-transparent",
                       )}
                     >

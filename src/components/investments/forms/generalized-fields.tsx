@@ -254,7 +254,7 @@ function DepositFields({ fields, onChange, currencyLabel, hideStartDate }: Props
         <FieldLabel>{g.tenorQuick}</FieldLabel>
         <div className="flex flex-wrap gap-1.5">
           {TENOR_MONTHS.map((months) => (
-            <button key={months} type="button" disabled={!fields.startDate} onClick={() => onChange({ maturityDate: addMonthsToIsoDate(fields.startDate, months) })} className={cn("glass-soft min-h-9 rounded-xl px-3 py-1.5 text-[11px] font-bold text-foreground disabled:opacity-40", fields.startDate && fields.maturityDate === addMonthsToIsoDate(fields.startDate, months) && "border border-foreground/20 bg-surface-muted")}>
+            <button key={months} type="button" disabled={!fields.startDate} onClick={() => onChange({ maturityDate: addMonthsToIsoDate(fields.startDate, months) })} className={cn("glass-soft min-h-9 rounded-xl px-3 py-1.5 text-[11px] font-bold text-foreground disabled:opacity-40", fields.startDate && fields.maturityDate === addMonthsToIsoDate(fields.startDate, months) && "border border-foreground/20 bg-secondary")}>
               {months} {isEn ? "mo" : "Bln"}
             </button>
           ))}

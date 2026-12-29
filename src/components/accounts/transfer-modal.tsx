@@ -640,7 +640,7 @@ function TransferForm({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       {error && (
-        <div className="p-3 rounded-lg bg-destructive-muted border border-destructive/20 text-destructive text-xs">
+        <div className="p-3 rounded-lg celestial-destructive-chip border text-xs">
           {error}
         </div>
       )}
@@ -741,7 +741,7 @@ function TransferForm({
       </div>
 
       {parseFloat(transferFee) > 0 && parseFloat(amount) > 0 && (
-        <div className="p-2.5 rounded-xl bg-warning-muted border border-warning/20 text-[11px] text-warning flex items-center justify-between">
+        <div className="p-2.5 rounded-xl celestial-warning-chip border text-[11px] flex items-center justify-between">
           <span className="font-medium">
             {t.transfer.totalDeductedLabel || "Total Terpotong"}:
           </span>

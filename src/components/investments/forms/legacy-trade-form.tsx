@@ -192,7 +192,7 @@ export function LegacyTradeForm({
             </>
           )}
           {mode === "buy" && currency === "IDR" && Number(amount) > 10000000 && (
-            <p className="rounded-xl bg-warning-muted border border-warning/20 p-3 text-xs text-warning">{i18n.stampDutyNotice}</p>
+            <p className="rounded-xl celestial-warning-chip border p-3 text-xs">{i18n.stampDutyNotice}</p>
           )}
         </>
       ) : (

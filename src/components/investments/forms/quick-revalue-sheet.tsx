@@ -159,7 +159,7 @@ export function QuickRevalueSheet({
         />
 
         {isDeposit ? (
-          <p className="rounded-xl border border-warning/30 bg-warning-muted/30 p-3 text-[11px] font-bold text-warning">
+          <p className="rounded-xl border celestial-warning-chip p-3 text-[11px] font-bold">
             {isEn
               ? "Deposit value follows principal and accrued interest. Revaluation is not used for deposits."
               : "Nilai deposito mengikuti pokok dan bunga berjalan. Revaluasi tidak dipakai untuk deposito."}

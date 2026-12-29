@@ -29,7 +29,7 @@ export function LanguageToggle({ className }: { className?: string }) {
       ariaLabel="Language"
       paddingPx={2}
       containerClassName={cn("glass rounded-lg min-h-8", className)}
-      indicatorClassName="gloss-strong"
+      indicatorClassName="glass-soft"
       options={LANGUAGES.map(({ id, shortLabel, ariaLabel }) => ({
         value: id,
         label: shortLabel,

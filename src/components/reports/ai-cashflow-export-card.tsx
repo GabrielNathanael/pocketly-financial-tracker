@@ -200,7 +200,7 @@ export function AiCashflowExportCard({
                   className={cn(
                     "px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
                     preset === key
-                      ? "bg-primary text-primary-foreground font-bold"
+                      ? "celestial-primary-chip font-bold"
                       : "glass-soft text-foreground-secondary hover:text-foreground",
                   )}
                 >
@@ -251,7 +251,7 @@ export function AiCashflowExportCard({
             </span>
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2 px-2 py-1 sm:py-1.5 -mx-2 text-[11px] sm:text-xs text-foreground opacity-70">
-                <span className="w-4 h-4 shrink-0 rounded flex items-center justify-center border bg-primary border-primary text-primary-foreground">
+                <span className="w-4 h-4 shrink-0 rounded flex items-center justify-center celestial-primary-chip">
                   <Check className="w-3 h-3" />
                 </span>
                 {t.reports.aiExportFileSummary || "summary.md (required)"}
@@ -268,7 +268,7 @@ export function AiCashflowExportCard({
                   className={cn(
                     "w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors",
                     includeTransactionsCsv
-                      ? "bg-primary border-primary text-primary-foreground"
+                      ? "celestial-primary-chip"
                       : "border-border",
                   )}
                 >
@@ -288,7 +288,7 @@ export function AiCashflowExportCard({
                   className={cn(
                     "w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors",
                     includeTransfersCsv
-                      ? "bg-primary border-primary text-primary-foreground"
+                      ? "celestial-primary-chip"
                       : "border-border",
                   )}
                 >
@@ -308,7 +308,7 @@ export function AiCashflowExportCard({
                   className={cn(
                     "w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors",
                     includeTradesCsv
-                      ? "bg-primary border-primary text-primary-foreground"
+                      ? "celestial-primary-chip"
                       : "border-border",
                   )}
                 >
@@ -328,7 +328,7 @@ export function AiCashflowExportCard({
                   className={cn(
                     "w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors",
                     includeContextJson
-                      ? "bg-primary border-primary text-primary-foreground"
+                      ? "celestial-primary-chip"
                       : "border-border",
                   )}
                 >
@@ -348,7 +348,7 @@ export function AiCashflowExportCard({
                   className={cn(
                     "w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors",
                     compactMode
-                      ? "bg-primary border-primary text-primary-foreground"
+                      ? "celestial-primary-chip"
                       : "border-border",
                   )}
                 >
@@ -386,7 +386,7 @@ export function AiCashflowExportCard({
                     <span
                       className={cn(
                         "w-4 h-4 shrink-0 rounded flex items-center justify-center border transition-colors",
-                        checked ? "bg-primary border-primary text-primary-foreground" : "border-border",
+                        checked ? "celestial-primary-chip" : "border-border",
                       )}
                     >
                       {checked && <Check className="w-3 h-3" />}

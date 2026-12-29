@@ -94,7 +94,7 @@ export function SplitBillResultView({
             </div>
           </div>
           {splitMode === "equal" && (
-            <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary">
+            <span className="shrink-0 inline-flex items-center gap-1 rounded-full celestial-primary-chip px-2.5 py-1 text-[10px] font-bold">
               {t.splitBill.equalSplit}
             </span>
           )}
@@ -119,7 +119,7 @@ export function SplitBillResultView({
                   {c.label}
                 </span>
                 {c.rate !== null && (
-                  <span className="shrink-0 inline-flex items-center rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold leading-none text-primary">
+                  <span className="shrink-0 inline-flex items-center rounded-full celestial-primary-chip px-2 py-0.5 text-[10px] font-semibold leading-none">
                     {c.rate}%
                   </span>
                 )}
@@ -159,7 +159,7 @@ export function SplitBillResultView({
         </div>
 
         {hasTargetMismatch && (
-          <div className="text-[11px] text-warning bg-warning-muted border border-warning/30 rounded-lg px-2 py-1.5 -mt-2">
+          <div className="text-[11px] celestial-warning-chip border rounded-lg px-2 py-1.5 -mt-2">
             {t.splitBill.targetMismatch.replace(
               "{diff}",
               fmtMoney(computedVsTargetDiff, currency),
@@ -263,7 +263,7 @@ export function SplitBillResultView({
                       className={cn(
                         "grid grid-cols-[1fr_auto] gap-3 text-xs text-foreground-secondary items-start",
                         isShared &&
-                          "-mx-1 rounded-md border border-primary/15 bg-primary/5 px-1.5 py-1",
+                          "-mx-1 rounded-md celestial-primary-chip px-1.5 py-1",
                       )}
                     >
                       <span className="flex min-w-0 flex-col">

@@ -91,36 +91,36 @@ export default function GoalsLoading() {
                   <Skeleton className="w-10 h-10 rounded-xl border border-transparent shrink-0 glass-soft" />
                   <div className="flex flex-col gap-1 min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <Skeleton className="h-4 w-28 rounded-md glass-strong" />
-                      <Skeleton className="h-4 w-14 rounded-md glass-strong" />
+                      <Skeleton className="h-4 w-28 rounded-md glass-soft" />
+                      <Skeleton className="h-4 w-14 rounded-md glass-soft" />
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <Skeleton className="h-2.5 w-14 rounded-md glass-strong" />
-                      <Skeleton className="h-2.5 w-1.5 rounded-sm glass-strong" />
-                      <Skeleton className="w-3 h-3 rounded glass-strong" />
-                      <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
+                      <Skeleton className="h-2.5 w-14 rounded-md glass-soft" />
+                      <Skeleton className="h-2.5 w-1.5 rounded-sm glass-soft" />
+                      <Skeleton className="w-3 h-3 rounded glass-soft" />
+                      <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
                     </div>
                   </div>
                 </div>
-                <Skeleton className="h-5 w-16 rounded-md border border-border shrink-0 glass-strong" />
+                <Skeleton className="h-5 w-16 rounded-md border border-border shrink-0 glass-soft" />
               </div>
 
               {/* Card middle: amounts, progress track, pace banner */}
               <div className="flex flex-col gap-2.5">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
                   <div className="flex flex-col gap-1 min-w-0">
-                    <Skeleton className="h-2.5 w-14 rounded-md glass-strong" />
-                    <Skeleton className="h-5 sm:h-6 w-28 rounded-md glass-strong" />
+                    <Skeleton className="h-2.5 w-14 rounded-md glass-soft" />
+                    <Skeleton className="h-5 sm:h-6 w-28 rounded-md glass-soft" />
                   </div>
                   <div className="flex flex-col gap-1 min-w-0 sm:items-end">
-                    <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
-                    <Skeleton className="h-3.5 w-20 rounded-md glass-strong" />
+                    <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
+                    <Skeleton className="h-3.5 w-20 rounded-md glass-soft" />
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2.5">
-                  <Skeleton className="h-2.5 w-full rounded-full glass-strong" />
-                  <Skeleton className="h-3.5 w-8 rounded-md shrink-0 glass-strong" />
+                  <Skeleton className="h-2.5 w-full rounded-full glass-soft" />
+                  <Skeleton className="h-3.5 w-8 rounded-md shrink-0 glass-soft" />
                 </div>
 
                 <div className="p-2 rounded-lg glass-soft flex items-center gap-2">
@@ -133,11 +133,11 @@ export default function GoalsLoading() {
             {/* Card bottom: icon actions + deposit button */}
             <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <Skeleton className="w-10 h-10 rounded-lg glass-strong" />
-                <Skeleton className="w-10 h-10 rounded-lg glass-strong" />
-                <Skeleton className="w-10 h-10 rounded-lg glass-strong" />
+                <Skeleton className="w-10 h-10 rounded-lg glass-soft" />
+                <Skeleton className="w-10 h-10 rounded-lg glass-soft" />
+                <Skeleton className="w-10 h-10 rounded-lg glass-soft" />
               </div>
-              <Skeleton className="h-9 w-28 rounded-lg glass-strong" />
+              <Skeleton className="h-9 w-28 rounded-lg glass-soft" />
             </div>
           </div>
         ))}

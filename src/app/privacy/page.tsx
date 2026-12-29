@@ -79,7 +79,7 @@ export default async function PrivacyPage() {
       </header>
 
       <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-        <article className="rounded-2xl glass-strong p-5 sm:p-9 flex flex-col gap-7">
+        <article className="rounded-2xl glass-soft p-5 sm:p-9 flex flex-col gap-7">
           <div className="flex flex-col gap-2.5 border-b border-border pb-6">
             <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full glass-soft text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               <ShieldCheck className="w-3 h-3" />

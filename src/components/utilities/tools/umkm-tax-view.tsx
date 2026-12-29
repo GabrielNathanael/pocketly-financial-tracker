@@ -272,7 +272,7 @@ export function UmkmTaxView() {
               </FieldLabel>
               <div
                 aria-hidden="true"
-                className="h-2 rounded-full bg-muted overflow-hidden flex"
+                className="h-2 rounded-full bg-secondary overflow-hidden flex"
               >
                 <div
                   className="h-full bg-foreground/30 transition-all"

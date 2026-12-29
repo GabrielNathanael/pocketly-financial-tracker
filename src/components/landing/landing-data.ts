@@ -1,5 +1,5 @@
 import {
-  Coins,
+  Globe,
   DollarSign,
   Landmark,
   TrendingUp,
@@ -46,7 +46,7 @@ export function getNativeWallets(language: Language): DemoWallet[] {
       name: "DBS Singapore",
       type: language === "id" ? "Valas SGD" : "SGD Account",
       balance: formatCurrency(1450, "SGD"),
-      icon: Coins,
+      icon: Globe,
     },
     {
       name: "RDN Mandiri",

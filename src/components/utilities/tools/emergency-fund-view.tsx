@@ -396,7 +396,7 @@ export function EmergencyFundView() {
               />
               <div
                 aria-hidden="true"
-                className="h-2 rounded-full bg-muted overflow-hidden"
+                className="h-2 rounded-full bg-secondary overflow-hidden"
               >
                 <div
                   className="h-full rounded-full bg-foreground transition-all"
@@ -460,7 +460,7 @@ export function EmergencyFundView() {
               <Link
                 href="/goals"
                 prefetch={false}
-                className="inline-flex min-h-10 h-auto w-full sm:w-auto items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold gloss-strong hover:brightness-105 cursor-pointer select-none text-center whitespace-normal break-words sm:text-sm"
+                className="inline-flex min-h-10 h-auto w-full sm:w-auto items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold glass-soft hover:brightness-105 cursor-pointer select-none text-center whitespace-normal break-words sm:text-sm"
               >
                 {t.utilities.emergencyFundOpenGoals}
               </Link>

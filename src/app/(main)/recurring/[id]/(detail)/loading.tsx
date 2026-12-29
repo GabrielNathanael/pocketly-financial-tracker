@@ -18,7 +18,7 @@ export default function RecurringDetailLoading() {
       </div>
 
       {/* Hero card: icon + name/status badge, amount + frequency */}
-      <div className="p-4 sm:p-5 rounded-2xl glass-strong flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-2xl glass-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
           <Skeleton className="w-12 h-12 rounded-xl shrink-0" />
           <div className="flex flex-col min-w-0">
@@ -46,31 +46,31 @@ export default function RecurringDetailLoading() {
       {/* Schedule info rows: label + value (icons where the real rows have them) */}
       <div className="flex flex-col gap-2.5">
         <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
-          <Skeleton className="h-2.5 w-24 rounded-md glass-strong" />
+          <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
           <div className="flex items-center gap-1.5">
-            <Skeleton className="w-3.5 h-3.5 rounded glass-strong" />
-            <Skeleton className="h-4 w-28 rounded-md glass-strong" />
+            <Skeleton className="w-3.5 h-3.5 rounded glass-soft" />
+            <Skeleton className="h-4 w-28 rounded-md glass-soft" />
           </div>
         </div>
 
         <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
-          <Skeleton className="h-2.5 w-24 rounded-md glass-strong" />
+          <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
           <div className="flex items-center gap-1.5 min-w-0">
-            <Skeleton className="w-3.5 h-3.5 rounded shrink-0 glass-strong" />
-            <Skeleton className="h-4 w-36 rounded-md glass-strong" />
+            <Skeleton className="w-3.5 h-3.5 rounded shrink-0 glass-soft" />
+            <Skeleton className="h-4 w-36 rounded-md glass-soft" />
           </div>
         </div>
 
         <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
-          <Skeleton className="h-2.5 w-24 rounded-md glass-strong" />
-          <Skeleton className="h-4 w-28 rounded-md glass-strong" />
+          <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
+          <Skeleton className="h-4 w-28 rounded-md glass-soft" />
         </div>
 
         <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
-          <Skeleton className="h-2.5 w-24 rounded-md glass-strong" />
+          <Skeleton className="h-2.5 w-24 rounded-md glass-soft" />
           <div className="flex items-center gap-1.5">
-            <Skeleton className="w-3.5 h-3.5 rounded glass-strong" />
-            <Skeleton className="h-3.5 w-16 rounded-md glass-strong" />
+            <Skeleton className="w-3.5 h-3.5 rounded glass-soft" />
+            <Skeleton className="h-3.5 w-16 rounded-md glass-soft" />
           </div>
         </div>
       </div>

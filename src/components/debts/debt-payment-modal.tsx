@@ -209,7 +209,7 @@ export function DebtPaymentModal({
       className="max-w-sm"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-        <div className="p-3 rounded-lg glass-strong flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs font-mono">
+        <div className="p-3 rounded-lg glass-soft flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs font-mono">
           <span className="font-sans text-foreground-secondary">
             {t.debts.remainingTagihan}:
           </span>
@@ -238,7 +238,7 @@ export function DebtPaymentModal({
               />
             </div>
             {allocationMismatch && summary?.nextSequence != null && (
-              <p className="flex items-start gap-1.5 rounded-lg bg-warning-muted border border-warning/20 px-2.5 py-2 text-[11px] font-semibold text-warning">
+              <p className="flex items-start gap-1.5 rounded-lg celestial-warning-chip border px-2.5 py-2 text-[11px] font-semibold">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
                 <span>
                   {t.debts.paymentAllocationWarning.replace("{seq}", String(summary.nextSequence))}
@@ -294,7 +294,7 @@ export function DebtPaymentModal({
                     className={cn(
                       "rounded-xl border px-3 py-2.5 flex flex-col items-start gap-1 min-w-0 text-left cursor-pointer transition-all",
                       isSelected
-                        ? "gloss-strong border-primary/40 text-foreground"
+                        ? "glass-soft border-primary/40 text-foreground"
                         : "glass-soft border-border text-foreground-secondary hover:text-foreground",
                     )}
                   >
@@ -355,7 +355,7 @@ export function DebtPaymentModal({
           </div>
 
           {matchingAccounts.length === 0 ? (
-            <div className="p-3 rounded-xl bg-warning-muted border border-warning/20 text-xs text-warning flex items-start gap-2">
+            <div className="p-3 rounded-xl celestial-warning-chip border text-xs flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
                 {t.debts.noMatchingAccount
@@ -402,7 +402,7 @@ export function DebtPaymentModal({
                           <Wallet className="w-3.5 h-3.5 text-foreground-secondary" />
                           <span>{a.name}</span>
                           {isDef && (
-                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded gloss-strong">
+                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded glass-soft">
                               Default
                             </span>
                           )}

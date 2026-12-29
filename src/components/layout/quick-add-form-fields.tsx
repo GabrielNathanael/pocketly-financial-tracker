@@ -257,7 +257,7 @@ export function QuickAddDescriptionToolbar({
           className={cn(
             "py-1.5 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
             showItemsBreakdown
-              ? "gloss-strong shadow-xs"
+              ? "glass-soft shadow-xs"
               : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
           )}
         >
@@ -277,7 +277,7 @@ export function QuickAddDescriptionToolbar({
           className={cn(
             "py-1.5 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
             showFreeMemo
-              ? "gloss-strong shadow-xs"
+              ? "glass-soft shadow-xs"
               : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
           )}
         >
@@ -292,7 +292,7 @@ export function QuickAddDescriptionToolbar({
           className={cn(
             "py-1.5 px-1 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer select-none",
             showTags
-              ? "gloss-strong shadow-xs"
+              ? "glass-soft shadow-xs"
               : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
           )}
         >

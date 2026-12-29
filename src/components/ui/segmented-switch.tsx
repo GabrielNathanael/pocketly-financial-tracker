@@ -39,7 +39,7 @@ interface SegmentedSwitchProps {
   buttonClassName?: string;
   /**
    * Surface class for the sliding indicator. Default "glass".
-   * Pass "gloss-strong" for the celestial toggle look. Skipped entirely
+   * Pass "glass-soft" for the celestial toggle look. Skipped entirely
    * when the active option provides indicatorStyle (solid semantic fills
    * render flat, without a glass sheen over them).
    */

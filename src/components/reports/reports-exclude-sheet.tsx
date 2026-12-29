@@ -113,7 +113,7 @@ export function ReportsExcludeSheet({
               >
                 <span>{label}</span>
                 {count > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground">{count}</span>
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-soft border border-border-strong text-foreground">{count}</span>
                 )}
               </button>
             ))}
@@ -137,7 +137,7 @@ export function ReportsExcludeSheet({
                 ) : filteredSheetCategories.map((cat) => {
                   const isExcluded = excludedCategoryIds.includes(cat.id);
                   return (
-                    <div key={cat.id} onClick={() => onToggleExcludeCategory(cat.id)} className={cn("flex items-start sm:items-center justify-between gap-2 p-2.5 rounded-xl transition-colors cursor-pointer select-none", isExcluded ? "border border-destructive/20 bg-destructive-muted" : "glass-soft hover:text-foreground")}>
+                    <div key={cat.id} onClick={() => onToggleExcludeCategory(cat.id)} className={cn("flex items-start sm:items-center justify-between gap-2 p-2.5 rounded-xl transition-colors cursor-pointer select-none", isExcluded ? "border celestial-destructive-chip" : "glass-soft hover:text-foreground")}>
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
                         <div className="glass-soft w-7 h-7 rounded-lg flex items-center justify-center shrink-0"><DynamicIcon name={cat.category?.icon || (sheetCategoryType === "income" ? "TrendingUp" : "Tag")} className="w-3.5 h-3.5 text-foreground" /></div>
@@ -178,7 +178,7 @@ export function ReportsExcludeSheet({
                 ) : filteredSheetTags.map((tag) => {
                   const isExcluded = excludedTags.includes(tag);
                   return (
-                    <div key={tag} onClick={() => onToggleExcludeTag(tag)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-colors cursor-pointer select-none", isExcluded ? "border border-destructive/20 bg-destructive-muted" : "glass-soft hover:text-foreground")}>
+                    <div key={tag} onClick={() => onToggleExcludeTag(tag)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-colors cursor-pointer select-none", isExcluded ? "border celestial-destructive-chip" : "glass-soft hover:text-foreground")}>
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
                         <span className={cn("text-xs font-bold truncate", isExcluded ? "line-through text-foreground-secondary" : "text-foreground")}>#{tag}</span>
@@ -207,7 +207,7 @@ export function ReportsExcludeSheet({
                   const desc = getCleanDescription(tx.description) || tx.category?.name || t.common.custom;
                   const txCurrency = tx.currency || tx.account?.currency || "IDR";
                   return (
-                    <div key={tx.id} onClick={() => onToggleExcludeTransaction(tx.id)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-colors cursor-pointer select-none gap-2", isExcluded ? "border border-destructive/20 bg-destructive-muted" : "glass-soft hover:text-foreground")}>
+                    <div key={tx.id} onClick={() => onToggleExcludeTransaction(tx.id)} className={cn("flex items-center justify-between p-2.5 rounded-xl transition-colors cursor-pointer select-none gap-2", isExcluded ? "border celestial-destructive-chip" : "glass-soft hover:text-foreground")}>
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className={cn("w-4 h-4 rounded-md flex items-center justify-center border transition-colors shrink-0", isExcluded ? "bg-destructive border-destructive text-destructive-foreground" : "border-border bg-transparent")}>{isExcluded && <Check className="w-3 h-3 stroke-3" />}</div>
                         <div className="min-w-0">
@@ -231,7 +231,7 @@ export function ReportsExcludeSheet({
                 <RotateCcw className="w-3.5 h-3.5" />
               </Button>
             )}
-            <Button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-primary text-primary-foreground cursor-pointer">
+            <Button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl font-bold text-xs celestial-primary-chip cursor-pointer">
               {t.reports.applyFilter.replace("{count}", String(totalExclusionCount))}
             </Button>
           </div>

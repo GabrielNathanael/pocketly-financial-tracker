@@ -46,7 +46,7 @@ export function ReceiptPhotos({
               <button
                 type="button"
                 onClick={() => onDelete(img)}
-                className="absolute top-0 right-0 w-5 h-5 rounded-bl-lg bg-camera-scrim/65 text-camera-ink flex items-center justify-center hover:bg-destructive-muted hover:text-destructive transition-colors"
+                className="absolute top-0 right-0 w-5 h-5 rounded-bl-lg bg-camera-scrim/65 text-camera-ink flex items-center justify-center hover:bg-destructive/12 hover:text-destructive transition-colors"
                 title={language === "id" ? "Hapus foto" : "Delete photo"}
                 aria-label={language === "id" ? "Hapus foto" : "Delete photo"}
               >

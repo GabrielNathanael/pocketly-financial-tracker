@@ -16,9 +16,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
     const variants = {
       primary:
-        'gloss-strong hover:brightness-105',
+        'glass-soft hover:brightness-105',
       secondary:
-        'bg-secondary hover:bg-secondary-hover text-secondary-foreground border border-border',
+        'bg-secondary hover:glass-soft-hover text-secondary-foreground border border-border',
       outline:
         'glass hover:glass-strong text-foreground',
       danger:

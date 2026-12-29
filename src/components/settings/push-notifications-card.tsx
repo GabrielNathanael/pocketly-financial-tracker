@@ -148,7 +148,7 @@ export function PushNotificationsCard() {
               className={cn(
                 "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold border",
                 isEnabled
-                  ? "bg-success-muted text-success border-success/20"
+                  ? "celestial-success-chip"
                   : "bg-surface-subtle text-foreground-secondary border-border",
               )}
             >

@@ -39,7 +39,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  Coins,
+  PiggyBank,
   Edit2,
   History,
   Loader2,
@@ -313,7 +313,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
       </div>
 
       {/* Hero */}
-      <div className="p-4 sm:p-5 rounded-2xl glass-strong flex flex-col gap-4">
+      <div className="p-4 sm:p-5 rounded-2xl glass-soft flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-xs glass-soft text-foreground-secondary">
@@ -325,10 +325,10 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
                   className={cn(
                     'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1',
                     isCompleted
-                      ? 'bg-success-muted text-success border border-success/20'
+                      ? 'celestial-success-chip border'
                       : isPaused
                         ? 'glass-soft text-foreground-secondary'
-                        : 'bg-primary/10 text-primary border border-primary/20',
+                        : 'celestial-primary-chip',
                   )}
                 >
                   {isCompleted ? (
@@ -553,14 +553,14 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
       {challengeData && (
         <div className="p-4 sm:p-5 rounded-2xl glass ring-1 ring-primary/30 flex flex-col gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-lg gloss-strong border border-primary/20 text-primary flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 rounded-lg glass-soft border border-primary/20 text-primary flex items-center justify-center shrink-0">
               <Repeat className="w-4 h-4" />
             </span>
             <div className="flex flex-col min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="text-sm font-bold text-foreground">{t.goals.challengeSectionTitle}</h3>
                 {challengePatternLabel && (
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20">
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md celestial-primary-chip">
                     {challengePatternLabel}
                   </span>
                 )}
@@ -655,7 +655,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             size="sm"
             disabled={busy !== null}
             onClick={() => setCancelChallengeOpen(true)}
-            className="w-full h-9 py-0 cursor-pointer text-xs justify-center rounded-xl text-destructive hover:bg-destructive-muted hover:text-destructive"
+            className="w-full h-9 py-0 cursor-pointer text-xs justify-center rounded-xl text-destructive hover:bg-destructive/12 hover:text-destructive"
           >
             <Ban className="w-3.5 h-3.5" />
             {t.goals.challengeCancelBtn}
@@ -673,7 +673,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
               setDepositInitialAmount(String(challengeDepositAmount))
               setDepositOpen(true)
             }}
-            className="w-full h-10 py-0 cursor-pointer text-xs font-bold !gloss-strong rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
+            className="w-full h-10 py-0 cursor-pointer text-xs font-bold !glass-soft rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
           >
             <Repeat className="w-4 h-4" />
             <span>{challengeDepositLabel}</span>
@@ -690,7 +690,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             }}
             className="w-full h-10 py-0 cursor-pointer text-xs rounded-xl flex items-center justify-center gap-1.5"
           >
-            <Coins className="w-4 h-4" />
+            <PiggyBank className="w-4 h-4" />
             {t.goals.depositWithdrawBtn}
           </Button>
         ) : (
@@ -703,10 +703,10 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             }}
             className={cn(
               'w-full h-10 cursor-pointer text-xs font-bold rounded-xl flex items-center justify-center gap-1.5',
-              !isPaused && '!gloss-strong shadow-sm'
+              !isPaused && '!glass-soft shadow-sm'
             )}
           >
-            <Coins className="w-4 h-4" />
+            <PiggyBank className="w-4 h-4" />
             {t.goals.depositWithdrawBtn}
           </Button>
         )}
@@ -743,7 +743,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             variant="ghost"
             disabled={busy !== null}
             onClick={() => setDeleteOpen(true)}
-            className="gap-1.5 h-10 flex-1 cursor-pointer text-xs justify-center rounded-xl text-destructive hover:bg-destructive-muted hover:text-destructive"
+            className="gap-1.5 h-10 flex-1 cursor-pointer text-xs justify-center rounded-xl text-destructive hover:bg-destructive/12 hover:text-destructive"
           >
             {busy === 'delete' ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />

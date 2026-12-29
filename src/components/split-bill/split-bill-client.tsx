@@ -252,7 +252,7 @@ export function SplitBillClient({
                 className={cn(
                   "shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
                   active
-                    ? "gloss-strong border-transparent"
+                    ? "glass-soft border-transparent"
                     : "glass-soft text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -287,7 +287,7 @@ export function SplitBillClient({
                 className={cn(
                   "group flex items-center gap-3 p-3.5 rounded-2xl transition-colors",
                   selected
-                    ? "glass-strong outline-1 outline-border-strong"
+                    ? "glass-soft outline-1 outline-border-strong"
                     : "glass hover:outline-1 hover:outline-border-strong/40",
                 )}
               >
@@ -302,7 +302,7 @@ export function SplitBillClient({
                       className={cn(
                         "w-5 h-5 rounded-[5px] border flex items-center justify-center transition-colors",
                         selected
-                          ? "gloss-strong border-transparent"
+                          ? "glass-soft border-transparent"
                           : "border-foreground-muted bg-transparent",
                       )}
                     >
@@ -329,7 +329,7 @@ export function SplitBillClient({
                       {b.title || "Split Bill"}
                     </p>
                     <span className={cn("text-[10px] px-2 py-0.5 rounded-full font-semibold border",
-                      b.status === "balanced" ? "bg-success-muted text-success border-success/20" : "glass-soft text-foreground-secondary border-transparent")}>
+                      b.status === "balanced" ? "celestial-success-chip" : "glass-soft text-foreground-secondary border-transparent")}>
                       {b.status === "balanced" ? t.splitBill.balanced : t.splitBill.draft}
                     </span>
                     {b.split_mode === "equal" && (
@@ -353,7 +353,7 @@ export function SplitBillClient({
                   />
                 </Link>
                 {!selectMode && (
-                  <button onClick={() => setPendingDelete(b)} className="p-2 rounded-lg text-foreground-secondary hover:bg-destructive-muted hover:text-destructive transition-colors cursor-pointer shrink-0" title={t.splitBill.delete} aria-label={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
+                  <button onClick={() => setPendingDelete(b)} className="p-2 rounded-lg text-foreground-secondary hover:bg-destructive/12 hover:text-destructive transition-colors cursor-pointer shrink-0" title={t.splitBill.delete} aria-label={t.splitBill.delete}><Trash2 className="w-4 h-4" /></button>
                 )}
               </div>
             );

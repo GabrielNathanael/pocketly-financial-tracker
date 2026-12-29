@@ -77,7 +77,7 @@ export function QuickAddTextParseSheet({
           <button
             type="submit"
             disabled={!canSubmit}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground transition-all hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0 flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold celestial-primary-chip transition-all hover:brightness-95 dark:hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0 flex items-center gap-1.5"
           >
             {isParsing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             {qa.textParseSubmit}

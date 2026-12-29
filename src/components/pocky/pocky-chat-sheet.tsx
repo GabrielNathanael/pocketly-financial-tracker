@@ -181,7 +181,7 @@ function serverConsentSnapshot(): boolean {
 }
 
 const HEADER_BTN =
-  "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40";
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40";
 
 /** Distance from the bottom (px) still counted as "reading the latest". */
 const BOTTOM_THRESHOLD = 48;
@@ -3191,7 +3191,7 @@ function DraftEditor({
                       : value
                   : value;
         return (
-          <div className="flex h-9 items-center rounded-xl border border-border bg-surface-muted px-3 text-xs font-semibold text-foreground">
+          <div className="flex h-9 items-center rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground">
             {display}
           </div>
         );
@@ -3209,7 +3209,7 @@ function DraftEditor({
           onChange={handleGoalModeChange}
           containerClassName="glass w-full rounded-xl"
           buttonClassName="h-7 rounded-lg px-2 text-xs"
-          indicatorClassName="gloss-strong rounded-lg shadow-2xs"
+          indicatorClassName="glass-soft rounded-lg shadow-2xs"
           options={[
             {
               value: "regular",
@@ -3455,7 +3455,7 @@ function MessageFeedback({
   ];
 
   const iconButtonClass =
-    "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+    "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
@@ -3497,7 +3497,7 @@ function MessageFeedback({
                 onSubmit(message, -1, reason.id);
                 setChoosingReason(false);
               }}
-              className="rounded-full border border-border px-1.5 py-0.5 transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-full border border-border px-1.5 py-0.5 transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               {reason.label}
             </button>
@@ -3730,7 +3730,7 @@ function MessageBubble({
           onClick={() => onReply(message)}
           aria-label={replyLabel}
           title={replyLabel}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Reply className="h-3 w-3" aria-hidden="true" />
           <span>{replyLabel}</span>
@@ -3740,7 +3740,7 @@ function MessageBubble({
           onClick={() => void handleCopy()}
           aria-label={copyLabel}
           title={copyLabel}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           {copied ? (
             <Check className="h-3 w-3" aria-hidden="true" />
@@ -3756,7 +3756,7 @@ function MessageBubble({
             aria-label={speaking ? stopSpeakingLabel : speakLabel}
             title={speaking ? stopSpeakingLabel : speakLabel}
             aria-pressed={speaking}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             {speaking ? (
               <VolumeX className="h-3 w-3" aria-hidden="true" />
@@ -3772,7 +3772,7 @@ function MessageBubble({
             onClick={onRegenerate}
             aria-label={regenerateLabel}
             title={regenerateLabel}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <RotateCcw className="h-3 w-3" aria-hidden="true" />
             <span>{regenerateLabel}</span>
@@ -6256,7 +6256,7 @@ export function PockyChatSheet({
         key={conversation.id}
         className={cn(
           "flex items-center gap-1 rounded-xl transition-colors",
-          isCurrent ? "bg-primary/10" : "hover:bg-surface-muted"
+          isCurrent ? "celestial-primary-chip" : "hover:glass-soft"
         )}
       >
         {renaming ? (
@@ -6412,7 +6412,7 @@ export function PockyChatSheet({
               title={t.pocky.history}
               className={cn(
                 HEADER_BTN,
-                view === "history" && "bg-surface-muted text-foreground"
+                view === "history" && "bg-secondary text-foreground"
               )}
             >
               <HistoryIcon className="h-4 w-4" />
@@ -6425,7 +6425,7 @@ export function PockyChatSheet({
               title={t.pocky.memoryTitle}
               className={cn(
                 HEADER_BTN,
-                view === "memory" && "bg-surface-muted text-foreground"
+                view === "memory" && "bg-secondary text-foreground"
               )}
             >
               <Brain className="h-4 w-4" />
@@ -6845,7 +6845,7 @@ export function PockyChatSheet({
                     onClick={() =>
                       scrollToLatest(getReducedMotion() ? "auto" : "smooth")
                     }
-                    className="absolute bottom-2 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-md transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring"
+                    className="absolute bottom-2 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-md transition-colors hover:glass-soft focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <ArrowDown className="h-3 w-3" aria-hidden="true" />
                     {t.pocky.jumpToLatest}
@@ -6873,7 +6873,7 @@ export function PockyChatSheet({
                           setInput(chip);
                           inputRef.current?.focus();
                         }}
-                        className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring"
+                        className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:glass-soft focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {chip}
                       </button>
@@ -6893,7 +6893,7 @@ export function PockyChatSheet({
                           setInput(`${entry.command} `);
                           inputRef.current?.focus();
                         }}
-                        className="rounded-lg px-2 py-1 text-left text-xs text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring"
+                        className="rounded-lg px-2 py-1 text-left text-xs text-foreground transition-colors hover:glass-soft focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {t.pocky[entry.labelKey]}
                       </button>
@@ -6967,14 +6967,14 @@ export function PockyChatSheet({
                               <button
                                 type="button"
                                 onClick={cancelTrayEdit}
-                                className="rounded-md px-2 py-0.5 text-[10px] font-semibold text-foreground-muted transition-colors hover:bg-surface-muted hover:text-foreground"
+                                className="rounded-md px-2 py-0.5 text-[10px] font-semibold text-foreground-muted transition-colors hover:glass-soft hover:text-foreground"
                               >
                                 {t.pocky.cancel}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void handleSaveTrayEdit()}
-                                className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+                                className="rounded-md celestial-primary-chip px-2 py-0.5 text-[10px] font-semibold transition-all hover:brightness-95 dark:hover:brightness-110"
                               >
                                 {t.pocky.save}
                               </button>
@@ -6990,7 +6990,7 @@ export function PockyChatSheet({
                                 className={cn(
                                   "inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9px] font-semibold",
                                   item.mode === "steer"
-                                    ? "border-primary/40 text-primary"
+                                    ? "celestial-primary-chip"
                                     : "border-border text-foreground-muted"
                                 )}
                               >
@@ -7014,7 +7014,7 @@ export function PockyChatSheet({
                                   onClick={() => startTrayEdit(item)}
                                   aria-label={t.pocky.edit}
                                   title={t.pocky.edit}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <Pencil className="h-3 w-3" aria-hidden="true" />
                                 </button>
@@ -7023,7 +7023,7 @@ export function PockyChatSheet({
                                   onClick={() => void handleTrayDelete(item)}
                                   aria-label={t.pocky.delete}
                                   title={t.pocky.delete}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-muted hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:glass-soft hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <Trash2 className="h-3 w-3" aria-hidden="true" />
                                 </button>
@@ -7037,7 +7037,7 @@ export function PockyChatSheet({
                                       ? t.pocky.traySteerUnavailable
                                       : t.pocky.traySteer
                                   }
-                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
                                 >
                                   <CornerUpLeft className="h-3 w-3" aria-hidden="true" />
                                 </button>
@@ -7046,7 +7046,7 @@ export function PockyChatSheet({
                                   onClick={() => void handleTraySendNow(item)}
                                   aria-label={t.pocky.traySendNow}
                                   title={t.pocky.traySendNow}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="flex h-6 w-6 items-center justify-center rounded-md text-foreground-muted transition-colors hover:glass-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <Send className="h-3 w-3" aria-hidden="true" />
                                 </button>
@@ -7129,7 +7129,7 @@ export function PockyChatSheet({
                   />
                   <div className="flex items-center gap-1.5 px-2 pb-2">
                     {pageContext && !contextDismissed && (
-                      <span className="inline-flex h-7 min-w-0 max-w-full items-center gap-1 rounded-full border border-border bg-surface-muted pl-2.5 pr-1 text-[10px] font-semibold text-foreground-secondary">
+                      <span className="inline-flex h-7 min-w-0 max-w-full items-center gap-1 rounded-full border border-border bg-secondary pl-2.5 pr-1 text-[10px] font-semibold text-foreground-secondary">
                         <span className="min-w-0 truncate">
                           {t.pocky.contextChip.replace(
                             "{value}",
@@ -7182,13 +7182,13 @@ export function PockyChatSheet({
                                 void handleAccessModeChange(option.value);
                               }}
                               className={cn(
-                                "flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-muted disabled:opacity-50",
-                                accessMode === option.value && "bg-surface-muted"
+                                "flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:glass-soft disabled:opacity-50",
+                                accessMode === option.value && "celestial-primary-chip"
                               )}
                             >
                               <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
                                 {accessMode === option.value && (
-                                  <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
                                 )}
                               </span>
                               <span className="min-w-0">
@@ -7212,8 +7212,8 @@ export function PockyChatSheet({
                         aria-label={t.pocky.accessModeTitle}
                         title={t.pocky.accessModeTitle}
                         className={cn(
-                          "flex h-7 shrink-0 items-center gap-1 rounded-full border border-border px-2 text-[10px] font-semibold text-foreground-secondary transition-colors hover:bg-surface-muted hover:text-foreground disabled:opacity-50",
-                          accessMode !== "ask" && "border-primary/40 text-primary"
+                          "flex h-7 shrink-0 items-center gap-1 rounded-full border border-border px-2 text-[10px] font-semibold text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground disabled:opacity-50",
+                          accessMode !== "ask" && "celestial-primary-chip"
                         )}
                       >
                         <Shield className="h-3 w-3" aria-hidden="true" />
@@ -7247,8 +7247,8 @@ export function PockyChatSheet({
                           className={cn(
                             "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors",
                             listening
-                              ? "bg-primary text-primary-foreground motion-safe:animate-pulse"
-                              : "text-foreground-secondary hover:bg-surface-muted hover:text-foreground"
+                              ? "celestial-primary-chip motion-safe:animate-pulse"
+                              : "text-foreground-secondary hover:glass-soft hover:text-foreground"
                           )}
                         >
                           <Mic className="h-4 w-4" />
@@ -7260,7 +7260,7 @@ export function PockyChatSheet({
                           onClick={handleStop}
                           aria-label={t.pocky.stopGenerating}
                           title={t.pocky.stopGenerating}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full celestial-primary-chip transition-all hover:brightness-95 dark:hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Square
                             className="h-3.5 w-3.5 fill-current"
@@ -7274,7 +7274,7 @@ export function PockyChatSheet({
                           disabled={!input.trim()}
                           aria-label={t.pocky.send}
                           title={t.pocky.send}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full celestial-primary-chip transition-all hover:brightness-95 dark:hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
                         >
                           <Send className="h-4 w-4" />
                         </button>

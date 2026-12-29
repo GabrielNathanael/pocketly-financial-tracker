@@ -11,7 +11,7 @@ export function AccountsSkeleton() {
       </div>
 
       {/* Total Liquidity Banner Card (1:1 with AccountsManager) */}
-      <div className="glass-strong p-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="glass-soft p-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0 flex flex-col gap-1">
           <Skeleton className="h-2.5 w-32 rounded-md" />
           <Skeleton className="h-8 sm:h-9 w-52 sm:w-60 rounded-lg mt-0.5" />

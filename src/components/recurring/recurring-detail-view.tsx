@@ -213,7 +213,7 @@ export function RecurringDetailView({
       </div>
 
       {/* Hero */}
-      <div className="p-4 sm:p-5 rounded-2xl glass-strong flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-2xl glass-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
           <div className="w-12 h-12 rounded-xl glass-soft flex items-center justify-center shrink-0">
             <DynamicIcon
@@ -230,8 +230,8 @@ export function RecurringDetailView({
                 className={cn(
                   'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1 border',
                   isPaused
-                    ? 'bg-warning-muted text-warning border-warning/20'
-                    : 'bg-success-muted text-success border-success/20',
+                    ? 'celestial-warning-chip'
+ : 'celestial-success-chip',
                 )}
               >
                 {isPaused ? (
@@ -315,7 +315,7 @@ export function RecurringDetailView({
         </div>
 
         {latestActualAmount != null && amountDrift !== null && (
-          <div className="p-3 sm:p-3.5 rounded-xl border border-warning/20 bg-warning-muted flex items-center justify-between gap-3">
+          <div className="p-3 sm:p-3.5 rounded-xl border celestial-warning-chip flex items-center justify-between gap-3">
             <span className="text-[10px] font-bold uppercase tracking-wider text-warning">
               {t.recurring.latestActualLabel}
             </span>
@@ -356,7 +356,7 @@ export function RecurringDetailView({
           size="sm"
           disabled={busy !== null}
           onClick={() => void handlePay()}
-          className="w-full h-10 py-0 px-3 cursor-pointer text-xs font-bold !gloss-strong rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
+          className="w-full h-10 py-0 px-3 cursor-pointer text-xs font-bold !glass-soft rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
         >
           {busy === 'pay' ? (
             <Loader2 className="w-4 h-4 animate-spin" />

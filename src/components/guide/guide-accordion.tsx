@@ -81,7 +81,7 @@ export function GuideAccordion({
           <ol className="flex flex-col gap-2.5 rounded-lg glass p-3.5">
             {sec.data.steps.map((step, sIdx) => (
               <li key={sIdx} className="flex items-start gap-2.5 text-xs">
-                <span className="mt-px flex h-5 w-5 items-center justify-center rounded-full bg-surface-muted border border-border font-mono text-[10px] font-bold text-foreground-secondary shrink-0">
+                <span className="mt-px flex h-5 w-5 items-center justify-center rounded-full bg-secondary border border-border font-mono text-[10px] font-bold text-foreground-secondary shrink-0">
                   {sIdx + 1}
                 </span>
                 <span className="text-foreground leading-relaxed">{step}</span>

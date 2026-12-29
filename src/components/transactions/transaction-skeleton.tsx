@@ -34,12 +34,12 @@ export function TransactionCardSkeleton() {
                 screens without reserving a wrapped second line on mobile. */}
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <div className="glass-soft flex h-5 w-28 max-w-full shrink-0 items-center gap-1.5 rounded-full px-2 sm:w-36">
-                <Skeleton className="h-3 w-3 shrink-0 rounded-sm glass-strong" />
-                <Skeleton className="h-2.5 w-20 max-w-full rounded-full glass-strong sm:w-28" />
+                <Skeleton className="h-3 w-3 shrink-0 rounded-sm glass-soft" />
+                <Skeleton className="h-2.5 w-20 max-w-full rounded-full glass-soft sm:w-28" />
               </div>
               <div className="glass-soft hidden h-5 w-20 shrink-0 items-center gap-1.5 rounded-full px-2 min-[480px]:flex">
-                <Skeleton className="h-3 w-3 shrink-0 rounded-sm glass-strong" />
-                <Skeleton className="h-2.5 w-10 max-w-full rounded-full glass-strong" />
+                <Skeleton className="h-3 w-3 shrink-0 rounded-sm glass-soft" />
+                <Skeleton className="h-2.5 w-10 max-w-full rounded-full glass-soft" />
               </div>
             </div>
           </div>

@@ -94,7 +94,7 @@ export function AdjustBalanceModal({
         </p>
 
         {error && (
-          <div className="p-3 rounded-xl bg-destructive-muted border border-destructive/20 text-destructive text-xs flex items-center gap-2">
+          <div className="p-3 rounded-xl celestial-destructive-chip border text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
@@ -144,8 +144,8 @@ export function AdjustBalanceModal({
             className={cn(
               'p-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-mono tnum',
               delta > 0
-                ? 'bg-success-muted border-success/20 text-success'
-                : 'bg-destructive-muted border-destructive/20 text-destructive'
+                ? 'celestial-success-chip'
+ : 'celestial-destructive-chip'
             )}
           >
             <div className="flex items-center gap-1.5 font-sans font-bold shrink-0">

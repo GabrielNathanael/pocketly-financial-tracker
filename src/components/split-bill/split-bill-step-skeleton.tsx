@@ -30,7 +30,7 @@ export function DetailStepperSkeleton({ active }: { active: 1 | 2 | 3 | 4 }) {
         {([1, 2, 3, 4] as const).map((i, idx) => (
           <React.Fragment key={i}>
             <Skeleton
-              className={`h-8 shrink-0 rounded-full ${i === active ? "gloss-strong" : "glass-soft"}`}
+              className={`h-8 shrink-0 rounded-full ${i === active ? "glass-soft" : "glass-soft"}`}
               style={{ width: `${widths[i - 1]}px` }}
             />
             {idx < 3 && <Skeleton className="w-4 h-4 shrink-0 rounded glass-soft" />}
@@ -46,24 +46,24 @@ function Step1EditSkeleton() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
-          <Skeleton className="h-3 w-20 rounded glass-strong" />
-          <Skeleton className="h-10 w-full rounded-lg glass-strong" />
+          <Skeleton className="h-3 w-20 rounded glass-soft" />
+          <Skeleton className="h-10 w-full rounded-lg glass-soft" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
-            <Skeleton className="h-3 w-14 rounded glass-strong" />
-            <Skeleton className="h-10 w-full rounded-lg glass-strong" />
+            <Skeleton className="h-3 w-14 rounded glass-soft" />
+            <Skeleton className="h-10 w-full rounded-lg glass-soft" />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Skeleton className="h-3 w-14 rounded glass-strong" />
-            <Skeleton className="h-10 w-full rounded-lg glass-strong" />
+            <Skeleton className="h-3 w-14 rounded glass-soft" />
+            <Skeleton className="h-10 w-full rounded-lg glass-soft" />
           </div>
         </div>
       </div>
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <Skeleton className="h-4 w-16 rounded glass-strong" />
-          <Skeleton className="h-8 w-24 rounded-md glass-strong" />
+          <Skeleton className="h-4 w-16 rounded glass-soft" />
+          <Skeleton className="h-8 w-24 rounded-md glass-soft" />
         </div>
         {[0, 1, 2].map((i) => (
           <div key={i} className="glass-soft rounded-xl p-3 sm:p-4 flex flex-col gap-3">
@@ -89,22 +89,22 @@ function Step1EditSkeleton() {
                 <Skeleton className="h-9 w-full rounded-md glass" />
               </div>
             </div>
-            <Skeleton className="h-9 w-32 self-start rounded-lg gloss-strong" />
+            <Skeleton className="h-9 w-32 self-start rounded-lg glass-soft" />
             <Skeleton className="h-3 w-28 rounded glass" />
           </div>
         ))}
       </div>
       <div className="grid grid-cols-[1fr_auto] gap-3 items-start">
-        <Skeleton className="h-3.5 w-16 rounded glass-strong" />
-        <Skeleton className="h-4 w-24 rounded glass-strong" />
+        <Skeleton className="h-3.5 w-16 rounded glass-soft" />
+        <Skeleton className="h-4 w-24 rounded glass-soft" />
       </div>
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col gap-1.5">
-            <Skeleton className="h-4 w-20 rounded glass-strong" />
-            <Skeleton className="h-2.5 w-40 rounded glass-strong" />
+            <Skeleton className="h-4 w-20 rounded glass-soft" />
+            <Skeleton className="h-2.5 w-40 rounded glass-soft" />
           </div>
-          <Skeleton className="h-9 w-28 shrink-0 rounded-md glass-strong" />
+          <Skeleton className="h-9 w-28 shrink-0 rounded-md glass-soft" />
         </div>
         {[0, 1].map((i) => (
           <div key={i} className="glass-soft rounded-lg p-3 flex flex-col gap-2">
@@ -123,9 +123,9 @@ function Step1EditSkeleton() {
         ))}
       </div>
       <div className="border-t border-border pt-3 flex flex-col gap-1.5">
-        <Skeleton className="h-2.5 w-24 rounded glass-strong" />
-        <Skeleton className="h-10 w-full rounded-lg glass-strong" />
-        <Skeleton className="h-2.5 w-40 rounded glass-strong" />
+        <Skeleton className="h-2.5 w-24 rounded glass-soft" />
+        <Skeleton className="h-10 w-full rounded-lg glass-soft" />
+        <Skeleton className="h-2.5 w-40 rounded glass-soft" />
       </div>
     </div>
   );
@@ -134,34 +134,34 @@ function Step1EditSkeleton() {
 function Step1ReviewSkeleton() {
   return (
     <div className="flex flex-col gap-4">
-      <Skeleton className="h-4 w-24 rounded glass-strong" />
+      <Skeleton className="h-4 w-24 rounded glass-soft" />
       <div className="flex flex-col gap-2">
         {[0, 1, 2].map((i) => (
-          <div key={i} className="gloss-strong rounded-lg p-3 flex items-start justify-between gap-3">
+          <div key={i} className="glass-soft rounded-lg p-3 flex items-start justify-between gap-3">
             <div className="min-w-0 flex flex-col gap-1.5">
-              <Skeleton className="h-4 w-32 sm:w-44 rounded glass-strong" />
-              <Skeleton className="h-3 w-28 rounded glass-strong" />
+              <Skeleton className="h-4 w-32 sm:w-44 rounded glass-soft" />
+              <Skeleton className="h-3 w-28 rounded glass-soft" />
             </div>
-            <Skeleton className="h-4 w-20 shrink-0 rounded glass-strong" />
+            <Skeleton className="h-4 w-20 shrink-0 rounded glass-soft" />
           </div>
         ))}
       </div>
-      <div className="gloss-strong grid grid-cols-[1fr_auto] gap-3 items-start rounded-lg px-3 py-2">
-        <Skeleton className="h-3.5 w-16 rounded glass-strong" />
-        <Skeleton className="h-4 w-24 rounded glass-strong" />
+      <div className="glass-soft grid grid-cols-[1fr_auto] gap-3 items-start rounded-lg px-3 py-2">
+        <Skeleton className="h-3.5 w-16 rounded glass-soft" />
+        <Skeleton className="h-4 w-24 rounded glass-soft" />
       </div>
       <div className="flex flex-col gap-1.5">
         {[0, 1].map((i) => (
-          <div key={i} className="gloss-strong rounded-lg px-3 py-2 grid grid-cols-[1fr_auto] gap-3 items-start">
-            <Skeleton className="h-3.5 w-24 rounded glass-strong" />
-            <Skeleton className="h-3.5 w-16 rounded glass-strong" />
+          <div key={i} className="glass-soft rounded-lg px-3 py-2 grid grid-cols-[1fr_auto] gap-3 items-start">
+            <Skeleton className="h-3.5 w-24 rounded glass-soft" />
+            <Skeleton className="h-3.5 w-16 rounded glass-soft" />
           </div>
         ))}
       </div>
       <div className="border-t border-border pt-3">
-        <div className="gloss-strong flex flex-col gap-1.5 rounded-lg px-3 py-2">
-          <Skeleton className="h-2.5 w-24 rounded glass-strong" />
-          <Skeleton className="h-8 w-36 rounded glass-strong" />
+        <div className="glass-soft flex flex-col gap-1.5 rounded-lg px-3 py-2">
+          <Skeleton className="h-2.5 w-24 rounded glass-soft" />
+          <Skeleton className="h-8 w-36 rounded glass-soft" />
         </div>
       </div>
     </div>
@@ -173,17 +173,17 @@ function Step2Skeleton() {
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex flex-col gap-1.5">
-          <Skeleton className="h-4 w-24 rounded glass-strong" />
-          <Skeleton className="h-2.5 w-52 rounded glass-strong" />
+          <Skeleton className="h-4 w-24 rounded glass-soft" />
+          <Skeleton className="h-2.5 w-52 rounded glass-soft" />
         </div>
-        <Skeleton className="h-8 w-24 rounded-md glass-strong" />
+        <Skeleton className="h-8 w-24 rounded-md glass-soft" />
       </div>
       <div className="flex flex-wrap gap-2 items-center">
-        <Skeleton className="h-9 w-full sm:w-56 rounded-lg glass-strong" />
-        <Skeleton className="h-9 w-28 rounded-md glass-strong" />
+        <Skeleton className="h-9 w-full sm:w-56 rounded-lg glass-soft" />
+        <Skeleton className="h-9 w-28 rounded-md glass-soft" />
       </div>
       <div className="flex flex-col gap-1.5 pt-1 border-t border-surface-subtle">
-        <Skeleton className="h-2.5 w-16 rounded glass-strong" />
+        <Skeleton className="h-2.5 w-16 rounded glass-soft" />
         <div className="flex flex-wrap gap-2">
           {[0, 1, 2].map((i) => (
             <div key={i} className="glass-soft flex items-center gap-1.5 px-2 py-1.5 rounded-lg">
@@ -202,10 +202,10 @@ function Step3Skeleton() {
     <div className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex flex-col gap-1.5">
-          <Skeleton className="h-4 w-28 rounded glass-strong" />
-          <Skeleton className="h-2.5 w-64 max-w-full rounded glass-strong" />
+          <Skeleton className="h-4 w-28 rounded glass-soft" />
+          <Skeleton className="h-2.5 w-64 max-w-full rounded glass-soft" />
         </div>
-        <Skeleton className="h-8 w-44 shrink-0 rounded-xl glass-strong" />
+        <Skeleton className="h-8 w-44 shrink-0 rounded-xl glass-soft" />
       </div>
       <div className="flex flex-wrap gap-2">
         {[0, 1, 2].map((i) => (
@@ -241,7 +241,7 @@ function Step3Skeleton() {
         ))}
       </div>
       <Skeleton className="h-9 w-full rounded-lg glass-soft" />
-      <Skeleton className="h-10 w-full sm:w-40 rounded-lg glass-strong" />
+      <Skeleton className="h-10 w-full sm:w-40 rounded-lg glass-soft" />
     </div>
   );
 }
@@ -292,7 +292,7 @@ function Step4Skeleton() {
                   <Skeleton className="h-3 w-28 rounded" />
                   <Skeleton className="h-3 w-16 rounded" />
                 </div>
-                <div className="grid grid-cols-[1fr_auto] gap-3 items-start -mx-1 rounded-md border border-primary/15 bg-primary/5 px-1.5 py-1">
+                <div className="grid grid-cols-[1fr_auto] gap-3 items-start -mx-1 rounded-md celestial-primary-chip px-1.5 py-1">
                   <Skeleton className="h-3 w-24 rounded" />
                   <Skeleton className="h-3 w-14 rounded" />
                 </div>

@@ -31,7 +31,7 @@ interface CompactDueBannerProps {
 // stacked under the text on mobile, auto-width on the right from sm up.
 // The loading skeleton mirrors this exact box (h-9) to avoid layout shift.
 const CTA_CLASSNAME =
-  'inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold shadow-xs gloss-strong transition-all hover:opacity-90 active:scale-95'
+  'inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold shadow-xs glass-soft transition-all hover:opacity-90 active:scale-95'
 
 export function CompactDueBanner({
   recurringTransactions,
@@ -190,7 +190,7 @@ export function CompactDueBanner({
         {totalUrgentCount > 0 ? (
           <Mascot mood="alarm" interactive={false} showTip={false} className="w-9 h-9 shrink-0" />
         ) : (
-          <div className="w-9 h-9 rounded-xl bg-warning-muted text-warning border border-warning/20 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl celestial-warning-chip border flex items-center justify-center shrink-0">
             <CalendarClock className="w-4.5 h-4.5" />
           </div>
         )}
@@ -203,7 +203,7 @@ export function CompactDueBanner({
                 : `${upcomingWeekCount + upcomingGoalsCount} ${t.dashboard.upcomingDues}`}
             </span>
             {totalUrgentAmount > 0 && !hasMissingUrgentRate && (
-              <span className="shrink-0 px-2 py-0.5 rounded-md bg-destructive-muted text-destructive border border-destructive/20 font-mono font-bold text-[11px] whitespace-nowrap">
+              <span className="shrink-0 px-2 py-0.5 rounded-md celestial-destructive-chip border font-mono font-bold text-[11px] whitespace-nowrap">
                 <MoneyValue amount={totalUrgentAmount} currency={displayCurrency} />
               </span>
             )}

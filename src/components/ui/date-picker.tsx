@@ -215,7 +215,7 @@ export function DatePicker({
                       className={cn(
                         'h-7 w-7 rounded-md text-xs font-mono flex items-center justify-center transition-colors cursor-pointer',
                         isSelected
-                          ? 'gloss-strong font-bold shadow-2xs'
+                          ? 'glass-soft font-bold shadow-2xs'
                           : isToday
                           ? 'border border-border-strong font-bold text-foreground'
                           : 'hover:glass-soft text-foreground'
@@ -271,7 +271,7 @@ export function DatePicker({
                       className={cn(
                         'h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer',
                         active
-                          ? 'gloss-strong font-bold'
+                          ? 'glass-soft font-bold'
                           : 'hover:glass-soft text-foreground'
                       )}
                     >

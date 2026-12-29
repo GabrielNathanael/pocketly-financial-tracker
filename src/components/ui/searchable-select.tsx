@@ -174,7 +174,7 @@ export function SearchableSelect({
                       className={cn(
                         "relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2.5 text-xs outline-none transition-colors text-left disabled:pointer-events-none disabled:opacity-50",
                         isSelected
-                          ? "gloss-strong font-semibold"
+                          ? "glass-soft font-semibold"
                           : "text-foreground hover:glass-soft",
                       )}
                     >

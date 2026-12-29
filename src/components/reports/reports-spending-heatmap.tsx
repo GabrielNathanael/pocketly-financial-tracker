@@ -245,7 +245,7 @@ export function ReportsSpendingHeatmap({
                       className={cn(
                         "rounded-md p-1 flex items-start justify-start text-[10px] font-bold tnum leading-none transition-colors",
                         "h-9 sm:h-10",
-                        total <= 0 && "bg-muted/40 text-foreground-secondary",
+                        total <= 0 && "bg-secondary/40 text-foreground-secondary",
                         total > 0 && "text-foreground cursor-pointer",
                         isFuture && "opacity-30 cursor-default",
                         isSelected && "ring-2 ring-inset ring-foreground/60",
@@ -295,7 +295,7 @@ export function ReportsSpendingHeatmap({
                 <Link
                   key={tx.id}
                   href={`/transactions/${tx.id}`}
-                  className="w-full py-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer hover:bg-muted/50 transition-colors rounded-md"
+                  className="w-full py-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer hover:glass-soft transition-colors rounded-md"
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <span className="glass-soft w-8 h-8 rounded-lg flex items-center justify-center shrink-0">

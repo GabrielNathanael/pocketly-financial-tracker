@@ -253,14 +253,14 @@ export function GoalDepositModal({
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         {/* Error Alert Banner */}
         {errorMsg && (
-          <div className="p-3 rounded-lg bg-destructive-muted border border-destructive/20 flex items-center gap-2 text-xs text-destructive">
+          <div className="p-3 rounded-lg celestial-destructive-chip border flex items-center gap-2 text-xs">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* Current Savings Summary Bar */}
-        <div className="p-3 rounded-xl glass-strong flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs font-mono">
+        <div className="p-3 rounded-xl glass-soft flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs font-mono">
           <div className="min-w-0">
             <span className="font-sans text-foreground-secondary block text-[11px] uppercase font-bold tracking-wider">
               {t.goals.totalSaved}
@@ -433,7 +433,7 @@ export function GoalDepositModal({
             </span>
           </div>
           {matchingAccounts.length === 0 ? (
-            <div className="p-3 rounded-xl bg-warning-muted border border-warning/20 text-xs text-warning flex items-start gap-2">
+            <div className="p-3 rounded-xl celestial-warning-chip border text-xs flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
                 {t.debts.noMatchingAccount
@@ -510,7 +510,7 @@ export function GoalDepositModal({
             size="sm"
             disabled={loading || matchingAccounts.length === 0}
             isLoading={loading}
-            className="h-9 text-xs font-bold cursor-pointer !gloss-strong"
+            className="h-9 text-xs font-bold cursor-pointer !glass-soft"
           >
             {type === "deposit" ? (
               <span className="inline-flex items-center gap-1.5">

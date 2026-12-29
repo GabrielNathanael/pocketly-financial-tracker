@@ -32,7 +32,7 @@ export function HeroSection() {
       <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 w-full sm:w-auto">
         <Link
           href="/login"
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-bold gloss-strong hover:scale-[1.02] active:scale-[0.98] transition-all shadow-md"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-bold glass-soft hover:scale-[1.02] active:scale-[0.98] transition-all shadow-md"
         >
           <span>{language === "id" ? "Coba Demo" : "Try Live Demo"}</span>
           <ArrowRight className="w-4 h-4" />

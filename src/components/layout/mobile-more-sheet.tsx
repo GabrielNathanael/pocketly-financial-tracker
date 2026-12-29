@@ -6,7 +6,7 @@ import {
   ArrowUpRight,
   BookOpen,
   CalendarClock,
-  Coins,
+  Gem,
   Hash,
   History,
   LogOut,
@@ -127,7 +127,7 @@ export function MobileMoreSheet({
     {
       label: t.nav.netWorthShort,
       href: "/net-worth",
-      icon: Coins,
+      icon: Gem,
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -230,7 +230,7 @@ export function MobileMoreSheet({
         {bentoItems.map((item) => {
           const active = isRouteActive(item.href);
           const surfaceClass = active
-            ? "gloss-strong border-border-strong/60 shadow-xs"
+            ? "glass-soft border-border-strong/60 shadow-xs"
             : item.variant === "hero"
               ? "gloss-surface border-glass-stroke hover:border-border-strong/40"
               : "glass border-glass-stroke hover:glass-strong";
@@ -344,7 +344,7 @@ export function MobileMoreSheet({
         <form action={logout} className="shrink-0">
           <button
             type="submit"
-            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-destructive-muted text-destructive font-bold text-xs hover:opacity-90 active:scale-95 transition-all border border-destructive/20 cursor-pointer whitespace-nowrap"
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg celestial-destructive-chip font-bold text-xs hover:opacity-90 active:scale-95 transition-all border cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{t.nav.signOut}</span>

@@ -176,7 +176,7 @@ export function TransactionChargesSection({
                 paddingPx={2}
                 gapPx={0}
                 containerClassName="shrink-0 rounded-md border border-border"
-                indicatorClassName="gloss-strong"
+                indicatorClassName="glass-soft"
                 buttonClassName="rounded px-2 py-1"
                 options={[
                   { value: "percent", label: "%", title: "%" },

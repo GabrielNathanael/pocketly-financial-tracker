@@ -9,7 +9,7 @@ export default function InvestmentsLoading() {
       aria-live="polite"
     >
       {/* Header: mirrors portfolio-investment-view header */}
-      <div className="glass-strong rounded-2xl p-3.5 sm:p-5">
+      <div className="glass-soft rounded-2xl p-3.5 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-56 items-center gap-2.5">
             <div className="min-w-0">
@@ -73,33 +73,33 @@ export default function InvestmentsLoading() {
           <div key={i} className="flex h-full flex-col overflow-hidden glass rounded-2xl">
             <div className="flex items-center justify-between gap-3 px-4 py-3.5">
               <div className="flex min-w-0 items-center gap-2.5">
-                <Skeleton className="h-8 w-8 shrink-0 rounded-full sm:h-9 sm:w-9 glass-strong" />
+                <Skeleton className="h-8 w-8 shrink-0 rounded-full sm:h-9 sm:w-9 glass-soft" />
                 <div className="flex min-w-0 flex-col gap-1.5">
-                  <Skeleton className="h-3.5 w-14 rounded-md glass-strong" />
-                  <Skeleton className="h-2.5 w-16 rounded-md glass-strong" />
+                  <Skeleton className="h-3.5 w-14 rounded-md glass-soft" />
+                  <Skeleton className="h-2.5 w-16 rounded-md glass-soft" />
                 </div>
               </div>
               <div className="flex min-w-0 max-w-[58%] flex-col items-end gap-1">
-                <Skeleton className="h-5 w-24 max-w-full rounded-full glass-strong" />
-                <Skeleton className="h-4 w-20 max-w-full rounded-md glass-strong" />
-                <Skeleton className="h-2.5 w-12 rounded-md glass-strong" />
+                <Skeleton className="h-5 w-24 max-w-full rounded-full glass-soft" />
+                <Skeleton className="h-4 w-20 max-w-full rounded-md glass-soft" />
+                <Skeleton className="h-2.5 w-12 rounded-md glass-soft" />
               </div>
             </div>
 
             <div className="flex flex-1 flex-col divide-y divide-secondary px-4 py-1">
               {[1, 2, 3, 4].map((row) => (
                 <div key={row} className="flex items-center justify-between gap-3 py-2">
-                  <Skeleton className="h-3 w-20 max-w-full rounded-md glass-strong" />
-                  <Skeleton className="h-3 w-24 max-w-full rounded-md glass-strong" />
+                  <Skeleton className="h-3 w-20 max-w-full rounded-md glass-soft" />
+                  <Skeleton className="h-3 w-24 max-w-full rounded-md glass-soft" />
                 </div>
               ))}
             </div>
 
             <div className="mt-3 border-t border-border px-4 pb-4 pt-3 dark:border-border sm:mt-4">
               <div className="flex gap-2">
-                <Skeleton className="min-h-10 flex-1 rounded-xl glass-strong sm:min-h-11" />
-                <Skeleton className="min-h-10 flex-1 rounded-xl glass-strong sm:min-h-11" />
-                <Skeleton className="min-h-10 flex-1 rounded-xl glass-strong sm:min-h-11" />
+                <Skeleton className="min-h-10 flex-1 rounded-xl glass-soft sm:min-h-11" />
+                <Skeleton className="min-h-10 flex-1 rounded-xl glass-soft sm:min-h-11" />
+                <Skeleton className="min-h-10 flex-1 rounded-xl glass-soft sm:min-h-11" />
               </div>
             </div>
           </div>

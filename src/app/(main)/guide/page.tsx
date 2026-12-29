@@ -86,7 +86,7 @@ export default function GuidePage() {
       </div>
 
       {/* Hero Header */}
-      <div className="p-5 sm:p-6 rounded-xl glass-strong flex flex-col gap-2.5">
+      <div className="p-5 sm:p-6 rounded-xl glass-soft flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-surface-inverse text-foreground-inverse flex items-center justify-center shrink-0">
             <BookOpen className="w-5 h-5" />

@@ -113,9 +113,13 @@ export function QuickAddTypeSwitcher({
           ),
           ariaLabel: t.quickAdd.expense,
           title: t.quickAdd.expense,
-          indicatorStyle: { backgroundColor: "var(--token-destructive)" },
+          indicatorStyle: {
+            backgroundColor: "var(--token-celestial-destructive-fill)",
+            backgroundImage: "var(--token-celestial-destructive-iridescence)",
+            border: "1px solid var(--token-celestial-destructive-stroke)",
+          },
           indicatorClassName: "rounded-md shadow-2xs",
-          activeClassName: "text-destructive-foreground",
+          activeClassName: "text-[var(--token-celestial-destructive-foreground)] font-bold",
         },
         {
           value: "income",
@@ -127,9 +131,13 @@ export function QuickAddTypeSwitcher({
           ),
           ariaLabel: t.quickAdd.income,
           title: t.quickAdd.income,
-          indicatorStyle: { backgroundColor: "var(--token-success)" },
+          indicatorStyle: {
+            backgroundColor: "var(--token-celestial-success-fill)",
+            backgroundImage: "var(--token-celestial-success-iridescence)",
+            border: "1px solid var(--token-celestial-success-stroke)",
+          },
           indicatorClassName: "rounded-md shadow-2xs",
-          activeClassName: "text-success-foreground",
+          activeClassName: "text-[var(--token-celestial-success-foreground)] font-bold",
         },
       ]}
       value={type}
@@ -300,7 +308,7 @@ export function QuickAddAmountCard({
                 className={cn(
                   "flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer",
                   isPinned
-                    ? "bg-primary/10 text-primary"
+                    ? "celestial-primary-chip"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -434,7 +442,7 @@ export function QuickAddNumpadView({
           type="button"
           tabIndex={isNumpadOpen ? 0 : -1}
           onClick={onClearAmount}
-          className="h-full min-h-16 sm:min-h-19 rounded-xl bg-destructive-muted text-destructive font-mono font-bold text-lg sm:text-xl hover:opacity-90 border border-destructive/20 active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
+          className="h-full min-h-16 sm:min-h-19 rounded-xl celestial-destructive-chip font-mono font-bold text-lg sm:text-xl hover:opacity-90 border active:scale-95 transition-all cursor-pointer select-none flex items-center justify-center"
         >
           C
         </button>
@@ -462,7 +470,7 @@ export function QuickAddNumpadView({
         type="button"
         tabIndex={isNumpadOpen ? 0 : -1}
         onClick={onConfirm}
-        className="w-full min-h-14 rounded-xl gloss-strong font-bold text-sm sm:text-base flex items-center justify-center gap-1.5 hover:brightness-105 active:scale-95 shadow-md transition-all cursor-pointer select-none"
+        className="w-full min-h-14 rounded-xl glass-soft font-bold text-sm sm:text-base flex items-center justify-center gap-1.5 hover:brightness-105 active:scale-95 shadow-md transition-all cursor-pointer select-none"
       >
         <Check className="w-5 h-5 stroke-3" />
         <span>{t.quickAdd.done}</span>

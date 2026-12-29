@@ -360,7 +360,7 @@ export function DebtForm({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       {error && (
-        <div className="p-3 rounded-lg bg-destructive-muted border border-destructive/20 text-destructive text-xs font-medium flex items-start gap-2">
+        <div className="p-3 rounded-lg celestial-destructive-chip border text-xs font-medium flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span className="leading-relaxed">{error}</span>
         </div>
@@ -659,7 +659,7 @@ export function DebtForm({
                       </li>
                     ))}
                     {schedulePreview.built.rows.length > 4 && (
-                      <li className="flex justify-center py-0.5" aria-hidden="true"><span className="h-1 w-8 rounded-full bg-surface-muted" /></li>
+                      <li className="flex justify-center py-0.5" aria-hidden="true"><span className="h-1 w-8 rounded-full bg-secondary" /></li>
                     )}
                     {schedulePreview.built.rows.length > 3 && (
                         <li className="flex items-center justify-between gap-2 min-w-0">
@@ -699,7 +699,7 @@ export function DebtForm({
                   "flex h-4 w-4 items-center justify-center rounded-[5px] border transition-colors",
                   "border-border-strong bg-surface text-transparent",
                   "peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1",
-                  "peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground"
+                  "peer-checked:celestial-primary-chip"
                 )}
               >
                 <Check className="h-3 w-3" strokeWidth={3} />
@@ -765,7 +765,7 @@ export function DebtForm({
                   </SelectContent>
                 </Select>
               ) : (
-                <div className="p-2.5 rounded-lg bg-warning-muted border border-warning/20 text-warning text-[11px]">
+                <div className="p-2.5 rounded-lg celestial-warning-chip border text-[11px]">
                   {t.debts.noMatchingAccountShort}
                 </div>
               )}

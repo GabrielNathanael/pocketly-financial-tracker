@@ -262,7 +262,7 @@ export function InvestmentSimulatorView() {
           />
         </div>
         <div className="flex flex-col gap-2 min-w-0">
-          <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
+          <div className="flex h-3 w-full overflow-hidden rounded-full bg-secondary">
             <div
               className="h-full bg-chart-1 transition-all"
               style={{ width: `${depositsPct}%` }}

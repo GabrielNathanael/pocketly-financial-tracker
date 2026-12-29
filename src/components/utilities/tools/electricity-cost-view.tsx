@@ -607,7 +607,7 @@ export function ElectricityCostView() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <div className="h-2 flex-1 rounded-full bg-muted overflow-hidden">
+                    <div className="h-2 flex-1 rounded-full bg-secondary overflow-hidden">
                       <div
                         className="h-full rounded-full bg-foreground"
                         style={{ width: `${barWidth}%` }}

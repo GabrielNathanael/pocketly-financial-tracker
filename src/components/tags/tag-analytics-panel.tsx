@@ -245,7 +245,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
             <SlidersHorizontal className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{t.tags.analyticsExclude}</span>
             {totalExclusionCount > 0 && (
-              <span className="rounded-full glass-strong border border-border-strong text-foreground px-1.5 py-0.5 text-[10px] font-mono">
+              <span className="rounded-full glass-soft border border-border-strong text-foreground px-1.5 py-0.5 text-[10px] font-mono">
                 {totalExclusionCount}
               </span>
             )}
@@ -257,10 +257,10 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
         <div className="flex flex-col gap-4" aria-busy="true" aria-live="polite">
           <Card className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Skeleton className="h-6 w-32 rounded-md glass-strong" />
-              <Skeleton className="h-3 w-24 rounded glass-strong" />
+              <Skeleton className="h-6 w-32 rounded-md glass-soft" />
+              <Skeleton className="h-3 w-24 rounded glass-soft" />
             </div>
-            <Skeleton className="mt-1 h-3 w-full max-w-56 rounded-md glass-strong" />
+            <Skeleton className="mt-1 h-3 w-full max-w-56 rounded-md glass-soft" />
             <div className="mt-3 flex flex-col gap-2">
               {[1, 2].map((i) => (
                 <div key={i} className="glass-soft rounded-xl px-3 py-3">
@@ -283,22 +283,22 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
               ))}
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Skeleton className="h-9 w-36 rounded-lg glass-strong" />
+              <Skeleton className="h-9 w-36 rounded-lg glass-soft" />
             </div>
           </Card>
 
           <Card className="p-4">
-            <Skeleton className="h-4 w-36 rounded-md glass-strong" />
+            <Skeleton className="h-4 w-36 rounded-md glass-soft" />
             <div className="mt-3 flex flex-col gap-1">
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
                   className="flex w-full items-start justify-between gap-3 rounded-lg px-2 py-1.5"
                 >
-                  <Skeleton className="h-3 w-24 rounded glass-strong" />
+                  <Skeleton className="h-3 w-24 rounded glass-soft" />
                   <div className="flex shrink-0 flex-col items-end gap-0.5">
-                    <Skeleton className="h-3 w-20 rounded glass-strong" />
-                    <Skeleton className="h-3 w-16 rounded glass-strong" />
+                    <Skeleton className="h-3 w-20 rounded glass-soft" />
+                    <Skeleton className="h-3 w-16 rounded glass-soft" />
                   </div>
                 </div>
               ))}
@@ -306,31 +306,31 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
           </Card>
 
           <Card className="p-4">
-            <Skeleton className="h-4 w-28 rounded-md glass-strong" />
+            <Skeleton className="h-4 w-28 rounded-md glass-soft" />
             <div className="mt-3 flex flex-col gap-2">
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
                   className="flex items-center justify-between gap-3 border-t border-border py-2 first:border-t-0 first:pt-0"
                 >
-                  <Skeleton className="h-3 w-20 rounded glass-strong" />
-                  <Skeleton className="h-3 w-16 rounded glass-strong" />
-                  <Skeleton className="h-3 w-16 rounded glass-strong" />
+                  <Skeleton className="h-3 w-20 rounded glass-soft" />
+                  <Skeleton className="h-3 w-16 rounded glass-soft" />
+                  <Skeleton className="h-3 w-16 rounded glass-soft" />
                 </div>
               ))}
             </div>
           </Card>
 
           <Card className="p-4">
-            <Skeleton className="h-4 w-36 rounded-md glass-strong" />
+            <Skeleton className="h-4 w-36 rounded-md glass-soft" />
             <div className="mt-3 flex flex-col divide-y divide-border">
               {[1, 2, 3].map((i) => (
                 <div key={i} className="flex items-center justify-between gap-3 py-2">
                   <div className="min-w-0 flex-1">
-                    <Skeleton className="h-3 w-32 max-w-full rounded glass-strong" />
-                    <Skeleton className="mt-1 h-3 w-40 max-w-full rounded glass-strong" />
+                    <Skeleton className="h-3 w-32 max-w-full rounded glass-soft" />
+                    <Skeleton className="mt-1 h-3 w-40 max-w-full rounded glass-soft" />
                   </div>
-                  <Skeleton className="h-3 w-20 shrink-0 rounded glass-strong" />
+                  <Skeleton className="h-3 w-20 shrink-0 rounded glass-soft" />
                 </div>
               ))}
             </div>
@@ -413,7 +413,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                   <PopoverTrigger asChild>
                     <button
                       type="button"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold text-foreground-secondary transition-colors hover:bg-surface-muted hover:text-foreground glass-soft border border-border/60"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold text-foreground-secondary transition-colors hover:glass-soft hover:text-foreground glass-soft border border-border/60"
                     >
                       +{currencyEntries.length - 2} {language === "id" ? "mata uang lainnya" : "more currencies"}
                     </button>
@@ -453,7 +453,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
             {ratesMissing && (
               <span
                 data-rate-missing
-                className="mt-2 inline-flex w-fit items-center gap-1 rounded-md border border-warning/20 bg-warning-muted px-2 py-0.5 text-[10px] font-bold text-warning"
+                className="mt-2 inline-flex w-fit items-center gap-1 rounded-md border celestial-warning-chip px-2 py-0.5 text-[10px] font-bold"
               >
                 {language === "en" ? "FX rates unavailable" : "Kurs tidak tersedia"}
               </span>
@@ -462,7 +462,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
 
               <Link
                 href={`/transactions?tag=${encodeURIComponent(analytics.tag)}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-bold text-foreground transition-colors hover:bg-surface-muted"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-bold text-foreground transition-colors hover:glass-soft"
               >
                 {t.tags.analyticsOpenTransactions}
                 <ArrowUpRight className="h-3.5 w-3.5" />
@@ -569,12 +569,12 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                             return next;
                           })
                         }
-                        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface-muted/40 transition-colors"
+                        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:glass-soft transition-colors"
                         aria-expanded={isExpanded}
                       >
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="text-xs font-bold text-foreground">{formatMonth(group.month)}</span>
-                          <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary">
+                          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-bold text-foreground-secondary">
                             {t.tags.analyticsCurrencies.replace("{count}", String(group.rows.length))}
                           </span>
                         </div>
@@ -682,7 +682,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                   >
                     <span>{label}</span>
                     {count > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-strong border border-border-strong text-foreground">{count}</span>
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono glass-soft border border-border-strong text-foreground">{count}</span>
                     )}
                   </button>
                 ))}
@@ -761,7 +761,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                           }
                           className={cn(
                             "flex w-full items-center justify-between gap-3 rounded-xl p-2.5 text-left transition-all",
-                            isExcluded ? "glass-strong border border-border-strong" : "glass-soft hover:text-foreground",
+                            isExcluded ? "glass-soft border border-border-strong" : "glass-soft hover:text-foreground",
                           )}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -803,7 +803,7 @@ export function TagAnalyticsPanel({ stats, initialAnalytics, rates }: Props) {
                 <button
                   type="button"
                   onClick={() => { setIsExclusionSheetOpen(false); setCategorySearch(""); setTxSearch(""); }}
-                  className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-primary text-primary-foreground cursor-pointer"
+                  className="flex-1 py-2.5 rounded-xl font-bold text-xs celestial-primary-chip cursor-pointer"
                 >
                   {t.reports.applyFilter.replace("{count}", String(totalExclusionCount))}
                 </button>
@@ -844,7 +844,7 @@ function ExclusionCategoryRow({
     <div
       className={cn(
         "flex w-full items-start justify-between gap-3 rounded-xl p-2.5 transition-all",
-        isExcluded ? "glass-strong border border-border-strong" : "glass-soft",
+        isExcluded ? "glass-soft border border-border-strong" : "glass-soft",
       )}
     >
       <button

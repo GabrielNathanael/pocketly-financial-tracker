@@ -459,7 +459,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
       </div>
 
       {/* HERO — balance-sheet card */}
-      <div className="glass-strong relative overflow-hidden rounded-2xl p-5 sm:p-8 text-foreground">
+      <div className="glass-soft relative overflow-hidden rounded-2xl p-5 sm:p-8 text-foreground">
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-16 -left-16 h-48 w-48 rounded-full bg-primary/20 blur-3xl" />
         <div className="relative flex flex-col gap-3">
@@ -515,7 +515,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
           {rateMissing && (
             <span
               data-rate-missing
-              className="inline-flex w-fit items-center gap-1 rounded-md border border-warning/20 bg-warning-muted px-2 py-0.5 text-[10px] font-bold text-warning"
+              className="inline-flex w-fit items-center gap-1 rounded-md border celestial-warning-chip px-2 py-0.5 text-[10px] font-bold"
             >
               {language === "en"
                 ? "FX rate unavailable — shown in native IDR"
@@ -540,7 +540,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 className={cn(
                   "px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer",
                   range === r
-                    ? "bg-primary text-primary-foreground"
+                    ? "celestial-primary-chip"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
@@ -784,7 +784,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
                 className={cn(
                   "flex flex-col gap-1 rounded-xl p-2.5 text-left transition-all cursor-pointer",
                   selectedSlice === c.id
-                    ? "glass-strong"
+                    ? "glass-soft"
                     : "glass-soft hover:text-primary",
                 )}
               >
@@ -895,7 +895,7 @@ export function NetWorthView({ data, snapshots }: NetWorthViewProps) {
             data.debts.map((d) => (
               <Link key={d.id} href="/debts" className="flex items-center justify-between gap-2 group">
                 <span className="flex items-center gap-2 text-xs font-bold text-foreground group-hover:underline min-w-0">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-destructive-muted text-destructive border border-destructive/20 shrink-0">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg celestial-destructive-chip border shrink-0">
                     <ArrowDownRight className="w-3.5 h-3.5" />
                   </span>
                   <span className="truncate">{d.name}</span>

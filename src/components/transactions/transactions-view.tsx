@@ -351,7 +351,7 @@ export function TransactionsView({
 
       {/* Active filter summary pill */}
       {hasTagFilters || hasCategoryFilters ? (
-        <div className="flex items-start gap-2 rounded-xl px-2.5 py-2 gloss-strong">
+        <div className="flex items-start gap-2 rounded-xl px-2.5 py-2 glass-soft">
           <div className="mt-0.5 shrink-0 rounded-md p-1 glass-soft">
             {hasTagFilters && !hasCategoryFilters ? (
               <Hash className="h-3.5 w-3.5" />
@@ -437,7 +437,7 @@ export function TransactionsView({
                 onClick={() => setShowTotal(!showTotal)}
                 className={`ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors ${
                   showTotal
-                    ? 'gloss-strong border border-primary/20'
+                    ? 'glass-soft border border-primary/20'
                     : 'border-border glass-soft text-foreground-secondary hover:glass-strong'
                 }`}
               >
@@ -540,7 +540,7 @@ export function TransactionsView({
             <div
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
                 pendingAction === 'delete'
-                  ? 'border-destructive/25 bg-destructive-muted text-destructive'
+                  ? 'celestial-destructive-chip'
                   : 'border-primary/20 glass-soft text-primary'
               }`}
             >
@@ -583,7 +583,7 @@ export function TransactionsView({
                   onClick={() => setBulkTagMode('add')}
                   className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-colors ${
                     bulkTagMode === 'add'
-                      ? 'gloss-strong shadow-xs'
+                      ? 'glass-soft shadow-xs'
                       : 'text-foreground-secondary hover:text-foreground'
                   }`}
                 >
@@ -596,7 +596,7 @@ export function TransactionsView({
                   onClick={() => setBulkTagMode('remove')}
                   className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-colors ${
                     bulkTagMode === 'remove'
-                      ? 'gloss-strong shadow-xs'
+                      ? 'glass-soft shadow-xs'
                       : 'text-foreground-secondary hover:text-foreground'
                   }`}
                 >
@@ -657,7 +657,7 @@ export function TransactionsView({
 
           {pendingAction === 'delete' && (
             <>
-              <div className="flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive-muted px-3 py-2.5">
+              <div className="flex items-start gap-2.5 rounded-xl border celestial-destructive-chip px-3 py-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-destructive">

@@ -308,7 +308,7 @@ export function DateRangePicker({
                   className={cn(
                     'h-7.5 w-full rounded-md text-xs font-mono flex items-center justify-center transition-colors cursor-pointer',
                     (isStart || isEnd)
-                      ? 'gloss-strong font-bold shadow-2xs'
+                      ? 'glass-soft font-bold shadow-2xs'
                       : isInRange
                       ? 'glass-soft text-foreground'
                       : 'hover:glass-soft text-foreground'

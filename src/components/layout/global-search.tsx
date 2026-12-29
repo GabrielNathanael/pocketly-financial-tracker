@@ -101,7 +101,7 @@ function GlobalSearchContent({
       { name: t.nav.debts, href: '/debts', icon: 'Scale' },
       { name: t.nav.categories, href: '/categories', icon: 'Tags' },
       { name: t.tags.title, href: '/tags', icon: 'Hash' },
-      { name: t.nav.netWorth, href: '/net-worth', icon: 'Coins' },
+      { name: t.nav.netWorth, href: '/net-worth', icon: 'Gem' },
       { name: t.nav.guide, href: '/guide', icon: 'BookOpen' },
       { name: t.nav.settings, href: '/settings', icon: 'Settings' },
       { name: t.nav.auditTrail, href: '/audit-log', icon: 'History' },

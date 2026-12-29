@@ -183,7 +183,7 @@ export function PockyPresenceCard({
           ariaLabel="Pocky"
           layout="grid"
           containerClassName="w-full shrink-0 glass rounded-lg sm:w-auto"
-          indicatorClassName="gloss-strong"
+          indicatorClassName="glass-soft"
           buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
           options={LEVELS.map((l) => ({ value: l, label: labels[l], ariaLabel: labels[l] }))}
           value={level}
@@ -204,7 +204,7 @@ export function PockyPresenceCard({
           ariaLabel={isId ? "Ukuran Pocky" : "Pocky size"}
           layout="grid"
           containerClassName="w-full shrink-0 glass rounded-lg sm:w-auto"
-          indicatorClassName="gloss-strong"
+          indicatorClassName="glass-soft"
           buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
           options={SIZES.map((s) => ({ value: s, label: sizeLabels[s], ariaLabel: sizeLabels[s] }))}
           value={size}
@@ -220,7 +220,7 @@ export function PockyPresenceCard({
           ariaLabel={isId ? "Pocky melayang" : "Floating Pocky"}
           layout="grid"
           containerClassName="w-full shrink-0 glass rounded-lg sm:w-auto"
-          indicatorClassName="gloss-strong"
+          indicatorClassName="glass-soft"
           buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
           options={[
             { value: "off", label: isId ? "Nonaktif" : "Off", ariaLabel: isId ? "Nonaktif" : "Off" },

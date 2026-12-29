@@ -315,7 +315,7 @@ export function RecurringFormModal({
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         {/* Error Alert Banner */}
         {errorMsg && (
-          <div className="p-3 rounded-lg bg-destructive-muted border border-destructive/20 flex items-center gap-2 text-xs text-destructive">
+          <div className="p-3 rounded-lg celestial-destructive-chip border flex items-center gap-2 text-xs">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -377,7 +377,7 @@ export function RecurringFormModal({
               className={cn(
                 "h-9 px-3 rounded-lg border transition-colors cursor-pointer shrink-0 flex items-center justify-center gap-1.5 text-xs font-medium",
                 showMemo
-                  ? "gloss-strong border border-primary/20"
+                  ? "glass-soft border border-primary/20"
                   : "glass-soft text-foreground-secondary hover:text-foreground",
               )}
             >
@@ -582,7 +582,7 @@ export function RecurringFormModal({
             type="submit"
             size="sm"
             disabled={loading}
-            className="text-xs font-bold !gloss-strong cursor-pointer"
+            className="text-xs font-bold !glass-soft cursor-pointer"
           >
             {loading ? t.common.loading : t.common.save}
           </Button>

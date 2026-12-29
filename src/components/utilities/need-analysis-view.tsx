@@ -837,7 +837,7 @@ export function NeedAnalysisView({
                 <PopoverPrimitive.Content
                   align="start"
                   sideOffset={4}
-                  className="glass-strong z-[60] w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm overflow-hidden rounded-xl p-1 text-foreground animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
+                  className="glass-soft z-[60] w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm overflow-hidden rounded-xl p-1 text-foreground animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
                 >
                   <div className="mb-1 border-b border-border p-1 pb-1.5">
                     <div className="relative flex items-center">
@@ -879,7 +879,7 @@ export function NeedAnalysisView({
                             className={cn(
                               "relative flex min-h-11 w-full cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-2.5 pr-2.5 text-left text-xs outline-none transition-colors",
                               checked
-                                ? "font-semibold gloss-strong text-foreground"
+                                ? "font-semibold glass-soft text-foreground"
                                 : "text-foreground-secondary hover:glass-soft hover:text-foreground",
                             )}
                           >
@@ -1296,7 +1296,7 @@ export function NeedAnalysisView({
                     </div>
                     {topCats.length > 1 && (
                       <div className="flex flex-col gap-1.5">
-                        <div className="flex h-2 rounded-full overflow-hidden bg-muted">
+                        <div className="flex h-2 rounded-full overflow-hidden bg-secondary">
                           {topCats.map((cat, i) => (
                             <div
                               key={cat.name ?? "uncategorized"}

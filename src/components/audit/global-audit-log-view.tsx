@@ -215,7 +215,7 @@ export function GlobalAuditLogView({
 
       {/* Page Title */}
       <div className="p-4 sm:p-5 rounded-xl glass flex items-center gap-3.5">
-        <div className="w-10 h-10 rounded-lg gloss-strong flex items-center justify-center shrink-0">
+        <div className="w-10 h-10 rounded-lg glass-soft flex items-center justify-center shrink-0">
           <History className="w-5 h-5" />
         </div>
         <div className="min-w-0">
@@ -342,12 +342,12 @@ export function GlobalAuditLogView({
                     </span>
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md border shrink-0",
+                        "inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md shrink-0",
                         h.badgeType === "create"
-                          ? "bg-success-muted text-success border-success/20"
+                          ? "celestial-success-chip"
                           : h.badgeType === "update"
-                            ? "bg-info-muted text-info border-info/20"
-                            : "bg-destructive-muted text-destructive border-destructive/20",
+                            ? "celestial-info-chip"
+ : "celestial-destructive-chip",
                       )}
                     >
                       {h.badgeType === "create" && (
@@ -362,7 +362,7 @@ export function GlobalAuditLogView({
                     {(log.source === "pocky" || log.pocky_action_id) && (
                       <span
                         title={t.auditLog.pockyBadgeHint}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md celestial-primary-chip px-2 py-0.5 text-[11px] font-bold"
                       >
                         <Sparkles className="w-3 h-3" />
                         {t.auditLog.pockyBadge}
@@ -448,7 +448,7 @@ export function GlobalAuditLogView({
                           </span>
                           <div className="flex items-center gap-2 font-mono flex-wrap justify-end">
                             {c.from && (
-                              <span className="px-1.5 py-0.5 rounded border border-destructive/20 bg-destructive-muted text-destructive line-through">
+                              <span className="px-1.5 py-0.5 rounded border celestial-destructive-chip line-through">
                                 {maskMoneyInText(c.from)}
                               </span>
                             )}
@@ -456,7 +456,7 @@ export function GlobalAuditLogView({
                               <ArrowRight className="w-3 h-3 text-foreground-secondary shrink-0" />
                             )}
                             {c.to && (
-                              <span className="px-1.5 py-0.5 rounded border border-success/20 bg-success-muted font-bold text-success">
+                              <span className="px-1.5 py-0.5 rounded border celestial-success-chip font-bold">
                                 {maskMoneyInText(c.to)}
                               </span>
                             )}

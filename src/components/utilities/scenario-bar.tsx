@@ -232,14 +232,14 @@ export function ScenarioBar({
           <span className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground-secondary min-w-0">
             {dirty ? (
               <>
-                <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                <span className="h-2 w-2 shrink-0 rounded-full bg-warning" />
                 <span className="truncate">
                   {openedId ? t.utilities.scenarioChanged : t.utilities.scenarioUnsaved}
                 </span>
               </>
             ) : (
               <>
-                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                <span className="h-2 w-2 shrink-0 rounded-full bg-success" />
                 <span className="truncate">{t.utilities.saved}</span>
               </>
             )}

@@ -161,7 +161,7 @@ export function MicroSpendingView() {
           </p>
           <div
             aria-hidden="true"
-            className="h-1.5 w-full min-w-0 max-w-56 rounded-full bg-muted overflow-hidden"
+            className="h-1.5 w-full min-w-0 max-w-56 rounded-full bg-secondary overflow-hidden"
           >
             <div
               className="h-full rounded-full bg-foreground transition-all"

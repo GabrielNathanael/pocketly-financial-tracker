@@ -80,7 +80,7 @@ export function TransferDetailModal({
     >
       <div className="flex flex-col gap-4">
         {/* Hero Amount & Status */}
-        <div className="glass-strong p-4 rounded-xl flex flex-col items-center justify-center text-center gap-1.5 relative">
+        <div className="glass-soft p-4 rounded-xl flex flex-col items-center justify-center text-center gap-1.5 relative">
           {onEdit && (
             <button
               type="button"
@@ -92,7 +92,7 @@ export function TransferDetailModal({
               <Pencil className="h-3.5 w-3.5" />
             </button>
           )}
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-success-muted text-success border border-success/20 text-[10px] font-bold uppercase tracking-wider">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full celestial-success-chip border text-[10px] font-bold uppercase tracking-wider">
             <CheckCircle2 className="w-3 h-3" />
             <span>{t.transfer.completed}</span>
           </div>
@@ -110,7 +110,7 @@ export function TransferDetailModal({
         <div className="glass p-3.5 rounded-xl flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <div className="w-7 h-7 rounded-lg bg-destructive-muted text-destructive border border-destructive/20 flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-lg celestial-destructive-chip border flex items-center justify-center shrink-0">
                 <ArrowDownRight className="w-4 h-4" />
               </div>
               <div className="flex flex-col min-w-0">
@@ -134,7 +134,7 @@ export function TransferDetailModal({
                   {toName}
                 </span>
               </div>
-              <div className="w-7 h-7 rounded-lg bg-success-muted text-success border border-success/20 flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-lg celestial-success-chip border flex items-center justify-center shrink-0">
                 <ArrowUpRight className="w-4 h-4" />
               </div>
             </div>

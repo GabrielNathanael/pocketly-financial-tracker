@@ -15,7 +15,7 @@ export default function GuideLoading() {
       </div>
 
       {/* Hero Header */}
-      <div className="p-5 sm:p-6 rounded-xl glass-strong flex flex-col gap-2.5">
+      <div className="p-5 sm:p-6 rounded-xl glass-soft flex flex-col gap-2.5">
         <div className="flex items-center gap-3">
           <Skeleton className="w-10 h-10 rounded-lg shrink-0" />
           <div className="flex flex-col gap-1.5 flex-1 min-w-0">
@@ -53,30 +53,30 @@ export default function GuideLoading() {
               <div className="w-full flex items-center justify-between p-4 sm:p-5">
                 <div className="flex items-center gap-3.5 min-w-0 pr-2">
                   <Skeleton className="hidden sm:block w-5 h-3 rounded-md shrink-0 glass-soft" />
-                  <Skeleton className="w-9 h-9 rounded-lg shrink-0 glass-strong" />
+                  <Skeleton className="w-9 h-9 rounded-lg shrink-0 glass-soft" />
                   <div className="flex flex-col min-w-0 gap-1 flex-1">
-                    <Skeleton className="h-4 w-32 max-w-full rounded-md glass-strong" />
-                    <Skeleton className="h-3 w-56 max-w-full rounded-md glass-strong" />
+                    <Skeleton className="h-4 w-32 max-w-full rounded-md glass-soft" />
+                    <Skeleton className="h-3 w-56 max-w-full rounded-md glass-soft" />
                   </div>
                 </div>
 
-                <Skeleton className="w-4 h-4 rounded shrink-0 glass-strong" />
+                <Skeleton className="w-4 h-4 rounded shrink-0 glass-soft" />
               </div>
 
               {/* Collapsible Content (only the first section is open by default) */}
               {i === 1 && (
                 <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-1 border-t border-border flex flex-col gap-3">
                   <div className="flex flex-col gap-1.5">
-                    <Skeleton className="h-3 w-full rounded-md glass-strong" />
-                    <Skeleton className="h-3 w-[92%] rounded-md glass-strong" />
+                    <Skeleton className="h-3 w-full rounded-md glass-soft" />
+                    <Skeleton className="h-3 w-[92%] rounded-md glass-soft" />
                   </div>
 
                   <div className="flex flex-col gap-2.5 p-3.5 rounded-lg glass">
                     {[1, 2, 3].map((step) => (
                       <div key={step} className="flex items-start gap-2.5">
-                        <Skeleton className="w-5 h-5 rounded-full shrink-0 glass-strong" />
+                        <Skeleton className="w-5 h-5 rounded-full shrink-0 glass-soft" />
                         <Skeleton
-                          className={`h-3 mt-1 rounded-md glass-strong ${
+                          className={`h-3 mt-1 rounded-md glass-soft ${
                             step === 1 ? "w-full" : step === 2 ? "w-[88%]" : "w-[76%]"
                           }`}
                         />

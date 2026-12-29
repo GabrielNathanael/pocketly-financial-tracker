@@ -14,7 +14,7 @@ interface SwitchToggleProps {
 
 /**
  * Label + switch used for binary form opt-ins (split payment, bulk entry).
- * The track uses the celestial `gloss-strong` surface when on — the same
+ * The track uses the celestial `glass-soft` surface when on — the same
  * treatment as the active bulk-mode chip — and a neutral track when off.
  */
 export function SwitchToggle({
@@ -45,7 +45,7 @@ export function SwitchToggle({
         aria-hidden="true"
         className={cn(
           "relative h-6 w-11 shrink-0 rounded-full transition-colors",
-          checked ? "gloss-strong" : "bg-foreground/15",
+          checked ? "glass-soft" : "bg-foreground/15",
         )}
       >
         <span

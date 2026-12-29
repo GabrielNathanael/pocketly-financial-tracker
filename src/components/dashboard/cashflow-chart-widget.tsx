@@ -289,7 +289,7 @@ export function CashflowChartWidget({
                     <span className="font-sans font-medium text-foreground">{t.dashboard.totalIncome}</span>
                     <span className="font-bold text-success tnum truncate">{maskCurrency(formatCurrency(ct.income, ct.currency), isPrivate)}</span>
                   </div>
-                  <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
+                  <div className="w-full bg-secondary h-3 rounded-full overflow-hidden border border-border">
                     <ViewportAnimation
                       className="h-full w-full"
                       resetKey={`${period}:${preferredCurrency}:${ct.income}:${ct.expense}`}
@@ -308,7 +308,7 @@ export function CashflowChartWidget({
                     <span className="font-sans font-medium text-foreground">{t.dashboard.totalExpense}</span>
                     <span className="font-bold text-destructive tnum truncate">{maskCurrency(formatCurrency(ct.expense, ct.currency), isPrivate)}</span>
                   </div>
-                  <div className="w-full bg-surface-muted h-3 rounded-full overflow-hidden border border-border">
+                  <div className="w-full bg-secondary h-3 rounded-full overflow-hidden border border-border">
                     <ViewportAnimation
                       className="h-full w-full"
                       resetKey={`${period}:${preferredCurrency}:${ct.income}:${ct.expense}`}
@@ -350,7 +350,7 @@ export function CashflowChartWidget({
                 <div key={idx} className="flex flex-col gap-1">
                   <div className="flex items-start justify-between text-xs gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-5 h-5 rounded bg-surface-muted border border-border text-foreground flex items-center justify-center shrink-0">
+                      <div className="w-5 h-5 rounded bg-secondary border border-border text-foreground flex items-center justify-center shrink-0">
                         <DynamicIcon name={cat.icon} className="w-3 h-3" />
                       </div>
                       <span className="font-medium text-foreground truncate">{cat.name}</span>
@@ -372,7 +372,7 @@ export function CashflowChartWidget({
                   </div>
 
                   {!hasMixedCurrencies && (
-                    <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden">
+                    <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden">
                       <ViewportAnimation
                         className="h-full w-full"
                         resetKey={`${period}:${preferredCurrency}:${cat.name}:${cat.count}:${JSON.stringify(cat.amountsByCurrency)}`}

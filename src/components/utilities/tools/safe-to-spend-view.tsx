@@ -240,10 +240,10 @@ export function SafeToSpendView() {
           : "safe";
   const verdictClass =
     verdict === "danger"
-      ? "border-destructive/20 bg-destructive-muted text-destructive"
+      ? "celestial-destructive-chip"
       : verdict === "warning"
-        ? "border-warning/20 bg-warning-muted text-warning"
-        : "border-success/20 bg-success-muted text-success";
+        ? "celestial-warning-chip"
+ : "celestial-success-chip";
   const verdictDetail =
     verdict === "danger"
       ? t.utilities.safeToSpendVerdictDangerDetail.replace(

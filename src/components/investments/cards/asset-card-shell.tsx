@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Coins, Landmark, LineChart, Package, PiggyBank } from "lucide-react";
+import { Landmark, LineChart, Package, PiggyBank, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import type { GeneralizedAssetClass } from "@/lib/investments/asset-math";
 
@@ -20,11 +20,11 @@ export interface AssetCardAction {
   compact?: boolean;
 }
 
-const CLASS_ICON: Record<GeneralizedAssetClass, typeof Coins> = {
+const CLASS_ICON: Record<GeneralizedAssetClass, typeof Sparkles> = {
   mutual_fund: LineChart,
   bond: Landmark,
   deposit: PiggyBank,
-  gold: Coins,
+  gold: Sparkles,
   other: Package,
 };
 

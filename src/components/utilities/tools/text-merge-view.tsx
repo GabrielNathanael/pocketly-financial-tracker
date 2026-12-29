@@ -92,7 +92,7 @@ function MergeCheckbox({
       }}
       className={cn(
         "flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center -ml-2.5 -my-2 rounded-lg border transition-colors",
-        checked ? "gloss-strong border-primary/20" : "border-border glass-soft text-transparent",
+        checked ? "glass-soft border-primary/20" : "border-border glass-soft text-transparent",
       )}
     >
       <Check className="h-5 w-5" strokeWidth={3.5} />
@@ -291,8 +291,8 @@ export function TextMergeView() {
               className={cn(
                 "shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold tnum",
                 hit.score >= 0.9
-                  ? "border-success/20 bg-success-muted text-success"
-                  : "border-warning/20 bg-warning-muted text-warning",
+                  ? "celestial-success-chip"
+ : "celestial-warning-chip",
               )}
             >
               {Math.round(hit.score * 100)}%

@@ -214,7 +214,7 @@ function DebtPaymentEditForm({
         </div>
 
         {matchingAccounts.length === 0 ? (
-          <div className="p-3 rounded-xl bg-warning-muted border border-warning/20 text-xs text-warning flex items-start gap-2">
+          <div className="p-3 rounded-xl celestial-warning-chip border text-xs flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
               {t.debts.noMatchingAccountShort
@@ -261,7 +261,7 @@ function DebtPaymentEditForm({
                         <Wallet className="w-3.5 h-3.5 text-foreground-secondary" />
                         <span>{a.name}</span>
                         {isDef && (
-                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded gloss-strong">
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded glass-soft">
                             Default
                           </span>
                         )}

@@ -106,7 +106,7 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
                 ? Math.min(100, Math.max(0, ((st.remaining.paidTotal + st.remaining.writtenOffTotal) / st.remaining.totalDue) * 100))
                 : 100
               return (
-                <div key={inst.sequence} className="h-1.5 flex-1 rounded-full bg-surface-muted overflow-hidden">
+                <div key={inst.sequence} className="h-1.5 flex-1 rounded-full bg-secondary overflow-hidden">
                   <div
                     className={cn(
                       'h-full rounded-full transition-all duration-300',
@@ -125,7 +125,7 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
             })}
           </div>
         ) : (
-          <div className="w-full bg-surface-muted h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+          <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden" aria-hidden="true">
             <div
               className={cn(
                 'h-full transition-all duration-300',
@@ -142,8 +142,8 @@ export function DebtCard({ debt, rates, displayCurrency: displayCurrencyProp, on
             {dueLabel(nextDaysDiff) && (
               <span className={cn(
                 'inline-flex rounded-md px-1.5 py-0.5 font-bold border',
-                nextStatus.state === 'overdue' && 'bg-destructive-muted text-destructive border-destructive/20',
-                nextStatus.state === 'due_today' && 'bg-warning-muted text-warning border-warning/20',
+                nextStatus.state === 'overdue' && 'celestial-destructive-chip',
+                nextStatus.state === 'due_today' && 'celestial-warning-chip',
                 nextStatus.state !== 'overdue' && nextStatus.state !== 'due_today' && 'glass-soft text-foreground-secondary border-border',
               )}>
                 {dueLabel(nextDaysDiff)}

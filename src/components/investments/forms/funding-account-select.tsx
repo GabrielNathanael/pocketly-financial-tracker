@@ -45,7 +45,7 @@ export function SkipCashToggle({
                 "flex h-4 w-4 items-center justify-center rounded-[5px] border transition-colors",
                 "border-border-strong bg-surface text-transparent",
                 "peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1",
-                "peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground"
+                "peer-checked:celestial-primary-chip"
               )}
             >
               <Check className="h-3 w-3" strokeWidth={3} />

@@ -234,7 +234,7 @@ export function QuickAddSheet({
               type="button"
               onClick={() => setBulkView("list")}
               aria-label={`${t.quickAdd.bulkQueueTitle} (${bulkDrafts.length})`}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full gloss-strong border border-primary/20 px-2.5 py-1 text-[11px] font-bold shadow-2xs transition-all hover:brightness-105 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full glass-soft border border-primary/20 px-2.5 py-1 text-[11px] font-bold shadow-2xs transition-all hover:brightness-105 cursor-pointer"
             >
               <Layers className="w-3.5 h-3.5" />
               {t.quickAdd.bulkChipQueue}

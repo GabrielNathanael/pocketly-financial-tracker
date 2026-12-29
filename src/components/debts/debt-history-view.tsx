@@ -156,7 +156,7 @@ export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments
                   href={`/transactions/${p.linked_transaction_id}`}
                   className="flex items-center gap-3 min-w-0 flex-1 hover:opacity-80 transition-opacity cursor-pointer group"
                 >
-                  <div className="w-7 h-7 rounded-full bg-success-muted text-success border border-success/20 flex items-center justify-center text-xs font-bold shrink-0 group-hover:scale-105 transition-transform">
+                  <div className="w-7 h-7 rounded-full celestial-success-chip border flex items-center justify-center text-xs font-bold shrink-0 group-hover:scale-105 transition-transform">
                     {totalPayments - idx}
                   </div>
                   <div className="flex flex-col min-w-0">
@@ -195,7 +195,7 @@ export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments
                 </Link>
               ) : (
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="w-7 h-7 rounded-full bg-success-muted text-success border border-success/20 flex items-center justify-center text-xs font-bold shrink-0">
+                  <div className="w-7 h-7 rounded-full celestial-success-chip border flex items-center justify-center text-xs font-bold shrink-0">
                     {totalPayments - idx}
                   </div>
                   <div className="flex flex-col min-w-0">

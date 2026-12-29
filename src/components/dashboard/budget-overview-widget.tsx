@@ -36,7 +36,7 @@ export function BudgetOverviewWidget({ budgets }: BudgetOverviewWidgetProps) {
             under the text on mobile, auto-width on the right from sm up. */}
         <Link
           href="/budget"
-          className="inline-flex min-h-9 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold shadow-xs gloss-strong transition-all hover:opacity-90 active:scale-95 sm:w-auto"
+          className="inline-flex min-h-9 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold shadow-xs glass-soft transition-all hover:opacity-90 active:scale-95 sm:w-auto"
         >
           <span className="whitespace-nowrap">{t.dashboard.setLimits}</span>
           <ArrowRight className="w-3.5 h-3.5 shrink-0" />

@@ -654,7 +654,7 @@ export function PriceTrackerView() {
                                 —
                               </span>
                             ) : group.change > 0 ? (
-                              <span className="inline-flex max-w-full whitespace-normal break-words items-center gap-1 rounded-full border border-destructive/20 bg-destructive-muted px-2 py-0.5 font-mono text-[11px] font-bold tnum text-destructive">
+                              <span className="inline-flex max-w-full whitespace-normal break-words items-center gap-1 rounded-full border celestial-destructive-chip px-2 py-0.5 font-mono text-[11px] font-bold tnum">
                                 <TrendingUp
                                   className="h-3 w-3 shrink-0"
                                   aria-hidden
@@ -662,7 +662,7 @@ export function PriceTrackerView() {
                                 {changeLabel}
                               </span>
                             ) : group.change < 0 ? (
-                              <span className="inline-flex max-w-full whitespace-normal break-words items-center gap-1 rounded-full border border-success/20 bg-success-muted px-2 py-0.5 font-mono text-[11px] font-bold tnum text-success">
+                              <span className="inline-flex max-w-full whitespace-normal break-words items-center gap-1 rounded-full border celestial-success-chip px-2 py-0.5 font-mono text-[11px] font-bold tnum">
                                 <TrendingDown
                                   className="h-3 w-3 shrink-0"
                                   aria-hidden
@@ -670,7 +670,7 @@ export function PriceTrackerView() {
                                 {changeLabel}
                               </span>
                             ) : (
-                              <span className="inline-flex max-w-full whitespace-normal break-words items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-bold tnum text-foreground-secondary">
+                              <span className="inline-flex max-w-full whitespace-normal break-words items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-mono text-[11px] font-bold tnum text-foreground-secondary">
                                 {changeLabel}
                               </span>
                             )}

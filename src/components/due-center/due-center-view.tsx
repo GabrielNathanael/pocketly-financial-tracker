@@ -786,7 +786,7 @@ export function DueCenterView({
       {Array.from(expenseByCur.entries()).map(([cur, total]) => (
         <span
           key={`exp-${cur}`}
-          className="inline-flex items-center rounded-md border border-destructive/20 bg-destructive-muted px-1.5 py-0.5 font-mono text-[10px] font-bold tnum text-destructive"
+          className="inline-flex items-center rounded-md border celestial-destructive-chip px-1.5 py-0.5 font-mono text-[10px] font-bold tnum"
         >
           -{maskCurrency(formatCurrency(total, cur), isPrivate)}
         </span>
@@ -794,7 +794,7 @@ export function DueCenterView({
       {Array.from(incomeByCur.entries()).map(([cur, total]) => (
         <span
           key={`inc-${cur}`}
-          className="inline-flex items-center rounded-md border border-success/20 bg-success-muted px-1.5 py-0.5 font-mono text-[10px] font-bold tnum text-success"
+          className="inline-flex items-center rounded-md border celestial-success-chip px-1.5 py-0.5 font-mono text-[10px] font-bold tnum"
         >
           +{maskCurrency(formatCurrency(total, cur), isPrivate)}
         </span>
@@ -916,7 +916,7 @@ export function DueCenterView({
                   onClick={() => setFilterUrgency('overdue')}
                   aria-pressed={filterUrgency === 'overdue'}
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md border border-destructive/20 bg-destructive-muted px-2 py-1 text-[10px] font-bold text-destructive transition-colors hover:bg-destructive-muted hover:border-destructive/30',
+                    'inline-flex items-center gap-1.5 rounded-md border celestial-destructive-chip px-2 py-1 text-[10px] font-bold transition-colors hover:bg-destructive/12 hover:',
                     filterUrgency === 'overdue' && 'ring-1 ring-destructive/30',
                   )}
                 >
@@ -1017,7 +1017,7 @@ export function DueCenterView({
                       'relative h-9 sm:h-10 rounded-md p-1 flex items-start justify-start text-[10px] font-bold tnum leading-none transition-colors',
                       entry
                         ? 'cursor-pointer text-foreground'
-                        : 'bg-muted/40 text-foreground-secondary cursor-pointer',
+                        : 'bg-secondary/40 text-foreground-secondary cursor-pointer',
                       isOverdueDay && 'border border-destructive/30 text-destructive',
                       dateKey === todayKey &&
                         !isSelected &&
@@ -1031,7 +1031,7 @@ export function DueCenterView({
                             // that have any filtered schedule; overdue
                             // days use the destructive tint.
                             backgroundColor: isOverdueDay
-                              ? 'var(--color-destructive-muted)'
+                              ? 'var(--token-celestial-destructive-fill)'
                               : 'color-mix(in srgb, var(--token-chart-2) 38%, transparent)',
                           }
                         : undefined
@@ -1059,7 +1059,7 @@ export function DueCenterView({
               </span>
               <span className="flex flex-wrap items-center justify-end gap-1.5">
                 {selectedOverdueDays > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-destructive/20 bg-destructive-muted px-1.5 py-0.5 text-[10px] font-bold text-destructive">
+                  <span className="inline-flex items-center gap-1 rounded-md border celestial-destructive-chip px-1.5 py-0.5 text-[10px] font-bold">
                     <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
                     {t.dueCenter.overdueAlert.replace(
                       '{days}',
@@ -1231,7 +1231,7 @@ export function DueCenterView({
 
       {calendarDays.days.length === 0 && calendarDays.overdueCount === 0 && (
         <div className="p-10 rounded-2xl glass-soft text-center flex flex-col items-center justify-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-success-muted text-success border border-success/20 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl celestial-success-chip border flex items-center justify-center">
             <Mascot mood="proud" interactive={false} showTip={false} className="w-12 h-12" />
           </div>
           <div>
@@ -1339,12 +1339,12 @@ export function DueCenterView({
               )}
             </dl>
             {confirmRecurring.occurrenceDate > todayStr && (
-              <p className="rounded-lg bg-warning-muted border border-warning/20 px-2.5 py-2 text-[11px] font-semibold text-warning">
+              <p className="rounded-lg celestial-warning-chip border px-2.5 py-2 text-[11px] font-semibold">
                 {t.dueCenter.confirmEarlyNote}
               </p>
             )}
             {confirmOverdueCount > 1 && (
-              <p className="rounded-lg bg-warning-muted border border-warning/20 px-2.5 py-2 text-[11px] font-semibold text-warning">
+              <p className="rounded-lg celestial-warning-chip border px-2.5 py-2 text-[11px] font-semibold">
                 {t.dueCenter.confirmOverdueNote.replace('{count}', String(confirmOverdueCount))}
               </p>
             )}

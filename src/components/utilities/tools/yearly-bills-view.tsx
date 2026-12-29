@@ -225,7 +225,7 @@ export function YearlyBillsView() {
     if (daysUntil === 0) {
       return {
         label: t.utilities.yearlyBillsDueToday,
-        className: "border-warning/20 bg-warning-muted text-warning",
+        className:"celestial-warning-chip",
       };
     }
     if (daysUntil <= 30) {
@@ -234,7 +234,7 @@ export function YearlyBillsView() {
           "{days}",
           String(daysUntil),
         ),
-        className: "border-warning/20 bg-warning-muted text-warning",
+        className:"celestial-warning-chip",
       };
     }
     return null;
