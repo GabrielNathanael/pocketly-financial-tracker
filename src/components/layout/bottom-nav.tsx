@@ -95,12 +95,14 @@ export function BottomNav({
       label: t.nav.home,
       href: "/dashboard",
       icon: LayoutDashboard,
+      svgIcon: "/icons/home.svg",
       isActive: pathname === "/dashboard",
     },
     {
       label: t.nav.transactions,
       href: "/transactions",
       icon: Receipt,
+      svgIcon: "/icons/transaction.svg",
       isActive: pathname.startsWith("/transactions"),
     },
     {
@@ -113,6 +115,7 @@ export function BottomNav({
       label: t.nav.analytics,
       href: "/reports",
       icon: BarChart3,
+      svgIcon: "/icons/analytic.svg",
       isActive: pathname.startsWith("/reports"),
     },
     {
@@ -120,6 +123,7 @@ export function BottomNav({
       isMore: true,
       onClick: () => setIsMoreMenuOpen(true),
       icon: Compass,
+      svgIcon: "/icons/compass.svg",
       isActive:
         pathname.startsWith("/budget") ||
         pathname.startsWith("/split-bill") ||
@@ -145,27 +149,31 @@ export function BottomNav({
       title: t.nav.mainMenu,
       items: [
         {
-          label: t.nav.overview,
+          label: t.nav.home,
           href: "/dashboard",
           icon: LayoutDashboard,
+          svgIcon: "/icons/home.svg",
           isActive: pathname === "/dashboard",
         },
         {
           label: t.nav.transactions,
           href: "/transactions",
           icon: Receipt,
+          svgIcon: "/icons/transaction.svg",
           isActive: pathname.startsWith("/transactions"),
         },
         {
           label: t.nav.splitBill,
           href: "/split-bill",
           icon: Split,
+          svgIcon: "/icons/split-bill.svg",
           isActive: pathname.startsWith("/split-bill"),
         },
         {
           label: t.nav.analytics,
           href: "/reports",
           icon: BarChart3,
+          svgIcon: "/icons/analytic.svg",
           isActive: pathname.startsWith("/reports"),
         },
       ],
@@ -177,42 +185,49 @@ export function BottomNav({
           label: t.nav.dueDatesBills,
           href: "/due-center",
           icon: CalendarClock,
+          svgIcon: "/icons/due-center.svg",
           isActive: pathname.startsWith("/due-center"),
         },
         {
           label: t.nav.budget,
           href: "/budget",
           icon: PieChart,
+          svgIcon: "/icons/budget.svg",
           isActive: pathname.startsWith("/budget"),
         },
         {
           label: t.investments.title,
           href: "/investments",
           icon: TrendingUp,
+          svgIcon: "/icons/investment.svg",
           isActive: pathname.startsWith("/investments"),
         },
         {
           label: t.nav.goals,
           href: "/goals",
           icon: Target,
+          svgIcon: "/icons/goal.svg",
           isActive: pathname.startsWith("/goals"),
         },
         {
           label: t.nav.recurring,
           href: "/recurring",
           icon: RefreshCw,
+          svgIcon: "/icons/recurring.svg",
           isActive: pathname.startsWith("/recurring"),
         },
         {
           label: t.nav.debts,
           href: "/debts",
           icon: Scale,
+          svgIcon: "/icons/debt.svg",
           isActive: pathname.startsWith("/debts"),
         },
         {
           label: t.nav.netWorth,
           href: "/net-worth",
           icon: Gem,
+          svgIcon: "/icons/net-worth.svg",
           isActive: pathname.startsWith("/net-worth"),
         },
       ],
@@ -224,42 +239,49 @@ export function BottomNav({
           label: t.nav.accounts,
           href: "/accounts",
           icon: Wallet,
+          svgIcon: "/icons/account.svg",
           isActive: pathname.startsWith("/accounts"),
         },
         {
           label: t.nav.categories,
           href: "/categories",
           icon: Tags,
+          svgIcon: "/icons/categories.svg",
           isActive: pathname.startsWith("/categories"),
         },
         {
           label: t.tags.title,
           href: "/tags",
           icon: Hash,
+          svgIcon: "/icons/tag.svg",
           isActive: pathname.startsWith("/tags"),
         },
         {
           label: t.nav.utilities,
           href: "/utilities",
           icon: Wrench,
+          svgIcon: "/icons/utilities.svg",
           isActive: pathname.startsWith("/utilities"),
         },
         {
           label: t.nav.auditTrail,
           href: "/audit-log",
           icon: History,
+          svgIcon: "/icons/audit-log.svg",
           isActive: pathname.startsWith("/audit-log"),
         },
         {
           label: t.nav.guide,
           href: "/guide",
           icon: BookOpen,
+          svgIcon: "/icons/guide.svg",
           isActive: pathname.startsWith("/guide"),
         },
         {
           label: t.nav.settings,
           href: "/settings",
           icon: Settings,
+          svgIcon: "/icons/setting.svg",
           isActive: pathname.startsWith("/settings"),
         },
       ],
@@ -297,7 +319,17 @@ export function BottomNav({
                       : "text-foreground-secondary hover:text-foreground",
                   )}
                 >
-                  <item.icon className="w-5 h-5 mb-1" />
+                  <Image
+                    src={item.svgIcon!}
+                    alt=""
+                    width={28}
+                    height={28}
+                    unoptimized
+                    className={cn(
+                      "w-7 h-7 mb-0.5 object-contain transition-transform",
+                      item.isActive ? "scale-105 opacity-100" : "opacity-80",
+                    )}
+                  />
                   <span>{item.label}</span>
                 </button>
               );
@@ -314,7 +346,17 @@ export function BottomNav({
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
-                <item.icon className="w-5 h-5 mb-1" />
+                <Image
+                  src={item.svgIcon!}
+                  alt=""
+                  width={28}
+                  height={28}
+                  unoptimized
+                  className={cn(
+                    "w-7 h-7 mb-0.5 object-contain transition-transform",
+                    item.isActive ? "scale-105 opacity-100" : "opacity-80",
+                  )}
+                />
                 <span>{item.label}</span>
               </Link>
             );
@@ -393,7 +435,14 @@ export function BottomNav({
                         : "text-foreground-secondary hover:glass-soft hover:text-foreground",
                     )}
                   >
-                    <item.icon className="w-4 h-4 shrink-0" />
+                    <Image
+                      src={item.svgIcon}
+                      alt=""
+                      width={20}
+                      height={20}
+                      unoptimized
+                      className="w-5 h-5 shrink-0 object-contain"
+                    />
                     <span className="truncate">{item.label}</span>
                   </Link>
                 ))}

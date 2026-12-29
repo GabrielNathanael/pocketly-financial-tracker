@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowUpRight,
   BookOpen,
@@ -46,6 +47,7 @@ interface BentoItem {
   desc?: string;
   href: string;
   icon: LucideIcon;
+  svgIcon: string;
   variant: BentoVariant;
   spanClass: string;
 }
@@ -86,6 +88,7 @@ export function MobileMoreSheet({
       label: t.nav.dueDatesBills,
       href: "/due-center",
       icon: CalendarClock,
+      svgIcon: "/icons/due-center.svg",
       variant: "hero",
       spanClass: "col-span-2 row-span-2",
     },
@@ -93,6 +96,7 @@ export function MobileMoreSheet({
       label: t.nav.budget,
       href: "/budget",
       icon: PieChart,
+      svgIcon: "/icons/budget.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -100,6 +104,7 @@ export function MobileMoreSheet({
       label: t.nav.recurringShort,
       href: "/recurring",
       icon: RefreshCw,
+      svgIcon: "/icons/recurring.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -107,6 +112,7 @@ export function MobileMoreSheet({
       label: t.nav.goals,
       href: "/goals",
       icon: Target,
+      svgIcon: "/icons/goal.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -114,6 +120,7 @@ export function MobileMoreSheet({
       label: t.nav.debts,
       href: "/debts",
       icon: Scale,
+      svgIcon: "/icons/debt.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -121,6 +128,7 @@ export function MobileMoreSheet({
       label: t.nav.splitBill,
       href: "/split-bill",
       icon: Split,
+      svgIcon: "/icons/split-bill.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -128,6 +136,7 @@ export function MobileMoreSheet({
       label: t.nav.netWorthShort,
       href: "/net-worth",
       icon: Gem,
+      svgIcon: "/icons/net-worth.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -135,6 +144,7 @@ export function MobileMoreSheet({
       label: t.nav.categories,
       href: "/categories",
       icon: Tags,
+      svgIcon: "/icons/categories.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -142,6 +152,7 @@ export function MobileMoreSheet({
       label: t.nav.accounts,
       href: "/accounts",
       icon: Wallet,
+      svgIcon: "/icons/account.svg",
       variant: "tile",
       spanClass: "col-span-1",
     },
@@ -149,6 +160,7 @@ export function MobileMoreSheet({
       label: t.tags.title,
       href: "/tags",
       icon: Hash,
+      svgIcon: "/icons/tag.svg",
       variant: "tile",
       spanClass: "col-span-1",
     },
@@ -156,6 +168,7 @@ export function MobileMoreSheet({
       label: t.nav.utilities,
       href: "/utilities",
       icon: Wrench,
+      svgIcon: "/icons/utilities.svg",
       variant: "tile",
       spanClass: "col-span-1",
     },
@@ -163,6 +176,7 @@ export function MobileMoreSheet({
       label: t.nav.auditTrail,
       href: "/audit-log",
       icon: History,
+      svgIcon: "/icons/audit-log.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -170,6 +184,7 @@ export function MobileMoreSheet({
       label: t.nav.investmentsShort,
       href: "/investments",
       icon: TrendingUp,
+      svgIcon: "/icons/investment.svg",
       variant: "tile",
       spanClass: "col-span-1",
     },
@@ -177,6 +192,7 @@ export function MobileMoreSheet({
       label: t.nav.guideShort,
       href: "/guide",
       icon: BookOpen,
+      svgIcon: "/icons/guide.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -184,6 +200,7 @@ export function MobileMoreSheet({
       label: t.nav.settingsShort,
       href: "/settings",
       icon: Settings,
+      svgIcon: "/icons/setting.svg",
       variant: "wide",
       spanClass: "col-span-2",
     },
@@ -248,8 +265,8 @@ export function MobileMoreSheet({
                 )}
               >
                 <div className="flex items-start justify-between">
-                  <div className="w-9 h-9 rounded-xl glass text-foreground flex items-center justify-center shrink-0">
-                    <item.icon className="w-4 h-4" />
+                  <div className="w-10 h-10 rounded-xl glass flex items-center justify-center shrink-0 p-1">
+                    <Image src={item.svgIcon} alt="" width={32} height={32} unoptimized className="w-8 h-8 object-contain" />
                   </div>
                   <ArrowUpRight className="w-3.5 h-3.5 text-foreground-secondary/70 group-hover:text-foreground transition-colors" />
                 </div>
@@ -285,8 +302,8 @@ export function MobileMoreSheet({
                     className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-primary"
                   />
                 )}
-                <div className="w-8 h-8 rounded-xl glass text-foreground flex items-center justify-center shrink-0">
-                  <item.icon className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-xl glass flex items-center justify-center shrink-0 p-1">
+                  <Image src={item.svgIcon} alt="" width={28} height={28} unoptimized className="w-7 h-7 object-contain" />
                 </div>
                 <span
                   className={cn(
@@ -317,8 +334,8 @@ export function MobileMoreSheet({
                   className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-primary"
                 />
               )}
-              <div className="w-8 h-8 rounded-xl glass text-foreground flex items-center justify-center shrink-0">
-                <item.icon className="w-4 h-4" />
+              <div className="w-9 h-9 rounded-xl glass flex items-center justify-center shrink-0 p-1">
+                <Image src={item.svgIcon} alt="" width={28} height={28} unoptimized className="w-7 h-7 object-contain" />
               </div>
               <span
                 className={cn(

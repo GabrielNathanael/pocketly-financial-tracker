@@ -54,3 +54,6 @@ scripts/
 # local scratch / temp
 tmp/
 tmpfix.py
+
+# raw icon sources (only converted .svg files are used by the app)
+public/icons/*.jpeg

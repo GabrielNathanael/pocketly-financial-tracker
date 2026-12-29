@@ -5,6 +5,9 @@ const CACHE_NAME = 'pocketly-pwa-v2';
 // this version whenever the mascot file changes; the activate handler
 // below deletes the previous mascot cache.
 const MASCOT_CACHE = 'pocketly-mascot-v22';
+// Custom navigation SVG icons get their own cache-first cache.
+// Bump this version whenever any icon in /icons/ changes.
+const ICONS_CACHE = 'pocketly-icons-v1';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -15,7 +18,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME && key !== MASCOT_CACHE) {
+          if (key !== CACHE_NAME && key !== MASCOT_CACHE && key !== ICONS_CACHE) {
             return caches.delete(key);
           }
         })
@@ -28,6 +31,21 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith('/icons/')) {
+    event.respondWith(
+      caches.open(ICONS_CACHE).then((cache) =>
+        cache.match(event.request).then((hit) => {
+          if (hit) return hit;
+          return fetch(event.request).then((res) => {
+            if (res.ok) cache.put(event.request, res.clone());
+            return res;
+          });
+        })
+      )
+    );
+    return;
+  }
+
   if (url.origin === self.location.origin && url.pathname.startsWith('/mascot/')) {
     // Cache-first for mascot assets: serve from cache when present,
     // otherwise fetch once and store for subsequent visits.
