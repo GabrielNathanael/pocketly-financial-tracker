@@ -10,7 +10,7 @@ import {
   Plus,
   PieChart,
   BarChart3,
-  Menu,
+  Compass,
   Wallet,
   Scale,
   Tags,
@@ -119,7 +119,7 @@ export function BottomNav({
       label: t.nav.more,
       isMore: true,
       onClick: () => setIsMoreMenuOpen(true),
-      icon: Menu,
+      icon: Compass,
       isActive:
         pathname.startsWith("/budget") ||
         pathname.startsWith("/split-bill") ||
@@ -270,17 +270,17 @@ export function BottomNav({
     <>
       {/* 1. Mobile Bottom Bar */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 glass-strong pb-safe md:hidden print:hidden">
-        <div className="flex items-center justify-around h-14 px-1">
+        <div className="flex items-center justify-around h-16 px-1">
           {mobileNavItems.map((item, idx) => {
             if (item.isAction) {
               return (
                 <button
                   key={idx}
                   onClick={item.onClick}
-                  className="flex flex-col items-center justify-center -mt-5 glass-soft w-12 h-12 rounded-full shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                  className="flex flex-col items-center justify-center -mt-6 celestial-primary w-13 h-13 rounded-full shadow-lg ring-1 ring-border-strong/30 hover:scale-105 active:scale-95 transition-all cursor-pointer"
                   aria-label={item.label}
                 >
-                  <item.icon className="w-5 h-5 stroke-[2.5]" />
+                  <item.icon className="w-6 h-6 stroke-[2.5]" />
                 </button>
               );
             }
@@ -291,13 +291,13 @@ export function BottomNav({
                   key={idx}
                   onClick={item.onClick}
                   className={cn(
-                    "flex flex-col items-center justify-center flex-1 py-1 text-[10px] font-semibold transition-colors cursor-pointer",
+                    "flex flex-col items-center justify-center flex-1 py-1.5 text-[10px] font-semibold transition-colors cursor-pointer",
                     item.isActive
                       ? "text-foreground"
                       : "text-foreground-secondary hover:text-foreground",
                   )}
                 >
-                  <item.icon className="w-4 h-4 mb-0.5" />
+                  <item.icon className="w-5 h-5 mb-1" />
                   <span>{item.label}</span>
                 </button>
               );
@@ -308,13 +308,13 @@ export function BottomNav({
                 key={idx}
                 href={item.href!}
                 className={cn(
-                  "flex flex-col items-center justify-center flex-1 py-1 text-[10px] font-semibold transition-colors cursor-pointer",
+                  "flex flex-col items-center justify-center flex-1 py-1.5 text-[10px] font-semibold transition-colors cursor-pointer",
                   item.isActive
                     ? "text-foreground"
                     : "text-foreground-secondary hover:text-foreground",
                 )}
               >
-                <item.icon className="w-4 h-4 mb-0.5" />
+                <item.icon className="w-5 h-5 mb-1" />
                 <span>{item.label}</span>
               </Link>
             );
