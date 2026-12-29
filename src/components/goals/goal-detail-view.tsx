@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils/cn'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { GoalFormModal } from '@/components/goals/goal-form-modal'
 import { GoalDepositModal } from '@/components/goals/goal-deposit-modal'
 import { Mascot } from '@/components/ui/mascot'
@@ -43,6 +44,7 @@ import {
   Edit2,
   History,
   Loader2,
+  MoreVertical,
   PauseCircle,
   PlayCircle,
   Repeat,
@@ -71,6 +73,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [cancelChallengeOpen, setCancelChallengeOpen] = useState(false)
+  const [isActionsOpen, setIsActionsOpen] = useState(false)
   const [busy, setBusy] = useState<'pause' | 'delete' | 'cancel' | null>(null)
 
   // Local copy so toggle/deposit/edit patch instantly from action
@@ -664,7 +667,7 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
       )}
 
       {/* Actions: schedule-aware primary CTA for challenge goals, generic for regular goals */}
-      <div className="flex flex-col gap-2 pt-3 border-t border-border w-full">
+      <div className="flex items-center gap-2 pt-3 border-t border-border w-full">
         {challengeData && !isCompleted && !isPaused && challengeDepositAmount > 0 ? (
           <Button
             size="sm"
@@ -673,11 +676,11 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
               setDepositInitialAmount(String(challengeDepositAmount))
               setDepositOpen(true)
             }}
-            className="w-full h-10 py-0 cursor-pointer text-xs font-bold !glass-soft rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
+            className="flex-1 min-w-0 h-10 py-0 cursor-pointer text-xs font-bold !glass-soft rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
           >
-            <Repeat className="w-4 h-4" />
-            <span>{challengeDepositLabel}</span>
-            <span className="font-mono">{formatCurrency(challengeDepositAmount, goal.currency)}</span>
+            <Repeat className="w-4 h-4 shrink-0" />
+            <span className="truncate">{challengeDepositLabel}</span>
+            <span className="font-mono shrink-0">{formatCurrency(challengeDepositAmount, goal.currency)}</span>
           </Button>
         ) : challengeData ? (
           <Button
@@ -688,10 +691,10 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
               setDepositInitialAmount(undefined)
               setDepositOpen(true)
             }}
-            className="w-full h-10 py-0 cursor-pointer text-xs rounded-xl flex items-center justify-center gap-1.5"
+            className="flex-1 min-w-0 h-10 py-0 cursor-pointer text-xs rounded-xl flex items-center justify-center gap-1.5"
           >
-            <PiggyBank className="w-4 h-4" />
-            {t.goals.depositWithdrawBtn}
+            <PiggyBank className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.goals.depositWithdrawBtn}</span>
           </Button>
         ) : (
           <Button
@@ -702,57 +705,70 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
               setDepositOpen(true)
             }}
             className={cn(
-              'w-full h-10 cursor-pointer text-xs font-bold rounded-xl flex items-center justify-center gap-1.5',
+              'flex-1 min-w-0 h-10 cursor-pointer text-xs font-bold rounded-xl flex items-center justify-center gap-1.5',
               !isPaused && '!glass-soft shadow-sm'
             )}
           >
-            <PiggyBank className="w-4 h-4" />
-            {t.goals.depositWithdrawBtn}
+            <PiggyBank className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.goals.depositWithdrawBtn}</span>
           </Button>
         )}
 
-        <div className="flex gap-2 w-full">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => setEditOpen(true)}
-            className="gap-1.5 h-10 flex-1 cursor-pointer text-xs justify-center rounded-xl"
-          >
-            <Edit2 className="w-3.5 h-3.5" />
-            {t.common.edit}
-          </Button>
-          {!isCompleted && (
+        <Popover open={isActionsOpen} onOpenChange={setIsActionsOpen}>
+          <PopoverTrigger asChild>
             <Button
               variant="outline"
+              size="sm"
               disabled={busy !== null}
-              onClick={handleTogglePause}
-              className="gap-1.5 h-10 flex-1 cursor-pointer text-xs justify-center rounded-xl"
+              aria-label={language === 'en' ? 'More actions' : 'Aksi lainnya'}
+              className="h-10 w-10 p-0 cursor-pointer rounded-xl flex items-center justify-center shrink-0"
             >
-              {busy === 'pause' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : isPaused ? (
-                <PlayCircle className="w-3.5 h-3.5" />
-              ) : (
-                <PauseCircle className="w-3.5 h-3.5" />
-              )}
-              {isPaused ? t.goals.resumeLabel : t.goals.pauseLabel}
+              <MoreVertical className="w-4 h-4" />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            disabled={busy !== null}
-            onClick={() => setDeleteOpen(true)}
-            className="gap-1.5 h-10 flex-1 cursor-pointer text-xs justify-center rounded-xl text-destructive hover:bg-destructive/12 hover:text-destructive"
-          >
-            {busy === 'delete' ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="w-3.5 h-3.5" />
-            )}
-            {t.common.delete}
-          </Button>
-        </div>
+          </PopoverTrigger>
+          <PopoverContent align="end" side="bottom" sideOffset={8} className="w-56 p-2">
+            <div className="flex flex-col gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() => { setIsActionsOpen(false); setEditOpen(true) }}
+                className="w-full h-9 justify-start gap-2 rounded-xl cursor-pointer text-xs"
+              >
+                <Edit2 className="w-4 h-4" />
+                {t.common.edit}
+              </Button>
+              {!isCompleted && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy !== null}
+                  onClick={() => { setIsActionsOpen(false); void handleTogglePause() }}
+                  className="w-full h-9 justify-start gap-2 rounded-xl cursor-pointer text-xs"
+                >
+                  {busy === 'pause' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : isPaused ? (
+                    <PlayCircle className="w-4 h-4" />
+                  ) : (
+                    <PauseCircle className="w-4 h-4" />
+                  )}
+                  {isPaused ? t.goals.resumeLabel : t.goals.pauseLabel}
+                </Button>
+              )}
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() => { setIsActionsOpen(false); setDeleteOpen(true) }}
+                className="w-full h-9 justify-start gap-2 rounded-xl cursor-pointer text-xs"
+              >
+                {busy === 'delete' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                {t.common.delete}
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
       </div>
 
       {/* Input modals */}

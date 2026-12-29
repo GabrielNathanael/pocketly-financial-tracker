@@ -24,7 +24,7 @@ import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
 import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { BottomSheet } from '@/components/ui/bottom-sheet'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RecurringFormModal } from '@/components/recurring/recurring-form-modal'
 import {
   ArrowLeft,
@@ -360,105 +360,103 @@ export function RecurringDetailView({
           {t.recurring.payNowRecord}
         </Button>
 
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy !== null}
-          onClick={() => setIsActionsOpen(true)}
-          aria-label={language === 'en' ? 'More actions' : 'Aksi lainnya'}
-          className="h-10 w-10 p-0 cursor-pointer rounded-xl flex items-center justify-center shrink-0"
-        >
-          <MoreVertical className="w-4 h-4" />
-        </Button>
-      </div>
-
-      <BottomSheet
-        isOpen={isActionsOpen}
-        onClose={() => setIsActionsOpen(false)}
-        title={language === 'en' ? 'More actions' : 'Aksi lainnya'}
-      >
-        <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={async () => {
-              const next = !recurring.auto_process
-              setBusy('auto')
-              try {
-                const res = await updateRecurringTransaction(recurring.id, { autoProcess: next })
-                if (res.error) {
-                  toast.error(res.error)
-                } else {
-                  setRecurringState((prev) => ({ ...prev, auto_process: next }))
-                  toast.success(t.recurring.saveSuccess)
-                }
-              } finally {
-                setBusy(null)
-              }
-            }}
-            className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl glass hover:glass-strong transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              {busy === 'auto' ? (
-                <Loader2 className="w-4 h-4 animate-spin text-foreground-secondary" />
-              ) : (
-                <Repeat className={cn('w-4 h-4', recurring.auto_process ? 'text-success' : 'text-foreground-secondary')} />
-              )}
-              {t.recurring.autoProcessLabel}
-            </span>
-            <span
-              className={cn(
-                'inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold',
-                recurring.auto_process ? 'celestial-success-chip' : 'glass-soft text-foreground-secondary',
-              )}
+        <Popover open={isActionsOpen} onOpenChange={setIsActionsOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              aria-label={language === 'en' ? 'More actions' : 'Aksi lainnya'}
+              className="h-10 w-10 p-0 cursor-pointer rounded-xl flex items-center justify-center shrink-0"
             >
-              {recurring.auto_process ? t.recurring.autoProcessOn : t.recurring.autoProcessOff}
-            </span>
-          </button>
+              <MoreVertical className="w-4 h-4" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" side="bottom" sideOffset={8} className="w-72 p-2">
+            <div className="flex flex-col gap-1.5">
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={async () => {
+                  const next = !recurring.auto_process
+                  setBusy('auto')
+                  try {
+                    const res = await updateRecurringTransaction(recurring.id, { autoProcess: next })
+                    if (res.error) {
+                      toast.error(res.error)
+                    } else {
+                      setRecurringState((prev) => ({ ...prev, auto_process: next }))
+                      toast.success(t.recurring.saveSuccess)
+                    }
+                  } finally {
+                    setBusy(null)
+                  }
+                }}
+                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl hover:glass-soft transition-colors cursor-pointer disabled:opacity-50 text-left"
+              >
+                <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  {busy === 'auto' ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-foreground-secondary" />
+                  ) : (
+                    <Repeat className={cn('w-4 h-4', recurring.auto_process ? 'text-success' : 'text-foreground-secondary')} />
+                  )}
+                  {t.recurring.autoProcessLabel}
+                </span>
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold shrink-0',
+                    recurring.auto_process ? 'celestial-success-chip' : 'glass-soft text-foreground-secondary',
+                  )}
+                >
+                  {recurring.auto_process ? t.recurring.autoProcessOn : t.recurring.autoProcessOff}
+                </span>
+              </button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => {
-              setIsActionsOpen(false)
-              setEditOpen(true)
-            }}
-            className="w-full h-10 justify-start gap-2 rounded-xl cursor-pointer text-xs"
-          >
-            <Edit2 className="w-4 h-4" />
-            {t.common.edit}
-          </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() => {
+                  setIsActionsOpen(false)
+                  setEditOpen(true)
+                }}
+                className="w-full h-9 justify-start gap-2 rounded-xl cursor-pointer text-xs"
+              >
+                <Edit2 className="w-4 h-4" />
+                {t.common.edit}
+              </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => {
-              setIsActionsOpen(false)
-              void handleToggle()
-            }}
-            className="w-full h-10 justify-start gap-2 rounded-xl cursor-pointer text-xs"
-          >
-            {isPaused ? <PlayCircle className="w-4 h-4" /> : <PauseCircle className="w-4 h-4" />}
-            {isPaused ? t.recurring.activate : t.recurring.pause}
-          </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() => {
+                  setIsActionsOpen(false)
+                  void handleToggle()
+                }}
+                className="w-full h-9 justify-start gap-2 rounded-xl cursor-pointer text-xs"
+              >
+                {isPaused ? <PlayCircle className="w-4 h-4" /> : <PauseCircle className="w-4 h-4" />}
+                {isPaused ? t.recurring.activate : t.recurring.pause}
+              </Button>
 
-          <Button
-            variant="danger"
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => {
-              setIsActionsOpen(false)
-              setDeleteOpen(true)
-            }}
-            className="w-full h-10 justify-start gap-2 rounded-xl cursor-pointer text-xs"
-          >
-            <Trash2 className="w-4 h-4" />
-            {t.common.delete}
-          </Button>
-        </div>
-      </BottomSheet>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() => {
+                  setIsActionsOpen(false)
+                  setDeleteOpen(true)
+                }}
+                className="w-full h-9 justify-start gap-2 rounded-xl cursor-pointer text-xs"
+              >
+                <Trash2 className="w-4 h-4" />
+                {t.common.delete}
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
 
       <RecurringFormModal
         isOpen={editOpen}

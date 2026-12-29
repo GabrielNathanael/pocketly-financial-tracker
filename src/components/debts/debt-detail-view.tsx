@@ -17,6 +17,7 @@ import { DatePicker } from '@/components/ui/date-picker'
 import { Slider } from '@/components/ui/slider'
 import { DebtForm } from '@/components/debts/debt-form'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
@@ -499,68 +500,64 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
           ) : (
             <div className="flex-1" />
           )}
-          <Button
-            variant="outline"
-            onClick={() => setIsActionsOpen(true)}
-            className="h-10 w-10 rounded-xl shrink-0 px-0"
-            aria-label={language === 'en' ? 'More actions' : 'Opsi lainnya'}
-            title={language === 'en' ? 'More actions' : 'Opsi lainnya'}
-          >
-            <MoreVertical className="w-4 h-4" />
-          </Button>
+          <Popover open={isActionsOpen} onOpenChange={setIsActionsOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className="h-10 w-10 rounded-xl shrink-0 px-0"
+                aria-label={language === 'en' ? 'More actions' : 'Opsi lainnya'}
+                title={language === 'en' ? 'More actions' : 'Opsi lainnya'}
+              >
+                <MoreVertical className="w-4 h-4" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" side="bottom" sideOffset={8} className="w-72 p-2">
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => { setIsActionsOpen(false); setIsEditOpen(true) }}
+                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
+                >
+                  <Edit2 className="w-4 h-4 text-foreground-secondary shrink-0" />
+                  <span className="text-sm font-semibold text-foreground">{t.common.edit}</span>
+                </button>
+                {!isPaid && (
+                  <button
+                    type="button"
+                    onClick={() => { setIsActionsOpen(false); setWriteOffAmount(''); setWriteOffError(null); setIsWriteOffOpen(true) }}
+                    className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
+                  >
+                    <Eraser className="w-4 h-4 text-foreground-secondary shrink-0" />
+                    <span className="text-sm font-semibold text-foreground">{isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setIsActionsOpen(false); setDeleteTransactions(true); setShowDeleteDebtConfirm(true) }}
+                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 text-destructive shrink-0" />
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-sm font-semibold text-destructive">{t.debts.rollbackShort}</span>
+                    <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Delete record and linked transactions' : 'Hapus catatan dan transaksi terkait'}</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setIsActionsOpen(false); setDeleteTransactions(false); setShowDeleteDebtConfirm(true) }}
+                  className="flex items-center gap-3 w-full p-2.5 rounded-xl hover:glass-soft transition-colors text-left cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 text-warning shrink-0" />
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-sm font-semibold text-warning">{language === 'en' ? 'Delete record' : 'Hapus catatan'}</span>
+                    <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Keep linked transactions' : 'Transaksi terkait tetap ada'}</span>
+                  </div>
+                </button>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
       </div>
-
-      {/* Actions Menu */}
-      <BottomSheet
-        isOpen={isActionsOpen}
-        onClose={() => setIsActionsOpen(false)}
-        title={language === 'en' ? 'Actions' : 'Opsi'}
-        className="max-w-md"
-      >
-        <div className="flex flex-col gap-1.5">
-          <button
-            type="button"
-            onClick={() => { setIsActionsOpen(false); setIsEditOpen(true) }}
-            className="flex items-center gap-3 w-full p-3 rounded-xl glass hover:glass-soft transition-colors text-left cursor-pointer"
-          >
-            <Edit2 className="w-4 h-4 text-foreground-secondary shrink-0" />
-            <span className="text-sm font-semibold text-foreground">{t.common.edit}</span>
-          </button>
-          {!isPaid && (
-            <button
-              type="button"
-              onClick={() => { setIsActionsOpen(false); setWriteOffAmount(''); setWriteOffError(null); setIsWriteOffOpen(true) }}
-              className="flex items-center gap-3 w-full p-3 rounded-xl glass hover:glass-soft transition-colors text-left cursor-pointer"
-            >
-              <Eraser className="w-4 h-4 text-foreground-secondary shrink-0" />
-              <span className="text-sm font-semibold text-foreground">{isDebt ? t.debts.writeOffBtnDebt : t.debts.writeOffBtnReceivable}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => { setIsActionsOpen(false); setDeleteTransactions(true); setShowDeleteDebtConfirm(true) }}
-            className="flex items-center gap-3 w-full p-3 rounded-xl glass hover:glass-soft transition-colors text-left cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4 text-destructive shrink-0" />
-            <div className="flex flex-col min-w-0">
-              <span className="text-sm font-semibold text-destructive">{t.debts.rollbackShort}</span>
-              <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Delete record and linked transactions' : 'Hapus catatan dan transaksi terkait'}</span>
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() => { setIsActionsOpen(false); setDeleteTransactions(false); setShowDeleteDebtConfirm(true) }}
-            className="flex items-center gap-3 w-full p-3 rounded-xl glass hover:glass-soft transition-colors text-left cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4 text-warning shrink-0" />
-            <div className="flex flex-col min-w-0">
-              <span className="text-sm font-semibold text-warning">{language === 'en' ? 'Delete record' : 'Hapus catatan'}</span>
-              <span className="text-[11px] text-foreground-secondary">{language === 'en' ? 'Keep linked transactions' : 'Transaksi terkait tetap ada'}</span>
-            </div>
-          </button>
-        </div>
-      </BottomSheet>
 
       {/* Schedule */}
       <section className="flex flex-col gap-2.5">

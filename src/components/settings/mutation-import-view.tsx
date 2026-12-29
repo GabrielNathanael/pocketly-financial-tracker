@@ -30,6 +30,13 @@ import {
 } from "@/actions/bank-mutation-import";
 import { MoneyValue } from "@/components/ui/money-display";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils/cn";
 import type { Account, Category } from "@/types/database";
 
@@ -46,9 +53,6 @@ interface PreviewRow extends ParsedMutationRow {
   descriptionEdited: string;
   flags: string[];
 }
-
-const selectClass =
-  "glass-soft w-full rounded-lg px-2.5 py-2 text-xs text-foreground";
 
 function CheckToggle({
   checked,
@@ -396,11 +400,11 @@ export function MutationImportView({
 
   const fieldOptions = () => (
     <>
-      <option value={-1}>{s.mutationColNone}</option>
+      <SelectItem value="-1">{s.mutationColNone}</SelectItem>
       {(analysis?.headers ?? []).map((h, i) => (
-        <option key={i} value={i}>
+        <SelectItem key={i} value={String(i)}>
           {i + 1}. {h}
-        </option>
+        </SelectItem>
       ))}
     </>
   );
@@ -443,18 +447,18 @@ export function MutationImportView({
             <label className="text-[11px] font-bold uppercase tracking-wider text-foreground-secondary">
               {s.mutationAccountLabel}
             </label>
-            <select
-              className={selectClass}
-              value={accountId}
-              onChange={(e) => handleAccountChange(e.target.value)}
-              disabled={accounts.length === 0}
-            >
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} · {a.currency}
-                </option>
-              ))}
-            </select>
+            <Select value={accountId} onValueChange={handleAccountChange} disabled={accounts.length === 0}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder={s.mutationAccountLabel} />
+              </SelectTrigger>
+              <SelectContent>
+                {accounts.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {a.name} ({a.currency})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <CheckToggle
@@ -503,16 +507,18 @@ export function MutationImportView({
             {mappingFields.map(({ key, label }) => (
               <label key={key} className="flex flex-col gap-1">
                 <span className="text-[11px] font-semibold text-foreground-secondary">{label}</span>
-                <select
-                  className={selectClass}
-                  value={mapping[key] ?? -1}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    updateMapping(key, v < 0 ? null : v);
+                <Select
+                  value={String(mapping[key] ?? -1)}
+                  onValueChange={(v) => {
+                    const n = Number(v);
+                    updateMapping(key, n < 0 ? null : n);
                   }}
                 >
-                  {fieldOptions()}
-                </select>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>{fieldOptions()}</SelectContent>
+                </Select>
               </label>
             ))}
           </div>
@@ -539,8 +545,10 @@ export function MutationImportView({
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
               {s.mutationPreviewTitle}
             </h3>
-            <p className="mt-1 text-[11px] text-foreground-secondary">
-              {account?.name} · {currency} · {fileName}
+            <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-foreground-secondary">
+              <span className="font-medium text-foreground">{account?.name}</span>
+              <span>{currency}</span>
+              <span className="min-w-0 truncate font-mono">{fileName}</span>
             </p>
             {brokenBalanceCount > 0 && (
               <p className="mt-2 flex items-start gap-1.5 text-[11px] font-semibold text-warning">
@@ -555,7 +563,7 @@ export function MutationImportView({
             )}
             {hintsLoading && (
               <p className="mt-2 flex items-center gap-1.5 text-[11px] text-foreground-secondary">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> …
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               </p>
             )}
 
@@ -564,18 +572,19 @@ export function MutationImportView({
                 <span className="text-[11px] font-semibold text-foreground-secondary">
                   {s.mutationBulkCategory}
                 </span>
-                <select
-                  className={selectClass}
-                  value={bulkCategoryId}
-                  onChange={(e) => setBulkCategoryId(e.target.value)}
-                >
-                  <option value="">{s.mutationSelectCategory}</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.type === "income" ? s.mutationKindIncome : s.mutationKindExpense})
-                    </option>
-                  ))}
-                </select>
+                <Select value={bulkCategoryId || "__none__"} onValueChange={(v) => setBulkCategoryId(v === "__none__" ? "" : v)}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder={s.mutationSelectCategory} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">{s.mutationSelectCategory}</SelectItem>
+                    {categories.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name} ({c.type === "income" ? s.mutationKindIncome : s.mutationKindExpense})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
               <Button
                 size="sm"
@@ -629,65 +638,73 @@ export function MutationImportView({
                     >
                       {row.included && <Check className="w-3 h-3" />}
                     </button>
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="font-mono text-[11px] text-foreground-secondary">{row.date}</span>
-                      <span className="flex flex-wrap gap-1 pt-0.5">
-                        {row.flags.includes("already_imported") && (
-                          <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
-                            {s.mutationFlagAlready}
-                          </span>
-                        )}
-                        {row.flags.includes("duplicate_transaction") && (
-                          <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
-                            {s.mutationFlagDuplicateTx}
-                          </span>
-                        )}
-                        {row.flags.includes("duplicate_transfer") && (
-                          <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
-                            {s.mutationFlagDuplicateTransfer}
-                          </span>
-                        )}
-                        {row.duplicateInFile && (
-                          <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
-                            {s.mutationDuplicateInFile}
-                          </span>
-                        )}
-                        {row.transferHint && row.kind !== "transfer" && (
-                          <button
-                            type="button"
-                            onClick={() => updateRow(row.rowIndex, { kind: "transfer" })}
-                            className="inline-flex items-center gap-1 rounded-md celestial-primary-chip px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer"
-                          >
-                            <ArrowLeftRight className="h-3 w-3" />
-                            {s.mutationTransferHint}
-                          </button>
-                        )}
-                      </span>
-                    </div>
-                    <MoneyValue
-                      amount={signedAmount}
-                      currency={currency}
-                      showSign
-                      className={cn(
-                        "shrink-0 text-xs font-semibold",
-                        row.kind === "expense" ? "text-destructive" : "text-success",
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-mono text-[11px] text-foreground-secondary">{row.date}</span>
+                        <MoneyValue
+                          amount={signedAmount}
+                          currency={currency}
+                          showSign
+                          className={cn(
+                            "text-xs font-semibold text-right",
+                            row.kind === "expense" ? "text-destructive" : "text-success",
+                          )}
+                        />
+                      </div>
+                      {(row.flags.includes("already_imported") ||
+                        row.flags.includes("duplicate_transaction") ||
+                        row.flags.includes("duplicate_transfer") ||
+                        row.duplicateInFile ||
+                        (row.transferHint && row.kind !== "transfer")) && (
+                        <span className="flex flex-wrap gap-1">
+                          {row.flags.includes("already_imported") && (
+                            <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
+                              {s.mutationFlagAlready}
+                            </span>
+                          )}
+                          {row.flags.includes("duplicate_transaction") && (
+                            <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
+                              {s.mutationFlagDuplicateTx}
+                            </span>
+                          )}
+                          {row.flags.includes("duplicate_transfer") && (
+                            <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
+                              {s.mutationFlagDuplicateTransfer}
+                            </span>
+                          )}
+                          {row.duplicateInFile && (
+                            <span className="rounded-md celestial-warning-chip px-1.5 py-0.5 text-[10px] font-semibold">
+                              {s.mutationDuplicateInFile}
+                            </span>
+                          )}
+                          {row.transferHint && row.kind !== "transfer" && (
+                            <button
+                              type="button"
+                              onClick={() => updateRow(row.rowIndex, { kind: "transfer" })}
+                              className="inline-flex items-center gap-1 rounded-md celestial-primary-chip px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer"
+                            >
+                              <ArrowLeftRight className="h-3 w-3" />
+                              {s.mutationTransferHint}
+                            </button>
+                          )}
+                        </span>
                       )}
-                    />
+                    </div>
                   </div>
 
-                  <input
-                    className="glass-soft w-full rounded-lg px-2.5 py-2 text-xs text-foreground"
+                  <textarea
+                    className="glass-soft w-full rounded-lg px-2.5 py-2 text-xs text-foreground resize-none"
                     value={row.descriptionEdited}
                     maxLength={500}
+                    rows={2}
                     onChange={(e) => updateRow(row.rowIndex, { descriptionEdited: e.target.value })}
                   />
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      className={selectClass}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Select
                       value={row.kind}
-                      onChange={(e) => {
-                        const kind = e.target.value as PreviewKind;
+                      onValueChange={(v) => {
+                        const kind = v as PreviewKind;
                         updateRow(row.rowIndex, {
                           kind,
                           categoryId:
@@ -697,43 +714,60 @@ export function MutationImportView({
                         });
                       }}
                     >
-                      <option value="expense">{s.mutationKindExpense}</option>
-                      <option value="income">{s.mutationKindIncome}</option>
-                      <option value="transfer">{s.mutationKindTransfer}</option>
-                    </select>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="expense">{s.mutationKindExpense}</SelectItem>
+                        <SelectItem value="income">{s.mutationKindIncome}</SelectItem>
+                        <SelectItem value="transfer">{s.mutationKindTransfer}</SelectItem>
+                      </SelectContent>
+                    </Select>
 
                     {row.kind === "transfer" ? (
                       counterpartyAccounts.length > 0 ? (
-                        <select
-                          className={selectClass}
-                          value={row.counterpartyId}
-                          onChange={(e) => updateRow(row.rowIndex, { counterpartyId: e.target.value })}
+                        <Select
+                          value={row.counterpartyId || "__none__"}
+                          onValueChange={(v) =>
+                            updateRow(row.rowIndex, { counterpartyId: v === "__none__" ? "" : v })
+                          }
                         >
-                          <option value="">{s.mutationCounterpartyLabel}</option>
-                          {counterpartyAccounts.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder={s.mutationCounterpartyLabel} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__">{s.mutationCounterpartyLabel}</SelectItem>
+                            {counterpartyAccounts.map((a) => (
+                              <SelectItem key={a.id} value={a.id}>
+                                {a.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       ) : (
                         <span className="flex items-center text-[11px] text-warning">
                           {s.mutationNoCounterparty}
                         </span>
                       )
                     ) : (
-                      <select
-                        className={selectClass}
-                        value={row.categoryId}
-                        onChange={(e) => updateRow(row.rowIndex, { categoryId: e.target.value })}
+                      <Select
+                        value={row.categoryId || "__none__"}
+                        onValueChange={(v) =>
+                          updateRow(row.rowIndex, { categoryId: v === "__none__" ? "" : v })
+                        }
                       >
-                        <option value="">{s.mutationSelectCategory}</option>
-                        {kindCategories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder={s.mutationSelectCategory} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">{s.mutationSelectCategory}</SelectItem>
+                          {kindCategories.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     )}
                   </div>
                 </div>
@@ -783,11 +817,10 @@ export function MutationImportView({
               .filter((r) => r.status !== "created")
               .map((r) => {
                 const source = selectedRows[r.index];
-                const label = source ? `${source.date} · ${source.descriptionEdited}` : `#${r.index + 1}`;
+                const label = source ? `${source.date} ${source.descriptionEdited}` : `#${r.index + 1}`;
                 return (
                   <p key={r.index} className="text-[11px] text-foreground-secondary">
-                    <span className="font-semibold text-foreground">{label}</span> —{" "}
-                    {r.status === "skipped" ? reasonText(r.reason) : r.message}
+                    \1{" "}<span>-</span>{" "}\2
                   </p>
                 );
               })}
