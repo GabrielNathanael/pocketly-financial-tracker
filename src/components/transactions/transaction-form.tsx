@@ -1724,7 +1724,7 @@ export function TransactionForm({
                         }
                       }}
                       enterKeyHint="next"
-                      className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none"
+                      className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus-visible:[outline:none!important]"
                     />
                     <div className="w-28 shrink-0">
                       <NumberInput
@@ -1785,7 +1785,7 @@ export function TransactionForm({
                           handleUpdateItem(idx, "quantity", "1");
                         }
                       }}
-                      className="w-10 bg-transparent text-xs text-center text-foreground focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      className="w-10 bg-transparent text-xs text-center text-foreground focus:outline-none focus-visible:[outline:none!important] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
 
                     {/* Plus */}
@@ -1828,7 +1828,7 @@ export function TransactionForm({
                       className={cn(
                         "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all cursor-pointer active:scale-95",
                         hasItemDiscount(item)
-                          ? "glass-soft border border-primary/20 shadow-xs"
+                          ? "glass-soft shadow-xs text-foreground"
                           : "glass text-foreground-secondary hover:text-foreground hover:glass-strong",
                       )}
                     >

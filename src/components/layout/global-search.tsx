@@ -367,7 +367,7 @@ function GlobalSearchContent({
         </button>
       </div>
 
-      <div ref={listRef} id="global-search-results" role="listbox" className="flex flex-col gap-3 max-h-[58vh] overflow-y-auto p-3">
+      <div ref={listRef} id="global-search-results" role="listbox" className="flex flex-col gap-3 max-h-[58vh] overflow-y-auto px-3 pt-3 pb-8 sm:pb-3">
         {showEmptyQueryState && recents.length > 0 && (
           <div className="flex flex-col gap-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-2">

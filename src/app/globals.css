@@ -1189,7 +1189,7 @@ path:focus:not(:focus-visible) {
 .recharts-layer:focus-visible,
 svg:focus-visible,
 path:focus-visible {
-  outline: 2px solid var(--token-ring) !important;
+  outline: 2px solid var(--token-ring);
   outline-offset: 2px;
 }
 
