@@ -215,7 +215,7 @@ export function NumberInput({
         <div
           className={cn(
             "relative overflow-hidden rounded-xl glass transition-all hover:glass-strong",
-            isOpen ? "!border-border-strong ring-2 ring-ring/10" : "",
+            isOpen ? "!border-border-strong" : "",
             className,
           )}
         >
@@ -267,7 +267,7 @@ export function NumberInput({
           "flex w-full items-center justify-between rounded-lg text-left text-sm text-foreground transition-colors focus:outline-none",
           !bare && "glass",
           compact ? "min-h-8 px-2 py-1.5" : "min-h-10 px-3.5 py-2.5",
-          isOpen ? "border-border-strong ring-1 ring-ring/10" : "",
+          isOpen ? "border-border-strong" : "",
           error && "border-destructive",
           bare &&
             "justify-end border-0 bg-transparent p-0 min-h-0 ring-0 hover:bg-transparent dark:bg-transparent dark:border-0",

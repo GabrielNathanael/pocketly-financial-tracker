@@ -8,6 +8,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
+import { ensureVisibleAboveKeyboard } from "@/lib/utils/ensure-visible";
 import { NumberInput } from "@/components/ui/number-input";
 import { MoneyValue } from "@/components/ui/money-display";
 import { getDiscountedTotal } from "./quick-add-calc";
@@ -265,7 +266,7 @@ export function QuickAddItemsEditList({
   const { language, t } = useLanguage();
 
   return (
-    <div className="flex flex-col max-h-36 overflow-y-auto pr-0.5">
+    <div className="flex flex-col max-h-52 sm:max-h-40 overflow-y-auto pr-0.5">
       {items.map((item, idx) => (
         <SwipeToDelete
           key={idx}
@@ -291,8 +292,9 @@ export function QuickAddItemsEditList({
                   onAddItem();
                 }
               }}
+              onPointerDown={(e) => ensureVisibleAboveKeyboard(e.currentTarget)}
               enterKeyHint="next"
-              className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus-visible:[outline:none!important]"
+              className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-secondary !outline-none"
             />
             <div className="w-28 shrink-0">
               <NumberInput
@@ -350,7 +352,8 @@ export function QuickAddItemsEditList({
                   onUpdateItem(idx, "quantity", "1");
                 }
               }}
-              className="w-10 bg-transparent text-xs text-center text-foreground focus:outline-none focus-visible:[outline:none!important] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              onPointerDown={(e) => ensureVisibleAboveKeyboard(e.currentTarget)}
+              className="w-10 bg-transparent text-xs text-center text-foreground !outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
 
             {/* Plus */}

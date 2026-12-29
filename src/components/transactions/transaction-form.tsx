@@ -1697,7 +1697,7 @@ export function TransactionForm({
               />
             </div>
           ) : (
-            <div className="flex flex-col max-h-36 overflow-y-auto pr-0.5">
+            <div className="flex flex-col max-h-52 sm:max-h-40 overflow-y-auto pr-0.5">
               {items.map((item, idx) => (
                 <SwipeToDelete
                   key={idx}
@@ -1723,8 +1723,9 @@ export function TransactionForm({
                           handleAddItem();
                         }
                       }}
+                      onPointerDown={(e) => ensureVisibleAboveKeyboard(e.currentTarget)}
                       enterKeyHint="next"
-                      className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus-visible:[outline:none!important]"
+                      className="flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-foreground-secondary !outline-none"
                     />
                     <div className="w-28 shrink-0">
                       <NumberInput
@@ -1785,7 +1786,8 @@ export function TransactionForm({
                           handleUpdateItem(idx, "quantity", "1");
                         }
                       }}
-                      className="w-10 bg-transparent text-xs text-center text-foreground focus:outline-none focus-visible:[outline:none!important] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      onPointerDown={(e) => ensureVisibleAboveKeyboard(e.currentTarget)}
+                      className="w-10 bg-transparent text-xs text-center text-foreground !outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
 
                     {/* Plus */}
