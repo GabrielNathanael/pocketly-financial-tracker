@@ -8,13 +8,13 @@ export default function DebtDetailLoading() {
       aria-busy="true"
       aria-live="polite"
     >
-      {/* Top Navigation: back-to-debts link (left) + history icon button (right) */}
+      {/* Top Navigation: icon-only back button (left) + history & more actions (right) */}
       <div className="flex items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1.5 text-xs font-semibold min-w-0">
-          <Skeleton className="w-4 h-4 rounded-sm shrink-0" />
-          <Skeleton className="h-3.5 w-32 max-w-full rounded-md" />
-        </div>
         <Skeleton className="h-9 w-9 rounded-xl glass-soft shrink-0" />
+        <div className="flex items-center gap-2 shrink-0">
+          <Skeleton className="h-9 w-9 rounded-xl glass-soft shrink-0" />
+          <Skeleton className="h-9 w-9 rounded-xl glass-soft shrink-0" />
+        </div>
       </div>
 
       {/* Main Debt Overview Card */}
@@ -40,14 +40,28 @@ export default function DebtDetailLoading() {
           <Skeleton className="w-full h-2 rounded-full" />
         </div>
 
-        {/* Amount stack: 2x2 grid (remaining, total, principal, interest+fee) */}
-        <div className="grid grid-cols-2 gap-2 pt-2 sm:pt-3 border-t border-border">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="p-3 sm:p-3.5 rounded-xl glass min-w-0">
+        {/* Unified Summary Panel */}
+        <div className="rounded-2xl glass divide-y divide-border/60 overflow-hidden">
+          <div className="grid grid-cols-2 divide-x divide-border/60">
+            <div className="px-3.5 py-3 min-w-0">
               <Skeleton className="h-2.5 w-24 max-w-full rounded-md mb-1.5 block glass-soft" />
               <Skeleton className="h-5 sm:h-6 w-28 max-w-full rounded-md block glass-soft" />
             </div>
-          ))}
+            <div className="px-3.5 py-3 min-w-0">
+              <Skeleton className="h-2.5 w-24 max-w-full rounded-md mb-1.5 block glass-soft" />
+              <Skeleton className="h-5 sm:h-6 w-28 max-w-full rounded-md block glass-soft" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 divide-x divide-border/60">
+            <div className="px-3.5 py-3 min-w-0">
+              <Skeleton className="h-2.5 w-24 max-w-full rounded-md mb-1.5 block glass-soft" />
+              <Skeleton className="h-5 sm:h-6 w-28 max-w-full rounded-md block glass-soft" />
+            </div>
+            <div className="px-3.5 py-3 min-w-0">
+              <Skeleton className="h-2.5 w-24 max-w-full rounded-md mb-1.5 block glass-soft" />
+              <Skeleton className="h-5 sm:h-6 w-28 max-w-full rounded-md block glass-soft" />
+            </div>
+          </div>
         </div>
 
         {/* Promise-to-pay / simulator slot */}
