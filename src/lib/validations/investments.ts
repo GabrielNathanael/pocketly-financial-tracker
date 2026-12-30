@@ -90,10 +90,10 @@ const createInvestmentAssetBaseSchema = z.object({
 
 export const createInvestmentAssetSchema = createInvestmentAssetBaseSchema.superRefine((val, ctx) => {
   const c = val.assetClass;
-  if (!val.skipCashImpact && !val.accountId) {
+  if (!val.accountId) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "Pilih akun investasi atau aktifkan kepemilikan awal.",
+      message: "Pilih akun investasi.",
       path: ["accountId"],
     });
   }
@@ -229,12 +229,11 @@ export const addInvestmentAssetEventSchema = z
       (val.eventType === "buy" ||
         val.eventType === "sell" ||
         val.eventType === "income") &&
-      !val.skipCashImpact &&
       !val.accountId
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Pilih akun atau centang tanpa dampak saldo.",
+        message: "Pilih akun investasi.",
         path: ["accountId"],
       });
     }
@@ -350,10 +349,10 @@ export const updateInvestmentAssetEventSchema = z
       .optional(),
   })
   .superRefine((val, ctx) => {
-    if (val.skipCashImpact === false && val.accountId === null) {
+    if (val.accountId === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Pilih akun atau aktifkan tanpa ubah saldo.",
+        message: "Akun investasi tidak boleh kosong.",
         path: ["accountId"],
       });
     }

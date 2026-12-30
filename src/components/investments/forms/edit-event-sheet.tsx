@@ -311,6 +311,7 @@ export function EditEventSheet({
               accountLabel={isIncome || isSell ? (isEn ? "Destination account" : "Akun penerima") : g.fundingAccount}
               skipLabel={g.skipCashImpactBuySell}
               skipHint={isIncome ? g.incomeSkip : g.skipCashHintBuySell}
+              alwaysShowAccount
             />
           )}
 

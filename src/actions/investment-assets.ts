@@ -315,7 +315,7 @@ export async function createInvestmentAssetAndBuy(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let account: any = null;
 
-  if (!input.skipCashImpact) {
+  {
     const { data: acc, error: accErr } = await supabase
       .from("accounts")
       .select("id, name, currency, current_balance, type, is_active")
@@ -331,11 +331,13 @@ export async function createInvestmentAssetAndBuy(
       return { error: "Akun kartu kredit / tipe akun ini tidak bisa dipakai untuk transaksi aset investasi." };
     }
     currency = (acc.currency || "IDR") as CurrencyCode;
-    const needed = input.grossAmount + input.feeAmount;
-    if (Number(acc.current_balance) < needed) {
-      return {
-        error: `Saldo ${acc.name} tidak mencukupi untuk nominal pembelian dan biaya.`,
-      };
+    if (!input.skipCashImpact) {
+      const needed = input.grossAmount + input.feeAmount;
+      if (Number(acc.current_balance) < needed) {
+        return {
+          error: `Saldo ${acc.name} tidak mencukupi untuk nominal pembelian dan biaya.`,
+        };
+      }
     }
     account = acc;
   }
@@ -625,13 +627,21 @@ export async function addInvestmentAssetEvent(
       ? true
       : input.skipCashImpact;
 
+  const isCashEventType =
+    input.eventType === "buy" ||
+    input.eventType === "sell" ||
+    input.eventType === "income";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let account: any = null;
-  if (!effectiveSkipCash) {
+  if (isCashEventType) {
+    const targetAccountId = input.accountId ?? asset.account_id;
+    if (!targetAccountId) {
+      return { error: "Pilih akun investasi." };
+    }
     const { data: acc, error: accErr } = await supabase
       .from("accounts")
       .select("id, name, currency, current_balance, type, is_active")
-      .eq("id", input.accountId!)
+      .eq("id", targetAccountId)
       .eq("user_id", user.id)
       .single();
     if (accErr || !acc) return { error: "Akun tidak ditemukan." };
@@ -646,7 +656,7 @@ export async function addInvestmentAssetEvent(
     if (!allowedTypes.includes(String(acc.type || "")) || String(acc.type) === "credit_card") {
       return { error: "Akun kartu kredit / tipe akun ini tidak bisa dipakai untuk transaksi aset investasi." };
     }
-    if (input.eventType === "buy") {
+    if (!effectiveSkipCash && input.eventType === "buy") {
       const needed = input.grossAmount + input.feeAmount;
       if (Number(acc.current_balance) < needed) {
         return { error: `Saldo ${acc.name} tidak mencukupi.` };
@@ -769,7 +779,7 @@ export async function addInvestmentAssetEvent(
     .insert({
       user_id: user.id,
       asset_id: asset.id,
-      account_id: effectiveSkipCash ? null : input.accountId ?? null,
+      account_id: isCashEventType ? account.id : null,
       event_type: input.eventType,
       skip_cash_impact: effectiveSkipCash,
       quantity_delta: qtyDelta,
@@ -1157,8 +1167,8 @@ export async function updateInvestmentAssetEvent(
     }
   }
   const cashRelevant = oldEv.event_type === "buy" || oldEv.event_type === "sell" || oldEv.event_type === "income";
-  if (cashRelevant && !newSkip && !newAccountId) {
-    return { error: "Pilih akun atau aktifkan tanpa ubah saldo." };
+  if (cashRelevant && !newAccountId) {
+    return { error: "Pilih akun investasi." };
   }
   if (newAccount && String(newAccount.currency || "IDR") !== String(asset.currency || "IDR")) {
     return { error: `Mata uang akun (${newAccount.currency}) harus sama dengan aset (${asset.currency}).` };

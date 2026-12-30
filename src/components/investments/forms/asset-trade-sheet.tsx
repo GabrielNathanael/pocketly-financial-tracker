@@ -344,7 +344,7 @@ export function AssetTradeSheet({
         const res = await addInvestmentAssetEvent({
           assetId: sellAsset.id,
           eventType: "sell",
-          accountId: effectiveSkipCash ? null : accountId || null,
+          accountId: accountId || null,
           skipCashImpact: effectiveSkipCash,
           quantityDelta: sellQtyDerived,
           unitPrice,
@@ -364,7 +364,7 @@ export function AssetTradeSheet({
         const res = await addInvestmentAssetEvent({
           assetId: topupAsset.id,
           eventType: "buy",
-          accountId: effectiveSkipCash ? null : accountId || null,
+          accountId: accountId || null,
           skipCashImpact: effectiveSkipCash,
           quantityDelta: buyDerived.quantity,
           unitPrice: buyDerived.unitPrice,
@@ -387,7 +387,7 @@ export function AssetTradeSheet({
           code: code.trim() || null,
           institution: institution.trim() || null,
           currency: effectiveCurrency,
-          accountId: effectiveSkipCash ? null : accountId || null,
+          accountId: accountId || null,
           skipCashImpact: effectiveSkipCash,
           valuationMode: fields.valuationMode || undefined,
           quantity:
@@ -930,6 +930,7 @@ export function AssetTradeSheet({
             allowedTypes={["investment", "bank", "ewallet", "cash"]}
             accountLabel={isSell ? (isEn ? "Destination account" : "Akun penerima") : (isEn ? "Funding account" : "Sumber dana")}
             showSkipCash={showSkipCashToggle}
+            alwaysShowAccount
             skipHint={isSell ? undefined : g.skipCashHintBuySell}
           />
 

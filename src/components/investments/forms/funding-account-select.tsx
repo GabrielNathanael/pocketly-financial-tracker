@@ -73,6 +73,7 @@ export function FundingAccountSelect({
   skipLabel,
   skipHint,
   showSkipCash = true,
+  alwaysShowAccount = false,
 }: {
   accounts: Account[];
   accountId: string;
@@ -89,6 +90,8 @@ export function FundingAccountSelect({
   skipHint?: string;
   /** Hide the "no cash impact" toggle when cash impact is mandatory/expected. */
   showSkipCash?: boolean;
+  /** Keep the account selector visible even when skipCash is checked (legacy-consistent model). */
+  alwaysShowAccount?: boolean;
 }) {
   const { t, language } = useLanguage();
   const g = t.investments.generalized;
@@ -101,7 +104,7 @@ export function FundingAccountSelect({
 
   return (
     <div className="flex flex-col gap-3">
-      {!skipCash && (
+      {(!skipCash || alwaysShowAccount) && (
         <>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
@@ -173,7 +176,7 @@ export function FundingAccountSelect({
         </>
       )}
 
-      {skipCash && showCurrency && onCurrencyChange && (
+      {skipCash && !alwaysShowAccount && showCurrency && onCurrencyChange && (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-foreground-secondary">
