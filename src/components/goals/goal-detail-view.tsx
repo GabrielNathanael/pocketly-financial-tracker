@@ -5,14 +5,14 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { deleteSavingsGoal, updateSavingsGoal } from '@/actions/goals'
-import { Account, Category } from '@/types/database'
+import { Account, Category, EnrichedSavingsGoalDeposit } from '@/types/database'
 import type { GoalListItem } from '@/actions/goals'
 import { formatCurrency, roundMoney, type ForexRatesMap } from '@/lib/utils/currency'
 import { diffDateStrings, formatDate, instantToDateStringInTimeZone, zonedTodayLocalNoon } from '@/lib/utils/date'
 import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePreferredCurrency } from '@/lib/storage/preferred-currency'
-import { FxAsOfNote, MoneyWithConversion } from '@/components/ui/money-display'
+import { FxAsOfNote, MoneyValue, MoneyWithConversion } from '@/components/ui/money-display'
 import { cn } from '@/lib/utils/cn'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
 import { Button } from '@/components/ui/button'
@@ -36,9 +36,12 @@ import {
 import { parseISO, differenceInCalendarMonths } from 'date-fns'
 import {
   ArrowLeft,
+  ArrowDownLeft,
+  ArrowUpRight,
   Ban,
   Calendar,
   CheckCircle2,
+  ChevronRight,
   Clock,
   PiggyBank,
   Edit2,
@@ -54,13 +57,23 @@ import {
 
 interface GoalDetailViewProps {
   goal: GoalListItem
+  recentDeposits?: EnrichedSavingsGoalDeposit[]
+  totalDepositsCount?: number
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
   ratesAsOf?: string | null
 }
 
-export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ratesAsOf }: GoalDetailViewProps) {
+export function GoalDetailView({
+  goal: goalProp,
+  recentDeposits = [],
+  totalDepositsCount = 0,
+  accounts,
+  categories,
+  rates,
+  ratesAsOf,
+}: GoalDetailViewProps) {
   const router = useRouter()
   const timeZone = useTimeZone()
   const todayStr = useTodayDateStringInTimeZone()
@@ -112,6 +125,33 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
   const weeklyPace = roundMoney((monthlyNeeded * 12) / 52, goal.currency)
   const dailyPace = roundMoney((monthlyNeeded * 12) / 365, goal.currency)
   const showWeeklyDailyPace = !isCompleted && monthlyNeeded > 0
+
+  // Dynamic completion forecast from recent actual deposits (Regular mode only).
+  const projectedCompletion = useMemo(() => {
+    if (isCompleted || goal.challenge_config || remainingAmt <= 0 || recentDeposits.length === 0) {
+      return null
+    }
+    let netTotal = 0
+    let earliestDate: string | null = null
+    for (const dep of recentDeposits) {
+      const amt = Math.abs(Number(dep.amount) || 0)
+      const isWithdraw = dep.type === 'withdraw' || Number(dep.amount) < 0
+      netTotal += isWithdraw ? -amt : amt
+      const d = dep.deposit_date ? dep.deposit_date.slice(0, 10) : null
+      if (d && (!earliestDate || d < earliestDate)) earliestDate = d
+    }
+    if (netTotal <= 0 || !earliestDate) return null
+    const spanDays = Math.max(30, diffDateStrings(earliestDate, todayStr))
+    const avgPerDay = netTotal / spanDays
+    if (!(avgPerDay > 0)) return null
+    const daysNeeded = Math.ceil(remainingAmt / avgPerDay)
+    const etaDate = new Date(todayNoon.getTime() + daysNeeded * 86_400_000)
+    const etaIso = `${etaDate.getFullYear()}-${String(etaDate.getMonth() + 1).padStart(2, '0')}-${String(etaDate.getDate()).padStart(2, '0')}`
+    return {
+      etaIso,
+      avgMonthly: avgPerDay * 30,
+    }
+  }, [isCompleted, goal.challenge_config, remainingAmt, recentDeposits, todayStr, todayNoon])
 
   // Savings challenge (item 8): current-period schedule from challenge_config.
   const challengeConfig = goal.challenge_config ?? null
@@ -284,27 +324,14 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
     <div className="flex flex-col gap-5">
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            href="/goals"
-            className="h-10 w-10 flex items-center justify-center rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={t.common.back}
-            title={t.common.back}
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div className="min-w-0">
-            <h1 title={goal.name} className="text-lg sm:text-xl font-bold tracking-tight text-foreground truncate">
-              {goal.name}
-            </h1>
-            <p className="text-[11px] text-foreground-secondary">
-              {t.goals.detailPageSubtitle}
-            </p>
-            {ratesAsOf && showConverted && (
-              <FxAsOfNote asOf={ratesAsOf} className="mt-0.5 block" />
-            )}
-          </div>
-        </div>
+        <Link
+          href="/goals"
+          className="h-10 w-10 flex items-center justify-center rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t.common.back}
+          title={t.common.back}
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </Link>
         <div className="flex items-center gap-2 shrink-0">
           <Link
             href={`/goals/${goal.id}/history`}
@@ -372,6 +399,10 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
         </div>
       </div>
 
+      {ratesAsOf && showConverted && (
+        <FxAsOfNote asOf={ratesAsOf} className="-mt-2 block" />
+      )}
+
       {/* Hero */}
       <div className="p-4 sm:p-5 rounded-2xl glass-soft flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
@@ -379,7 +410,10 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-xs glass-soft text-foreground-secondary">
               <DynamicIcon name={goal.icon || 'Target'} className="w-6 h-6" />
             </div>
-            <div className="flex flex-col min-w-0">
+            <div className="flex flex-col gap-1 min-w-0">
+              <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground break-words leading-snug">
+                {goal.name}
+              </h1>
               <div className="flex items-center gap-2 flex-wrap">
                 <span
                   className={cn(
@@ -588,6 +622,23 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
             </div>
           </>
         )}
+        {!isCompleted && !challengeData && projectedCompletion && (
+          <div className="px-3 py-3 sm:px-3.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {t.goals.projectedCompletionLabel}
+              </span>
+              <span className="text-[10px] text-foreground-secondary">
+                {t.goals.avgPrefixLabel}
+                <MoneyValue amount={projectedCompletion.avgMonthly} currency={goal.currency} className="font-mono" />
+                /{t.goals.monthShort}
+              </span>
+            </div>
+            <span className="text-xs sm:text-sm font-bold font-mono text-primary">
+              {formatDate(projectedCompletion.etaIso, 'MMM yyyy', language)}
+            </span>
+          </div>
+        )}
         </div>
 
         {!isCompleted && !challengeData && goal.target_date && (
@@ -771,6 +822,75 @@ export function GoalDetailView({ goal: goalProp, accounts, categories, rates, ra
           </Button>
         )}
       </div>
+
+      {/* Recent activity preview (both Regular & Challenge modes) */}
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.goals.recentActivityTitle}
+            {totalDepositsCount > 0 && (
+              <span className="ml-1.5 font-mono text-foreground-secondary/80">({totalDepositsCount})</span>
+            )}
+          </h2>
+          <Link
+            href={`/goals/${goal.id}/history`}
+            className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary hover:underline"
+          >
+            <span>{t.goals.viewAllLink}</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {recentDeposits.length === 0 ? (
+          <div className="rounded-2xl glass-soft p-4 text-center text-xs text-foreground-secondary">
+            {t.goals.emptyRecentActivity}
+          </div>
+        ) : (
+          <div className="rounded-2xl glass divide-y divide-border/60 overflow-hidden">
+            {recentDeposits.map((dep) => {
+              const depAmount = Number(dep.amount)
+              const isWithdrawal = dep.type === 'withdraw' || depAmount < 0
+              const absAmount = Math.abs(depAmount)
+              const depDate = dep.deposit_date ? dep.deposit_date.slice(0, 10) : ''
+              return (
+                <div key={dep.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        'w-7 h-7 rounded-lg glass-soft flex items-center justify-center shrink-0',
+                        isWithdrawal ? 'text-destructive' : 'text-success',
+                      )}
+                    >
+                      {isWithdrawal ? (
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      ) : (
+                        <ArrowDownLeft className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-xs font-semibold text-foreground font-mono">
+                        {depDate ? formatDate(depDate, 'd MMM yyyy', language) : '-'}
+                      </span>
+                      <span className="text-[10px] text-foreground-secondary truncate">
+                        {dep.account?.name || (isWithdrawal ? t.goals.withdrawalTypeLabel : t.goals.depositTypeLabel)}
+                      </span>
+                    </div>
+                  </div>
+                  <MoneyValue
+                    amount={isWithdrawal ? -absAmount : absAmount}
+                    currency={goal.currency}
+                    showSign={!isWithdrawal}
+                    className={cn(
+                      'text-xs font-mono font-bold tnum shrink-0',
+                      isWithdrawal ? 'text-destructive' : 'text-success',
+                    )}
+                  />
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Input modals */}
       <GoalDepositModal

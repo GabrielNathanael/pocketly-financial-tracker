@@ -1,6 +1,6 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
-import { getGoalById } from '@/actions/goals'
+import { getGoalById, getGoalDepositsPage } from '@/actions/goals'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { getLatestForexRatesWithMeta } from '@/actions/exchange-rate'
@@ -15,11 +15,12 @@ interface GoalDetailPageProps {
 export default async function GoalDetailPage({ params }: GoalDetailPageProps) {
   const { id } = await params
 
-  const [goal, accounts, categories, forex] = await Promise.all([
+  const [goal, accounts, categories, forex, recentDeposits] = await Promise.all([
     getGoalById(id),
     getAccounts(),
     getCategories(),
     getLatestForexRatesWithMeta(),
+    getGoalDepositsPage(id, 0, 5),
   ])
 
   if (!goal) notFound()
@@ -27,6 +28,8 @@ export default async function GoalDetailPage({ params }: GoalDetailPageProps) {
   return (
     <GoalDetailView
       goal={goal}
+      recentDeposits={recentDeposits.deposits}
+      totalDepositsCount={recentDeposits.total}
       accounts={accounts}
       categories={categories}
       rates={forex.rates}

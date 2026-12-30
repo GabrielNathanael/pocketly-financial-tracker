@@ -197,6 +197,7 @@ export const debts = {
     paymentAllocationWarning:
       "Pembayaran akan dialokasikan ke cicilan #{seq} yang paling awal terlebih dahulu.",
     nextInstallmentDetail: "Rincian cicilan berikutnya",
+    interestPaidToDate: "Bunga sudah dibayar",
   },
   en: {
     title: "Debts & Receivables",
@@ -395,5 +396,6 @@ export const debts = {
     paymentAllocationWarning:
       "Payment will be allocated to installment #{seq} (the earliest) first.",
     nextInstallmentDetail: "Next installment breakdown",
+    interestPaidToDate: "Interest paid to date",
   },
 };

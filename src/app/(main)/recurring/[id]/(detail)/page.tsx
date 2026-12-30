@@ -1,6 +1,11 @@
 import React from 'react'
 import { notFound } from 'next/navigation'
-import { getRecurringById, getLatestRecurringActualAmount } from '@/actions/recurring'
+import {
+  getRecurringById,
+  getLatestRecurringActualAmount,
+  getRecurringLifetimeStats,
+  getRecurringPaymentHistoryPage,
+} from '@/actions/recurring'
 import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { getLatestForexRatesWithMeta } from '@/actions/exchange-rate'
@@ -18,14 +23,16 @@ export default async function RecurringDetailPage({
   const { id } = await params
 
   // By-id fetch (previously all schedules downloaded and find()ed in
-  // memory); latest-actual amount is computed server-side in parallel
-  // instead of transferring 30 fully-enriched transactions.
-  const [recurring, accounts, categories, ratesMeta, latestActualAmount] = await Promise.all([
+  // memory); latest-actual amount, lifetime stats, and 5 newest payments
+  // load in parallel.
+  const [recurring, accounts, categories, ratesMeta, latestActualAmount, lifetimeStats, recentHistory] = await Promise.all([
     getRecurringById(id),
     getAccounts(),
     getCategories(),
     getLatestForexRatesWithMeta(),
     getLatestRecurringActualAmount(id),
+    getRecurringLifetimeStats(id),
+    getRecurringPaymentHistoryPage(id, 0, 5),
   ])
 
   if (!recurring) notFound()
@@ -34,6 +41,9 @@ export default async function RecurringDetailPage({
     <RecurringDetailView
       recurring={recurring}
       latestActualAmount={latestActualAmount}
+      lifetimeStats={lifetimeStats}
+      recentHistory={recentHistory.transactions}
+      totalHistoryCount={recentHistory.total}
       accounts={accounts}
       categories={categories}
       rates={ratesMeta.rates}

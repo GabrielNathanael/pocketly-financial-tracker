@@ -235,10 +235,11 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
       <div className="flex items-center justify-between gap-3">
         <Link
           href="/debts"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground-secondary hover:text-foreground transition-colors"
+          className="h-9 w-9 flex items-center justify-center rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t.debts.backToDebts}
+          title={t.debts.backToDebts}
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{t.debts.backToDebts}</span>
         </Link>
         <div className="flex items-center gap-2 shrink-0">
           <Link
@@ -402,71 +403,87 @@ export function DebtDetailView({ debt, accounts, rates, ratesAsOf }: DebtDetailV
           )}
         </div>
 
-        {/* Amount stack */}
-        <div className="grid grid-cols-2 gap-2 pt-2 sm:pt-3 border-t border-border font-mono tnum text-xs">
-          <div className="p-3 sm:p-3.5 rounded-xl glass min-w-0">
-            <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block break-words leading-tight">
-              {t.debts.remainingTagihan}
-            </span>
-            <MoneyWithConversion
-              amount={summary.principalRemaining}
-              currency={debt.currency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              amountClassName={cn(
-                'text-sm sm:text-base font-bold tracking-tight break-words [overflow-wrap:anywhere]',
-                isPaid ? 'text-foreground-secondary' : isDebt ? 'text-destructive' : 'text-success',
-              )}
-              approxClassName="block text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
-              className="min-w-0"
-            />
-          </div>
-          <div className="p-3 sm:p-3.5 rounded-xl glass min-w-0">
-            <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block break-words leading-tight">
-              {t.debts.totalRemaining}
-            </span>
-            <MoneyWithConversion
-              amount={summary.totalRemaining}
-              currency={debt.currency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              amountClassName="text-sm sm:text-base font-bold tracking-tight break-words [overflow-wrap:anywhere] text-foreground"
-              approxClassName="block text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
-              className="min-w-0"
-            />
-          </div>
-          <div className="p-3 sm:p-3.5 rounded-xl glass min-w-0">
-            <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block break-words leading-tight">
-              {t.debts.principalLabel}
-            </span>
-            <MoneyValue
-              amount={toNum(debt.initial_amount)}
-              currency={debt.currency}
-              className="text-sm sm:text-base font-bold text-foreground tracking-tight break-words [overflow-wrap:anywhere]"
-            />
-          </div>
-          <div className="p-3 sm:p-3.5 rounded-xl glass min-w-0">
-            <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block break-words leading-tight">
-              {t.debts.interestRemaining}
-            </span>
-            <MoneyValue
-              amount={summary.interestRemaining + summary.feeRemaining}
-              currency={debt.currency}
-              className="text-sm sm:text-base font-bold text-foreground tracking-tight break-words [overflow-wrap:anywhere]"
-            />
-            {(summary.interestRemaining > 0 || summary.feeRemaining > 0) && (
-              <span className="flex flex-wrap gap-1.5 mt-1 text-[10px] font-mono">
-                <span className="inline-flex items-center gap-1 rounded-md glass-soft px-1.5 py-0.5">
-                  <span className="font-sans text-foreground-secondary">{t.debts.interestRemaining}</span>
-                  <MoneyValue amount={summary.interestRemaining} currency={debt.currency} className="font-semibold" />
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-md glass-soft px-1.5 py-0.5">
-                  <span className="font-sans text-foreground-secondary">{t.debts.feeRemaining}</span>
-                  <MoneyValue amount={summary.feeRemaining} currency={debt.currency} className="font-semibold" />
-                </span>
+        {/* Unified Summary Panel */}
+        <div className="rounded-2xl glass divide-y divide-border/60 overflow-hidden font-mono tnum text-xs">
+          <div className="grid grid-cols-2 divide-x divide-border/60">
+            <div className="px-3.5 py-3 min-w-0">
+              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block break-words leading-tight">
+                {t.debts.remainingTagihan}
               </span>
-            )}
+              <MoneyWithConversion
+                amount={summary.principalRemaining}
+                currency={debt.currency}
+                displayCurrency={displayCurrency}
+                rates={rates}
+                amountClassName={cn(
+                  'text-sm sm:text-base font-bold tracking-tight break-words [overflow-wrap:anywhere]',
+                  isPaid ? 'text-foreground-secondary' : isDebt ? 'text-destructive' : 'text-success',
+                )}
+                approxClassName="block text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                className="min-w-0"
+              />
+            </div>
+            <div className="px-3.5 py-3 min-w-0">
+              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block break-words leading-tight">
+                {t.debts.totalRemaining}
+              </span>
+              <MoneyWithConversion
+                amount={summary.totalRemaining}
+                currency={debt.currency}
+                displayCurrency={displayCurrency}
+                rates={rates}
+                amountClassName="text-sm sm:text-base font-bold tracking-tight break-words [overflow-wrap:anywhere] text-foreground"
+                approxClassName="block text-[10px] font-mono text-foreground-secondary break-words [overflow-wrap:anywhere]"
+                className="min-w-0"
+              />
+            </div>
           </div>
+          <div className="grid grid-cols-2 divide-x divide-border/60">
+            <div className="px-3.5 py-3 min-w-0">
+              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block break-words leading-tight">
+                {t.debts.principalLabel}
+              </span>
+              <MoneyValue
+                amount={toNum(debt.initial_amount)}
+                currency={debt.currency}
+                className="text-sm sm:text-base font-bold text-foreground tracking-tight break-words [overflow-wrap:anywhere]"
+              />
+            </div>
+            <div className="px-3.5 py-3 min-w-0">
+              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider block break-words leading-tight">
+                {t.debts.interestRemaining}
+              </span>
+              <MoneyValue
+                amount={summary.interestRemaining + summary.feeRemaining}
+                currency={debt.currency}
+                className="text-sm sm:text-base font-bold text-foreground tracking-tight break-words [overflow-wrap:anywhere]"
+              />
+              {(summary.interestRemaining > 0 || summary.feeRemaining > 0) && (
+                <span className="flex flex-wrap gap-1.5 mt-1 text-[10px] font-mono">
+                  <span className="inline-flex items-center gap-1 rounded-md glass-soft px-1.5 py-0.5">
+                    <span className="font-sans text-foreground-secondary">{t.debts.interestRemaining}</span>
+                    <MoneyValue amount={summary.interestRemaining} currency={debt.currency} className="font-semibold" />
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-md glass-soft px-1.5 py-0.5">
+                    <span className="font-sans text-foreground-secondary">{t.debts.feeRemaining}</span>
+                    <MoneyValue amount={summary.feeRemaining} currency={debt.currency} className="font-semibold" />
+                  </span>
+                </span>
+              )}
+            </div>
+          </div>
+          {summary.interestTotal - summary.interestRemaining > 0.005 && (
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <span className="text-[10px] font-sans text-foreground-secondary uppercase tracking-wider">
+                {t.debts.interestPaidToDate}
+              </span>
+              <MoneyValue
+                amount={summary.interestTotal - summary.interestRemaining}
+                currency={debt.currency}
+                className="text-xs font-bold font-mono text-foreground tnum"
+              />
+            </div>
+          )}
         </div>
 
         {/* Terms Notes */}

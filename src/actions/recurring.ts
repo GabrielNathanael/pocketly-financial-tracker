@@ -329,6 +329,69 @@ export async function getLatestRecurringActualAmount(
   return match ? Number(match.amount) || 0 : null
 }
 
+export interface RecurringLifetimeStats {
+  totalAmount: number
+  count: number
+  firstDate: string | null
+}
+
+/**
+ * Lightweight lifetime stats (sum, count, earliest payment date) for the
+ * recurring detail page. Uses the same history filter + currency match as
+ * getLatestRecurringActualAmount without transferring full transaction rows.
+ */
+export async function getRecurringLifetimeStats(
+  recurringId: string,
+): Promise<RecurringLifetimeStats | null> {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return null
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: recurring } = await (supabase.from('recurring_transactions') as any)
+    .select('id, name, category_id, account_id, currency, account:accounts(currency)')
+    .eq('id', recurringId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (!recurring) return null
+
+  const recurringCurrency = normalizeCurrencyCodeStrict(
+    recurring.currency || recurring.account?.currency || '',
+  )
+
+  const query = applyRecurringHistoryFilter(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase.from('transactions') as any)
+      .select('amount, currency, transaction_date, account:accounts(currency)')
+      .eq('user_id', user.id)
+      .order('transaction_date', { ascending: true }),
+    recurring,
+  )
+  const { data, error } = await query
+  if (error || !data) return null
+
+  let totalAmount = 0
+  let count = 0
+  let firstDate: string | null = null
+
+  for (const tx of data as Array<{
+    amount: number | string
+    currency: string
+    transaction_date: string | null
+    account: { currency: string } | null
+  }>) {
+    if (normalizeCurrencyCodeStrict(tx.currency || tx.account?.currency || '') !== recurringCurrency) {
+      continue
+    }
+    totalAmount += Number(tx.amount) || 0
+    count += 1
+    if (!firstDate && tx.transaction_date) {
+      firstDate = tx.transaction_date
+    }
+  }
+
+  return { totalAmount, count, firstDate }
+}
+
 /**
  * Create a new recurring transaction schedule
  */

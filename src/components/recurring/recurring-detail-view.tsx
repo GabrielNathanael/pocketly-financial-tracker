@@ -9,6 +9,8 @@ import {
   toggleRecurringActive,
   updateRecurringTransaction,
   deleteRecurringTransaction,
+  type RecurringHistoryTx,
+  type RecurringLifetimeStats,
   type RecurringListItem,
 } from '@/actions/recurring'
 import {
@@ -16,7 +18,8 @@ import {
   Category,
 } from '@/types/database'
 import { type ForexRatesMap } from '@/lib/utils/currency'
-import { formatDate } from '@/lib/utils/date'
+import { diffDateStrings, formatDate, instantToDateStringInTimeZone } from '@/lib/utils/date'
+import { useTimeZone, useTodayDateStringInTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
@@ -39,11 +42,18 @@ import {
   Trash2,
   Repeat,
   MoreVertical,
+  ArrowUpRight,
+  ArrowDownLeft,
+  ChevronRight,
 } from 'lucide-react'
+import { addDays, addWeeks, addMonths, addYears, parseISO } from 'date-fns'
 
 interface RecurringDetailViewProps {
   recurring: RecurringListItem
   latestActualAmount?: number | null
+  lifetimeStats?: RecurringLifetimeStats | null
+  recentHistory?: RecurringHistoryTx[]
+  totalHistoryCount?: number
   accounts: Account[]
   categories: Category[]
   rates?: ForexRatesMap
@@ -53,6 +63,9 @@ interface RecurringDetailViewProps {
 export function RecurringDetailView({
   recurring: recurringProp,
   latestActualAmount,
+  lifetimeStats,
+  recentHistory = [],
+  totalHistoryCount = 0,
   accounts: accountsProp,
   categories,
   rates,
@@ -60,6 +73,8 @@ export function RecurringDetailView({
 }: RecurringDetailViewProps) {
   const router = useRouter()
   const { t, language } = useLanguage()
+  const timeZone = useTimeZone()
+  const todayStr = useTodayDateStringInTimeZone()
   const displayCurrency = usePreferredCurrency()
   const [busy, setBusy] = useState<'pay' | 'toggle' | 'auto' | 'delete' | null>(null)
 
@@ -92,7 +107,43 @@ export function RecurringDetailView({
   if (recurring.frequency === 'daily') annualMultiplier = 365
   else if (recurring.frequency === 'weekly') annualMultiplier = 52
   else if (recurring.frequency === 'yearly') annualMultiplier = 1
-  const annualTotal = amount * annualMultiplier
+  const intervalCount = Math.max(1, Number(recurring.interval_count) || 1)
+  const annualTotal = (amount * annualMultiplier) / intervalCount
+  const monthlyNormalized = annualTotal / 12
+  const showMonthlyNormalized = !(recurring.frequency === 'monthly' && intervalCount === 1)
+
+  const nextDueStr = recurring.next_due_date ? recurring.next_due_date.slice(0, 10) : null
+  const nextDueDiff = nextDueStr ? diffDateStrings(todayStr, nextDueStr) : null
+  const nextDueDiffLabel = (() => {
+    if (nextDueDiff === null) return null
+    if (nextDueDiff < 0) {
+      return t.recurring.overdueShort.replace('{days}', String(Math.abs(nextDueDiff)))
+    }
+    if (nextDueDiff === 0) return t.recurring.dueTodayShort
+    return t.recurring.dueInDaysShort.replace('{days}', String(nextDueDiff))
+  })()
+
+  // Next 3 upcoming dates (excluding end_date overflow).
+  const upcomingDates: string[] = []
+  if (!isPaused && nextDueStr) {
+    try {
+      let cursor = parseISO(nextDueStr)
+      const endDateStr = recurring.end_date ? recurring.end_date.slice(0, 10) : null
+      for (let i = 0; i < 3; i++) {
+        if (i > 0) {
+          if (recurring.frequency === 'daily') cursor = addDays(cursor, intervalCount)
+          else if (recurring.frequency === 'weekly') cursor = addWeeks(cursor, intervalCount)
+          else if (recurring.frequency === 'yearly') cursor = addYears(cursor, intervalCount)
+          else cursor = addMonths(cursor, intervalCount)
+        }
+        const iso = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`
+        if (endDateStr && iso > endDateStr) break
+        upcomingDates.push(iso)
+      }
+    } catch {
+      // ignore invalid date
+    }
+  }
 
   // Drift between the template nominal and the latest actual transaction
   // (template edited mid-history, manual entry, or a price change).
@@ -196,7 +247,7 @@ export function RecurringDetailView({
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3">
         <Link
           href="/recurring"
           className="h-9 w-9 p-0 flex items-center justify-center shrink-0 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors"
@@ -205,12 +256,7 @@ export function RecurringDetailView({
         >
           <ArrowLeft className="w-4 h-4" />
         </Link>
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground truncate">
-            {recurring.name}
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 ml-auto shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <Link
             href={`/recurring/${recurring.id}/history`}
             className="h-9 w-9 p-0 flex items-center justify-center shrink-0 rounded-xl glass-soft text-foreground-secondary hover:text-foreground transition-colors"
@@ -319,25 +365,23 @@ export function RecurringDetailView({
       </div>
 
       {/* Hero */}
-      <div className="p-4 sm:p-5 rounded-2xl glass-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-xl glass-soft flex items-center justify-center shrink-0">
+      <div className="p-4 sm:p-5 rounded-2xl glass flex flex-col gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-xl glass-soft flex items-center justify-center shrink-0">
             <DynamicIcon
               name={recurring.category?.icon || (isExpense ? 'CreditCard' : 'Wallet')}
-              className="w-6 h-6 text-foreground"
+              className="w-5 h-5 text-foreground"
             />
           </div>
-          <div className="flex flex-col min-w-0">
+          <div className="flex flex-col gap-1 min-w-0 flex-1">
+            <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground break-words leading-snug">
+              {recurring.name}
+            </h1>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-base font-bold text-foreground truncate">
-                {recurring.name}
-              </span>
               <span
                 className={cn(
-                  'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1 border',
-                  isPaused
-                    ? 'celestial-warning-chip'
- : 'celestial-success-chip',
+                  'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 inline-flex items-center gap-1',
+                  isPaused ? 'celestial-warning-chip' : 'celestial-success-chip',
                 )}
               >
                 {isPaused ? (
@@ -347,14 +391,10 @@ export function RecurringDetailView({
                 )}
               </span>
             </div>
-            <div className="flex flex-col items-start gap-1.5 mt-1 min-w-0">
-              <div className="flex items-center gap-2 text-xs text-foreground-secondary flex-wrap">
-                <span className="glass-soft rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0">
-                  {freqLabel}
-                </span>
-                {recurring.category && <span className="truncate">{recurring.category.name}</span>}
-              </div>
-              <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary inline-flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-foreground-secondary">
+              {recurring.category && <span className="truncate">{recurring.category.name}</span>}
+              <span className="truncate">{freqLabel}</span>
+              <span className="inline-flex items-center gap-1 truncate">
                 <Wallet className="w-3 h-3 shrink-0" />
                 <span className="truncate">{recurring.account?.name || '-'} ({recurring.currency})</span>
               </span>
@@ -362,23 +402,20 @@ export function RecurringDetailView({
           </div>
         </div>
 
-        <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-center shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-border">
-          <div className="flex flex-col sm:items-end">
-            <MoneyWithConversion
-              amount={isExpense ? -amount : amount}
-              currency={recurring.currency}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              showSign={!isExpense}
-              amountClassName={cn(
-                'text-lg sm:text-2xl font-black font-mono tracking-tight',
-                isExpense ? 'text-destructive' : 'text-success',
-              )}
-              approxClassName="text-[10px] font-mono tnum text-foreground-secondary"
-              className="sm:items-end"
-            />
-          </div>
-          <span className="text-[10px] font-mono uppercase tracking-wider text-foreground-secondary">
+        <div className="flex items-baseline gap-1.5 flex-wrap pt-3 border-t border-border/60">
+          <MoneyWithConversion
+            amount={isExpense ? -amount : amount}
+            currency={recurring.currency}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            showSign={!isExpense}
+            amountClassName={cn(
+              'text-2xl sm:text-3xl font-black font-mono tracking-tight tnum',
+              isExpense ? 'text-destructive' : 'text-success',
+            )}
+            approxClassName="text-[11px] font-mono tnum text-foreground-secondary"
+          />
+          <span className="text-xs font-mono text-foreground-secondary">
             / {freqLabel.toLowerCase()}
           </span>
         </div>
@@ -387,49 +424,111 @@ export function RecurringDetailView({
         <FxAsOfNote asOf={ratesAsOf} className="-mt-2 block" />
       )}
 
-      {/* Schedule */}
-      <div className="flex flex-col gap-2.5">
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
+      {/* Summary Panel (unified) */}
+      <div className="rounded-2xl glass divide-y divide-border/60 overflow-hidden">
+        <div className="px-3.5 py-3 flex items-center justify-between gap-3">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.nextDueDate}
           </span>
-          <div className="flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-foreground-secondary" />
-            <span className="text-xs sm:text-sm font-bold font-mono text-foreground">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold font-mono text-foreground">
+              <Calendar className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
               {formatDate(recurring.next_due_date, 'd MMM yyyy', language)}
             </span>
+            {nextDueDiffLabel && !isPaused && (
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold border shrink-0',
+                  (nextDueDiff ?? 0) < 0
+                    ? 'celestial-destructive-chip'
+                    : (nextDueDiff ?? 0) === 0
+                      ? 'celestial-warning-chip'
+                      : 'glass-soft text-foreground-secondary border-border',
+                )}
+              >
+                {nextDueDiffLabel}
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between">
+        <div className="px-3.5 py-3 flex items-center justify-between gap-3">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.paymentAccount}
           </span>
-          <div className="flex items-center gap-1.5 min-w-0 flex-wrap justify-end">
-            <span className="glass-soft max-w-[14rem] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0 inline-flex items-center gap-1">
-              <Wallet className="w-3 h-3 shrink-0" />
-              <span className="truncate">{recurring.account?.name || '-'} ({recurring.currency})</span>
-            </span>
-          </div>
+          <span className="glass-soft max-w-[14rem] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0 inline-flex items-center gap-1">
+            <Wallet className="w-3 h-3 shrink-0" />
+            <span className="truncate">{recurring.account?.name || '-'} ({recurring.currency})</span>
+          </span>
         </div>
 
-        <div className="p-3 sm:p-3.5 rounded-xl glass flex items-center justify-between gap-3">
+        <div className="px-3.5 py-3 flex items-center justify-between gap-3">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.annualProjection}
           </span>
-          <MoneyWithConversion
-            amount={annualTotal}
-            currency={recurring.currency}
-            displayCurrency={displayCurrency}
-            rates={rates}
-            amountClassName="text-xs sm:text-sm font-bold font-mono text-foreground"
-            approxClassName="text-[10px] font-mono tnum text-foreground-secondary"
-            className="items-end"
-          />
+          <div className="flex flex-col items-end">
+            <MoneyWithConversion
+              amount={annualTotal}
+              currency={recurring.currency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              amountClassName="text-xs sm:text-sm font-bold font-mono text-foreground"
+              approxClassName="text-[10px] font-mono tnum text-foreground-secondary"
+              className="items-end"
+            />
+            {showMonthlyNormalized && (
+              <span className="text-[10px] font-mono tnum text-foreground-secondary">
+                ≈ <MoneyValue amount={monthlyNormalized} currency={recurring.currency} /> / {t.recurring.monthShort}
+              </span>
+            )}
+          </div>
         </div>
 
+        <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.recurring.autoProcessLabel}
+          </span>
+          <span
+            className={cn(
+              'inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold shrink-0 border',
+              recurring.auto_process ? 'celestial-success-chip' : 'glass-soft text-foreground-secondary border-border',
+            )}
+          >
+            {recurring.auto_process ? t.recurring.autoProcessOn : t.recurring.autoProcessOff}
+          </span>
+        </div>
+
+        {lifetimeStats && lifetimeStats.count > 0 && (
+          <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+            <div className="flex flex-col min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+                {isExpense ? t.recurring.totalSpentLabel : t.recurring.totalReceivedLabel}
+              </span>
+              {lifetimeStats.firstDate && (
+                <span className="text-[10px] text-foreground-secondary">
+                  {t.recurring.sinceLabel}
+                  {formatDate(instantToDateStringInTimeZone(lifetimeStats.firstDate, timeZone), 'MMM yyyy', language)}
+                  {' '}({lifetimeStats.count}×)
+                </span>
+              )}
+            </div>
+            <MoneyWithConversion
+              amount={lifetimeStats.totalAmount}
+              currency={recurring.currency}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              amountClassName={cn(
+                'text-xs sm:text-sm font-bold font-mono tnum',
+                isExpense ? 'text-foreground' : 'text-success',
+              )}
+              approxClassName="text-[10px] font-mono tnum text-foreground-secondary"
+              className="items-end"
+            />
+          </div>
+        )}
+
         {latestActualAmount != null && amountDrift !== null && (
-          <div className="p-3 sm:p-3.5 rounded-xl border celestial-warning-chip flex items-center justify-between gap-3">
+          <div className="px-3.5 py-3 flex items-center justify-between gap-3 celestial-warning-chip">
             <span className="text-[10px] font-bold uppercase tracking-wider text-warning">
               {t.recurring.latestActualLabel}
             </span>
@@ -447,11 +546,10 @@ export function RecurringDetailView({
             </span>
           </div>
         )}
-
       </div>
 
       {/* Actions */}
-      <div className="pt-3 border-t border-border w-full">
+      <div className="w-full">
         {isPaused ? (
           <Button
             size="sm"
@@ -482,6 +580,113 @@ export function RecurringDetailView({
           </Button>
         )}
       </div>
+
+      {/* Upcoming dates */}
+      {upcomingDates.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground-secondary px-0.5">
+            {t.recurring.upcomingScheduleTitle}
+          </h2>
+          <div className="rounded-2xl glass divide-y divide-border/60 overflow-hidden">
+            {upcomingDates.map((iso, idx) => (
+              <div key={iso} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Calendar className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
+                  <span className="font-mono font-semibold text-foreground">
+                    {formatDate(iso, 'd MMM yyyy', language)}
+                  </span>
+                  {idx === 0 && (
+                    <span className="rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider celestial-primary-chip">
+                      {t.recurring.upcomingNextBadge}
+                    </span>
+                  )}
+                </div>
+                <MoneyValue
+                  amount={isExpense ? -amount : amount}
+                  currency={recurring.currency}
+                  showSign={!isExpense}
+                  className={cn(
+                    'font-mono font-bold tnum shrink-0',
+                    isExpense ? 'text-destructive' : 'text-success',
+                  )}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Recent history preview */}
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground-secondary">
+            {t.recurring.recentPaymentsTitle}
+            {totalHistoryCount > 0 && (
+              <span className="ml-1.5 font-mono text-foreground-secondary/80">({totalHistoryCount})</span>
+            )}
+          </h2>
+          <Link
+            href={`/recurring/${recurring.id}/history`}
+            className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary hover:underline"
+          >
+            <span>{t.recurring.viewAllLink}</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {recentHistory.length === 0 ? (
+          <div className="rounded-2xl glass-soft p-4 text-center text-xs text-foreground-secondary">
+            {t.recurring.noRecentPayments}
+          </div>
+        ) : (
+          <div className="rounded-2xl glass divide-y divide-border/60 overflow-hidden">
+            {recentHistory.map((tx) => {
+              const txAmount = Number(tx.amount)
+              const txIsExpense = tx.type === 'expense'
+              const drifted = Math.abs(txAmount - amount) > 0.005
+              const txDate = tx.transaction_date ? instantToDateStringInTimeZone(tx.transaction_date, timeZone) : ''
+              return (
+                <div key={tx.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        'w-7 h-7 rounded-lg glass-soft flex items-center justify-center shrink-0',
+                        txIsExpense ? 'text-destructive' : 'text-success',
+                      )}
+                    >
+                      {txIsExpense ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownLeft className="w-3.5 h-3.5" />}
+                    </span>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-xs font-semibold text-foreground font-mono">
+                        {txDate ? formatDate(txDate, 'd MMM yyyy', language) : '-'}
+                      </span>
+                      <span className="text-[10px] text-foreground-secondary truncate">
+                        {tx.account?.name || '-'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end shrink-0">
+                    <MoneyValue
+                      amount={txIsExpense ? -txAmount : txAmount}
+                      currency={recurring.currency}
+                      showSign={!txIsExpense}
+                      className={cn(
+                        'text-xs font-mono font-bold tnum',
+                        txIsExpense ? 'text-destructive' : 'text-success',
+                      )}
+                    />
+                    {drifted && (
+                      <span className="text-[9px] font-bold text-warning">
+                        {t.recurring.diffFromTemplate}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
 
       <RecurringFormModal
         isOpen={editOpen}
