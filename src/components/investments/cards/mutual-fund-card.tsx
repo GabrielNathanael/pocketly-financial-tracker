@@ -71,10 +71,14 @@ export function MutualFundCard({
         </span>
       }
       headerValue={money(valuation.marketValueNative)}
-      pnlLabel={
-        valuation.unrealizedPnlPct !== null
-          ? `${valuation.unrealizedPnlPct >= 0 ? "+" : ""}${valuation.unrealizedPnlPct.toFixed(2)}%`
-          : undefined
+      pnlLabel={valuation.unrealizedPnlPct !== null ? "P&L" : undefined}
+      pnlValue={
+        valuation.unrealizedPnlPct !== null ? (
+          <span className={pnl >= 0 ? "font-mono text-success" : "font-mono text-destructive"}>
+            {valuation.unrealizedPnlPct >= 0 ? "+" : ""}
+            {valuation.unrealizedPnlPct.toFixed(2)}%
+          </span>
+        ) : undefined
       }
       metrics={[
         { label: g.quantity, value: fmtQty(Number(asset.quantity) || 0) },
