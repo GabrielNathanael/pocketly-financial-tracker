@@ -18,25 +18,33 @@ import {
   shouldExtractMemories,
 } from "../src/lib/pocky/ai/memory-extract.ts";
 
+const FACTS = {
+  name: "The user prefers to be addressed as Gabriel in chat.",
+  payday: "Gets paid at the end of each month into a BCA account.",
+  meals: "Meal purchases are usually recorded from the GoPay wallet.",
+  goal: "Saving toward a house down payment over the next several years.",
+  parents: "Sends money to parents as a regular transfer each month.",
+};
+
 test("parse: valid pairs are normalized", () => {
   const parsed = parseMemoryExtraction({
     memories: [
-      { key: "Nama Pengguna", value: "  Gabriel  " },
-      { key: "Bahasa", value: "Indonesia santai" },
+      { key: "Nama Pengguna", value: `  ${FACTS.name}  ` },
+      { key: "Gaji", value: FACTS.payday },
     ],
   });
   assert.equal(parsed.length, 2);
-  assert.deepEqual(parsed[0], { key: "nama_pengguna", value: "Gabriel" });
-  assert.deepEqual(parsed[1], { key: "bahasa", value: "Indonesia santai" });
+  assert.deepEqual(parsed[0], { key: "nama_pengguna", value: FACTS.name });
+  assert.deepEqual(parsed[1], { key: "gaji", value: FACTS.payday });
 });
 
 test("parse: accepts a bare array, caps at 3 and dedupes by key", () => {
   const parsed = parseMemoryExtraction([
-    { key: "a", value: "satu" },
-    { key: "A", value: "dua" },
-    { key: "b", value: "tiga" },
-    { key: "c", value: "empat" },
-    { key: "d", value: "lima" },
+    { key: "a", value: FACTS.name },
+    { key: "A", value: FACTS.payday },
+    { key: "b", value: FACTS.meals },
+    { key: "c", value: FACTS.goal },
+    { key: "d", value: FACTS.parents },
   ]);
   assert.equal(parsed.length, MEMORY_EXTRACT_MAX);
   assert.deepEqual(
@@ -44,7 +52,20 @@ test("parse: accepts a bare array, caps at 3 and dedupes by key", () => {
     ["a", "b", "c"],
   );
   // First occurrence wins.
-  assert.equal(parsed[0].value, "satu");
+  assert.equal(parsed[0].value, FACTS.name);
+});
+
+test("parse: short fragments and settings keys are rejected", () => {
+  for (const entry of [
+    { key: "jadwal", value: "End of the month" },
+    { key: "transfer", value: "Sends money to parents" },
+    { key: "language", value: "The user speaks Indonesian in every conversation here." },
+    { key: "bahasa", value: "User writes every message in casual Indonesian." },
+    { key: "currency", value: "Primary currency is Indonesian rupiah for all accounts." },
+  ]) {
+    assert.equal(sanitizeExtractedMemory(entry), null, JSON.stringify(entry));
+  }
+  assert.ok(sanitizeExtractedMemory({ key: "gaji", value: FACTS.payday }));
 });
 
 test("parse: instruction-like keys and values are rejected", () => {
@@ -65,10 +86,9 @@ test("parse: instruction-like keys and values are rejected", () => {
 
 test("parse: ordinary facts still pass after the instruction filter", () => {
   for (const entry of [
-    { key: "nama", value: "Gabriel" },
-    { key: "bahasa", value: "Indonesia santai" },
-    { key: "pekerjaan", value: "software engineer" },
-    { key: "hobi", value: "suka kopi" },
+    { key: "nama", value: FACTS.name },
+    { key: "pekerjaan", value: "Works as a software engineer based in Jakarta." },
+    { key: "hobi", value: "Usually buys coffee on weekday mornings before work." },
   ]) {
     assert.ok(sanitizeExtractedMemory(entry), JSON.stringify(entry));
   }
@@ -125,9 +145,20 @@ test("parse: credentials and identifiers are rejected", () => {
 });
 
 test("parse: key/value length limits are strict (reject, never truncate)", () => {
+  const words = "alpha beta gamma delta epsilon zeta eta theta iota kappa".split(" ");
+  let value = "";
+  while (value.length < MEMORY_EXTRACT_VALUE_MAX) {
+    const next = `${value}${value ? " " : ""}${words[value.length % words.length]}`;
+    if (next.length > MEMORY_EXTRACT_VALUE_MAX) break;
+    value = next;
+  }
+  value = value.padEnd(MEMORY_EXTRACT_VALUE_MAX, " x").slice(0, MEMORY_EXTRACT_VALUE_MAX).trimEnd();
+  if (value.length < MEMORY_EXTRACT_VALUE_MAX) {
+    value = `${value}${"x".repeat(MEMORY_EXTRACT_VALUE_MAX - value.length)}`;
+  }
   const okKey = sanitizeExtractedMemory({
     key: "k".repeat(MEMORY_EXTRACT_KEY_MAX),
-    value: "v".repeat(MEMORY_EXTRACT_VALUE_MAX),
+    value,
   });
   assert.ok(okKey);
   assert.equal(okKey.key.length, MEMORY_EXTRACT_KEY_MAX);

@@ -358,7 +358,7 @@ const FORMATTING =
   'Formatting: short "- " bullets and **bold** labels are fine; no tables, code blocks or markdown links; web sources as plain URLs.';
 
 const MAX_HISTORY_MESSAGES = 6;
-const MAX_MEMORIES = 20;
+const MAX_MEMORIES = 12;
 const MAX_CONTEXT_CHARS = 8_000;
 const MAX_TURN_STATE_CHARS = 400;
 const MAX_RESUME_HINT_CHARS = 300;

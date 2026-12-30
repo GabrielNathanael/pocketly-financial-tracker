@@ -22,8 +22,8 @@ import type { Database } from "@/types/database";
 
 type PockySupabase = SupabaseClient<Database>;
 
-/** Keep the injected memory block small: at most 20 facts. */
-const MAX_MEMORIES = 20;
+/** Keep the injected memory block small and high-signal: at most 12 facts. */
+const MAX_MEMORIES = 12;
 export const MAX_MEMORY_KEY_LENGTH = 40;
 export const MAX_MEMORY_VALUE_LENGTH = 200;
 
