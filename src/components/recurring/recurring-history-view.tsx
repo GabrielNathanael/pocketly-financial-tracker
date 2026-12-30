@@ -9,6 +9,7 @@ import {
   History,
   Edit2,
   Trash2,
+  Wallet,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -161,7 +162,10 @@ export function RecurringHistoryView({
                               {formatDate(instantToDateStringInTimeZone(tx.transaction_date, timeZone), 'd MMM yyyy', language)}
                             </span>
                             {(!tx.payments || tx.payments.length <= 1) && tx.account && (
-                              <span className="truncate">{tx.account.name}</span>
+                              <span className="glass-soft max-w-[12rem] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0 inline-flex items-center gap-1">
+                                <Wallet className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{tx.account.name}</span>
+                              </span>
                             )}
                           </div>
                           {tx.payments && tx.payments.length > 1 ? (
@@ -171,6 +175,7 @@ export function RecurringHistoryView({
                                   key={leg.account_id}
                                   className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary"
                                 >
+                                  <Wallet className="w-3 h-3 shrink-0" />
                                   <span className="truncate">
                                     {leg.account?.name || tx.account?.name || ''}
                                   </span>

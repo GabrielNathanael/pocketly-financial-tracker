@@ -923,10 +923,11 @@ export function RecurringManager({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1.5 text-[11px] text-foreground-secondary truncate mt-0.5">
-                          <span>{item.category?.name || t.common.custom}</span>
-                          <span>•</span>
-                          <span>{item.account?.name || 'Account'} ({item.currency})</span>
+                        <div className="flex items-center gap-1.5 text-[11px] text-foreground-secondary mt-0.5 min-w-0 flex-wrap">
+                          <span className="truncate">{item.category?.name || t.common.custom}</span>
+                          <span className="glass-soft max-w-[14rem] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0">
+                            {item.account?.name || 'Account'} ({item.currency})
+                          </span>
                         </div>
                       </div>
                     </div>

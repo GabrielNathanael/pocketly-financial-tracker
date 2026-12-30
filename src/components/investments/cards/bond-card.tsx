@@ -82,7 +82,7 @@ export function BondCard({
       badge={
         <div className="flex flex-wrap items-center justify-end gap-1">
           <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
-            {asset.account?.name || (isEn ? "No account" : "Tanpa akun")}
+            {asset.account?.name ? `${asset.account.name} (${asset.currency || "IDR"})` : (isEn ? "No account" : "Tanpa akun")}
           </span>
           {daysLeft !== null && daysLeft <= 30 ? (
             <span className="inline-flex items-center rounded-full celestial-warning-chip px-2 py-0.5 text-[10px] font-bold">{g.badgeMaturity}</span>

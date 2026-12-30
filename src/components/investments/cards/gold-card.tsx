@@ -64,7 +64,7 @@ export function GoldCard({
       }
       badge={
         <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
-          {asset.account?.name || (isEn ? "No account" : "Tanpa akun")}
+          {asset.account?.name ? `${asset.account.name} (${asset.currency || "IDR"})` : (isEn ? "No account" : "Tanpa akun")}
         </span>
       }
       headerValue={money(valuation.marketValueNative)}

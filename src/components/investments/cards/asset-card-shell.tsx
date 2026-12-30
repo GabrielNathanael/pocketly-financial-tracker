@@ -61,6 +61,7 @@ export function AssetCardShell({
   headerValue,
   headerAction,
   pnlLabel,
+  pnlValue,
   metrics,
   actions,
   footer,
@@ -98,8 +99,11 @@ export function AssetCardShell({
             {badge}
           </div>
           <div className="text-xs font-black text-foreground">{headerValue}</div>
-          {pnlLabel ? (
-            <div className="text-[10px] font-bold text-foreground-secondary">{pnlLabel}</div>
+          {pnlLabel || pnlValue ? (
+            <div className="flex items-center gap-1 text-[10px] font-bold">
+              {pnlLabel ? <span className="text-foreground-secondary">{pnlLabel}</span> : null}
+              {pnlValue}
+            </div>
           ) : null}
         </div>
       </div>

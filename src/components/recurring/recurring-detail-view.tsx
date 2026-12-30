@@ -347,9 +347,17 @@ export function RecurringDetailView({
                 )}
               </span>
             </div>
-            <div className="flex items-center gap-2 text-xs text-foreground-secondary mt-0.5">
-              <span>{freqLabel}</span>
-              {recurring.category && <span>• {recurring.category.name}</span>}
+            <div className="flex flex-col items-start gap-1.5 mt-1 min-w-0">
+              <div className="flex items-center gap-2 text-xs text-foreground-secondary flex-wrap">
+                <span className="glass-soft rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0">
+                  {freqLabel}
+                </span>
+                {recurring.category && <span className="truncate">{recurring.category.name}</span>}
+              </div>
+              <span className="glass-soft max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary inline-flex items-center gap-1">
+                <Wallet className="w-3 h-3 shrink-0" />
+                <span className="truncate">{recurring.account?.name || '-'} ({recurring.currency})</span>
+              </span>
             </div>
           </div>
         </div>
@@ -397,10 +405,10 @@ export function RecurringDetailView({
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
             {t.recurring.paymentAccount}
           </span>
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Wallet className="w-3.5 h-3.5 text-foreground-secondary shrink-0" />
-            <span className="text-xs sm:text-sm font-bold text-foreground truncate">
-              {recurring.account?.name || '-'} ({recurring.currency})
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap justify-end">
+            <span className="glass-soft max-w-[14rem] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0 inline-flex items-center gap-1">
+              <Wallet className="w-3 h-3 shrink-0" />
+              <span className="truncate">{recurring.account?.name || '-'} ({recurring.currency})</span>
             </span>
           </div>
         </div>
