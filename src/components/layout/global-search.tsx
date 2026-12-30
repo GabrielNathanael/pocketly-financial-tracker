@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { Modal } from '@/components/ui/modal'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
@@ -30,6 +31,7 @@ interface FlatResult {
   href: string
   label: string
   icon: string
+  svgIcon?: string
   kind: string
   group: string
 }
@@ -37,10 +39,76 @@ interface FlatResult {
 const RECENTS_KEY = 'pocketly-global-search-recents'
 const MAX_RECENTS = 6
 
+const MENU_SVG_ICONS: Record<string, string> = {
+  '/dashboard': '/icons/home.svg',
+  '/transactions': '/icons/transaction.svg',
+  '/split-bill': '/icons/split-bill.svg',
+  '/budget': '/icons/budget.svg',
+  '/due-center': '/icons/due-center.svg',
+  '/investments': '/icons/investment.svg',
+  '/reports': '/icons/analytic.svg',
+  '/goals': '/icons/goal.svg',
+  '/recurring': '/icons/recurring.svg',
+  '/accounts': '/icons/account.svg',
+  '/debts': '/icons/debt.svg',
+  '/categories': '/icons/categories.svg',
+  '/tags': '/icons/tag.svg',
+  '/net-worth': '/icons/net-worth.svg',
+  '/guide': '/icons/guide.svg',
+  '/settings': '/icons/setting.svg',
+  '/audit-log': '/icons/audit-log.svg',
+  '/utilities': '/icons/utilities.svg',
+}
+
+function resolveSearchSvgIcon(kind: string, href: string): string | undefined {
+  const exact = MENU_SVG_ICONS[href]
+  if (exact) return exact
+  if (kind === 'transaction' || href.startsWith('/transactions/')) return '/icons/transaction.svg'
+  if (kind === 'debt' || href.startsWith('/debts/')) return '/icons/debt.svg'
+  if (kind === 'goal' || href.startsWith('/goals/')) return '/icons/goal.svg'
+  if (kind === 'recurring' || href.startsWith('/recurring/')) return '/icons/recurring.svg'
+  if (kind === 'investment' || href.startsWith('/investments/')) return '/icons/investment.svg'
+  if (kind === 'account' || href.startsWith('/accounts/')) return '/icons/account.svg'
+  if (kind === 'category' || href === '/categories' || href.startsWith('/categories/')) return '/icons/categories.svg'
+  if (kind === 'tag' || href.startsWith('/transactions?tag=')) return '/icons/tag.svg'
+  if (kind === 'menu') {
+    const match = Object.keys(MENU_SVG_ICONS).find((key) => href === key || href.startsWith(`${key}/`))
+    if (match) return MENU_SVG_ICONS[match]
+  }
+  return undefined
+}
+
+function SearchResultIcon({
+  icon,
+  svgIcon,
+  className,
+  size = 14,
+}: {
+  icon: string
+  svgIcon?: string
+  className?: string
+  size?: number
+}) {
+  if (svgIcon) {
+    return (
+      <Image
+        src={svgIcon}
+        alt=""
+        width={size}
+        height={size}
+        unoptimized
+        className={cn('object-contain', className)}
+      />
+    )
+  }
+  return <DynamicIcon name={icon} className={className} />
+}
+
 interface RecentItem {
   href: string
   label: string
   icon: string
+  svgIcon?: string
   kind: string
 }
 
@@ -60,6 +128,17 @@ function readRecents(): RecentItem[] {
         typeof (item as RecentItem).icon === 'string' &&
         typeof (item as RecentItem).kind === 'string'
       )
+      .map((item) => {
+        const svgIcon =
+          typeof item.svgIcon === 'string' ? item.svgIcon : resolveSearchSvgIcon(item.kind, item.href)
+        return {
+          href: item.href,
+          label: item.label,
+          icon: item.icon,
+          svgIcon,
+          kind: item.kind,
+        }
+      })
       .slice(0, MAX_RECENTS)
   } catch {
     return []
@@ -175,24 +254,24 @@ function GlobalSearchContent({
 
   const navRoutes = useMemo(
     () => [
-      { name: t.nav.home, href: '/dashboard', icon: 'LayoutDashboard' },
-      { name: t.nav.transactions, href: '/transactions', icon: 'Receipt' },
-      { name: t.nav.splitBill, href: '/split-bill', icon: 'Split' },
-      { name: t.nav.budget, href: '/budget', icon: 'PieChart' },
-      { name: t.nav.dueDatesBills, href: '/due-center', icon: 'CalendarClock' },
-      { name: t.investments?.title || 'Portofolio Investasi', href: '/investments', icon: 'TrendingUp' },
-      { name: t.nav.analytics, href: '/reports', icon: 'BarChart3' },
-      { name: t.nav.goals, href: '/goals', icon: 'Target' },
-      { name: t.nav.recurring, href: '/recurring', icon: 'RefreshCw' },
-      { name: t.nav.accounts, href: '/accounts', icon: 'Wallet' },
-      { name: t.nav.debts, href: '/debts', icon: 'Scale' },
-      { name: t.nav.categories, href: '/categories', icon: 'Tags' },
-      { name: t.tags.title, href: '/tags', icon: 'Hash' },
-      { name: t.nav.netWorth, href: '/net-worth', icon: 'Gem' },
-      { name: t.nav.guide, href: '/guide', icon: 'BookOpen' },
-      { name: t.nav.settings, href: '/settings', icon: 'Settings' },
-      { name: t.nav.auditTrail, href: '/audit-log', icon: 'History' },
-      { name: t.nav.utilities, href: '/utilities', icon: 'Wrench' },
+      { name: t.nav.home, href: '/dashboard', icon: 'LayoutDashboard', svgIcon: '/icons/home.svg' },
+      { name: t.nav.transactions, href: '/transactions', icon: 'Receipt', svgIcon: '/icons/transaction.svg' },
+      { name: t.nav.splitBill, href: '/split-bill', icon: 'Split', svgIcon: '/icons/split-bill.svg' },
+      { name: t.nav.budget, href: '/budget', icon: 'PieChart', svgIcon: '/icons/budget.svg' },
+      { name: t.nav.dueDatesBills, href: '/due-center', icon: 'CalendarClock', svgIcon: '/icons/due-center.svg' },
+      { name: t.investments?.title || 'Portofolio Investasi', href: '/investments', icon: 'TrendingUp', svgIcon: '/icons/investment.svg' },
+      { name: t.nav.analytics, href: '/reports', icon: 'BarChart3', svgIcon: '/icons/analytic.svg' },
+      { name: t.nav.goals, href: '/goals', icon: 'Target', svgIcon: '/icons/goal.svg' },
+      { name: t.nav.recurring, href: '/recurring', icon: 'RefreshCw', svgIcon: '/icons/recurring.svg' },
+      { name: t.nav.accounts, href: '/accounts', icon: 'Wallet', svgIcon: '/icons/account.svg' },
+      { name: t.nav.debts, href: '/debts', icon: 'Scale', svgIcon: '/icons/debt.svg' },
+      { name: t.nav.categories, href: '/categories', icon: 'Tags', svgIcon: '/icons/categories.svg' },
+      { name: t.tags.title, href: '/tags', icon: 'Hash', svgIcon: '/icons/tag.svg' },
+      { name: t.nav.netWorth, href: '/net-worth', icon: 'Gem', svgIcon: '/icons/net-worth.svg' },
+      { name: t.nav.guide, href: '/guide', icon: 'BookOpen', svgIcon: '/icons/guide.svg' },
+      { name: t.nav.settings, href: '/settings', icon: 'Settings', svgIcon: '/icons/setting.svg' },
+      { name: t.nav.auditTrail, href: '/audit-log', icon: 'History', svgIcon: '/icons/audit-log.svg' },
+      { name: t.nav.utilities, href: '/utilities', icon: 'Wrench', svgIcon: '/icons/utilities.svg' },
       { name: t.utilities.needTitle, href: '/utilities/need-analysis', icon: 'ShoppingBasket' },
       { name: t.utilities.intervalTitle, href: '/utilities/purchase-interval', icon: 'Repeat' },
     ],
@@ -245,22 +324,94 @@ function GlobalSearchContent({
   const groups = useMemo(() => {
     const result: Array<{ key: string; label: string; items: FlatResult[] }> = []
     if (filteredRoutes.length > 0) {
-      result.push({ key: 'menu', label: 'Menu', items: filteredRoutes.map((r) => ({ id: `route-${r.href}`, href: r.href, label: r.name, icon: r.icon, kind: 'menu', group: 'Menu' })) })
+      result.push({
+        key: 'menu',
+        label: 'Menu',
+        items: filteredRoutes.map((r) => ({
+          id: `route-${r.href}`,
+          href: r.href,
+          label: r.name,
+          icon: r.icon,
+          svgIcon: 'svgIcon' in r ? r.svgIcon : undefined,
+          kind: 'menu',
+          group: 'Menu',
+        })),
+      })
     }
     if (filteredAccounts.length > 0) {
-      result.push({ key: 'accounts', label: t.accounts.title, items: filteredAccounts.map((a) => ({ id: `account-${a.id}`, href: `/accounts/${a.id}`, label: a.name, icon: a.icon || 'Wallet', kind: 'account', group: t.accounts.title })) })
+      result.push({
+        key: 'accounts',
+        label: t.accounts.title,
+        items: filteredAccounts.map((a) => ({
+          id: `account-${a.id}`,
+          href: `/accounts/${a.id}`,
+          label: a.name,
+          icon: a.icon || 'Wallet',
+          svgIcon: '/icons/account.svg',
+          kind: 'account',
+          group: t.accounts.title,
+        })),
+      })
     }
     if (filteredTransactions.length > 0) {
-      result.push({ key: 'transactions', label: t.transactions.title, items: filteredTransactions.map((tx) => ({ id: `tx-${tx.id}`, href: `/transactions/${tx.id}`, label: tx.category?.name || 'Transaksi', icon: tx.category?.icon || 'Tag', kind: 'transaction', group: t.transactions.title })) })
+      result.push({
+        key: 'transactions',
+        label: t.transactions.title,
+        items: filteredTransactions.map((tx) => ({
+          id: `tx-${tx.id}`,
+          href: `/transactions/${tx.id}`,
+          label: tx.category?.name || 'Transaksi',
+          icon: tx.category?.icon || 'Tag',
+          svgIcon: '/icons/transaction.svg',
+          kind: 'transaction',
+          group: t.transactions.title,
+        })),
+      })
     }
     if (filteredDebts.length > 0) {
-      result.push({ key: 'debts', label: t.debts.title, items: filteredDebts.map((d) => ({ id: `debt-${d.id}`, href: `/debts/${d.id}`, label: d.counterparty_name, icon: 'Scale', kind: 'debt', group: t.debts.title })) })
+      result.push({
+        key: 'debts',
+        label: t.debts.title,
+        items: filteredDebts.map((d) => ({
+          id: `debt-${d.id}`,
+          href: `/debts/${d.id}`,
+          label: d.counterparty_name,
+          icon: 'Scale',
+          svgIcon: '/icons/debt.svg',
+          kind: 'debt',
+          group: t.debts.title,
+        })),
+      })
     }
     if (filteredCategories.length > 0) {
-      result.push({ key: 'categories', label: t.categories.title, items: filteredCategories.map((c) => ({ id: `category-${c.id}`, href: '/categories', label: c.name, icon: c.icon || 'Tag', kind: 'category', group: t.categories.title })) })
+      result.push({
+        key: 'categories',
+        label: t.categories.title,
+        items: filteredCategories.map((c) => ({
+          id: `category-${c.id}`,
+          href: '/categories',
+          label: c.name,
+          icon: c.icon || 'Tag',
+          svgIcon: '/icons/categories.svg',
+          kind: 'category',
+          group: t.categories.title,
+        })),
+      })
     }
     if (filteredTags.length > 0) {
-      result.push({ key: 'tags', label: t.tags.title, items: filteredTags.map((tag) => ({ id: `tag-${tag}`, href: `/transactions?tag=${encodeURIComponent(tag)}`, label: `#${tag}`, icon: 'Hash', kind: 'tag', group: t.tags.title })) })
+      result.push({
+        key: 'tags',
+        label: t.tags.title,
+        items: filteredTags.map((tag) => ({
+          id: `tag-${tag}`,
+          href: `/transactions?tag=${encodeURIComponent(tag)}`,
+          label: `#${tag}`,
+          icon: 'Hash',
+          svgIcon: '/icons/tag.svg',
+          kind: 'tag',
+          group: t.tags.title,
+        })),
+      })
     }
     return result
   }, [filteredRoutes, filteredAccounts, filteredCategories, filteredTransactions, filteredDebts, filteredTags, t])
@@ -275,7 +426,7 @@ function GlobalSearchContent({
   }, [activeIndex])
 
   const handleSelect = (item: FlatResult) => {
-    saveRecent({ href: item.href, label: item.label, icon: item.icon, kind: item.kind })
+    saveRecent({ href: item.href, label: item.label, icon: item.icon, svgIcon: item.svgIcon, kind: item.kind })
     setRecents(readRecents())
     onClose()
     router.push(item.href)
@@ -376,15 +527,15 @@ function GlobalSearchContent({
             {recents.map((item) => (
               <div
                 key={`recent-${item.href}-${item.label}`}
-                className="flex items-center gap-2 p-2 rounded-xl glass hover:glass-soft transition-colors group"
+                className="flex items-center gap-2 p-2.5 rounded-2xl glass border border-border hover:glass-soft transition-colors group"
               >
                 <button
                   type="button"
                   onClick={() => handleRecentSelect(item)}
-                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                 >
-                  <div className="w-7 h-7 rounded-lg glass-soft flex items-center justify-center text-foreground-secondary shrink-0">
-                    <DynamicIcon name={item.icon || 'ArrowRight'} className="w-3.5 h-3.5" />
+                  <div className="w-10 h-10 rounded-xl glass-soft flex items-center justify-center text-foreground-secondary shrink-0">
+                    <SearchResultIcon icon={item.icon || 'ArrowRight'} svgIcon={item.svgIcon} className="w-5 h-5" />
                   </div>
                   <span className="text-xs font-semibold text-foreground truncate">{item.label}</span>
                 </button>
@@ -407,18 +558,18 @@ function GlobalSearchContent({
             <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary px-2">
               {isEn ? 'Quick destinations' : 'Tujuan cepat'}
             </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 gap-2">
               {quickDestinations.map((r) => (
                 <button
                   key={r.href}
                   type="button"
-                  onClick={() => handleSelect({ id: `quick-${r.href}`, href: r.href, label: r.name, icon: r.icon, kind: 'menu', group: 'Menu' })}
-                  className="flex items-center gap-2 p-2.5 rounded-xl glass hover:glass-soft transition-colors cursor-pointer text-left min-w-0"
+                  onClick={() => handleSelect({ id: `quick-${r.href}`, href: r.href, label: r.name, icon: r.icon, svgIcon: 'svgIcon' in r ? r.svgIcon : undefined, kind: 'menu', group: 'Menu' })}
+                  className="flex items-center gap-3 p-2.5 rounded-2xl glass border border-border hover:glass-soft transition-colors cursor-pointer text-left min-w-0"
                 >
-                  <div className="w-7 h-7 rounded-lg glass-soft flex items-center justify-center text-foreground-secondary shrink-0">
-                    <DynamicIcon name={r.icon} className="w-3.5 h-3.5" />
+                  <div className="w-9 h-9 rounded-xl glass-soft flex items-center justify-center shrink-0">
+                    <SearchResultIcon icon={r.icon} svgIcon={'svgIcon' in r ? r.svgIcon : undefined} className="w-5 h-5" />
                   </div>
-                  <span className="text-[11px] font-semibold text-foreground leading-tight line-clamp-2">{r.name}</span>
+                  <span className="text-[11px] font-semibold text-foreground leading-snug whitespace-normal break-words">{r.name}</span>
                 </button>
               ))}
             </div>
@@ -439,9 +590,9 @@ function GlobalSearchContent({
               if (group.key === 'accounts') {
                 const account = filteredAccounts.find((a) => `account-${a.id}` === item.id)
                 return (
-                  <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-2.5 rounded-xl text-left transition-colors cursor-pointer', isActive ? 'glass-soft border border-border-strong' : 'hover:glass-soft border border-transparent')}>
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded-lg glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><DynamicIcon name={item.icon} className="w-3.5 h-3.5" /></div>
+                  <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-3 rounded-2xl text-left transition-colors cursor-pointer border', isActive ? 'glass-strong border-border-strong shadow-sm' : 'glass border-border hover:glass-soft')}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><SearchResultIcon icon={item.icon} svgIcon={item.svgIcon} className="w-5 h-5" /></div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-semibold text-foreground truncate">{item.label}</span>
                         <span className="text-[10px] text-foreground-secondary truncate">{account?.currency || ''}</span>
@@ -455,9 +606,9 @@ function GlobalSearchContent({
               if (group.key === 'categories') {
                 const category = filteredCategories.find((c) => `category-${c.id}` === item.id)
                 return (
-                  <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-2.5 rounded-xl text-left transition-colors cursor-pointer', isActive ? 'glass-soft border border-border-strong' : 'hover:glass-soft border border-transparent')}>
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded-lg glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><DynamicIcon name={item.icon} className="w-3.5 h-3.5" /></div>
+                  <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-3 rounded-2xl text-left transition-colors cursor-pointer border', isActive ? 'glass-strong border-border-strong shadow-sm' : 'glass border-border hover:glass-soft')}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><SearchResultIcon icon={item.icon} svgIcon={item.svgIcon} className="w-5 h-5" /></div>
                       <span className="text-xs font-semibold text-foreground truncate">{item.label}</span>
                     </div>
                     <span className="text-[10px] font-mono text-foreground-secondary uppercase shrink-0">{category?.type || ''}</span>
@@ -469,9 +620,9 @@ function GlobalSearchContent({
                 const tx = filteredTransactions.find((t) => `tx-${t.id}` === item.id)
                 const desc = tx?.description ? getCleanDescription(tx.description) : ''
                 return (
-                  <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-2.5 rounded-xl text-left transition-colors cursor-pointer', isActive ? 'glass-soft border border-border-strong' : 'hover:glass-soft border border-transparent')}>
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded-lg glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><DynamicIcon name={item.icon} className="w-3.5 h-3.5" /></div>
+                  <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-3 rounded-2xl text-left transition-colors cursor-pointer border', isActive ? 'glass-strong border-border-strong shadow-sm' : 'glass border-border hover:glass-soft')}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><SearchResultIcon icon={item.icon} svgIcon={item.svgIcon} className="w-5 h-5" /></div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-semibold text-foreground truncate">{item.label}</span>
                         {desc && <span className="text-[10px] text-foreground-secondary truncate">{desc}</span>}
@@ -485,9 +636,9 @@ function GlobalSearchContent({
               if (group.key === 'debts') {
                 const debt = filteredDebts.find((d) => `debt-${d.id}` === item.id)
                 return (
-                  <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-2.5 rounded-xl text-left transition-colors cursor-pointer', isActive ? 'glass-soft border border-border-strong' : 'hover:glass-soft border border-transparent')}>
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded-lg glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><DynamicIcon name={item.icon} className="w-3.5 h-3.5" /></div>
+                  <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-3 rounded-2xl text-left transition-colors cursor-pointer border', isActive ? 'glass-strong border-border-strong shadow-sm' : 'glass border-border hover:glass-soft')}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><SearchResultIcon icon={item.icon} svgIcon={item.svgIcon} className="w-5 h-5" /></div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-semibold text-foreground truncate">{item.label}</span>
                         <span className="text-[10px] text-foreground-secondary truncate">{debt?.currency || ''}</span>
@@ -499,10 +650,10 @@ function GlobalSearchContent({
               }
 
               return (
-                <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-2.5 rounded-xl text-left transition-colors cursor-pointer', isActive ? 'glass-soft border border-border-strong' : 'hover:glass-soft border border-transparent')}>
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-lg glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><DynamicIcon name={item.icon} className="w-3.5 h-3.5" /></div>
-                    <span className="text-xs font-semibold text-foreground truncate">{item.label}</span>
+                <button key={item.id} id={`search-result-${item.id}`} data-result-index={index} role="option" aria-selected={isActive} onMouseEnter={() => setActiveIndex(index)} onClick={() => handleSelect(item)} className={cn('flex items-center justify-between gap-3 p-3 rounded-2xl text-left transition-colors cursor-pointer border', isActive ? 'glass-strong border-border-strong shadow-sm' : 'glass border-border hover:glass-soft')}>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl glass-soft flex items-center justify-center text-foreground-secondary shrink-0"><SearchResultIcon icon={item.icon} svgIcon={item.svgIcon} className="w-5 h-5" /></div>
+                    <span className="text-xs font-semibold text-foreground leading-snug whitespace-normal break-words">{item.label}</span>
                   </div>
                   <ArrowRight className={cn('w-3.5 h-3.5 text-foreground-secondary transition-opacity shrink-0', isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100')} />
                 </button>

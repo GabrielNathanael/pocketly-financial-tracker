@@ -163,7 +163,10 @@ export function AutocompleteInput({
               setOpen(true);
             }}
             onFocus={() => setOpen(true)}
-            onBlur={closeList}
+            onBlur={() => {
+              // Defer close so mobile click/tap on a suggestion can register first.
+              window.setTimeout(closeList, 0);
+            }}
             onKeyDown={handleKeyDown}
             className={cn(
               "w-full glass text-foreground rounded-lg px-3.5 py-2.5 text-sm transition-colors focus:border-border-strong placeholder:text-foreground-secondary disabled:opacity-50 disabled:cursor-not-allowed",
@@ -202,6 +205,7 @@ export function AutocompleteInput({
                 role="option"
                 aria-selected={index === activeIndex}
                 onPointerDown={(event) => event.preventDefault()}
+                onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => selectSuggestion(suggestion)}
                 className={cn(

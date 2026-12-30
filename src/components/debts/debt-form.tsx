@@ -422,7 +422,6 @@ export function DebtForm({
             onValueChange={setCounterpartyName}
             suggestions={counterpartySuggestions}
             placeholder={t.debts.counterpartyPlaceholder}
-            suggestionsLabel={t.debts.counterpartySuggestionsLabel}
             aria-label={t.debts.counterpartyLabel}
             className="flex-1 min-w-0"
           />

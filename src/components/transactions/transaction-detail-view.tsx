@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Account, Category, EnrichedTransaction } from "@/types/database";
@@ -42,12 +43,7 @@ import {
   FileText,
   ListPlus,
   Hash,
-  Target,
-  Scale,
-  Repeat,
-  TrendingUp,
   Layers,
-  Receipt,
 } from "lucide-react";
 import { formatInstantInTimeZone } from "@/lib/utils/date";
 import { useTimeZone } from "@/lib/timezone/timezone-context";
@@ -258,8 +254,8 @@ export function TransactionDetailView({
 
   const managedBanner = isGoalTx && goalId
     ? {
-        icon: <Target className="w-4 h-4" />,
-        iconSmall: <Target className="w-3.5 h-3.5" />,
+        icon: <Image src="/icons/goal.svg" alt="" width={16} height={16} unoptimized className="w-4 h-4 object-contain" />,
+        iconSmall: <Image src="/icons/goal.svg" alt="" width={14} height={14} unoptimized className="w-3.5 h-3.5 object-contain" />,
         title: t.transactions.goalManagedTitle,
         desc: t.transactions.goalManagedDesc,
         href: `/goals/${goalId}`,
@@ -267,8 +263,8 @@ export function TransactionDetailView({
       }
     : debtId
       ? {
-          icon: <Scale className="w-4 h-4" />,
-          iconSmall: <Scale className="w-3.5 h-3.5" />,
+          icon: <Image src="/icons/debt.svg" alt="" width={16} height={16} unoptimized className="w-4 h-4 object-contain" />,
+          iconSmall: <Image src="/icons/debt.svg" alt="" width={14} height={14} unoptimized className="w-3.5 h-3.5 object-contain" />,
           title: t.transactions.debtManagedTitle,
           desc: t.transactions.debtManagedDesc,
           href: `/debts/${debtId}`,
@@ -276,8 +272,8 @@ export function TransactionDetailView({
         }
       : recurringId
         ? {
-            icon: <Repeat className="w-4 h-4" />,
-            iconSmall: <Repeat className="w-3.5 h-3.5" />,
+            icon: <Image src="/icons/recurring.svg" alt="" width={16} height={16} unoptimized className="w-4 h-4 object-contain" />,
+            iconSmall: <Image src="/icons/recurring.svg" alt="" width={14} height={14} unoptimized className="w-3.5 h-3.5 object-contain" />,
             title: t.transactions.recurringManagedTitle,
             desc: t.transactions.recurringManagedDesc,
             href: `/recurring/${recurringId}`,
@@ -285,8 +281,8 @@ export function TransactionDetailView({
           }
         : isInvestmentTx
           ? {
-              icon: <TrendingUp className="w-4 h-4" />,
-              iconSmall: <TrendingUp className="w-3.5 h-3.5" />,
+              icon: <Image src="/icons/investment.svg" alt="" width={16} height={16} unoptimized className="w-4 h-4 object-contain" />,
+              iconSmall: <Image src="/icons/investment.svg" alt="" width={14} height={14} unoptimized className="w-3.5 h-3.5 object-contain" />,
               title: t.transactions.investmentManagedTitle,
               desc: t.transactions.investmentManagedDesc,
               href: `/investments`,
@@ -294,8 +290,8 @@ export function TransactionDetailView({
             }
           : splitBillId
             ? {
-                icon: <Receipt className="w-4 h-4" />,
-                iconSmall: <Receipt className="w-3.5 h-3.5" />,
+                icon: <Image src="/icons/split-bill.svg" alt="" width={16} height={16} unoptimized className="w-4 h-4 object-contain" />,
+                iconSmall: <Image src="/icons/split-bill.svg" alt="" width={14} height={14} unoptimized className="w-3.5 h-3.5 object-contain" />,
                 title:
                   language === "en" ? "Split Bill Transaction" : "Transaksi Split Bill",
                 desc:
