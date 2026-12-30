@@ -28,6 +28,8 @@ export interface SearchableSelectProps {
   triggerClassName?: string;
   contentClassName?: string;
   align?: "start" | "center" | "end";
+  side?: "top" | "right" | "bottom" | "left";
+  avoidCollisions?: boolean;
   sideOffset?: number;
   showSearch?: boolean;
   minSearchItems?: number;
@@ -48,6 +50,8 @@ export function SearchableSelect({
   triggerClassName,
   contentClassName,
   align = "start",
+  side,
+  avoidCollisions = true,
   sideOffset = 4,
   showSearch = true,
   minSearchItems = 5,
@@ -57,6 +61,25 @@ export function SearchableSelect({
   const [internalOpen, setInternalOpen] = React.useState(false);
   const open = controlledOpen ?? internalOpen;
   const [search, setSearch] = React.useState("");
+  const [keyboardOpen, setKeyboardOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open || typeof window === "undefined" || !window.visualViewport) {
+      setKeyboardOpen(false);
+      return;
+    }
+
+    const viewport = window.visualViewport;
+    const checkKeyboard = () => {
+      setKeyboardOpen(window.innerHeight - viewport.height > 120);
+    };
+
+    checkKeyboard();
+    viewport.addEventListener("resize", checkKeyboard);
+    return () => viewport.removeEventListener("resize", checkKeyboard);
+  }, [open]);
+
+  const effectiveSide = side ?? (keyboardOpen ? "top" : "bottom");
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (controlledOpen === undefined) setInternalOpen(nextOpen);
@@ -120,17 +143,19 @@ export function SearchableSelect({
         <PopoverPrimitive.Portal>
           <PopoverPrimitive.Content
             align={align}
+            side={effectiveSide}
+            avoidCollisions={avoidCollisions}
             sideOffset={sideOffset}
             // CRITICAL: onOpenAutoFocus prevents autofocusing search bar so keyboard doesn't pop up immediately
             onOpenAutoFocus={(e) => e.preventDefault()}
             className={cn(
-              "glass-strong z-50 w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm rounded-xl text-foreground p-1 overflow-hidden animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2",
+              "group glass-strong z-50 flex flex-col data-[side=top]:flex-col-reverse w-[var(--radix-popover-trigger-width)] min-w-52 max-w-sm max-h-[min(20rem,var(--radix-popover-content-available-height))] rounded-xl text-foreground p-1 overflow-hidden animate-in fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2",
               contentClassName,
             )}
           >
             {/* Optional Non-autofocused Search Input */}
             {shouldRenderSearch && (
-              <div className="p-1 pb-1.5 mb-1 border-b border-border">
+              <div className="shrink-0 p-1 pb-1.5 mb-1 border-b border-border group-data-[side=top]:pb-1 group-data-[side=top]:pt-1.5 group-data-[side=top]:mb-0 group-data-[side=top]:mt-1 group-data-[side=top]:border-b-0 group-data-[side=top]:border-t">
                 <div className="relative flex items-center">
                   <Search className="z-10 w-3.5 h-3.5 absolute left-2.5 text-foreground-secondary pointer-events-none" />
                   <input
@@ -154,7 +179,7 @@ export function SearchableSelect({
             )}
 
             {/* Options List */}
-            <div className="max-h-60 overflow-y-auto flex flex-col gap-0.5 p-0.5">
+            <div className="min-h-0 flex-1 max-h-60 overflow-y-auto flex flex-col gap-0.5 p-0.5">
               {filteredOptions.length === 0 ? (
                 <div className="py-4 text-center text-xs text-foreground-secondary">
                   {emptyText}

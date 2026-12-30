@@ -177,6 +177,7 @@ export function IconPicker({
       <PopoverContent
         align="start"
         className="w-[min(20rem,calc(100vw-2rem))] p-3 overflow-hidden"
+        onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <div className="flex flex-col gap-2.5">
           <Input
