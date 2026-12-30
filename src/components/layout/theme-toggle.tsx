@@ -50,13 +50,13 @@ export function ThemeToggle({
         showLabels ? 'w-full sm:w-auto' : undefined,
         className,
       )}
-      buttonClassName={showLabels ? 'px-3 py-1.5 text-xs w-full' : 'p-1.5'}
+      buttonClassName={showLabels ? 'px-3 py-1.5 text-xs w-full' : 'p-2'}
       indicatorClassName="glass-soft"
       options={items.map(({ id, icon: Icon, label }) => ({
         value: id,
         label: (
           <>
-            <Icon className="w-3.5 h-3.5" />
+            <Icon className="w-4 h-4" />
             {showLabels && <span className="text-xs">{label}</span>}
           </>
         ),

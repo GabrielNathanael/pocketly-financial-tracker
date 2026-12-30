@@ -464,9 +464,9 @@ export function BottomNav({
           <form action={logout}>
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-2 py-1.5 rounded-lg celestial-destructive-chip font-bold text-xs hover:opacity-90 transition-colors border cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-2 rounded-lg celestial-destructive-chip font-bold text-xs hover:opacity-90 transition-colors border cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4" />
               <span>{t.nav.signOut}</span>
             </button>
           </form>

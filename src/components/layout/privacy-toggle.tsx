@@ -45,7 +45,7 @@ export function PrivacyToggle({ className, variant = 'header' }: PrivacyTogglePr
         type="button"
         onClick={() => togglePrivacyMode()}
         className={cn(
-          'w-8 h-8 rounded-lg flex items-center justify-center border transition-colors duration-200 cursor-pointer relative',
+          'w-9 h-9 rounded-lg flex items-center justify-center border transition-colors duration-200 cursor-pointer relative',
           isPrivate
             ? 'glass-soft border border-primary/20'
             : 'glass text-foreground-secondary hover:text-foreground hover:glass-strong',
@@ -55,9 +55,9 @@ export function PrivacyToggle({ className, variant = 'header' }: PrivacyTogglePr
         aria-label={label}
       >
         {isPrivate ? (
-          <EyeOff className="w-3.5 h-3.5" />
+          <EyeOff className="w-4 h-4" />
         ) : (
-          <Eye className="w-3.5 h-3.5" />
+          <Eye className="w-4 h-4" />
         )}
       </button>
 

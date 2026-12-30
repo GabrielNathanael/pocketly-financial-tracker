@@ -361,9 +361,9 @@ export function MobileMoreSheet({
         <form action={logout} className="shrink-0">
           <button
             type="submit"
-            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg celestial-destructive-chip font-bold text-xs hover:opacity-90 active:scale-95 transition-all border cursor-pointer whitespace-nowrap"
+            className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg celestial-destructive-chip font-bold text-xs hover:opacity-90 active:scale-95 transition-all border cursor-pointer whitespace-nowrap"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-4 h-4" />
             <span>{t.nav.signOut}</span>
           </button>
         </form>

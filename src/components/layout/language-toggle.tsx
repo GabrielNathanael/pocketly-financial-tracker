@@ -28,7 +28,7 @@ export function LanguageToggle({ className }: { className?: string }) {
     <SegmentedSwitch
       ariaLabel="Language"
       paddingPx={2}
-      containerClassName={cn("glass rounded-lg min-h-8", className)}
+      containerClassName={cn("glass rounded-lg min-h-9", className)}
       indicatorClassName="glass-soft"
       options={LANGUAGES.map(({ id, shortLabel, ariaLabel }) => ({
         value: id,
@@ -38,7 +38,7 @@ export function LanguageToggle({ className }: { className?: string }) {
       }))}
       value={mounted ? language : ""}
       onChange={(value) => setLanguage(value as Language)}
-      buttonClassName="px-2 py-1 tracking-wide"
+      buttonClassName="px-2.5 py-1.5 text-xs tracking-wide"
     />
   );
 }
