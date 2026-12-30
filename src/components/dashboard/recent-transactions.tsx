@@ -3,9 +3,14 @@
 import React from 'react'
 import Link from 'next/link'
 import { EnrichedTransaction } from '@/types/database'
-import { TransactionCard } from '@/components/transactions/transaction-card'
+import {
+  TransactionCard,
+  getTransactionEffectiveTimeMs,
+} from '@/components/transactions/transaction-card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useLanguage } from '@/lib/i18n/language-context'
+import { useTimeZone } from '@/lib/timezone/timezone-context'
+import { instantToDateStringInTimeZone } from '@/lib/utils/date'
 import { ArrowRight } from 'lucide-react'
 import type { ForexRatesMap } from '@/lib/utils/currency'
 
@@ -17,6 +22,20 @@ interface RecentTransactionsProps {
 
 export function RecentTransactions({ transactions, rates, displayCurrency }: RecentTransactionsProps) {
   const { t } = useLanguage()
+  const timeZone = useTimeZone()
+
+  const sortedTransactions = React.useMemo(() => {
+    return [...transactions].sort((a, b) => {
+      const dateA = instantToDateStringInTimeZone(a.transaction_date, timeZone)
+      const dateB = instantToDateStringInTimeZone(b.transaction_date, timeZone)
+      if (dateA !== dateB) return dateB.localeCompare(dateA)
+      const timeDiff =
+        getTransactionEffectiveTimeMs(b, timeZone) -
+        getTransactionEffectiveTimeMs(a, timeZone)
+      if (timeDiff !== 0) return timeDiff
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    })
+  }, [transactions, timeZone])
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -43,7 +62,7 @@ export function RecentTransactions({ transactions, rates, displayCurrency }: Rec
         />
       ) : (
         <div className="flex flex-col gap-1.5">
-          {transactions.map((tx) => (
+          {sortedTransactions.map((tx) => (
             <TransactionCard key={tx.id} transaction={tx} rates={rates} displayCurrency={displayCurrency} />
           ))}
         </div>

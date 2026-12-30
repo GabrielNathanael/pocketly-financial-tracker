@@ -21,7 +21,7 @@ import { buildTransactionTags } from "@/lib/tags/tag-utils";
 import { Pencil, Trash2 } from "lucide-react";
 
 /** Date-only inputs are anchored to 12:00 in the effective tz (storage convention). */
-function isNoonAnchor(iso: string, timeZone: string): boolean {
+export function isNoonAnchor(iso: string, timeZone: string): boolean {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return false;
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -33,6 +33,18 @@ function isNoonAnchor(iso: string, timeZone: string): boolean {
   const hour = parts.find((p) => p.type === "hour")?.value;
   const minute = parts.find((p) => p.type === "minute")?.value;
   return hour === "12" && minute === "00";
+}
+
+/** Timestamp matching what TransactionCard displays for a transaction. */
+export function getTransactionEffectiveTimeMs(
+  tx: Pick<EnrichedTransaction, "transaction_date" | "created_at">,
+  timeZone: string,
+): number {
+  const iso = isNoonAnchor(tx.transaction_date, timeZone)
+    ? tx.created_at
+    : tx.transaction_date;
+  const ms = new Date(iso).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
 }
 
 interface TransactionCardProps {

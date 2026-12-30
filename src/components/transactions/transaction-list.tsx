@@ -3,7 +3,10 @@
 import React from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { EnrichedTransaction } from "@/types/database";
-import { TransactionCard } from "@/components/transactions/transaction-card";
+import {
+  TransactionCard,
+  getTransactionEffectiveTimeMs,
+} from "@/components/transactions/transaction-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   diffDateStrings,
@@ -143,7 +146,13 @@ export function TransactionList({
       }}
     >
       {sortedDates.map((dateKey) => {
-        const dayTxs = groups.get(dateKey) || [];
+        const dayTxs = [...(groups.get(dateKey) || [])].sort((a, b) => {
+          const timeDiff =
+            getTransactionEffectiveTimeMs(b, timeZone) -
+            getTransactionEffectiveTimeMs(a, timeZone);
+          if (timeDiff !== 0) return timeDiff;
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        });
         const dayNetsByCurrency = dayTxs.reduce<Record<string, number>>((acc, tx) => {
           if (accountId) {
             // Account-filtered view: a split transaction contributes only
