@@ -15,6 +15,7 @@ import {
 } from "@/actions/split-bills";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LoadMore } from "@/components/ui/load-more";
 import { Mascot } from "@/components/ui/mascot";
 
 const PAGE_SIZE = 50;
@@ -361,30 +362,14 @@ export function SplitBillClient({
         </div>
 
         {bills.length < total && (
-          <div className="glass-soft flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl text-xs">
-            <span className="text-foreground-secondary font-medium text-center sm:text-left text-[11px]">
-              {t.common.showing}{" "}
-              <span className="font-bold text-foreground">{bills.length}</span> / {total}
-            </span>
-            <div className="flex items-center gap-1.5 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => void handleLoadMore(false)}
-                disabled={isLoadingMore}
-                className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer h-7 px-2.5 rounded-lg glass-soft hover:text-foreground transition-colors disabled:opacity-60"
-              >
-                {isLoadingMore ? t.common.loading : `${t.common.loadMore} (+${Math.min(PAGE_SIZE, total - bills.length)})`}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleLoadMore(true)}
-                disabled={isLoadingMore}
-                className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer h-7 px-2"
-              >
-                {t.common.showAll}
-              </button>
-            </div>
-          </div>
+          <LoadMore
+            shown={bills.length}
+            total={total}
+            onLoadMore={() => void handleLoadMore(false)}
+            onLoadAll={() => void handleLoadMore(true)}
+            loading={isLoadingMore}
+            nextCount={Math.min(PAGE_SIZE, total - bills.length)}
+          />
         )}
         </>
       )}

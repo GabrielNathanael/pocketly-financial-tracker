@@ -25,6 +25,7 @@ import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { cn } from '@/lib/utils/cn'
 import { Button } from '@/components/ui/button'
+import { LoadMore } from '@/components/ui/load-more'
 import { Input } from '@/components/ui/input'
 import { BottomSheet } from '@/components/ui/bottom-sheet'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -223,36 +224,15 @@ export function RecurringHistoryView({
             </div>
 
             {history.length < totalHistory && (
-              <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl glass-soft text-xs">
-                <span className="text-foreground-secondary font-medium text-center sm:text-left text-[11px]">
-                  {t.common.showing}{' '}
-                  <span className="font-bold text-foreground">
-                    {history.length}
-                  </span>{' '}
-                  / {totalHistory}
-                </span>
-                <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleLoadMore(false)}
-                    disabled={isLoadingMore}
-                    isLoading={isLoadingMore}
-                    className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer h-7 px-2.5"
-                  >
-                    {t.common.loadMore} (+{Math.min(25, totalHistory - history.length)})
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void handleLoadMore(true)}
-                    disabled={isLoadingMore}
-                    className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer h-7 px-2"
-                  >
-                    {t.common.showAll}
-                  </Button>
-                </div>
-              </div>
+              <LoadMore
+                shown={history.length}
+                total={totalHistory}
+                onLoadMore={() => void handleLoadMore(false)}
+                onLoadAll={() => void handleLoadMore(true)}
+                loading={isLoadingMore}
+                nextCount={Math.min(25, totalHistory - history.length)}
+                className="pt-1"
+              />
             )}
           </div>
         )}

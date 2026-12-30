@@ -109,6 +109,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Mascot } from "@/components/ui/mascot";
 import { formatCurrency, formatCurrencyCompactAxis, convertAmountSafe, type ForexRatesMap } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
+import { LoadMore } from "@/components/ui/load-more";
 import { MultiCurrencyKpi } from "@/components/ui/multi-currency-kpi";
 import { usePreferredCurrency } from "@/lib/storage/preferred-currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
@@ -2209,20 +2210,14 @@ export function PortfolioInvestmentView({
             ))}
 
             {filteredActivities.length > visibleActivityCount && (
-              <div className="flex flex-col items-center gap-2 pt-1">
-                <p className="text-[11px] text-foreground-secondary">
-                  {isEn
-                    ? `Showing ${visibleActivities.length} of ${filteredActivities.length}`
-                    : `Menampilkan ${visibleActivities.length} dari ${filteredActivities.length}`}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setVisibleActivityCount((c) => c + ACTIVITY_PAGE_SIZE)}
-                  className="glass-soft inline-flex min-h-10 items-center justify-center rounded-xl px-4 py-2 text-xs font-bold text-foreground transition-all hover:text-primary"
-                >
-                  {isEn ? "Load more" : "Muat lagi"}
-                </button>
-              </div>
+              <LoadMore
+                shown={visibleActivities.length}
+                total={filteredActivities.length}
+                onLoadMore={() => setVisibleActivityCount((c) => c + ACTIVITY_PAGE_SIZE)}
+                onLoadAll={() => setVisibleActivityCount(filteredActivities.length)}
+                nextCount={Math.min(ACTIVITY_PAGE_SIZE, filteredActivities.length - visibleActivities.length)}
+                className="pt-1"
+              />
             )}
 
             {filteredActivities.length === 0 && (

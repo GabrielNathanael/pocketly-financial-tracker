@@ -8,6 +8,7 @@ import { Account, Debt } from '@/types/database'
 import { MoneyValue } from '@/components/ui/money-display'
 import { formatDate } from '@/lib/utils/date'
 import { Button } from '@/components/ui/button'
+import { LoadMore } from '@/components/ui/load-more'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DebtPaymentEditModal } from '@/components/debts/debt-payment-edit-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
@@ -303,19 +304,15 @@ export function DebtHistoryView({ debt, accounts, initialPayments, totalPayments
 
           {/* Pagination */}
           {payments.length < totalPayments && (
-            <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl glass-soft text-xs">
-              <span className="text-foreground-secondary font-medium text-center sm:text-left">
-                {t.common.showing} <span className="font-bold text-foreground">{payments.length}</span> / {totalPayments}
-              </span>
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <Button variant="outline" size="sm" onClick={() => void handleLoadMore(false)} disabled={isLoadingMore} isLoading={isLoadingMore} className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer">
-                  {t.common.loadMore} (+{Math.min(30, totalPayments - payments.length)})
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => void handleLoadMore(true)} disabled={isLoadingMore} className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer">
-                  {t.common.showAll}
-                </Button>
-              </div>
-            </div>
+            <LoadMore
+              shown={payments.length}
+              total={totalPayments}
+              onLoadMore={() => void handleLoadMore(false)}
+              onLoadAll={() => void handleLoadMore(true)}
+              loading={isLoadingMore}
+              nextCount={Math.min(30, totalPayments - payments.length)}
+              className="pt-1"
+            />
           )}
         </div>
       )}

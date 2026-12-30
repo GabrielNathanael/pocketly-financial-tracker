@@ -5,7 +5,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { EnrichedTransaction } from "@/types/database";
 import { TransactionCard } from "@/components/transactions/transaction-card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Button } from "@/components/ui/button";
 import {
   diffDateStrings,
   formatDate,
@@ -17,6 +16,7 @@ import {
 } from "@/lib/timezone/timezone-context";
 import { type ForexRatesMap } from "@/lib/utils/currency";
 import { MoneyValue } from "@/components/ui/money-display";
+import { LoadMore } from "@/components/ui/load-more";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { useUndo } from "@/lib/context/undo-context";
 
@@ -247,41 +247,15 @@ export function TransactionList({
 
       {/* Pagination Load More Controls */}
       {hasMore && (
-        <div className="glass flex flex-col items-center justify-between gap-3 rounded-xl p-3.5 text-xs sm:flex-row">
-          <span className="text-foreground-secondary font-medium text-center sm:text-left">
-            {t.common.showing}{" "}
-            <span className="font-bold text-foreground">
-              {paginatedTransactions.length}
-            </span>{" "}
-            / {displayTotal}
-          </span>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onLoadMore}
-              disabled={isLoadingMore}
-              isLoading={isLoadingMore}
-              className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer"
-            >
-              {t.common.loadMore} (+
-              {Math.max(
-                0,
-                Math.min(BATCH_SIZE, displayTotal - transactions.length),
-              )}
-              )
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onShowAll}
-              disabled={isLoadingMore}
-              className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer"
-            >
-              {t.common.showAll}
-            </Button>
-          </div>
-        </div>
+        <LoadMore
+          shown={paginatedTransactions.length}
+          total={displayTotal}
+          onLoadMore={() => onLoadMore?.()}
+          onLoadAll={() => onShowAll?.()}
+          loading={isLoadingMore}
+          nextCount={Math.max(0, Math.min(BATCH_SIZE, displayTotal - transactions.length))}
+          className="mt-1"
+        />
       )}
     </div>
   );

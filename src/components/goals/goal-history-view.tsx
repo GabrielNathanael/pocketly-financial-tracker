@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils/cn'
 import { Modal } from '@/components/ui/modal'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Button } from '@/components/ui/button'
+import { LoadMore } from '@/components/ui/load-more'
 import { ArrowLeft, ArrowDownLeft, ArrowUpRight, History } from 'lucide-react'
 
 interface GoalHistoryViewProps {
@@ -148,40 +149,20 @@ export function GoalHistoryView({ goal, initialDeposits, totalDeposits }: GoalHi
 
           {/* Pagination controls */}
           {deposits.length < totalDeposits && (
-            <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2 p-2.5 rounded-xl glass-soft text-xs">
-              <span className="text-foreground-secondary font-medium text-center sm:text-left text-[11px]">
-                {t.common.showing}{' '}
-                <span className="font-bold text-foreground">
-                  {deposits.length}
-                </span>{' '}
-                / {totalDeposits}
-              </span>
+            <div className="pt-1 space-y-2">
               {loadMoreFailed && (
-                <span className="text-[11px] font-semibold text-destructive">
+                <p className="text-[11px] font-semibold text-destructive">
                   {t.goals.errorUnexpected}
-                </span>
+                </p>
               )}
-              <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleLoadMore(false)}
-                  disabled={isLoadingMore}
-                  isLoading={isLoadingMore}
-                  className="flex-1 sm:flex-initial text-xs font-bold cursor-pointer h-9 px-2.5"
-                >
-                  {t.common.loadMore} (+{Math.min(25, totalDeposits - deposits.length)})
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void handleLoadMore(true)}
-                  disabled={isLoadingMore}
-                  className="flex-1 sm:flex-initial text-xs text-foreground-secondary hover:text-foreground cursor-pointer h-9 px-2"
-                >
-                  {t.common.showAll}
-                </Button>
-              </div>
+              <LoadMore
+                shown={deposits.length}
+                total={totalDeposits}
+                onLoadMore={() => void handleLoadMore(false)}
+                onLoadAll={() => void handleLoadMore(true)}
+                loading={isLoadingMore}
+                nextCount={Math.min(25, totalDeposits - deposits.length)}
+              />
             </div>
           )}
         </div>
