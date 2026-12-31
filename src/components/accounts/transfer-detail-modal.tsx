@@ -153,7 +153,10 @@ export function TransferDetailModal({
                   ).formattedText}
                 </span>
               </div>
-              {mutation.receivedAmount != null && (
+              {/* Incoming transfers already show the received amount in the
+                  hero (amount is in the destination currency), so this row
+                  is only meaningful for outgoing cross-currency transfers. */}
+              {mutation.type === 'transfer_out' && mutation.receivedAmount != null && (
                 <div className="flex items-center justify-between gap-2 text-foreground-secondary">
                   <span className="shrink-0">{t.transfer.receivedAmountLabel}</span>
                   <MoneyValue
@@ -171,6 +174,19 @@ export function TransferDetailModal({
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Fee applies to same-currency transfers too, so it lives outside
+              the cross-currency block above. */}
+          {mutation.feeAmount != null && mutation.feeAmount > 0 && (
+            <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-foreground-secondary">
+              <span className="shrink-0">{t.transfer.historyFee}</span>
+              <MoneyValue
+                amount={mutation.feeAmount}
+                currency={mutation.feeCurrency ?? mutation.currency}
+                className="font-bold text-foreground text-right break-words min-w-0"
+              />
             </div>
           )}
         </div>

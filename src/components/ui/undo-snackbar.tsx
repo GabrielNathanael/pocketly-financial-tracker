@@ -6,21 +6,26 @@ import { useLanguage } from '@/lib/i18n/language-context'
 import { Undo2, X, Trash2 } from 'lucide-react'
 
 export function UndoSnackbar() {
-  const { pendingAction, undo, dismiss } = useUndo()
+  const { pendingAction, undo } = useUndo()
   const { t } = useLanguage()
   const [progressKey, setProgressKey] = useState(0)
   const [isClosing, setIsClosing] = useState(false)
+  // X only hides the snackbar; the pending delete keeps its countdown and
+  // executes when the timer ends (or on navigation/flush). It must NOT call
+  // dismiss(), which would commit the delete immediately.
+  const [manuallyHidden, setManuallyHidden] = useState(false)
 
   // Reset countdown animation key whenever a new delete action is queued
   useEffect(() => {
     if (!pendingAction) return
     queueMicrotask(() => {
       setIsClosing(false)
+      setManuallyHidden(false)
       setProgressKey((prev) => prev + 1)
     })
   }, [pendingAction])
 
-  if (!pendingAction) return null
+  if (!pendingAction || manuallyHidden) return null
 
   const handleUndo = () => {
     setIsClosing(true)
@@ -32,7 +37,7 @@ export function UndoSnackbar() {
   const handleDismiss = () => {
     setIsClosing(true)
     setTimeout(() => {
-      dismiss()
+      setManuallyHidden(true)
     }, 150)
   }
 
@@ -57,7 +62,7 @@ export function UndoSnackbar() {
               {pendingAction.title || t.undo.transactionDeleted}
             </span>
             <span className="text-[10px] text-foreground/70 truncate">
-              {t.undo.transactionDeleted}
+              {pendingAction.description ?? t.undo.transactionDeleted}
             </span>
           </div>
         </div>
@@ -76,7 +81,7 @@ export function UndoSnackbar() {
           <button
             type="button"
             onClick={handleDismiss}
-            aria-label="Close"
+            aria-label={t.common.close}
             className="p-1.5 rounded-lg text-foreground/70 hover:text-foreground hover:bg-foreground/10 active:scale-90 transition-all cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -89,7 +94,7 @@ export function UndoSnackbar() {
             key={progressKey}
             className="h-full bg-foreground/50 origin-left"
             style={{
-              animation: 'shrinkWidth 5s linear forwards',
+              animation: 'shrinkWidth 8s linear forwards',
             }}
           />
         </div>

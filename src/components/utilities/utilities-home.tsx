@@ -2,57 +2,15 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import {
-  ArrowLeftRight,
-  ArrowRight,
-  Banknote,
-  Briefcase,
-  Building2,
-  Calculator,
-  CalendarClock,
-  CalendarRange,
-  Car,
-  ChefHat,
-  CreditCard,
-  Gauge,
-  Heart,
-  HeartPulse,
-  Home,
-  Hourglass,
-  Landmark,
-  LifeBuoy,
-  Percent,
-  PieChart,
-  PiggyBank,
-  Repeat,
-  Receipt,
-  Replace,
-  Scale,
-  Scissors,
-  Search,
-  ShieldCheck,
-  ShoppingBasket,
-  Tag,
-  Tags,
-  TrendingDown,
-  TrendingUp,
-  Wallet,
-  X,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowRight, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { utilities } from "@/lib/i18n/modules/utilities";
-
-type UtilityKey = keyof typeof utilities.id;
-
-type UtilityToolDef = {
-  href: string;
-  icon: LucideIcon;
-  titleKey: UtilityKey;
-  descKey: UtilityKey;
-};
+import {
+  UTILITY_TOOL_GROUPS,
+  type UtilityToolDef,
+  type UtilityToolKey,
+} from "@/lib/utilities/tool-registry";
 
 type UtilityTool = UtilityToolDef & {
   title: string;
@@ -105,67 +63,18 @@ export function UtilitiesHome() {
       `${utilities.id[def.titleKey]} ${utilities.id[def.descKey]} ${utilities.en[def.titleKey]} ${utilities.en[def.descKey]}`.toLowerCase(),
   });
 
-  const analysisTools: UtilityToolDef[] = [
-    { href: "/utilities/need-analysis", icon: ShoppingBasket, titleKey: "needTitle", descKey: "needCardDesc" },
-    { href: "/utilities/purchase-interval", icon: Repeat, titleKey: "intervalTitle", descKey: "intervalCardDesc" },
-    { href: "/utilities/safe-to-spend", icon: ShieldCheck, titleKey: "safeToSpendTitle", descKey: "safeToSpendDesc" },
-    { href: "/utilities/emergency-fund", icon: LifeBuoy, titleKey: "emergencyFundTitle", descKey: "emergencyFundDesc" },
-    { href: "/utilities/price-tracker", icon: Tag, titleKey: "priceTrackerTitle", descKey: "priceTrackerDesc" },
-    { href: "/utilities/micro-spending", icon: Receipt, titleKey: "microSpendingTitle", descKey: "microSpendingDesc" },
-    { href: "/utilities/spending-patterns", icon: CalendarClock, titleKey: "spendingPatternsTitle", descKey: "spendingPatternsDesc" },
-    { href: "/utilities/cashflow-forecast", icon: TrendingUp, titleKey: "cashflowForecastTitle", descKey: "cashflowForecastDesc" },
-    { href: "/utilities/payday-pattern", icon: Banknote, titleKey: "paydayTitle", descKey: "paydayDesc" },
-    { href: "/utilities/yearly-bills", icon: CalendarRange, titleKey: "yearlyBillsTitle", descKey: "yearlyBillsDesc" },
-    { href: "/utilities/fixed-cost-ratio", icon: Gauge, titleKey: "fixedCostRatioTitle", descKey: "fixedCostRatioDesc" },
-    { href: "/utilities/age-of-money", icon: Hourglass, titleKey: "ageOfMoneyTitle", descKey: "ageOfMoneyDesc" },
-    { href: "/utilities/budget-ratio", icon: PieChart, titleKey: "budgetRatioTitle", descKey: "budgetRatioDesc" },
-    { href: "/utilities/spending-cut-simulator", icon: Scissors, titleKey: "spendingCutSimulatorTitle", descKey: "spendingCutSimulatorDesc" },
-    { href: "/utilities/roundup-savings", icon: PiggyBank, titleKey: "roundupSavingsTitle", descKey: "roundupSavingsDesc" },
-  ];
-
-  const calculators: UtilityToolDef[] = [
-    { href: "/utilities/currency-converter", icon: ArrowLeftRight, titleKey: "currencyConverterTitle", descKey: "currencyConverterDesc" },
-    { href: "/utilities/discount-bill", icon: Receipt, titleKey: "discountBillTitle", descKey: "discountBillDesc" },
-    { href: "/utilities/percentage-calculator", icon: Percent, titleKey: "percentageCalculatorTitle", descKey: "percentageCalculatorDesc" },
-    { href: "/utilities/unit-price-compare", icon: Scale, titleKey: "unitPriceCompareTitle", descKey: "unitPriceCompareDesc" },
-    { href: "/utilities/salary-calculator", icon: Wallet, titleKey: "salaryCalculatorTitle", descKey: "salaryCalculatorDesc" },
-    { href: "/utilities/freelance-rate", icon: Briefcase, titleKey: "freelanceRateTitle", descKey: "freelanceRateDesc" },
-    { href: "/utilities/umkm-tax", icon: Calculator, titleKey: "umkmTaxTitle", descKey: "umkmTaxDesc" },
-    { href: "/utilities/electricity-cost", icon: Zap, titleKey: "electricityCostTitle", descKey: "electricityCostDesc" },
-    { href: "/utilities/hpp-calculator", icon: ChefHat, titleKey: "hppCalculatorTitle", descKey: "hppCalculatorDesc" },
-  ];
-
-  const plannerTools: UtilityToolDef[] = [
-    { href: "/utilities/loan-simulator", icon: Landmark, titleKey: "loanSimulatorTitle", descKey: "loanSimulatorDesc" },
-    { href: "/utilities/investment-simulator", icon: TrendingUp, titleKey: "investmentSimulatorTitle", descKey: "investmentSimulatorDesc" },
-    { href: "/utilities/inflation-calculator", icon: TrendingDown, titleKey: "inflationCalculatorTitle", descKey: "inflationCalculatorDesc" },
-    { href: "/utilities/credit-card-minimum", icon: CreditCard, titleKey: "creditCardMinimumTitle", descKey: "creditCardMinimumDesc" },
-    { href: "/utilities/rent-vs-buy", icon: Home, titleKey: "rentVsBuyTitle", descKey: "rentVsBuyDesc" },
-    { href: "/utilities/rental-compare", icon: Building2, titleKey: "rentalCompareTitle", descKey: "rentalCompareDesc" },
-    { href: "/utilities/vehicle-cost", icon: Car, titleKey: "vehicleCostTitle", descKey: "vehicleCostDesc" },
-    { href: "/utilities/retirement-calculator", icon: PiggyBank, titleKey: "retirementTitle", descKey: "retirementDesc" },
-    { href: "/utilities/wishlist", icon: Heart, titleKey: "wishlistTitle", descKey: "wishlistDesc" },
-  ];
-
-  const dataHealthTools: UtilityToolDef[] = [
-    { href: "/utilities/data-health", icon: HeartPulse, titleKey: "dataHealthTitle", descKey: "dataHealthDesc" },
-    { href: "/utilities/tag-candidates", icon: Tags, titleKey: "tagCandidatesTitle", descKey: "tagCandidatesDesc" },
-    { href: "/utilities/text-merge", icon: Replace, titleKey: "textMergeTitle", descKey: "textMergeDesc" },
-  ];
-
-  const withGroupLocale = (labelKey: UtilityKey, defs: UtilityToolDef[]) => ({
+  // Tool definitions (href, icon, i18n keys, aliases) live in the shared
+  // registry so global search indexes the exact same list.
+  const withGroupLocale = (labelKey: UtilityToolKey, defs: UtilityToolDef[]) => ({
     label: t.utilities[labelKey],
     searchLabel:
       `${utilities.id[labelKey]} ${utilities.en[labelKey]}`.toLowerCase(),
     tools: defs.map(withLocale),
   });
 
-  const groups = [
-    withGroupLocale("toolsGroupAnalysis", analysisTools),
-    withGroupLocale("toolsGroupCalculators", calculators),
-    withGroupLocale("toolsGroupPlanners", plannerTools),
-    withGroupLocale("toolsGroupDataHealth", dataHealthTools),
-  ];
+  const groups = UTILITY_TOOL_GROUPS.map((group) =>
+    withGroupLocale(group.labelKey, group.tools),
+  );
 
   const trimmedQuery = query.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();

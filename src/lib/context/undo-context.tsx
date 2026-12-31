@@ -5,6 +5,8 @@ import React, { createContext, useContext, useState, useRef, useEffect, useCallb
 export interface PendingDeleteAction {
   id: string
   title: string
+  /** Optional secondary line; falls back to the generic transaction-deleted copy. */
+  description?: string
   onExecuteDelete: () => Promise<void>
   onUndo?: () => void
 }
@@ -19,7 +21,7 @@ interface UndoContextType {
 
 const UndoContext = createContext<UndoContextType | undefined>(undefined)
 
-const UNDO_DURATION_MS = 5000
+const UNDO_DURATION_MS = 8000
 
 export function UndoProvider({ children }: { children: React.ReactNode }) {
   const [pendingAction, setPendingAction] = useState<PendingDeleteAction | null>(null)

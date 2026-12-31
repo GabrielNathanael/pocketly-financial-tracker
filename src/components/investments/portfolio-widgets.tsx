@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, Bitcoin, HandCoins, Plus } from "lucide-react";
+import { ArrowUpRight, Bitcoin, HandCoins, LineChart, Plus, TrendingUp } from "lucide-react";
 
 import { useLanguage } from "@/lib/i18n/language-context";
 import { cn } from "@/lib/utils/cn";
@@ -191,8 +191,12 @@ export function AssetLogo({
           className="h-full w-full object-cover"
           onError={() => setHasError(true)}
         />
-      ) : (
+      ) : kind === "crypto" ? (
         <Bitcoin className="h-4 w-4 sm:h-5 sm:w-5" />
+      ) : kind === "etf" ? (
+        <LineChart className="h-4 w-4 sm:h-5 sm:w-5" />
+      ) : (
+        <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5" />
       )}
     </div>
   );

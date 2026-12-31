@@ -115,6 +115,13 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
     })
     setIsTransferModalOpen(true)
   }
+  const openPayStatementSheet = (remaining: number) => {
+    setTransferPrefill({
+      toAccountId: account.id,
+      amount: remaining > 0 ? remaining : undefined,
+    })
+    setIsTransferModalOpen(true)
+  }
 
   const getMutationTitle = (m: AccountMutation) => {
     if (m.type === 'transfer_out') {
@@ -182,8 +189,9 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                   </span>
                 )}
               </div>
-              <span className="text-xs text-foreground-secondary truncate">
-                {t.accounts.types[account.type] || account.type} • {account.currency}
+              <span className="flex items-center gap-2 text-xs text-foreground-secondary truncate">
+                <span>{t.accounts.types[account.type] || account.type}</span>
+                <span>{account.currency}</span>
               </span>
             </div>
           </div>
@@ -200,7 +208,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                 <span>Transfer</span>
               </Button>
             )}
-            {isCreditCard && accounts.length > 1 && (
+            {isCreditCard && accounts.length > 1 && outstanding > 0 && (
               <Button
                 size="sm"
                 onClick={openPayBillSheet}
@@ -216,15 +224,20 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
 
         <div className="pt-3 border-t border-border">
           <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary block">
-            {t.accounts.settledBalance}
+            {isCreditCard && outstanding > 0
+              ? t.accounts.creditCard.outstandingLabel
+              : t.accounts.settledBalance}
           </span>
           <div className="flex flex-col min-w-0">
             <MoneyWithConversion
-              amount={account.current_balance}
+              amount={isCreditCard && outstanding > 0 ? outstanding : account.current_balance}
               currency={account.currency}
               displayCurrency={displayCurrency}
               rates={rates}
-              amountClassName="text-2xl sm:text-3xl font-mono font-bold text-foreground tracking-tight tnum break-words"
+              amountClassName={cn(
+                'text-2xl sm:text-3xl font-mono font-bold tracking-tight tnum break-words',
+                isCreditCard && outstanding > 0 ? 'text-destructive' : 'text-foreground',
+              )}
               approxClassName="text-[10px] font-mono text-foreground-secondary tnum break-words"
               className="min-w-0"
             />
@@ -247,7 +260,8 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className={cn('grid gap-3', outstanding > 0 ? 'grid-cols-1' : 'grid-cols-2')}>
+              {outstanding <= 0 && (
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-[10px] font-semibold text-foreground-secondary">
                   {t.accounts.creditCard.outstandingLabel}
@@ -265,6 +279,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                   approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
                 />
               </div>
+              )}
 
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-[10px] font-semibold text-foreground-secondary">
@@ -445,6 +460,37 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
                               currency={account.currency}
                             />
                           </span>
+                        )}
+                      </div>
+                    )}
+
+                    {statement.remaining > 0 && (
+                      <div
+                        className={cn(
+                          'flex flex-wrap items-center justify-between gap-2 text-[11px]',
+                          hasCharges && 'mt-0.5',
+                        )}
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-foreground-secondary">
+                          <span className="font-semibold">
+                            {t.accounts.creditCard.statementMinimumLabel}
+                          </span>
+                          <MoneyValue
+                            amount={Math.min(statement.minPayment, statement.remaining)}
+                            currency={account.currency}
+                            className="font-bold text-foreground"
+                          />
+                        </span>
+                        {accounts.length > 1 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openPayStatementSheet(statement.remaining)}
+                            className="gap-1.5 text-[11px] font-bold"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            {t.accounts.creditCard.payStatementBtn}
+                          </Button>
                         )}
                       </div>
                     )}
@@ -642,6 +688,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
         defaultFromAccountId={transferPrefill?.toAccountId ? undefined : account.id}
         defaultToAccountId={transferPrefill?.toAccountId}
         defaultAmount={transferPrefill?.amount}
+        defaultAmountCurrency={transferPrefill?.toAccountId ? account.currency : undefined}
         initialRates={rates && typeof rates === "object" ? rates : undefined}
         initialRatesAsOf={ratesAsOf}
         editTransferId={editingTransferId}

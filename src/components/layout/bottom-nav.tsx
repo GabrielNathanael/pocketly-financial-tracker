@@ -42,6 +42,7 @@ import { PrivacyToggle } from "@/components/layout/privacy-toggle";
 import { LanguageToggle } from "@/components/layout/language-toggle";
 import { useDraftState, clearDraftOnClose } from "@/lib/storage/form-draft";
 import type { ForexRatesMap } from "@/lib/utils/currency";
+import { OPEN_QUICK_ADD_EVENT } from "@/lib/storage/quick-add";
 
 interface BottomNavProps {
   accounts?: Account[];
@@ -76,6 +77,13 @@ export function BottomNav({
   );
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  // Feature pages (empty states) can open Quick Add through this event.
+  useEffect(() => {
+    const handleOpen = () => setIsQuickAddOpen(true);
+    window.addEventListener(OPEN_QUICK_ADD_EVENT, handleOpen);
+    return () => window.removeEventListener(OPEN_QUICK_ADD_EVENT, handleOpen);
+  }, [setIsQuickAddOpen]);
 
   // Global keyboard shortcut listener for Ctrl+K / Cmd+K
   useEffect(() => {

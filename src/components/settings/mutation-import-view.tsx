@@ -817,11 +817,52 @@ export function MutationImportView({
               .filter((r) => r.status !== "created")
               .map((r) => {
                 const source = selectedRows[r.index];
-                const label = source ? `${source.date} ${source.descriptionEdited}` : `#${r.index + 1}`;
+                const reason = reasonText(r.reason) || r.message || "";
+                const isError = r.status === "error";
                 return (
-                  <p key={r.index} className="text-[11px] text-foreground-secondary">
-                    \1{" "}<span>-</span>{" "}\2
-                  </p>
+                  <div
+                    key={r.index}
+                    className={cn(
+                      "flex items-start gap-2 rounded-lg border px-2.5 py-2",
+                      isError
+                        ? "border-destructive/25 bg-destructive/5"
+                        : "border-border bg-secondary/30",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-black",
+                        isError
+                          ? "bg-destructive/15 text-destructive"
+                          : "bg-foreground/10 text-foreground-secondary",
+                      )}
+                    >
+                      {isError ? "!" : "–"}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] font-semibold text-foreground">
+                        {source?.date && (
+                          <span className="font-mono text-[10px] font-bold text-foreground-secondary">
+                            {source.date}
+                          </span>
+                        )}
+                        <span className="min-w-0 break-words">
+                          {source?.descriptionEdited ?? `#${r.index + 1}`}
+                        </span>
+                      </p>
+                      {reason && (
+                        <p
+                          className={cn(
+                            "mt-0.5 text-[10.5px] leading-snug",
+                            isError ? "font-semibold text-destructive" : "text-foreground-secondary",
+                          )}
+                        >
+                          {reason}
+                        </p>
+                      )}
+                    </div>
+                  </div>
                 );
               })}
           </div>

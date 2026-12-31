@@ -301,13 +301,14 @@ function applyTransactionFilters(query: any, params: TransactionFilterParams, ti
     query = query.eq("account_id", params.accountId);
   }
 
-  if (params.categoryId && params.categoryId !== "all") {
-    query = query.eq("category_id", params.categoryId);
-  }
-
   const categoryIds = (params.categories ?? []).filter((id) => !!id && id !== "all");
+  // The multi-category picker takes precedence over the single category:
+  // applying both would AND them into an empty result (legacy links may
+  // still carry both params).
   if (categoryIds.length > 0) {
     query = query.in("category_id", categoryIds);
+  } else if (params.categoryId && params.categoryId !== "all") {
+    query = query.eq("category_id", params.categoryId);
   }
 
   if (params.type && params.type !== "all") {

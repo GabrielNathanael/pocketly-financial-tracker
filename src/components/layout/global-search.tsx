@@ -14,7 +14,9 @@ import { getCleanDescription } from '@/lib/utils/description'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { usePrivacyMode, maskCurrency } from '@/lib/storage/privacy-mode'
 import { cn } from '@/lib/utils/cn'
-import { ArrowRight, CornerDownLeft, Search, X } from 'lucide-react'
+import { ArrowRight, CornerDownLeft, Search, X, type LucideIcon } from 'lucide-react'
+import { UTILITY_TOOL_GROUPS } from '@/lib/utilities/tool-registry'
+import { utilities as utilitiesI18n } from '@/lib/i18n/modules/utilities'
 
 interface GlobalSearchProps {
   isOpen: boolean
@@ -30,7 +32,7 @@ interface FlatResult {
   id: string
   href: string
   label: string
-  icon: string
+  icon: string | LucideIcon
   svgIcon?: string
   kind: string
   group: string
@@ -84,11 +86,15 @@ function SearchResultIcon({
   className,
   size = 14,
 }: {
-  icon: string
+  icon: string | LucideIcon
   svgIcon?: string
   className?: string
   size?: number
 }) {
+  if (typeof icon !== 'string') {
+    const IconComponent = icon
+    return <IconComponent className={className} />
+  }
   if (svgIcon) {
     return (
       <Image
@@ -270,12 +276,37 @@ function GlobalSearchContent({
       { name: t.nav.netWorth, href: '/net-worth', icon: 'Gem', svgIcon: '/icons/net-worth.svg' },
       { name: t.nav.guide, href: '/guide', icon: 'BookOpen', svgIcon: '/icons/guide.svg' },
       { name: t.nav.settings, href: '/settings', icon: 'Settings', svgIcon: '/icons/setting.svg' },
+      { name: t.settings.mutationTitle, href: '/settings/import-mutation', icon: 'FileSpreadsheet', svgIcon: '/icons/setting.svg' },
+      { name: t.settings.exchangeRateTitle, href: '/settings/exchange-rates', icon: 'ArrowLeftRight', svgIcon: '/icons/setting.svg' },
       { name: t.nav.auditTrail, href: '/audit-log', icon: 'History', svgIcon: '/icons/audit-log.svg' },
       { name: t.nav.utilities, href: '/utilities', icon: 'Wrench', svgIcon: '/icons/utilities.svg' },
-      { name: t.utilities.needTitle, href: '/utilities/need-analysis', icon: 'ShoppingBasket' },
-      { name: t.utilities.intervalTitle, href: '/utilities/purchase-interval', icon: 'Repeat' },
     ],
     [t]
+  )
+
+  // All 36 utility tools from the shared registry, searchable in both
+  // languages plus per-tool aliases (e.g. "kpr" -> loan simulator).
+  const utilityTools = useMemo(
+    () =>
+      UTILITY_TOOL_GROUPS.flatMap((group) =>
+        group.tools.map((tool) => ({
+          href: tool.href,
+          icon: tool.icon as LucideIcon,
+          name: t.utilities[tool.titleKey],
+          searchText: [
+            utilitiesI18n.id[tool.titleKey],
+            utilitiesI18n.id[tool.descKey],
+            utilitiesI18n.en[tool.titleKey],
+            utilitiesI18n.en[tool.descKey],
+            utilitiesI18n.id[group.labelKey],
+            utilitiesI18n.en[group.labelKey],
+            ...(tool.aliases ?? []),
+          ]
+            .join(' ')
+            .toLowerCase(),
+        })),
+      ),
+    [t],
   )
 
   const quickDestinations = useMemo(
@@ -287,8 +318,19 @@ function GlobalSearchContent({
 
   const filteredRoutes = useMemo(() => {
     if (!q) return []
-    return navRoutes.filter((r) => r.name.toLowerCase().includes(q)).slice(0, 8)
+    const tokens = q.split(/\s+/).filter(Boolean)
+    return navRoutes
+      .filter((r) => tokens.every((token) => r.name.toLowerCase().includes(token)))
+      .slice(0, 12)
   }, [navRoutes, q])
+
+  const filteredTools = useMemo(() => {
+    if (!q) return []
+    const tokens = q.split(/\s+/).filter(Boolean)
+    return utilityTools
+      .filter((tool) => tokens.every((token) => tool.searchText.includes(token)))
+      .slice(0, 24)
+  }, [utilityTools, q])
 
   const filteredAccounts = useMemo(() => {
     if (!q) return []
@@ -335,6 +377,20 @@ function GlobalSearchContent({
           svgIcon: 'svgIcon' in r ? r.svgIcon : undefined,
           kind: 'menu',
           group: 'Menu',
+        })),
+      })
+    }
+    if (filteredTools.length > 0) {
+      result.push({
+        key: 'tools',
+        label: t.nav.utilities,
+        items: filteredTools.map((tool) => ({
+          id: `tool-${tool.href}`,
+          href: tool.href,
+          label: tool.name,
+          icon: tool.icon,
+          kind: 'menu',
+          group: t.nav.utilities,
         })),
       })
     }
@@ -414,7 +470,7 @@ function GlobalSearchContent({
       })
     }
     return result
-  }, [filteredRoutes, filteredAccounts, filteredCategories, filteredTransactions, filteredDebts, filteredTags, t])
+  }, [filteredRoutes, filteredTools, filteredAccounts, filteredCategories, filteredTransactions, filteredDebts, filteredTags, t])
 
   const flatResults = useMemo(() => groups.flatMap((g) => g.items), [groups])
   const totalResults = flatResults.length
@@ -426,7 +482,11 @@ function GlobalSearchContent({
   }, [activeIndex])
 
   const handleSelect = (item: FlatResult) => {
-    saveRecent({ href: item.href, label: item.label, icon: item.icon, svgIcon: item.svgIcon, kind: item.kind })
+    const iconName =
+      typeof item.icon === 'string'
+        ? item.icon
+        : ((item.icon as { displayName?: string }).displayName ?? 'Wrench')
+    saveRecent({ href: item.href, label: item.label, icon: iconName, svgIcon: item.svgIcon, kind: item.kind })
     setRecents(readRecents())
     onClose()
     router.push(item.href)
@@ -482,7 +542,7 @@ function GlobalSearchContent({
     <div className={cn('flex flex-col', variant === 'modal' && '-m-5')} onKeyDown={onKeyDown}>
       <style>{`.global-search-input:focus-visible{outline:none !important;outline-offset:0 !important;}`}</style>
       <div className="flex items-center gap-2 px-4 pt-4 pb-3 border-b border-border">
-        <div className="flex-1 h-11 px-3.5 rounded-2xl glass flex items-center gap-2.5 min-w-0 focus-within:ring-0 focus-within:outline-none">
+        <div className="flex-1 h-11 px-3.5 rounded-2xl glass flex items-center gap-2.5 min-w-0 focus-within:ring-2 focus-within:ring-ring/60 focus-within:outline-none">
           <Search className="w-4 h-4 text-foreground-secondary shrink-0" />
           <input
             ref={inputRef}
@@ -490,7 +550,7 @@ function GlobalSearchContent({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={isEn ? 'Search anything...' : 'Cari apa saja...'}
-            className="global-search-input flex-1 min-w-0 bg-transparent text-sm text-foreground placeholder:text-foreground-secondary outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 border-0 shadow-none"
+            className="global-search-input flex-1 min-w-0 bg-transparent text-sm text-foreground placeholder:text-foreground-secondary outline-none focus:outline-none focus:ring-0 focus-visible:outline-none border-0 shadow-none"
             role="combobox"
             aria-expanded={totalResults > 0}
             aria-controls="global-search-results"

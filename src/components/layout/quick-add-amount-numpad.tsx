@@ -203,9 +203,8 @@ export function QuickAddAmountCard({
         )}
       >
         <div
-          onClick={onToggleNumpad}
           className={cn(
-            "w-full flex flex-col text-left cursor-pointer transition-all",
+            "w-full flex flex-col text-left transition-all",
             isNumpadOpen ? "p-4 gap-1.5" : "p-3 gap-1",
           )}
         >
@@ -326,9 +325,17 @@ export function QuickAddAmountCard({
             </div>
           )}
 
-          <div
+          {/* The amount itself is a real button: keyboard-focusable on
+              desktop and announced as an expandable control, while the
+              header icon buttons above stay separate siblings. */}
+          <button
+            type="button"
+            onClick={onToggleNumpad}
+            aria-expanded={isNumpadOpen}
+            aria-haspopup="dialog"
+            aria-label={`${t.quickAdd.amountTitle}: ${amountStr}`}
             className={cn(
-              "flex items-baseline gap-2",
+              "flex items-baseline gap-2 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
               isNumpadOpen ? "pt-1" : "pt-0.5",
             )}
           >
@@ -353,7 +360,7 @@ export function QuickAddAmountCard({
             >
               <MoneyValue amount={numericAmount} currency={currentCurrency} className="text-inherit" hideSymbol />
             </span>
-          </div>
+          </button>
         </div>
 
       </div>
@@ -367,6 +374,7 @@ interface QuickAddNumpadViewProps {
   onKeypadBackspace: () => void;
   onClearAmount: () => void;
   onConfirm: () => void;
+  confirmLabel?: string;
 }
 
 export function QuickAddNumpadView({
@@ -375,6 +383,7 @@ export function QuickAddNumpadView({
   onKeypadBackspace,
   onClearAmount,
   onConfirm,
+  confirmLabel,
 }: QuickAddNumpadViewProps) {
   const { t } = useLanguage();
 
@@ -473,7 +482,7 @@ export function QuickAddNumpadView({
         className="w-full min-h-14 rounded-xl glass-soft font-bold text-sm sm:text-base flex items-center justify-center gap-1.5 hover:brightness-105 active:scale-95 shadow-md transition-all cursor-pointer select-none"
       >
         <Check className="w-5 h-5 stroke-3" />
-        <span>{t.quickAdd.done}</span>
+        <span>{confirmLabel ?? t.quickAdd.done}</span>
       </button>
     </div>
   );

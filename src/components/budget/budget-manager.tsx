@@ -477,12 +477,23 @@ export function BudgetManager({
           ))}
         </div>
       ) : filteredBudgets.length === 0 ? (
-        <EmptyState
-          icon="PieChart"
-          title={t.budgets.emptyNoMatchTitle}
-          description={t.budgets.emptyNoMatchDesc}
-          mascot="search"
-        />
+        budgets.length === 0 ? (
+          <EmptyState
+            icon="PieChart"
+            title={t.budgets.firstRunTitle}
+            description={t.budgets.firstRunDesc}
+            actionLabel={categories.length > 0 ? t.budgets.modalTitle : undefined}
+            onAction={categories.length > 0 ? handleAddNew : undefined}
+            mascot="search"
+          />
+        ) : (
+          <EmptyState
+            icon="PieChart"
+            title={t.budgets.emptyNoMatchTitle}
+            description={t.budgets.emptyNoMatchDesc}
+            mascot="search"
+          />
+        )
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {filteredBudgets.map((b) => (

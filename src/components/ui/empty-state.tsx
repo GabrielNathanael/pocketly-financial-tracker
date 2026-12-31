@@ -11,6 +11,8 @@ interface EmptyStateProps {
   description: string
   actionLabel?: string
   onAction?: () => void
+  secondaryActionLabel?: string
+  onSecondaryAction?: () => void
   mascot?: MascotMood
   mascotSize?: 'sm' | 'md'
 }
@@ -21,6 +23,8 @@ export function EmptyState({
   description,
   actionLabel,
   onAction,
+  secondaryActionLabel,
+  onSecondaryAction,
   mascot,
   mascotSize = 'md',
 }: EmptyStateProps) {
@@ -45,10 +49,19 @@ export function EmptyState({
       <p className="text-xs text-foreground-secondary max-w-xs mt-1 mb-4 leading-relaxed">
         {description}
       </p>
-      {actionLabel && onAction && (
-        <Button size="sm" onClick={onAction}>
-          {actionLabel}
-        </Button>
+      {(actionLabel || secondaryActionLabel) && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {actionLabel && onAction && (
+            <Button size="sm" onClick={onAction}>
+              {actionLabel}
+            </Button>
+          )}
+          {secondaryActionLabel && onSecondaryAction && (
+            <Button size="sm" variant="ghost" onClick={onSecondaryAction}>
+              {secondaryActionLabel}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   )

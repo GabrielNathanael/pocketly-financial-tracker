@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useCallback, useId, useTransition } from "react";
+import { toast } from "sonner";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EnrichedTransaction, Account, Category } from "@/types/database";
 import {
@@ -2106,7 +2107,7 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
       autoTable(doc, {
         ...tableOpts,
         startY: y,
-        head: [["Metric", isMultiCurrencyPeriod ? (language === "en" ? "Amount" : "Nominal") : `Amount (${reportCurrency})`]],
+        head: [[t.reports.pdfMetric, isMultiCurrencyPeriod ? (language === "en" ? "Amount" : "Nominal") : `Amount (${reportCurrency})`]],
         body: [
           [t.reports.totalIncome, fmtMaybePerCurrency(incomeByCurrency, totalIncome, { prefix: "+" })],
           [t.reports.totalExpense, fmtMaybePerCurrency(expenseByCurrency, totalExpense, { prefix: "-" })],
@@ -2204,16 +2205,24 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
       doc.setTextColor(148, 163, 184);
       doc.text(t.reports.pdfFooter, margin, y + 4);
       pdfSave(doc);
+      toast.success(t.reports.pdfSuccess);
     } catch (e) {
       console.error("Failed to generate PDF:", e);
+      toast.error(t.reports.pdfError);
     } finally {
       setIsGeneratingPdf(false);
     }
 
     function pdfSave(pdfDoc: InstanceType<typeof import("jspdf").jsPDF>) {
-      pdfDoc.save(
-        `Pocketly-Financial-Report-${format(intervalStart, "MMM-yyyy", { locale: dateFnsLocale })}.pdf`,
-      );
+      // Range-aware filename: a single calendar month keeps the short
+      // MMM-yyyy form; custom/multi-month ranges get an explicit span.
+      const sameMonth =
+        intervalStart.getFullYear() === intervalEnd.getFullYear() &&
+        intervalStart.getMonth() === intervalEnd.getMonth();
+      const rangeLabel = sameMonth
+        ? format(intervalStart, "MMM-yyyy", { locale: dateFnsLocale })
+        : `${format(intervalStart, "yyyyMMdd", { locale: dateFnsLocale })}-${format(intervalEnd, "yyyyMMdd", { locale: dateFnsLocale })}`;
+      pdfDoc.save(`Pocketly-Financial-Report-${rangeLabel}.pdf`);
     }
   };
 

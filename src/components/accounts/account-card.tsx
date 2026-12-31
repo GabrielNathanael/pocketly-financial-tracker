@@ -53,9 +53,9 @@ export function AccountCard({ account, rates }: AccountCardProps) {
               </span>
             )}
           </div>
-          <span className="text-[11px] text-foreground-secondary truncate">
-            {t.accounts.types[account.type] || account.type} •{" "}
-            {account.currency}
+          <span className="flex items-center gap-2 text-[11px] text-foreground-secondary truncate">
+            <span>{t.accounts.types[account.type] || account.type}</span>
+            <span>{account.currency}</span>
           </span>
         </div>
       </div>

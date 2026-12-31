@@ -414,6 +414,9 @@ export interface AccountMutation {
   exchangeRateUsed?: number;
   counterpartyCurrency?: string;
   receivedAmount?: number;
+  /** Transfer fee charged to the source account (migration 107 RPC). */
+  feeAmount?: number;
+  feeCurrency?: string;
 }
 
 export async function adjustAccountBalance(input: {
@@ -639,7 +642,7 @@ async function getAccountMutationsLegacy(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let outQuery: any = (supabase.from("transfers") as any)
     .select(
-      "id, amount, from_currency, to_currency, exchange_rate_used, description, transfer_date, created_at, to_account:accounts!transfers_to_account_id_fkey(name)",
+      "id, amount, fee_amount, fee_currency, from_currency, to_currency, exchange_rate_used, description, transfer_date, created_at, to_account:accounts!transfers_to_account_id_fkey(name)",
       { count: "exact" },
     )
     .eq("from_account_id", accountId)
@@ -652,7 +655,7 @@ async function getAccountMutationsLegacy(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let inQuery: any = (supabase.from("transfers") as any)
     .select(
-      "id, amount, from_currency, to_currency, exchange_rate_used, description, transfer_date, created_at, from_account:accounts!transfers_from_account_id_fkey(name)",
+      "id, amount, fee_amount, fee_currency, from_currency, to_currency, exchange_rate_used, description, transfer_date, created_at, from_account:accounts!transfers_from_account_id_fkey(name)",
       { count: "exact" },
     )
     .eq("to_account_id", accountId)
@@ -715,6 +718,8 @@ async function getAccountMutationsLegacy(
         exchangeRateUsed: rate,
         counterpartyCurrency: t.to_currency,
         receivedAmount: receivedAmt,
+        feeAmount: Number(t.fee_amount) || 0,
+        feeCurrency: t.fee_currency ?? undefined,
       });
     }
   }
@@ -744,6 +749,8 @@ async function getAccountMutationsLegacy(
         exchangeRateUsed: rate,
         counterpartyCurrency: t.from_currency,
         receivedAmount: inAmount,
+        feeAmount: Number(t.fee_amount) || 0,
+        feeCurrency: t.fee_currency ?? undefined,
       });
     }
   }
@@ -810,6 +817,8 @@ export async function getAccountMutations(
           counterparty_name: string | null;
           exchange_rate_used: number | string | null;
           counterparty_currency: string | null;
+          fee_amount?: number | string | null;
+          fee_currency?: string | null;
           total_count: number | string;
         }> | null;
         error: unknown;
@@ -855,6 +864,8 @@ export async function getAccountMutations(
             exchangeRateUsed: rate,
             counterpartyCurrency: row.counterparty_currency ?? undefined,
             receivedAmount: receivedAmt,
+            feeAmount: row.fee_amount != null ? Number(row.fee_amount) : undefined,
+            feeCurrency: row.fee_currency ?? undefined,
           });
         } else {
           mutations.push({

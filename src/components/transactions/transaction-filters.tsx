@@ -75,6 +75,14 @@ export function TransactionFilters({
 
   // Current values
   const currentSearch = searchParams.get("search") || "";
+  // Local input state so typing is instant; re-synced during render whenever
+  // the URL value changes (reset filters, browser back/forward, chip links).
+  const [searchInput, setSearchInput] = useState(currentSearch);
+  const [prevCurrentSearch, setPrevCurrentSearch] = useState(currentSearch);
+  if (prevCurrentSearch !== currentSearch) {
+    setPrevCurrentSearch(currentSearch);
+    setSearchInput(currentSearch);
+  }
   const currentType =
     (searchParams.get("type") as TransactionType | "all") || "all";
   const currentAccountId = searchParams.get("accountId") || "all";
@@ -197,7 +205,9 @@ export function TransactionFilters({
 
     const updates = {
       accountId: draftFilters.accountId,
-      categoryId: draftFilters.categoryId,
+      // Multi-category wins: never send both (they would AND to empty).
+      categoryId:
+        draftFilters.categories.length > 0 ? null : draftFilters.categoryId,
       categories: draftFilters.categories.join(","),
       tag: null,
       tags: draftFilters.tags.join(","),
@@ -260,19 +270,36 @@ export function TransactionFilters({
           <input
             type="text"
             placeholder={t.common.search}
-            defaultValue={currentSearch}
+            value={searchInput}
+            enterKeyHint="search"
             onChange={(e) => {
               const val = e.target.value;
+              setSearchInput(val);
               if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
               searchDebounceRef.current = setTimeout(() => {
                 updateFilters({ search: val });
               }, 500);
             }}
             className={cn(
-              "glass-soft w-full pl-8.5 pr-3 py-1.5 sm:py-2 text-xs rounded-lg text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-primary transition-all",
+              "glass-soft w-full pl-8.5 py-1.5 sm:py-2 text-xs rounded-lg text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-primary transition-all",
+              searchInput ? "pr-8" : "pr-3",
               isPending && "celestial-info-chip"
             )}
           />
+          {searchInput && (
+            <button
+              type="button"
+              aria-label={t.common.clearSearch}
+              onClick={() => {
+                setSearchInput("");
+                if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+                updateFilters({ search: "" });
+              }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded-full text-foreground-secondary hover:text-foreground hover:bg-foreground/10 transition-colors cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
         </div>
 
         <button
@@ -432,7 +459,8 @@ export function TransactionFilters({
               {...dropdownProps("expenseCategory")}
               value={currentExpenseCategoryVal}
               onValueChange={(val) =>
-                updateDraftFilters({ categoryId: val })
+                // Single-category pick clears the multi picker (mutually exclusive).
+                updateDraftFilters({ categoryId: val, categories: [] })
               }
               options={[
                 { value: "all", label: t.transactions.allExpenseCategories },
@@ -459,7 +487,8 @@ export function TransactionFilters({
               {...dropdownProps("incomeCategory")}
               value={currentIncomeCategoryVal}
               onValueChange={(val) =>
-                updateDraftFilters({ categoryId: val })
+                // Single-category pick clears the multi picker (mutually exclusive).
+                updateDraftFilters({ categoryId: val, categories: [] })
               }
               options={[
                 { value: "all", label: t.transactions.allIncomeCategories },
@@ -489,7 +518,11 @@ export function TransactionFilters({
                 label: formatCategoryName(category.name, language),
               }))}
               onChange={(nextCategories) =>
-                updateDraftFilters({ categories: nextCategories })
+                // Multi-category pick clears the single selectors (mutually exclusive).
+                updateDraftFilters({
+                  categories: nextCategories,
+                  categoryId: nextCategories.length > 0 ? "all" : draftFilters.categoryId,
+                })
               }
               label={t.tags.bulkSelectCategory}
               anyLabel={t.tags.multiModeAny}

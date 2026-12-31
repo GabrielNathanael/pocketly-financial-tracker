@@ -34,6 +34,9 @@ export const budgets = {
       emptyNoMatchTitle: "Tidak ada anggaran yang cocok",
       emptyNoMatchDesc:
         "Coba ubah filter pencarian atau buat batas anggaran baru.",
+      firstRunTitle: "Belum ada anggaran",
+      firstRunDesc:
+        "Buat batas bulanan untuk kategori pengeluaran pertamamu agar belanja terpantau sejak awal bulan.",
   },
   en: {
       title: "Budget Allocations",
@@ -67,6 +70,9 @@ export const budgets = {
       searchPlaceholder: "Search budget category...",
       reset: "Reset",
       emptyNoMatchTitle: "No matching budgets found",
+      firstRunTitle: "No budgets yet",
+      firstRunDesc:
+        "Create a monthly limit for your first expense category so spending is tracked from the start of the month.",
       emptyNoMatchDesc:
         "Try adjusting your search criteria or set a new budget limit.",
   },

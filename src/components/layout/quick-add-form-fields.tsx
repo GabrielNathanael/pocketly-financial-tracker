@@ -403,8 +403,9 @@ export function QuickAddFooterBar({
         </p>
       )}
 
-      {/* Action Footer Bar */}
-      <div className="mt-auto flex items-center justify-between gap-2 pt-2 border-t border-border">
+      {/* Action Footer Bar — sticky so Save stays visible while the long
+          form scrolls inside the sheet (gradient scrim lets rows pass under). */}
+      <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex items-center justify-between gap-2 border-t border-border bg-[linear-gradient(to_top,var(--token-canvas)_62%,transparent)] px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
         <button
           type="button"
           onClick={onClose}

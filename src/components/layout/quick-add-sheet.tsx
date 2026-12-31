@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { SwitchToggle } from "@/components/ui/switch-toggle";
@@ -91,6 +91,7 @@ import type {
   BulkDraftData,
   BulkDraftItem,
 } from "@/lib/text-transaction/types";
+import { AccountForm } from "@/components/accounts/account-form";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "sonner";
 import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
@@ -1800,6 +1801,58 @@ function QuickAddSheetContent({
     onSave: () => handleSave({ keepOpen: true }),
   });
 
+  // Physical keyboard support while the custom numpad is open (desktop):
+  // digits, Backspace and Escape drive the same handlers as touch taps.
+  // Enter/Space intentionally fall through to native button activation.
+  useEffect(() => {
+    if (!isNumpadOpen || isTextParseOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) {
+        handleKeypadPress(e.key);
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        handleKeypadBackspace();
+      } else if (e.key === "Escape") {
+        setIsNumpadOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isNumpadOpen, isTextParseOpen, amountStr, handleKeypadPress, handleKeypadBackspace]);
+
+  const canSaveFromNumpad =
+    numericAmount > 0 &&
+    !!selectedAccountId &&
+    !!selectedCategoryId &&
+    !paymentValidationError &&
+    !isLoading &&
+    !(showItemsBreakdown && items.length > 0 && expectedTotal > numericAmount && numericAmount > 0);
+
+  // Zero-account first run: creating an account is a prerequisite, so show
+  // that step inline (reusing the accounts form) instead of a dead-end error
+  // after the amount was already typed. Draft fields survive via draft state.
+  if (accounts.length === 0) {
+    return (
+      <div className="flex flex-col gap-4 pb-2">
+        <div>
+          <h4 className="text-sm font-bold text-foreground">{t.quickAdd.noAccountsTitle}</h4>
+          <p className="mt-1 text-xs leading-relaxed text-foreground-secondary">
+            {t.quickAdd.noAccountsDesc}
+          </p>
+        </div>
+        <AccountForm
+          onSuccess={(saved) => {
+            if (saved) {
+              setSelectedAccountId(saved.id);
+              router.refresh();
+            }
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3 pb-2">
       <style jsx global>{`
@@ -1908,9 +1961,14 @@ function QuickAddSheetContent({
             setAmountStr("0");
             clearTextParseMark("amount");
           }}
+          confirmLabel={canSaveFromNumpad ? t.quickAdd.recordBtn : undefined}
           onConfirm={() => {
             triggerHaptic();
-            setIsNumpadOpen(false);
+            if (canSaveFromNumpad) {
+              void handleSave();
+            } else {
+              setIsNumpadOpen(false);
+            }
           }}
         />
 

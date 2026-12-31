@@ -1296,7 +1296,7 @@ export function TransactionForm({
   return (
     <form onSubmit={handleSave} className="flex flex-col gap-4">
       {error && (
-        <div className="p-3 rounded-lg celestial-destructive-chip border text-xs flex items-center justify-between">
+        <div role="alert" className="p-3 rounded-lg celestial-destructive-chip border text-xs flex items-center justify-between">
           <span>{error}</span>
           <button
             type="button"
@@ -2061,15 +2061,11 @@ export function TransactionForm({
         </div>
       )}
 
-      {error && (
-        <p className="text-xs font-semibold text-destructive text-center pt-1">
-          {error}
-        </p>
-      )}
-
       {/* 9. Action Footer Bar: Save only — Cancel lives in the page
-          header above, and Delete lives outside this form entirely. */}
-      <div className="mt-auto flex items-center gap-2 pt-2 border-t border-border">
+          header above, and Delete lives outside this form entirely.
+          Sticky so it stays reachable on the long form (offset clears the
+          mobile bottom nav; gradient scrim lets fields scroll under it). */}
+      <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 mt-auto flex items-center gap-2 border-t border-border bg-[linear-gradient(to_top,var(--token-canvas)_62%,transparent)] pb-2 pt-3 md:bottom-4">
         <button
           type="submit"
           disabled={

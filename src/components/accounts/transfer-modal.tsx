@@ -43,6 +43,7 @@ import {
   useTodayDateStringInTimeZone,
 } from "@/lib/timezone/timezone-context";
 import { instantToDateStringInTimeZone } from "@/lib/utils/date";
+import { canGoNegative } from "@/lib/utils/balance-guard";
 interface TransferModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -52,6 +53,10 @@ interface TransferModalProps {
   defaultToAccountId?: string;
   /** Prefill the amount field, in the source account's currency. */
   defaultAmount?: number;
+  /** Currency `defaultAmount` is expressed in (e.g. the card's currency for
+   * bill payments). Converted to the source currency at open; blanked when
+   * no usable rate exists instead of showing a wrong-currency number. */
+  defaultAmountCurrency?: string;
   /** Rates already fetched by the parent page — avoids a refetch on every open. */
   initialRates?: ForexRatesMap | null;
   initialRatesAsOf?: string | null;
@@ -69,6 +74,7 @@ export function TransferModal({
   defaultFromAccountId,
   defaultToAccountId,
   defaultAmount,
+  defaultAmountCurrency,
   initialRates,
   initialRatesAsOf,
   onSuccess,
@@ -121,6 +127,7 @@ export function TransferModal({
           defaultFromAccountId={defaultFromAccountId}
           defaultToAccountId={defaultToAccountId}
           defaultAmount={defaultAmount}
+          defaultAmountCurrency={defaultAmountCurrency}
           initialRates={initialRates}
           initialRatesAsOf={initialRatesAsOf}
           onClose={onClose}
@@ -136,6 +143,7 @@ interface TransferFormProps {
   defaultFromAccountId?: string;
   defaultToAccountId?: string;
   defaultAmount?: number;
+  defaultAmountCurrency?: string;
   initialRates?: ForexRatesMap | null;
   initialRatesAsOf?: string | null;
   onClose: () => void;
@@ -207,6 +215,7 @@ function TransferForm({
   defaultFromAccountId,
   defaultToAccountId,
   defaultAmount,
+  defaultAmountCurrency,
   initialRates,
   initialRatesAsOf,
   onClose,
@@ -237,7 +246,10 @@ function TransferForm({
   // the primary account with the same currency, and never the destination.
   const suggestedFrom = (() => {
     if (!defaultToAccountId) return undefined;
-    const candidates = accounts.filter((a) => a.id !== defaultToAccountId);
+    // Credit cards are liabilities (pay INTO them), never a transfer source.
+    const candidates = accounts.filter(
+      (a) => a.id !== defaultToAccountId && a.type !== "credit_card",
+    );
     const sameCurrency = defaultToAccount
       ? candidates.filter((a) => a.currency === defaultToAccount.currency)
       : [];
@@ -250,10 +262,13 @@ function TransferForm({
   })();
   const initialFrom =
     editTransfer?.from_account_id ||
-    defaultFromAccountId ||
+    (defaultFromAccountId &&
+    accounts.find((a) => a.id === defaultFromAccountId)?.type !== "credit_card"
+      ? defaultFromAccountId
+      : undefined) ||
     suggestedFrom ||
-    accounts.find((a) => a.is_default)?.id ||
-    accounts[0]?.id ||
+    accounts.find((a) => a.is_default && a.type !== "credit_card")?.id ||
+    accounts.find((a) => a.type !== "credit_card")?.id ||
     "";
   const initialTo =
     editTransfer?.to_account_id ||
@@ -271,15 +286,31 @@ function TransferForm({
     "toAccountId",
     initialTo,
   );
-  const [amount, setAmount] = useDraftState<string>(
-    formKey,
-    "amount",
-    editTransfer
-      ? String(editAmount)
-      : defaultAmount && defaultAmount > 0
-        ? String(defaultAmount)
-        : "",
-  );
+  // Prefilled amounts may arrive in another currency (card outstanding).
+  // Convert into the initial source currency with the rates at hand; if no
+  // usable rate exists, leave the field blank rather than prefill a number
+  // that would silently change meaning.
+  const prefilledAmount = (() => {
+    if (editTransfer) return String(editAmount);
+    if (!defaultAmount || defaultAmount <= 0) return "";
+    const source = accounts.find((a) => a.id === initialFrom);
+    if (
+      defaultAmountCurrency &&
+      source &&
+      defaultAmountCurrency !== source.currency
+    ) {
+      const info = getNaturalPairInfo(
+        defaultAmountCurrency,
+        source.currency,
+        initialRates ?? { USD: 1 },
+      );
+      if (!(info.defaultRate > 0)) return "";
+      const converted = info.calculateReceived(defaultAmount, info.defaultRate);
+      return converted > 0 ? String(converted) : "";
+    }
+    return String(defaultAmount);
+  })();
+  const [amount, setAmount] = useDraftState<string>(formKey, "amount", prefilledAmount);
   const [transferFee, setTransferFee] = useDraftState<string>(
     formKey,
     "transferFee",
@@ -295,9 +326,22 @@ function TransferForm({
   const [naturalRate, setNaturalRate] = useDraftState<string>(
     formKey,
     "naturalRate",
-    editTransfer && editIsCross && editAmount > 0
-      ? (editNet / editAmount).toFixed(2)
-      : "1",
+    (() => {
+      if (!editTransfer || !editIsCross || editAmount <= 0) return "1";
+      // The field expects the NATURAL pair rate (1 stronger = N weaker),
+      // not the stored from->to multiplier. Derive it the same way the
+      // create flow does, with pair-aware precision.
+      const info = getNaturalPairInfo(
+        editTransfer.from_currency,
+        editTransfer.to_currency,
+        initialRates ?? { USD: 1 },
+      );
+      const nat = info.calculateNaturalRate(editAmount, editNet);
+      if (!(nat > 0)) return (editNet / editAmount).toFixed(2);
+      if (nat >= 100) return nat.toFixed(2);
+      if (nat >= 1) return nat.toFixed(4);
+      return nat.toFixed(6);
+    })(),
   );
   const [description, setDescription] = useDraftState<string>(
     formKey,
@@ -331,6 +375,11 @@ function TransferForm({
   const toAccount = accounts.find((a) => a.id === toAccountId);
   // Never offer the source account as a destination
   const destinationAccounts = accounts.filter((a) => a.id !== fromAccountId);
+  // Credit cards are pay-into liabilities, not sources (kept visible only
+  // when editing a legacy transfer whose source already was a card).
+  const sourceAccounts = accounts.filter(
+    (a) => a.type !== "credit_card" || a.id === fromAccountId,
+  );
   const isCrossCurrency =
     fromAccount && toAccount && fromAccount.currency !== toAccount.currency;
 
@@ -447,6 +496,9 @@ function TransferForm({
 
   const handleSwap = () => {
     if (!fromAccountId || !toAccountId) return;
+    // Swapping would turn a bill-payment destination (credit card) into a
+    // source — cards are never transfer sources.
+    if (accounts.find((a) => a.id === toAccountId)?.type === "credit_card") return;
     const oldFrom = fromAccountId;
     const oldTo = toAccountId;
     const newFrom = oldTo;
@@ -563,6 +615,7 @@ function TransferForm({
     if (
       !editTransfer &&
       fromAccount &&
+      !canGoNegative(fromAccount.type) &&
       Number(fromAccount.current_balance) < totalRequired
     ) {
       const err = t.transfer.insufficientBalance.replace(
@@ -667,7 +720,7 @@ function TransferForm({
             <SelectValue placeholder={t.transfer.sourceLabel} />
           </SelectTrigger>
           <SelectContent>
-            {accounts.map((a) => (
+            {sourceAccounts.map((a) => (
               <SelectItem key={a.id} value={a.id} className="text-xs">
                 <div className="flex flex-col items-start gap-0.5 w-full sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                   <span className="truncate max-w-full">

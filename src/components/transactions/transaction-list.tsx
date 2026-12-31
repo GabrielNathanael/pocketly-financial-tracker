@@ -29,6 +29,9 @@ interface TransactionListProps {
    * headers credit only that account's leg of each split transaction. */
   accountId?: string;
   onAddClick?: () => void;
+  /** True when the empty list is caused by active filters (not a brand-new ledger). */
+  hasActiveFilters?: boolean;
+  onResetFilters?: () => void;
   /** @deprecated Historical aggregates show per-currency native totals; kept for backward compat. */
   exchangeRates?: ForexRatesMap;
   /** @deprecated Historical aggregates show per-currency native totals; kept for backward compat. */
@@ -84,6 +87,8 @@ export function TransactionList({
   transactions,
   accountId,
   onAddClick,
+  hasActiveFilters = false,
+  onResetFilters,
   exchangeRates: _exchangeRates,
   ratesAsOf: _ratesAsOf,
   bulkMode = false,
@@ -108,13 +113,16 @@ export function TransactionList({
   );
 
   if (visibleTransactions.length === 0) {
+    const filteredEmpty = hasActiveFilters && !!onResetFilters;
     return (
       <EmptyState
         icon="Receipt"
         title={t.transactions.emptyTitle}
         description={t.transactions.emptyDesc}
-        actionLabel={onAddClick ? t.transactions.addBtn : undefined}
-        onAction={onAddClick}
+        actionLabel={filteredEmpty ? t.common.resetFilter : onAddClick ? t.transactions.addBtn : undefined}
+        onAction={filteredEmpty ? onResetFilters : onAddClick}
+        secondaryActionLabel={filteredEmpty && onAddClick ? t.transactions.addBtn : undefined}
+        onSecondaryAction={filteredEmpty ? onAddClick : undefined}
         mascot="search"
       />
     );

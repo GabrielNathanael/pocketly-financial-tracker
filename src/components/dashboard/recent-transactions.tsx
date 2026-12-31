@@ -13,6 +13,7 @@ import { useTimeZone } from '@/lib/timezone/timezone-context'
 import { instantToDateStringInTimeZone } from '@/lib/utils/date'
 import { ArrowRight } from 'lucide-react'
 import type { ForexRatesMap } from '@/lib/utils/currency'
+import { openQuickAdd } from '@/lib/storage/quick-add'
 
 interface RecentTransactionsProps {
   transactions: EnrichedTransaction[]
@@ -57,6 +58,8 @@ export function RecentTransactions({ transactions, rates, displayCurrency }: Rec
           icon="Receipt"
           title={t.dashboard.noTransactions}
           description={t.dashboard.noTransactionsDesc}
+          actionLabel={t.transactions.addBtn}
+          onAction={() => openQuickAdd()}
           mascot="sleepy"
           mascotSize="sm"
         />

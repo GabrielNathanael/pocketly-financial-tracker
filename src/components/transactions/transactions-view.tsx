@@ -22,6 +22,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SearchableSelect } from '@/components/ui/searchable-select'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useUndo } from '@/lib/context/undo-context'
+import { openQuickAdd } from '@/lib/storage/quick-add'
 
 interface TransactionsViewProps {
   transactions: EnrichedTransaction[]
@@ -70,6 +71,9 @@ export function TransactionsView({
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null)
   const [pendingSwipeDelete, setPendingSwipeDelete] =
     useState<EnrichedTransaction | null>(null)
+  // Rows queued for bulk delete sit out the undo window (hidden, not yet
+  // deleted server-side), mirroring single-row delete.
+  const [pendingBulkDeleteIds, setPendingBulkDeleteIds] = useState<string[]>([])
 
   // Server-paginated list: `transactions` prop is only the first page.
   // Load-more appends subsequent pages locally; a new server prop
@@ -177,6 +181,65 @@ export function TransactionsView({
 
   const handleConfirmBulk = async () => {
     if (!pendingAction) return
+
+    // Bulk delete goes through the shared undo queue: rows hide immediately
+    // but nothing is deleted server-side until the undo window expires, so
+    // a mis-selected batch can still be cancelled — same safety as a
+    // single-row delete.
+    if (pendingAction === 'delete') {
+      const ids = [...selectedIds]
+      const count = ids.length
+      setPendingAction(null)
+      setSelectedIds([])
+      setShowTotal(false)
+      setPendingBulkDeleteIds(ids)
+      queueDelete({
+        id: `bulk-delete-${ids[0] ?? 'batch'}`,
+        title: t.tags.bulkDelete,
+        description: t.undo.bulkTransactionsDeleted.replace('{count}', String(count)),
+        onExecuteDelete: async () => {
+          let executionError: string | undefined
+          let skipped = 0
+          let skippedManaged = 0
+          let skippedType = 0
+          let skippedBalance = 0
+          for (let i = 0; i < ids.length; i += 200) {
+            const result = await bulkDeleteTransactions(ids.slice(i, i + 200))
+            if (result.error) {
+              executionError = result.error
+              break
+            }
+            skipped += result.skipped ?? 0
+            skippedManaged += result.skippedManaged ?? 0
+            skippedType += (result as { skippedType?: number }).skippedType ?? 0
+            skippedBalance += result.skippedBalance ?? 0
+          }
+          setPendingBulkDeleteIds([])
+          if (executionError) {
+            toast.error(executionError)
+          } else if (skipped > 0) {
+            const reasons: string[] = []
+            if (skippedManaged > 0)
+              reasons.push(t.tags.bulkSkippedManagedDesc.replace('{count}', String(skippedManaged)))
+            if (skippedType > 0)
+              reasons.push(t.tags.bulkSkippedTypeDesc.replace('{count}', String(skippedType)))
+            if (skippedBalance > 0)
+              reasons.push(t.tags.bulkSkippedBalanceDesc.replace('{count}', String(skippedBalance)))
+            toast.warning(t.tags.bulkSkipped.replace('{count}', String(skipped)), {
+              description: reasons.length > 0 ? reasons.join(' ') : undefined,
+            })
+          } else {
+            toast.success(t.undo.bulkTransactionsDeleted.replace('{count}', String(count)))
+          }
+          router.refresh()
+        },
+        onUndo: () => {
+          setPendingBulkDeleteIds([])
+        },
+      })
+      return
+    }
+
     setIsApplying(true)
 
     // Semua hasil filter bisa lebih dari 200 — jalankan per potongan.
@@ -722,8 +785,25 @@ export function TransactionsView({
         <TransactionSkeletonList count={6} />
       ) : (
         <TransactionList
-          transactions={loadedTransactions}
+          transactions={
+            pendingBulkDeleteIds.length > 0
+              ? loadedTransactions.filter((tx) => !pendingBulkDeleteIds.includes(tx.id))
+              : loadedTransactions
+          }
           accountId={searchParams.get('accountId') || undefined}
+          onAddClick={() => openQuickAdd()}
+          hasActiveFilters={
+            !!searchParams.get('search') ||
+            !!searchParams.get('accountId') ||
+            !!searchParams.get('categoryId') ||
+            !!searchParams.get('categories') ||
+            !!searchParams.get('tag') ||
+            !!searchParams.get('tags') ||
+            !!searchParams.get('startDate') ||
+            !!searchParams.get('endDate') ||
+            (searchParams.get('type') !== null && searchParams.get('type') !== 'all')
+          }
+          onResetFilters={handleReset}
           totalCount={totalCount}
           hasMore={hasMore}
           isLoadingMore={isLoadingMore}

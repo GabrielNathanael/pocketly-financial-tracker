@@ -767,6 +767,106 @@ export async function processRecurringPayment(id: string, executionDate?: string
   }
 }
 
+function mapProcessPeriodError(result: { reason?: string; error?: string }): string {
+  switch (result.reason) {
+    case 'conflict':
+      return 'Periode ini baru saja diproses. Muat ulang halaman untuk melihat jadwal terbaru.'
+    case 'no_category':
+      return 'Kategori belum diatur untuk jadwal ini. Atur kategori dulu sebelum membayar.'
+    case 'no_account':
+      return 'Linked source account not found'
+    case 'currency_mismatch':
+      return result.error || 'Currency recurring tidak cocok dengan currency akun.'
+    case 'insufficient_balance':
+      return 'Saldo tidak mencukupi untuk membayar jadwal ini.'
+    default:
+      return result.error || 'Gagal memproses pembayaran recurring'
+  }
+}
+
+/**
+ * Catch-up: process EVERY overdue period up to today, one by one, each
+ * booked on its ORIGINAL due date (no today-override). Stops at the first
+ * failure (e.g. balance runs out mid-catch-up) and reports how many periods
+ * were actually booked so the UI never claims more than was paid.
+ */
+export async function processRecurringCatchUp(id: string) {
+  const { supabase, user } = await getCachedAuthClient()
+  if (!user) return { error: 'Unauthorized', processed: 0 }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: ruleRow, error: ruleErr } = await (supabase.from('recurring_transactions') as any)
+    .select('*')
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .single()
+
+  if (ruleErr || !ruleRow) {
+    return { error: 'Recurring schedule not found', processed: 0 }
+  }
+  if (!ruleRow.is_active) {
+    return { error: 'Jadwal ini sedang nonaktif. Aktifkan dulu sebelum membayar.', processed: 0 }
+  }
+
+  const userTz = await resolveUserTimeZone({ supabase: supabase as never, userId: user.id })
+  const todayStr = getTodayDateStringInTimeZone(userTz)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tagRules = await fetchActiveTagRules(supabase as any, user.id)
+
+  const rule = { ...ruleRow }
+  let processed = 0
+  const MAX_CATCH_UP = 36
+
+  while (processed < MAX_CATCH_UP) {
+    const dueStr = String(rule.next_due_date).slice(0, 10)
+    if (dueStr > todayStr) break
+    if (rule.end_date && dueStr > String(rule.end_date).slice(0, 10)) break
+
+    const result = await processOneRecurringPeriod(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      supabase as any,
+      rule,
+      userTz,
+      undefined,
+      tagRules,
+    )
+    if (!result.ok) {
+      const message = mapProcessPeriodError(result)
+      if (processed > 0) {
+        return {
+          error: message,
+          processed,
+          nextDueDate: String(rule.next_due_date).slice(0, 10),
+          shouldDeactivate: false,
+        }
+      }
+      return { error: message, processed: 0 }
+    }
+
+    processed += 1
+    rule.next_due_date = result.nextDueDate
+    rule.last_processed_date = result.processedDate
+    if (result.shouldDeactivate) {
+      rule.is_active = false
+      break
+    }
+  }
+
+  revalidatePath('/recurring')
+  revalidatePath('/transactions')
+  revalidatePath('/accounts')
+  revalidatePath('/dashboard')
+  revalidatePath('/reports')
+  revalidatePath('/net-worth')
+
+  return {
+    success: true,
+    processed,
+    nextDueDate: String(rule.next_due_date).slice(0, 10),
+    shouldDeactivate: !rule.is_active,
+  }
+}
+
 /**
  * Fetch payment / transaction history linked to a recurring subscription or bill
  */

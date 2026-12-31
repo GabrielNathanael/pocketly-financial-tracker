@@ -11,6 +11,8 @@ import { MoneyWithConversion } from '@/components/ui/money-display'
 import { TransferModal } from '@/components/accounts/transfer-modal'
 import { useLanguage } from '@/lib/i18n/language-context'
 import { ArrowRightLeft, Plus, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { outstandingAmount } from '@/lib/credit-cards/summary'
+import { cn } from '@/lib/utils/cn'
 
 interface AccountsWidgetProps {
   accounts: Account[]
@@ -94,7 +96,12 @@ export function AccountsWidget({ accounts, exchangeRate, rates, ratesAsOf }: Acc
         ref={scrollContainerRef}
         className="flex items-center gap-2.5 overflow-x-auto pb-1.5 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar scroll-smooth"
       >
-        {accounts.map((acc) => (
+        {accounts.map((acc) => {
+          const accBalance = Number(acc.current_balance) || 0
+          const accOutstanding =
+            acc.type === 'credit_card' ? outstandingAmount(accBalance) : 0
+          const showOutstanding = accOutstanding > 0
+          return (
           <Link
             key={acc.id}
             href={`/accounts/${acc.id}`}
@@ -113,19 +120,28 @@ export function AccountsWidget({ accounts, exchangeRate, rates, ratesAsOf }: Acc
               <span className="text-xs font-medium text-foreground-secondary truncate">
                 {acc.name}
               </span>
+              {showOutstanding && (
+                <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground-secondary">
+                  {t.accounts.creditCard.outstandingLabel}
+                </span>
+              )}
               <MoneyWithConversion
-                amount={acc.current_balance}
+                amount={showOutstanding ? accOutstanding : acc.current_balance}
                 currency={acc.currency}
                 displayCurrency={displayCurrency}
                 rates={fx}
                 truncate
                 className="mt-0.5"
-                amountClassName="text-sm sm:text-base font-mono font-bold text-foreground tracking-tight tnum"
+                amountClassName={cn(
+                  'text-sm sm:text-base font-mono font-bold tracking-tight tnum',
+                  showOutstanding ? 'text-destructive' : 'text-foreground',
+                )}
                 approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
               />
             </div>
           </Link>
-        ))}
+          )
+        })}
 
         {/* Add Account Trigger Card */}
         <Link

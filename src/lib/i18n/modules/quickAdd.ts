@@ -7,6 +7,9 @@ export const quickAdd = {
     amountTitle: "Nominal",
     selectAccount: "Pilih Akun / Dompet",
     selectCategory: "Pilih Kategori",
+    noAccountsTitle: "Buat akun pertamamu dulu",
+    noAccountsDesc:
+      "Transaksi butuh akun asal/tujuan. Buat satu akun sekarang, lalu lanjut catat tanpa mengulang dari awal.",
     account: "Akun",
     splitPaymentToggle: "Split payment",
     splitPaymentLabel: "Split payment",
@@ -182,6 +185,9 @@ export const quickAdd = {
     amountTitle: "Amount",
     selectAccount: "Select Account",
     selectCategory: "Select Category",
+    noAccountsTitle: "Create your first account",
+    noAccountsDesc:
+      "A transaction needs a source/destination account. Create one now, then continue logging without starting over.",
     account: "Account",
     splitPaymentToggle: "Split payment",
     splitPaymentLabel: "Split payment",

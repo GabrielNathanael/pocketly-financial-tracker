@@ -7,7 +7,7 @@ import { Account, type RecurringFrequency } from '@/types/database'
 import { calculateNextDueDate } from '@/lib/utils/recurring'
 import type { DebtListItem } from '@/actions/debts'
 import { installmentRemaining } from '@/lib/debts/debt-schedule'
-import { processRecurringPayment, type DueCenterRecurringItem } from '@/actions/recurring'
+import { processRecurringPayment, processRecurringCatchUp, type DueCenterRecurringItem } from '@/actions/recurring'
 import type { DueCenterGoal, GoalListItem } from '@/actions/goals'
 import { getCreditCardsForDueCenter, type CreditCardDueItem } from '@/actions/credit-cards'
 import { DebtPaymentModal } from '@/components/debts/debt-payment-modal'
@@ -45,11 +45,21 @@ import {
   eachMonthOfInterval,
   format,
   getDaysInMonth,
-  parseISO,
   startOfMonth,
 } from 'date-fns'
 import { id as idLocale, enUS } from 'date-fns/locale'
 import { toast } from 'sonner'
+
+/**
+ * Parse a DATE-string (yyyy-MM-dd) as LOCAL noon from its parts. `parseISO`
+ * treats it as UTC midnight, so formatting it locally shifts the day
+ * backwards anywhere west of UTC — calendar keys must never round-trip
+ * through instants.
+ */
+function parseDateKey(value: string): Date {
+  const [y, m, d] = value.slice(0, 10).split('-').map(Number)
+  return new Date(y || 1970, (m || 1) - 1, d || 1, 12, 0, 0, 0)
+}
 
 interface DueCenterViewProps {
   recurringTransactions: DueCenterRecurringItem[]
@@ -110,6 +120,7 @@ export function DueCenterView({
   const [payCardState, setPayCardState] = useState<{
     accountId: string
     amount?: number
+    currency?: string
   } | null>(null)
   // Credit-card statements come from their own action; fetched here (the
   // page passes the other sources as props) and refetched after a payment.
@@ -331,7 +342,7 @@ export function DueCenterView({
   // uses; totals stay per currency and are never summed across currencies.
   const recurringTimeline = React.useMemo(() => {
     const stepDate = (date: Date, frequency: string, interval: number, anchorDay?: number | null): Date =>
-      parseISO(
+      parseDateKey(
         calculateNextDueDate(
           format(date, 'yyyy-MM-dd'),
           frequency as RecurringFrequency,
@@ -356,9 +367,9 @@ export function DueCenterView({
 
     recurringTransactions.forEach((rec) => {
       if (!rec.is_active) return
-      let current = parseISO(rec.next_due_date)
+      let current = parseDateKey(rec.next_due_date)
       if (Number.isNaN(current.getTime())) return
-      const endLimit = rec.end_date ? parseISO(rec.end_date) : null
+      const endLimit = rec.end_date ? parseDateKey(rec.end_date) : null
       const interval = rec.interval_count || 1
       const anchorDay =
         rec.anchor_day ?? (Number(String(rec.start_date ?? rec.next_due_date).substring(8, 10)) || undefined)
@@ -417,7 +428,7 @@ export function DueCenterView({
 
   const earliestOverdueDate = filteredItems.reduce<Date | null>((min, item) => {
     if (item.daysDiff >= 0) return min
-    const d = parseISO(item.dueDate)
+    const d = parseDateKey(item.dueDate)
     return !min || d < min ? d : min
   }, null)
   // Cap the strip at ~12 months back so one ancient overdue item cannot
@@ -521,7 +532,7 @@ export function DueCenterView({
       recurringTimeline.forEach((day) => {
         day.items.forEach((occ) => {
           if (!matchesSearch(occ.name)) return
-          if (!matchesUrgency(parseISO(day.dateKey))) return
+          if (!matchesUrgency(parseDateKey(day.dateKey))) return
           addItem(day.dateKey, {
             kind: 'recurring',
             dateStr: day.dateKey,
@@ -543,14 +554,15 @@ export function DueCenterView({
     if (filterSource === 'all' || filterSource === 'recurring') {
       recurringTransactions.forEach((rec) => {
         if (!rec.is_active) return
-        const due = parseISO(rec.next_due_date)
-        if (Number.isNaN(due.getTime()) || format(due, 'yyyy-MM-dd') >= todayKeyLocal) return
+        const dueStr = String(rec.next_due_date).slice(0, 10)
+        const due = parseDateKey(dueStr)
+        if (Number.isNaN(due.getTime()) || dueStr >= todayKeyLocal) return
         if (!matchesSearch(rec.name)) return
         calendarOverdueCount += 1
         if (!matchesUrgency(due)) return
-        addItem(format(due, 'yyyy-MM-dd'), {
+        addItem(dueStr, {
           kind: 'recurring',
-          dateStr: format(due, 'yyyy-MM-dd'),
+          dateStr: dueStr,
           id: rec.id,
           name: rec.name,
           amount: Number(rec.amount) || 0,
@@ -570,16 +582,17 @@ export function DueCenterView({
           if (!inst.due_date) return
           const rem = installmentRemaining(inst)
           if (rem.total <= 0) return
-          const due = parseISO(inst.due_date)
+          const dueStr = String(inst.due_date).slice(0, 10)
+          const due = parseDateKey(dueStr)
           if (Number.isNaN(due.getTime()) || due > horizon) return
           if (differenceInCalendarDays(due, todayStart) < 0 && !overdueDebtIds.has(debt.id)) {
             overdueDebtIds.add(debt.id)
             calendarOverdueCount += 1
           }
           if (!matchesUrgency(due)) return
-          addItem(format(due, 'yyyy-MM-dd'), {
+          addItem(dueStr, {
             kind: 'debt',
-            dateStr: format(due, 'yyyy-MM-dd'),
+            dateStr: dueStr,
             id: `${debt.id}-${inst.sequence}`,
             name: `${debt.type === 'debt' ? t.dueCenter.payDebt : t.dueCenter.collectLoan}: ${debt.counterparty_name}`,
             amount: rem.total,
@@ -603,7 +616,7 @@ export function DueCenterView({
         if (goal.status !== 'in_progress' || !goal.target_date) return
         const dueInfo = getGoalDueInfo(goal)
         if (!dueInfo.dueDateStr) return
-        const due = parseISO(dueInfo.dueDateStr)
+        const due = parseDateKey(dueInfo.dueDateStr)
         if (Number.isNaN(due.getTime()) || due > horizon) return
         if (!matchesSearch(goal.name)) return
         if (differenceInCalendarDays(due, todayStart) < 0) calendarOverdueCount += 1
@@ -625,7 +638,7 @@ export function DueCenterView({
               .replace('{m}', String(goal.challenge_config.periods))
           }
         }
-        addItem(format(due, 'yyyy-MM-dd'), {
+        addItem(String(dueInfo.dueDateStr).slice(0, 10), {
           kind: 'goal',
           dateStr: dueInfo.dueDateStr,
           id: goal.id,
@@ -643,7 +656,7 @@ export function DueCenterView({
     if (filterSource === 'all' || filterSource === 'credit_card') {
       creditCardDues.forEach((card) => {
         if (!matchesSearch(card.accountName)) return
-        const due = parseISO(card.dueDate)
+        const due = parseDateKey(card.dueDate)
         if (Number.isNaN(due.getTime()) || due > horizon) return
         if (differenceInCalendarDays(due, todayStart) < 0 || card.status === 'overdue') {
           calendarOverdueCount += 1
@@ -651,7 +664,7 @@ export function DueCenterView({
         if (!matchesUrgency(due)) return
         const payAmount =
           card.remaining > 0 ? card.remaining : Number(card.totalDue) || 0
-        addItem(format(due, 'yyyy-MM-dd'), {
+        addItem(String(card.dueDate).slice(0, 10), {
           kind: 'credit_card',
           dateStr: card.dueDate,
           id: `${card.accountId}-${card.statementId}`,
@@ -712,8 +725,20 @@ export function DueCenterView({
   const selectedDay = calendarDays.byDate.get(effectiveSelectedDate)
   const selectedOverdueDays =
     selectedDay && effectiveSelectedDate < todayKey
-      ? Math.abs(differenceInCalendarDays(parseISO(effectiveSelectedDate), todayStart))
+      ? Math.abs(diffDateStrings(effectiveSelectedDate, todayStr))
       : 0
+
+  // Scroll the selected day's panel into view after the user taps a day
+  // (on mobile the panel sits below the month grid and off-screen).
+  const dayPanelRef = useRef<HTMLDivElement | null>(null)
+  const dayPanelMountedRef = useRef(false)
+  React.useEffect(() => {
+    if (!dayPanelMountedRef.current) {
+      dayPanelMountedRef.current = true
+      return
+    }
+    dayPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [selectedCalendarDate])
 
   // Month pager: one calendar month at a time, driven by arrows or a
   // horizontal swipe. There is no overflow scroller here on purpose: iOS
@@ -729,15 +754,29 @@ export function DueCenterView({
   const activeMonth = timelineMonths[activeMonthIndex]
   const monthSwipeStartXRef = useRef<number | null>(null)
 
-  // Direct Pay Recurring handler
-  const handleQuickPayRecurring = async (recurringId: string) => {
+  // Direct Pay Recurring handler. `catchUp` processes every overdue period
+  // on its original due date instead of a single period booked today.
+  const handleQuickPayRecurring = async (
+    recurringId: string,
+    options?: { catchUp?: boolean },
+  ) => {
     setProcessingId(recurringId)
     try {
-      const res = await processRecurringPayment(recurringId)
-      if (res.error) {
+      const res = options?.catchUp
+        ? await processRecurringCatchUp(recurringId)
+        : await processRecurringPayment(recurringId)
+      const processedCount =
+        "processed" in res ? res.processed : res.error ? 0 : 1
+      if (res.error && processedCount === 0) {
         toast.error('Gagal Memproses Tagihan', { description: res.error })
       } else {
-        toast.success(t.dueCenter.billPaymentSuccess)
+        if (res.error) {
+          // Partial catch-up (e.g. balance ran out): some periods were
+          // booked, the rest are still overdue — say so honestly.
+          toast.error('Gagal Memproses Tagihan', { description: res.error })
+        } else {
+          toast.success(t.dueCenter.billPaymentSuccess)
+        }
         window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }))
         const nextDueDate = "nextDueDate" in res ? res.nextDueDate : undefined
         if (nextDueDate) {
@@ -752,7 +791,7 @@ export function DueCenterView({
                 : rec,
             ),
           )
-          const amount = Number(recItem?.amount) || 0
+          const amount = (Number(recItem?.amount) || 0) * processedCount
           if (recItem?.account_id && amount > 0) {
             const delta = recItem.type === 'income' ? amount : -amount
             setAccountsState((prev) =>
@@ -800,6 +839,117 @@ export function DueCenterView({
         </span>
       ))}
     </span>
+  )
+
+  // Agenda: the already-computed filtered items grouped by urgency, with
+  // the same quick actions as the calendar day panel. Rendered above the
+  // calendar so overdue/today items are visible without tapping tiny cells.
+  const isTrueFirstRun =
+    recurringTransactions.every((r) => !r.is_active) &&
+    debts.every((d) => d.status !== 'active') &&
+    goals.every((g) => g.status !== 'in_progress') &&
+    creditCardDues.length === 0
+
+  const agendaGroups = [
+    { key: 'overdue', label: t.dueCenter.agendaOverdue, items: filteredItems.filter((i) => i.daysDiff < 0) },
+    { key: 'today', label: t.dueCenter.agendaToday, items: filteredItems.filter((i) => i.daysDiff === 0) },
+    { key: 'soon', label: t.dueCenter.agendaSoon, items: filteredItems.filter((i) => i.daysDiff > 0 && i.daysDiff <= 7) },
+    { key: 'later', label: t.dueCenter.agendaLater, items: filteredItems.filter((i) => i.daysDiff > 7) },
+  ].filter((group) => group.items.length > 0)
+
+  const renderAgendaAction = (item: DueItem) => {
+    const buttonClass =
+      'px-2 py-1 rounded-md glass text-[10px] font-bold cursor-pointer hover:glass-strong'
+    if (item.source === 'recurring') {
+      const rec = recurringTransactions.find((r) => r.id === item.rawId)
+      return (
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() =>
+            setConfirmRecurring({ id: item.rawId, occurrenceDate: item.dueDate.slice(0, 10) })
+          }
+        >
+          {rec?.type === 'income' ? t.dueCenter.receiveBill : t.dueCenter.payBill}
+        </button>
+      )
+    }
+    if (item.source === 'debt') {
+      const debt = debts.find((d) => d.id === item.rawId)
+      const inst = debt?.installments.find(
+        (i) => i.due_date?.slice(0, 10) === item.dueDate.slice(0, 10),
+      )
+      return (
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() => {
+            setPaymentContext({
+              amount: item.amount,
+              sequence: inst?.sequence ?? 0,
+              dueDate: item.dueDate.slice(0, 10),
+            })
+            setPaymentDebtId(item.rawId)
+          }}
+        >
+          {debt?.type === 'receivable' ? t.dueCenter.receivePayment : t.dueCenter.payInstallment}
+        </button>
+      )
+    }
+    if (item.source === 'goal') {
+      return (
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() => setDepositGoalState({ id: item.rawId, amount: item.amount })}
+        >
+          {t.dueCenter.depositGoal}
+        </button>
+      )
+    }
+    const card = creditCardDues.find(
+      (c) => `card-${c.accountId}-${c.statementId}` === item.id,
+    )
+    const payAmount = card
+      ? card.remaining > 0
+        ? card.remaining
+        : Number(card.totalDue) || 0
+      : item.amount
+    return (
+      <button
+        type="button"
+        className={buttonClass}
+        onClick={() =>
+          setPayCardState({ accountId: item.rawId, amount: payAmount, currency: item.currency })
+        }
+      >
+        {t.dueCenter.payCard}
+      </button>
+    )
+  }
+
+  const renderAgendaItem = (item: DueItem) => (
+    <div key={item.id} className="flex items-center justify-between gap-2 text-xs">
+      <Link href={item.link} className="flex items-center gap-2 min-w-0 hover:text-primary">
+        <DynamicIcon name={item.icon} className="w-3.5 h-3.5 shrink-0" />
+        <span className="min-w-0">
+          <span className="block truncate">{item.title}</span>
+          <span className="block text-[10px] font-medium text-foreground-secondary">
+            {item.subtitle}
+            {' · '}
+            {format(parseDateKey(item.dueDate), 'd MMM', { locale: dateFnsLocale })}
+          </span>
+        </span>
+      </Link>
+      <span className="flex items-center gap-1.5 shrink-0">
+        <MoneyValue
+          amount={item.amount}
+          currency={item.currency}
+          className="font-mono font-bold tnum"
+        />
+        {renderAgendaAction(item)}
+      </span>
+    </div>
   )
 
   return (
@@ -893,6 +1043,38 @@ export function DueCenterView({
           </div>
         </div>
       </div>
+
+      {/* Agenda — grouped urgency queue above the calendar */}
+      {agendaGroups.length > 0 && (
+        <section className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
+            {t.dueCenter.agendaTitle}
+          </h2>
+          {agendaGroups.map((group) => (
+            <div key={group.key} className="flex flex-col gap-2">
+              <div className="flex items-center gap-1.5">
+                {group.key === 'overdue' && (
+                  <AlertTriangle className="w-3 h-3 shrink-0 text-destructive" aria-hidden="true" />
+                )}
+                <h3
+                  className={cn(
+                    'text-[11px] font-bold uppercase tracking-wider',
+                    group.key === 'overdue' ? 'text-destructive' : 'text-foreground-secondary',
+                  )}
+                >
+                  {group.label}
+                </h3>
+                <span className="text-[10px] font-mono text-foreground-secondary">
+                  {group.items.length}
+                </span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {group.items.slice(0, group.key === 'later' ? 5 : 8).map(renderAgendaItem)}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Due Calendar — the page's main surface. Covers overdue months
           through the next 30 days; one month is visible at a time
@@ -998,9 +1180,9 @@ export function DueCenterView({
                 const isSelected = dateKey === effectiveSelectedDate
                 const isOverdueDay = Boolean(entry) && dateKey < todayKey
                 const overdueDays = isOverdueDay
-                  ? Math.abs(differenceInCalendarDays(parseISO(dateKey), todayStart))
+                  ? Math.abs(diffDateStrings(dateKey, todayStr))
                   : 0
-                const dayDateLabel = format(parseISO(dateKey), 'd MMM yyyy', {
+                const dayDateLabel = format(parseDateKey(dateKey), 'd MMM yyyy', {
                   locale: dateFnsLocale,
                 })
                 const overdueLabel = isOverdueDay
@@ -1050,10 +1232,10 @@ export function DueCenterView({
             </div>
           </div>
 
-          <div className="border-t border-border pt-3 flex flex-col gap-2">
+          <div ref={dayPanelRef} className="border-t border-border pt-3 flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-foreground">
-                {format(parseISO(effectiveSelectedDate), 'EEEE, d MMMM', {
+                {format(parseDateKey(effectiveSelectedDate), 'EEEE, d MMMM', {
                   locale: dateFnsLocale,
                 })}
               </span>
@@ -1105,6 +1287,7 @@ export function DueCenterView({
                           setPayCardState({
                             accountId: item.creditCardAccountId,
                             amount: item.creditCardPayAmount,
+                            currency: item.currency,
                           })
                         }}
                         className="px-2 py-1 rounded-md glass text-[10px] font-bold cursor-pointer hover:glass-strong"
@@ -1236,12 +1419,34 @@ export function DueCenterView({
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">
-              {t.dueCenter.allClear}
+              {isTrueFirstRun ? t.dueCenter.firstRunTitle : t.dueCenter.allClear}
             </h3>
             <p className="text-xs text-foreground-secondary mt-1 max-w-md">
-              {t.dueCenter.noMatches}
+              {isTrueFirstRun ? t.dueCenter.firstRunDesc : t.dueCenter.noMatches}
             </p>
           </div>
+          {isTrueFirstRun && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Link
+                href="/recurring"
+                className="px-3 py-1.5 rounded-md glass text-xs font-bold cursor-pointer hover:glass-strong"
+              >
+                {t.dueCenter.createRecurring}
+              </Link>
+              <Link
+                href="/debts"
+                className="px-3 py-1.5 rounded-md glass text-xs font-bold cursor-pointer hover:glass-strong"
+              >
+                {t.dueCenter.createDebt}
+              </Link>
+              <Link
+                href="/goals"
+                className="px-3 py-1.5 rounded-md glass text-xs font-bold cursor-pointer hover:glass-strong"
+              >
+                {t.dueCenter.createGoal}
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
@@ -1284,6 +1489,7 @@ export function DueCenterView({
         accounts={accounts}
         defaultToAccountId={payCardState?.accountId}
         defaultAmount={payCardState?.amount}
+        defaultAmountCurrency={payCardState?.currency}
         onSuccess={() => {
           setPayCardState(null)
           // Statements and account balances both changed: refetch the card
@@ -1317,20 +1523,22 @@ export function DueCenterView({
               <div className="flex justify-between gap-2">
                 <dt className="text-foreground-secondary">{t.dueCenter.confirmOccurrenceLabel}</dt>
                 <dd className="font-semibold font-mono">
-                  {format(parseISO(confirmRecurring.occurrenceDate), 'd MMM yyyy', { locale: dateFnsLocale })}
+                  {format(parseDateKey(confirmRecurring.occurrenceDate), 'd MMM yyyy', { locale: dateFnsLocale })}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt className="text-foreground-secondary">{t.dueCenter.confirmExecutionLabel}</dt>
                 <dd className="font-semibold font-mono">
-                  {format(parseISO(todayStr), 'd MMM yyyy', { locale: dateFnsLocale })}
+                  {confirmOverdueCount > 1
+                    ? t.dueCenter.confirmCatchUpDates
+                    : format(parseDateKey(todayStr), 'd MMM yyyy', { locale: dateFnsLocale })}
                 </dd>
               </div>
               {confirmNextDue && (
                 <div className="flex justify-between gap-2">
                   <dt className="text-foreground-secondary">{t.dueCenter.confirmNextDueLabel}</dt>
                   <dd className="font-semibold font-mono">
-                    {format(parseISO(confirmNextDue), 'd MMM yyyy', { locale: dateFnsLocale })}
+                    {format(parseDateKey(confirmNextDue), 'd MMM yyyy', { locale: dateFnsLocale })}
                     {confirmRec.end_date && confirmNextDue > confirmRec.end_date.slice(0, 10)
                       ? ` (${t.dueCenter.confirmLastOccurrence})`
                       : ''}
@@ -1361,7 +1569,9 @@ export function DueCenterView({
                 type="button"
                 isLoading={processingId === confirmRecurring.id}
                 onClick={async () => {
-                  await handleQuickPayRecurring(confirmRecurring.id)
+                  await handleQuickPayRecurring(confirmRecurring.id, {
+                    catchUp: confirmOverdueCount > 1,
+                  })
                   setConfirmRecurring(null)
                 }}
               >

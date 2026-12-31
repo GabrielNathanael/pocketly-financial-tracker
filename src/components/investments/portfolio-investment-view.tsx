@@ -346,6 +346,7 @@ export function PortfolioInvestmentView({
     reporting: 0,
   });
   const pendingTabScrollPosition = useRef<number | null>(null);
+  const tradesReloadAttempts = useRef(0);
   useEffect(() => {
     const position = pendingTabScrollPosition.current;
     if (position === null) return;
@@ -1249,6 +1250,21 @@ export function PortfolioInvestmentView({
     }
   };
 
+  // After a save/edit elsewhere, router.refresh() delivers fresh holdings
+  // props and the render-phase reset above clears the lazy trade lists
+  // (tradesLoaded -> false). Reload them when the user is still looking at
+  // Activity/Reporting instead of leaving an empty book; the attempt cap
+  // prevents a retry loop if loading keeps failing.
+  useEffect(() => {
+    if (tradesLoaded) tradesReloadAttempts.current = 0;
+  }, [tradesLoaded]);
+  useEffect(() => {
+    if (tab === "portfolio" || tradesLoaded || isTradesLoading) return;
+    if (tradesReloadAttempts.current >= 2) return;
+    tradesReloadAttempts.current += 1;
+    void loadTradesIfNeeded();
+  }, [tab, tradesLoaded, isTradesLoading, loadTradesIfNeeded]);
+
   // Synchronize crypto percentage slider
   // Switcher Saham/Kripto/ETF di form yang sama: jangan bawa symbol antar
   // jenis biar BTC gak nyangkut ke ETF (dan sebaliknya).
@@ -1784,6 +1800,32 @@ export function PortfolioInvestmentView({
             onRevalue={(asset) => setRevalueAsset(asset)}
           />
           </div>
+          {stocks.length + cryptos.length + etfs.length + generalizedAssets.length > 0 &&
+            filteredStocks.length + filteredCryptos.length + filteredEtfs.length + filteredGeneralizedAssets.length === 0 &&
+            (holdingsFilter !== "all" || holdingsSearch.trim()) && (
+              <div className="glass rounded-2xl p-8 text-center text-xs text-foreground-secondary">
+                <p className="font-bold text-foreground">
+                  {isEn ? "No holdings match this filter" : "Tidak ada holding yang cocok dengan filter ini"}
+                </p>
+                <p className="mt-1 text-[11px] text-foreground-secondary">
+                  {isEn
+                    ? "Try a different asset type or search keyword."
+                    : "Coba jenis aset atau kata pencarian lain."}
+                </p>
+                <div className="mt-4 flex justify-center">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setHoldingsFilter("all");
+                      setHoldingsSearch("");
+                    }}
+                    className="min-h-10"
+                  >
+                    {t.common.resetFilter}
+                  </Button>
+                </div>
+              </div>
+            )}
           {stocks.length + cryptos.length + etfs.length + generalizedAssets.length === 0 && (
             <div className="glass rounded-2xl p-12 text-center text-xs text-foreground-secondary">
               <Mascot mood="shrug" interactive={false} showTip={false} className="w-16 h-16 mx-auto mb-2" />
