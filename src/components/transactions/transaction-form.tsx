@@ -2065,7 +2065,7 @@ export function TransactionForm({
           header above, and Delete lives outside this form entirely.
           Sticky so it stays reachable on the long form (offset clears the
           mobile bottom nav; gradient scrim lets fields scroll under it). */}
-      <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 mt-auto flex items-center gap-2 border-t border-border bg-[linear-gradient(to_top,var(--token-canvas)_62%,transparent)] pb-2 pt-3 md:bottom-4">
+      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 mt-auto flex items-center gap-2 border-t border-border bg-[linear-gradient(to_top,var(--token-canvas)_62%,transparent)] pb-2 pt-3 md:bottom-0">
         <button
           type="submit"
           disabled={

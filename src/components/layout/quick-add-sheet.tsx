@@ -199,6 +199,7 @@ export function QuickAddSheet({
         return false;
       }}
       className="!glass-strong"
+      bodyClassName="pb-0 md:pb-0"
       renderHeader={(closeSheet) => (
         <div className="flex items-center gap-2 px-5 py-3 border-b border-border">
           {showBack && (
