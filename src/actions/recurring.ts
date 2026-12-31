@@ -614,7 +614,7 @@ export async function updateRecurringTransaction(id: string, input: Partial<Recu
 
   // Best-effort anchor refresh when the schedule anchor inputs changed
   // (see create path — ignored on pre-migration databases).
-  const anchorSource = input.startDate ?? input.nextDueDate
+  const anchorSource = input.nextDueDate ?? input.startDate
   if (anchorSource) {
     const anchorDay = Number.parseInt(String(anchorSource).slice(8, 10), 10)
     if (anchorDay >= 1 && anchorDay <= 31) {
