@@ -379,7 +379,6 @@ interface QuickAddFooterBarProps {
   error: string | null;
   isLoading: boolean;
   saveDisabled: boolean;
-  onClose: () => void;
   onSave: () => void;
   /** Label tombol utama; default label simpan lama. Diubah mengikuti mode bulk/edit draf. */
   saveLabel?: string;
@@ -389,7 +388,6 @@ export function QuickAddFooterBar({
   error,
   isLoading,
   saveDisabled,
-  onClose,
   onSave,
   saveLabel,
 }: QuickAddFooterBarProps) {
@@ -406,16 +404,9 @@ export function QuickAddFooterBar({
       {/* Action Footer Bar — sticky so Save stays visible while the long
           form scrolls inside the sheet. No bar background: the buttons
           carry their own glass surfaces over the sheet. */}
-      <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex items-center justify-between gap-2 px-5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-3">
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={isLoading}
-          className="px-4 py-2 rounded-xl text-xs font-bold text-foreground-secondary hover:text-foreground glass hover:glass-strong active:scale-95 transition-all cursor-pointer"
-        >
-          {t.common.cancel}
-        </button>
-
+      {/* No Cancel button: the header X / drag-down / backdrop all close
+          through the same unsaved-changes guard. */}
+      <div className="sticky bottom-0 z-10 -mx-5 mt-auto flex items-center px-5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-3">
         <Button
           type="button"
           onClick={onSave}

@@ -322,7 +322,6 @@ function QuickAddSheetContent({
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
-  const { requestNavigation } = useUnsavedChangesContext();
   const todayStr = useTodayDateStringInTimeZone();
   const isPrivate = usePrivacyMode();
   const [rates, setRates] = useState<ForexRatesMap | null>(initialRates ?? null);
@@ -1289,14 +1288,6 @@ function QuickAddSheetContent({
     headerApiRef.current = { onBackEdit: handleBackFromEdit };
   });
 
-  const handleFooterClose = () => {
-    if (editingDraftId) {
-      handleBackFromEdit();
-      return;
-    }
-    requestNavigation(onClose);
-  };
-
   const showDraftMarkReason = (item: BulkDraftItem, field: TextParseField) => {
     if (item.blocked) {
       toast.warning(t.quickAdd.textParseUnsupported);
@@ -2170,7 +2161,6 @@ function QuickAddSheetContent({
                 expectedTotal > numericAmount &&
                 numericAmount > 0)
             }
-            onClose={handleFooterClose}
             onSave={handleSave}
             saveLabel={
               editingDraftId
