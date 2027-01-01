@@ -1836,14 +1836,6 @@ function QuickAddSheetContent({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isNumpadOpen, isTextParseOpen, amountStr, handleKeypadPress, handleKeypadBackspace]);
 
-  const canSaveFromNumpad =
-    numericAmount > 0 &&
-    !!selectedAccountId &&
-    !!selectedCategoryId &&
-    !paymentValidationError &&
-    !isLoading &&
-    !(showItemsBreakdown && items.length > 0 && expectedTotal > numericAmount && numericAmount > 0);
-
   // Zero-account first run: creating an account is a prerequisite, so show
   // that step inline (reusing the accounts form) instead of a dead-end error
   // after the amount was already typed. Draft fields survive via draft state.
@@ -1976,14 +1968,9 @@ function QuickAddSheetContent({
             setAmountStr("0");
             clearTextParseMark("amount");
           }}
-          confirmLabel={canSaveFromNumpad ? t.quickAdd.recordBtn : undefined}
           onConfirm={() => {
             triggerHaptic();
-            if (canSaveFromNumpad) {
-              void handleSave();
-            } else {
-              setIsNumpadOpen(false);
-            }
+            setIsNumpadOpen(false);
           }}
         />
 
@@ -2172,7 +2159,7 @@ function QuickAddSheetContent({
             </div>
           )}
 
-          {!isNumberInputOpen && (
+          {!isNumpadOpen && !isNumberInputOpen && (
             <QuickAddFooterBar
               error={error}
               isLoading={isLoading}
