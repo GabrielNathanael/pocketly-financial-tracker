@@ -15,9 +15,21 @@ import { RecentTransactions } from '@/components/dashboard/recent-transactions'
 import { PinnedTransactionsWidget } from '@/components/dashboard/pinned-transactions-widget'
 import { CashflowChartWidget } from '@/components/dashboard/cashflow-chart-widget'
 import { CompactDueBanner } from '@/components/dashboard/compact-due-banner'
-import { getCurrentPeriodStartDate, getCurrentMonthDateStrings, getLocalDateRangeBoundsUTC } from '@/lib/utils/date'
+import { getCurrentPeriodStartDate, getCurrentMonthDateStrings, getLocalDateRangeBoundsUTC, getTodayDateStringInTimeZone } from '@/lib/utils/date'
 import { getUserTimeZone } from '@/lib/utils/timezone-server'
 import { convertAmountSafe, getRequiredForexCurrencies, roundMoney } from '@/lib/utils/currency'
+import {
+  isLiquidAccountType,
+  isPayableDebt,
+  monthEndOf,
+  daysLeftInMonth,
+  recurringObligationsUntil,
+  sumInstallmentObligations,
+  type InstallmentObligationInput,
+  dateOnlyKey,
+} from '@/lib/utilities/safe-to-spend'
+import { installmentRemaining } from '@/lib/debts/debt-schedule'
+import { SafeToSpendWidget } from '@/components/dashboard/safe-to-spend-widget'
 
 export const dynamic = 'force-dynamic'
 
@@ -156,6 +168,96 @@ export default async function DashboardPage() {
     totalExpenseMonthByCurrency[currency] = roundMoney(totalExpenseMonthByCurrency[currency], currency)
   }
 
+  const displayCurrency = normalizeCurrencyCode(userSettings.preferredDisplayCurrency || 'IDR')
+  const todayKey = getTodayDateStringInTimeZone(timeZone)
+  const safeMonthEnd = monthEndOf(todayKey)
+  const safeDaysLeft = daysLeftInMonth(todayKey)
+
+  const liquidByCurrency: Record<string, number> = {}
+  for (const acc of accounts) {
+    if (!acc.is_active || !isLiquidAccountType(acc.type)) continue
+    const currency = normalizeCurrencyCode(acc.currency || 'IDR')
+    const balance = Number(acc.current_balance)
+    if (!Number.isFinite(balance)) continue
+    liquidByCurrency[currency] = (liquidByCurrency[currency] || 0) + balance
+  }
+
+  const safeCurrencies = new Set<string>(Object.keys(liquidByCurrency))
+  for (const item of recurringTransactions) {
+    if (item.is_active && item.type === 'expense') {
+      safeCurrencies.add(normalizeCurrencyCode(item.currency || item.account?.currency || 'IDR'))
+    }
+  }
+  for (const debt of debts) {
+    if (isPayableDebt(debt)) {
+      safeCurrencies.add(normalizeCurrencyCode(debt.currency || 'IDR'))
+    }
+  }
+
+  let safePoolDisplay = 0
+  let safeObligationsDisplay = 0
+  let safeToSpendHasData = Object.keys(liquidByCurrency).length > 0
+
+  for (const currency of safeCurrencies) {
+    const liquid = liquidByCurrency[currency] || 0
+
+    const recurring = recurringObligationsUntil(
+      recurringTransactions.map((item) => ({
+        type: item.type,
+        isActive: item.is_active,
+        currency: normalizeCurrencyCode(item.currency || item.account?.currency || 'IDR'),
+        amount: Number(item.amount),
+        nextDueDate: item.next_due_date,
+        endDate: item.end_date ?? null,
+        frequency: item.frequency,
+        intervalCount: item.interval_count ?? null,
+        anchorDay: item.anchor_day ?? null,
+        startDate: item.start_date ?? null,
+      })),
+      currency,
+      safeMonthEnd
+    )
+
+    const installmentEntries: InstallmentObligationInput[] = []
+    for (const debt of debts) {
+      if (!isPayableDebt(debt)) continue
+      if (normalizeCurrencyCode(debt.currency || 'IDR') !== currency) continue
+      const installments = debt.installments ?? []
+      if (installments.length === 0) {
+        const due = dateOnlyKey(debt.due_date)
+        const remaining = Number(debt.remaining_amount)
+        if (due && Number.isFinite(remaining) && remaining > 0) {
+          installmentEntries.push({ dueDate: due, remaining })
+        }
+        continue
+      }
+      for (const installment of installments) {
+        installmentEntries.push({
+          dueDate: installment.due_date,
+          remaining: installmentRemaining(installment).total,
+        })
+      }
+    }
+    const debtObligations = sumInstallmentObligations(installmentEntries, safeMonthEnd)
+    const obligations = recurring.total + debtObligations.total
+    const pool = Math.max(0, liquid - obligations)
+
+    const convertedPool = convertAmountSafe(pool, currency, displayCurrency, rates)
+    const convertedObligations = convertAmountSafe(obligations, currency, displayCurrency, rates)
+    if (convertedPool === null || convertedObligations === null) {
+      continue
+    }
+    safePoolDisplay += convertedPool
+    safeObligationsDisplay += convertedObligations
+  }
+
+  safePoolDisplay = roundMoney(safePoolDisplay, displayCurrency)
+  safeObligationsDisplay = roundMoney(safeObligationsDisplay, displayCurrency)
+  const safePerDayDisplay = roundMoney(
+    safeDaysLeft > 0 ? safePoolDisplay / safeDaysLeft : safePoolDisplay,
+    displayCurrency
+  )
+
   return (
     <div className="flex flex-col gap-6">
       {/* 0. Compact Due Date & Bill Reminder Banner */}
@@ -186,6 +288,14 @@ export default async function DashboardPage() {
         </p>
       )}
 
+      <SafeToSpendWidget
+        displayCurrency={displayCurrency}
+        perDay={safePerDayDisplay}
+        safePool={safePoolDisplay}
+        obligations={safeObligationsDisplay}
+        daysLeft={safeDaysLeft}
+        hasData={safeToSpendHasData}
+      />
 
       {/* 2. Cashflow & Category Analytics Chart Widget (Weekly & Monthly Summary) */}
       <CashflowChartWidget transactions={rangeTransactions} />

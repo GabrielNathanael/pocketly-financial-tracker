@@ -173,12 +173,13 @@ export async function updateCategory(
   return { success: true };
 }
 
-export async function deleteCategory(id: string) {
+export async function deleteCategory(id: string, language: "id" | "en" = "id") {
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
+  const en = language === "en";
 
   // Check if system category
   const { data: existing } = await supabase
@@ -191,7 +192,9 @@ export async function deleteCategory(id: string) {
   const canonicalName = getCanonicalCategoryName(existing?.name || "");
   if (isProtectedSystemCategoryName(existing?.name || "")) {
     return {
-      error: `Kategori sistem (${canonicalName || existing?.name}) diperlukan untuk operasional otomatis modul dan tidak dapat dihapus.`,
+      error: en
+        ? `The system category (${canonicalName || existing?.name}) is required by automatic module operations and can't be deleted.`
+        : `Kategori sistem (${canonicalName || existing?.name}) diperlukan untuk operasional otomatis modul dan tidak dapat dihapus.`,
     };
   }
 
@@ -203,7 +206,9 @@ export async function deleteCategory(id: string) {
 
   if (count && count > 0) {
     return {
-      error: `Kategori ini tidak dapat dihapus karena masih digunakan oleh ${count} catatan transaksi. Ubah atau hapus transaksi terkait terlebih dahulu.`,
+      error: en
+        ? `This category can't be deleted because it's still used by ${count} transaction record(s). Change or delete those transactions first.`
+        : `Kategori ini tidak dapat dihapus karena masih digunakan oleh ${count} catatan transaksi. Ubah atau hapus transaksi terkait terlebih dahulu.`,
     };
   }
 
@@ -217,7 +222,9 @@ export async function deleteCategory(id: string) {
 
   if (pinCount && pinCount > 0) {
     return {
-      error: `Kategori ini tidak dapat dihapus karena masih digunakan oleh ${pinCount} sematan transaksi cepat. Hapus sematan terkait terlebih dahulu.`,
+      error: en
+        ? `This category can't be deleted because it's still used by ${pinCount} quick-add pin(s). Remove those pins first.`
+        : `Kategori ini tidak dapat dihapus karena masih digunakan oleh ${pinCount} sematan transaksi cepat. Hapus sematan terkait terlebih dahulu.`,
     };
   }
 

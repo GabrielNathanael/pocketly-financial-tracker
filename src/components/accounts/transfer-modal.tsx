@@ -602,7 +602,7 @@ function TransferForm({
 
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
-      setError(t.transfer.amountLabel + " > 0");
+      setError(t.transfer.amountMustBePositive);
       return;
     }
 
@@ -708,9 +708,9 @@ function TransferForm({
             type="button"
             onClick={handleSwap}
             disabled={!fromAccountId || !toAccountId || accounts.length < 2}
-            title="Tukar akun sumber dan tujuan"
+            title={t.transfer.swapAccounts}
             className="p-0.5 rounded text-foreground-secondary hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer leading-none"
-            aria-label="Tukar akun sumber dan tujuan"
+            aria-label={t.transfer.swapAccounts}
           >
             <ArrowUpDown className="w-3 h-3" />
           </button>

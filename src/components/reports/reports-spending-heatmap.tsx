@@ -32,6 +32,8 @@ interface ReportsSpendingHeatmapProps {
   intervalEnd: Date;
   dateFnsLocale: Locale;
   timeZone?: string;
+  selectedCurrency?: string;
+  onCurrencyChange?: (currency: string) => void;
 }
 
 // Spending calendar: one month grid per month in the interval, cell intensity
@@ -45,6 +47,8 @@ export function ReportsSpendingHeatmap({
   intervalEnd,
   dateFnsLocale,
   timeZone: timeZoneProp,
+  selectedCurrency: controlledCurrency,
+  onCurrencyChange,
 }: ReportsSpendingHeatmapProps) {
   const { t } = useLanguage();
   const isPrivate = usePrivacyMode();
@@ -65,10 +69,12 @@ export function ReportsSpendingHeatmap({
     [totalsByCurrency, preferredCurrency],
   );
 
+  const activeCurrencyChoice = controlledCurrency ?? currencyChoice;
   const selectedCurrency =
-    currencyChoice && currencies.includes(currencyChoice)
-      ? currencyChoice
+    activeCurrencyChoice && currencies.includes(activeCurrencyChoice)
+      ? activeCurrencyChoice
       : currencies[0];
+  const setSelectedCurrency = onCurrencyChange ?? setCurrencyChoice;
 
   const months = useMemo(() => {
     const todayMonthKey = todayKey.slice(0, 7);
@@ -147,7 +153,7 @@ export function ReportsSpendingHeatmap({
             currencies={currencies}
             selected={selectedCurrency}
             onChange={(cur) => {
-              setCurrencyChoice(cur);
+              setSelectedCurrency(cur);
               setSelectedDate(null);
             }}
           />

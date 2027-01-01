@@ -36,12 +36,18 @@ export const transactions = {
       memoTitle: "Catatan Tambahan",
       pinAction: "Sematkan ke Cepat",
       unpinAction: "Lepas Sematan",
+      pinSaveFailed: "Gagal menyimpan pin",
+      pinSaveRetry: "Coba lagi.",
       insufficientBalance: "Saldo Tidak Mencukupi",
       insufficientBalanceDesc:
         "Saldo {account} tidak mencukupi (Tersedia: {available}, Dibutuhkan: {needed})",
       updateFailed: "Gagal Mengubah Transaksi",
       createFailed: "Gagal Mencatat Transaksi",
       deleteFailed: "Gagal Menghapus Transaksi",
+      saveFailed: "Gagal menyimpan transaksi",
+      transactionTypeAria: "Jenis transaksi",
+      editBalanceNegative:
+        "Perubahan gagal: Saldo {account} akan menjadi minus ({balance}).",
       tagLabel: "Tagar",
       tagPlaceholder:
         "Ketik tagar lalu tekan enter (misal: #liburan, #proyek)...",
@@ -121,6 +127,8 @@ export const transactions = {
       backToDetail: "Back to Entry Detail",
       pinAction: "Pin to Shortcuts",
       unpinAction: "Unpin Shortcut",
+      pinSaveFailed: "Failed to save pin",
+      pinSaveRetry: "Try again.",
       memoTitle: "Additional Notes",
       insufficientBalance: "Insufficient Balance",
       insufficientBalanceDesc:
@@ -128,6 +136,10 @@ export const transactions = {
       updateFailed: "Failed to Update Transaction",
       createFailed: "Failed to Record Transaction",
       deleteFailed: "Failed to Delete Transaction",
+      saveFailed: "Failed to save transaction",
+      transactionTypeAria: "Transaction type",
+      editBalanceNegative:
+        "Change failed: {account} balance would go below zero ({balance}).",
       tagLabel: "Tags",
       tagPlaceholder: "Type a tag and press enter (e.g. #trip, #project)...",
       filterByTag: "All Tags",

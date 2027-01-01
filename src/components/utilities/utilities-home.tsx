@@ -15,12 +15,13 @@ import {
 type UtilityTool = UtilityToolDef & {
   title: string;
   desc: string;
-  // Lowercased ID + EN title/description so search matches either
-  // language regardless of the active UI language.
+  groupLabel: string;
+  // Lowercased ID + EN title/description + aliases so search matches
+  // either language and common synonyms regardless of the active UI.
   searchText: string;
 };
 
-function ToolCard({ tool }: { tool: UtilityTool }) {
+function ToolCard({ tool, showGroup }: { tool: UtilityTool; showGroup?: boolean }) {
   const Icon = tool.icon;
   return (
     <Link
@@ -32,6 +33,13 @@ function ToolCard({ tool }: { tool: UtilityTool }) {
         <Icon className="w-4 h-4" />
       </div>
       <div className="flex-1 min-w-0">
+        {showGroup && (
+          <div className="mb-1">
+            <span className="inline-flex items-center rounded-full glass-soft px-2 py-0.5 text-[9px] font-semibold text-foreground-secondary">
+              {tool.groupLabel}
+            </span>
+          </div>
+        )}
         <div className="text-xs font-bold text-foreground truncate">
           {tool.title}
         </div>
@@ -55,22 +63,22 @@ export function UtilitiesHome() {
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const withLocale = (def: UtilityToolDef): UtilityTool => ({
-    ...def,
-    title: t.utilities[def.titleKey],
-    desc: t.utilities[def.descKey],
-    searchText:
-      `${utilities.id[def.titleKey]} ${utilities.id[def.descKey]} ${utilities.en[def.titleKey]} ${utilities.en[def.descKey]}`.toLowerCase(),
-  });
-
   // Tool definitions (href, icon, i18n keys, aliases) live in the shared
   // registry so global search indexes the exact same list.
-  const withGroupLocale = (labelKey: UtilityToolKey, defs: UtilityToolDef[]) => ({
-    label: t.utilities[labelKey],
-    searchLabel:
-      `${utilities.id[labelKey]} ${utilities.en[labelKey]}`.toLowerCase(),
-    tools: defs.map(withLocale),
-  });
+  const withGroupLocale = (labelKey: UtilityToolKey, defs: UtilityToolDef[]) => {
+    const label = t.utilities[labelKey];
+    const searchLabel =
+      `${utilities.id[labelKey]} ${utilities.en[labelKey]}`.toLowerCase();
+    const tools: UtilityTool[] = defs.map((def) => ({
+      ...def,
+      title: t.utilities[def.titleKey],
+      desc: t.utilities[def.descKey],
+      groupLabel: label,
+      searchText:
+        `${utilities.id[def.titleKey]} ${utilities.id[def.descKey]} ${utilities.en[def.titleKey]} ${utilities.en[def.descKey]} ${(def.aliases ?? []).join(" ")} ${searchLabel}`.toLowerCase(),
+    }));
+    return { label, tools };
+  };
 
   const groups = UTILITY_TOOL_GROUPS.map((group) =>
     withGroupLocale(group.labelKey, group.tools),
@@ -78,12 +86,13 @@ export function UtilitiesHome() {
 
   const trimmedQuery = query.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
-  const isSearching = normalizedQuery.length > 0;
+  const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  const isSearching = queryTokens.length > 0;
   const filteredGroups = isSearching
     ? groups.map((group) => ({
         ...group,
         tools: group.tools.filter((tool) =>
-          `${tool.searchText} ${group.searchLabel}`.includes(normalizedQuery),
+          queryTokens.every((token) => tool.searchText.includes(token)),
         ),
       }))
     : groups;
@@ -159,7 +168,7 @@ export function UtilitiesHome() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredTools.map((tool) => (
-                <ToolCard key={tool.href} tool={tool} />
+                <ToolCard key={tool.href} tool={tool} showGroup />
               ))}
             </div>
           </section>

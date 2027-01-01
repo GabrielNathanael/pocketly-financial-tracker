@@ -9,7 +9,12 @@ import { NumberKeypad } from "@/components/ui/number-keypad";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { useLanguage } from "@/lib/i18n/language-context";
 
-const NUMBER_INPUT_OPEN_EVENT = "pocketly:number-input-open";
+export const NUMBER_INPUT_OPEN_EVENT = "pocketly:number-input-open";
+
+export interface NumberInputOpenEventDetail {
+  instanceId: symbol;
+  isOpen: boolean;
+}
 
 function stripCurrencyPrefix(formatted: string, currencyCode: string): string {
   const isNegative = formatted.startsWith("-");
@@ -63,6 +68,8 @@ interface NumberInputProps {
   onOpenChange?: (open: boolean) => void;
   /** Accessible name for the trigger button when no visible label exists. */
   ariaLabel?: string;
+  errorId?: string;
+  ariaInvalid?: boolean;
 }
 
 export function NumberInput({
@@ -94,6 +101,8 @@ export function NumberInput({
   open: controlledOpen,
   onOpenChange,
   ariaLabel,
+  errorId,
+  ariaInvalid,
 }: NumberInputProps) {
   const { t } = useLanguage();
   const instanceId = useRef(Symbol("number-input"));
@@ -102,19 +111,21 @@ export function NumberInput({
   const setOpen = (next: boolean) => {
     if (controlledOpen === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
-    if (next) {
-      window.dispatchEvent(
-        new CustomEvent(NUMBER_INPUT_OPEN_EVENT, {
-          detail: instanceId.current,
-        }),
-      );
-    }
+    window.dispatchEvent(
+      new CustomEvent<NumberInputOpenEventDetail>(NUMBER_INPUT_OPEN_EVENT, {
+        detail: { instanceId: instanceId.current, isOpen: next },
+      }),
+    );
   };
   useEffect(() => {
     if (controlledOpen !== undefined) return;
     const closeOtherInputs = (event: Event) => {
-      const customEvent = event as CustomEvent<symbol>;
-      if (customEvent.detail !== instanceId.current) {
+      const customEvent =
+        event as CustomEvent<NumberInputOpenEventDetail>;
+      if (
+        customEvent.detail.isOpen &&
+        customEvent.detail.instanceId !== instanceId.current
+      ) {
         setUncontrolledOpen(false);
       }
     };
@@ -225,6 +236,8 @@ export function NumberInput({
             disabled={disabled}
             data-required={required || undefined}
             aria-label={ariaLabel ?? label}
+            aria-invalid={ariaInvalid || (error ? true : undefined)}
+            aria-describedby={errorId}
             onClick={() => setOpen(!isOpen)}
             className="group w-full cursor-pointer p-4 text-left transition-all focus:outline-none"
           >
@@ -261,6 +274,8 @@ export function NumberInput({
         disabled={disabled}
         data-required={required || undefined}
         aria-label={ariaLabel ?? label}
+        aria-invalid={ariaInvalid || (error ? true : undefined)}
+        aria-describedby={errorId}
         autoFocus={autoFocus}
         onClick={() => setOpen(!isOpen)}
         className={cn(
@@ -280,7 +295,7 @@ export function NumberInput({
           </span>
         </span>
       </button>
-      {error && <p className="mt-0.5 text-xs font-semibold text-destructive">{error}</p>}
+      {error && <p id={errorId} role="alert" className="mt-0.5 text-xs font-semibold text-destructive">{error}</p>}
       {keypadSheet}
     </div>
   );

@@ -416,6 +416,7 @@ export interface CategoryHistoryItem {
   budgetAmount: number;
   actualSpent: number;
   currency: string;
+  budgetId?: string | null;
 }
 
 export async function getCategoryBudgetHistory(
@@ -448,7 +449,7 @@ export async function getCategoryBudgetHistory(
   const [rangeBudgetsResult, priorBudgetResult, txsResult] = await Promise.all([
     supabase
       .from("budgets")
-      .select("amount, period_start_date")
+      .select("id, amount, period_start_date")
       .eq("user_id", user.id)
       .eq("category_id", categoryId)
       .eq("currency", normalizedCurrency)
@@ -476,8 +477,10 @@ export async function getCategoryBudgetHistory(
   ]);
 
   const exactBudgetByPeriod = new Map<string, number>();
+  const budgetIdByPeriod = new Map<string, string>();
   for (const b of rangeBudgetsResult.data ?? []) {
     exactBudgetByPeriod.set(b.period_start_date, Number(b.amount) || 0);
+    if (b.id) budgetIdByPeriod.set(b.period_start_date, b.id);
   }
 
   // Spending per month: assign each transaction to the month whose
@@ -530,5 +533,6 @@ export async function getCategoryBudgetHistory(
     budgetAmount: budgetAmountByPeriod.get(m.periodStart) ?? 0,
     actualSpent: spentByPeriod.get(m.periodStart) ?? 0,
     currency: normalizedCurrency,
+    budgetId: budgetIdByPeriod.get(m.periodStart) ?? null,
   }));
 }

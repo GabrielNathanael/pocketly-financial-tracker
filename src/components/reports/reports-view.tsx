@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useId, useTransition } from "react";
+import React, { useState, useMemo, useCallback, useId, useTransition, useEffect } from "react";
 import { toast } from "sonner";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { openQuickAdd } from "@/lib/storage/quick-add";
+import { EmptyState } from "@/components/ui/empty-state";
 import { EnrichedTransaction, Account, Category } from "@/types/database";
 import {
   formatCurrency,
@@ -89,16 +92,27 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
   const contextTimeZone = useTimeZone();
   const timeZone = timeZoneProp ?? contextTimeZone;
 
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [selectedTags, setSelectedTags] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    const raw = new URLSearchParams(window.location.search).get("tags") || "";
+    return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  });
   const [categoryTab, setCategoryTab] = useState<"expense" | "income">(
     "expense",
   );
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<
     string | null
   >(null);
-  const [trendCurrency, setTrendCurrency] = useState<string>("");
-  const [donutCurrency, setDonutCurrency] = useState<string>("");
-  const [insightCurrency, setInsightCurrency] = useState<string>("");
+  const [lensCurrency, setLensCurrency] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("cur") || "";
+  });
+  const trendCurrency = lensCurrency;
+  const donutCurrency = lensCurrency;
+  const insightCurrency = lensCurrency;
+  const setTrendCurrency = setLensCurrency;
+  const setDonutCurrency = setLensCurrency;
+  const setInsightCurrency = setLensCurrency;
   // Period + custom range are URL-driven (server fetches only the
   // bounded window for the active + prior period). Switching updates
   // the URL inside a transition so the current report stays visible
@@ -175,9 +189,48 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
     },
     [period, isPeriodPending, updatePeriodParams],
   );
-  const [excludedCategoryIds, setExcludedCategoryIds] = useState<string[]>([]);
-  const [excludedTags, setExcludedTags] = useState<string[]>([]);
-  const [excludedTransactionIds, setExcludedTransactionIds] = useState<string[]>([]);
+  const [excludedCategoryIds, setExcludedCategoryIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    const raw = new URLSearchParams(window.location.search).get("exclCats") || "";
+    return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  });
+  const [excludedTags, setExcludedTags] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    const raw = new URLSearchParams(window.location.search).get("exclTags") || "";
+    return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  });
+  const [excludedTransactionIds, setExcludedTransactionIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    const raw = new URLSearchParams(window.location.search).get("exclTx") || "";
+    return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    const setOrDel = (k: string, v: string) => {
+      if (v) params.set(k, v);
+      else params.delete(k);
+    };
+    setOrDel("tags", selectedTags.join(","));
+    setOrDel("exclCats", excludedCategoryIds.join(","));
+    setOrDel("exclTags", excludedTags.join(","));
+    setOrDel("exclTx", excludedTransactionIds.join(","));
+    setOrDel("cur", lensCurrency);
+    const qs = params.toString();
+    const current = searchParams.toString();
+    if (qs !== current) {
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }
+  }, [
+    selectedTags,
+    excludedCategoryIds,
+    excludedTags,
+    excludedTransactionIds,
+    lensCurrency,
+    pathname,
+    router,
+    searchParams,
+  ]);
   const [isExcludeSheetOpen, setIsExcludeSheetOpen] = useState<boolean>(false);
   const [sheetCategoryType, setSheetCategoryType] = useState<
     "expense" | "income"
@@ -368,6 +421,27 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
     },
     [excludedCategoryIds, excludedTransactionIds, excludedTags],
   );
+
+  const rawPeriodCount = useMemo(() => {
+    return transactions.filter((tx) => {
+      try {
+        const txDate = parseISO(instantToDateStringInTimeZone(tx.transaction_date, timeZone));
+        return isWithinInterval(txDate, { start: intervalStart, end: intervalEnd });
+      } catch {
+        return false;
+      }
+    }).length;
+  }, [transactions, intervalStart, intervalEnd, timeZone]);
+
+  const visiblePeriodTxCount = useMemo(() => {
+    return currentPeriodTx.filter((tx) => !isSavingsTransfer(tx) && !isExcludedTx(tx)).length;
+  }, [currentPeriodTx, isExcludedTx]);
+
+  const hasActiveReportFilters =
+    selectedTags.length > 0 ||
+    excludedCategoryIds.length > 0 ||
+    excludedTags.length > 0 ||
+    excludedTransactionIds.length > 0;
 
   // Historical reports (8.7): do NOT use latest FX for historical aggregates.
   // Single-currency period: show native currency. Multi-currency: per-currency breakdown.
@@ -2266,6 +2340,44 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
 
         {isPeriodPending ? (
           <ReportsContentSkeleton />
+        ) : rawPeriodCount === 0 ? (
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-full">
+              <EmptyState
+                icon="CalendarX2"
+                title={t.reports.emptyPeriodTitle}
+                description={t.reports.emptyPeriodDesc}
+                actionLabel={t.quickAdd.title}
+                onAction={() => openQuickAdd()}
+                secondaryActionLabel={t.reports.importStatement}
+                onSecondaryAction={() => router.push("/settings/import-mutation")}
+                mascot="search"
+              />
+            </div>
+            {visiblePeriod !== "this_month" ? (
+              <button
+                type="button"
+                onClick={() => handlePeriodChange("this_month")}
+                className="text-xs font-semibold text-foreground-secondary underline underline-offset-4 hover:text-foreground transition-colors"
+              >
+                {t.reports.backToThisMonth}
+              </button>
+            ) : null}
+          </div>
+        ) : visiblePeriodTxCount === 0 ? (
+          <EmptyState
+            icon="FilterX"
+            title={t.reports.emptyFilteredTitle}
+            description={t.reports.emptyFilteredDesc}
+            actionLabel={t.reports.resetFilters}
+            onAction={() => {
+              setSelectedTags([]);
+              setExcludedCategoryIds([]);
+              setExcludedTags([]);
+              setExcludedTransactionIds([]);
+            }}
+            mascot="search"
+          />
         ) : (
           <>
         <ReportsKpiCards
@@ -2366,6 +2478,8 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
           intervalEnd={intervalEnd}
           dateFnsLocale={dateFnsLocale}
           timeZone={timeZone}
+          selectedCurrency={lensCurrency}
+          onCurrencyChange={setLensCurrency}
         />
 
         {/* Account Utilization Card */}

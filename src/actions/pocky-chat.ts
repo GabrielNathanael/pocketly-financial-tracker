@@ -3495,6 +3495,30 @@ export async function grantPockyConsent(): Promise<{
   return { success: true, at: stored.pocky_consent_at };
 }
 
+/**
+ * Revokes the Pocky AI consent for the signed-in user. Idempotent.
+ * The chat UI already gates on consent client-side; revoking means the next
+ * chat open will ask again.
+ */
+export async function revokePockyConsent(): Promise<{
+  success?: boolean;
+  error?: string;
+}> {
+  const { supabase, user } = await getCachedAuthClient();
+  if (!user) return { error: "Unauthorized" };
+
+  const { error } = await supabase
+    .from("user_settings")
+    .update({ pocky_consent_at: null, updated_at: new Date().toISOString() })
+    .eq("user_id", user.id);
+
+  if (error) {
+    console.error("[pocky-chat] failed to revoke the AI consent", error);
+    return { error: "Failed to revoke the AI consent" };
+  }
+  return { success: true };
+}
+
 // ---------------------------------------------------------------------------
 // Feedback (thumbs on a persisted reply)
 // ---------------------------------------------------------------------------

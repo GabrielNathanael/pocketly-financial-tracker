@@ -11,6 +11,7 @@ import { MutationImportCard } from "@/components/settings/mutation-import-card";
 import { AppLockCard } from "@/components/settings/app-lock-card";
 import { PushNotificationsCard } from "@/components/settings/push-notifications-card";
 import { PockyPresenceCard } from "@/components/settings/pocky-presence-card";
+import { PockyAiSettingsCard } from "@/components/settings/pocky-ai-settings-card";
 import { logout } from "@/actions/auth";
 import {
   fetchAndSaveForexRates,
@@ -47,7 +48,10 @@ import {
   Banknote,
   Loader2,
   Clock,
+  Search,
+  X,
 } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
 const AUTO_TIMEZONE_VALUE = "__auto__";
@@ -304,6 +308,21 @@ export function SettingsView({
     return visible;
   }, [forexRates, displayCurrency, activeSet, fxShowAll]);
 
+  const [settingsQuery, setSettingsQuery] = useState("");
+  const normalizedSettingsQuery = settingsQuery.trim().toLowerCase();
+  const matchesSettings = (...keywords: string[]) =>
+    normalizedSettingsQuery.length === 0 ||
+    keywords.some((k) => k.toLowerCase().includes(normalizedSettingsQuery)) ||
+    keywords.some((k) => normalizedSettingsQuery.split(/\s+/).every((token) => k.toLowerCase().includes(token)));
+
+  const sectionNav = [
+    { id: "settings-account", label: t.settings.sessionTitle },
+    { id: "settings-preferences", label: t.settings.sectionPreferences },
+    { id: "settings-security", label: t.settings.sectionSecurity },
+    { id: "settings-ai", label: language === "id" ? "AI & Privasi" : "AI & Privacy" },
+    { id: "settings-data", label: t.settings.sectionData },
+  ];
+
   const displayEmail =
     userEmail || t.settings.authenticatedUser || "Pengguna";
 
@@ -322,9 +341,46 @@ export function SettingsView({
         </p>
       </div>
 
+      <div className="flex flex-col gap-3">
+        <div className="relative">
+          <Input
+            type="text"
+            value={settingsQuery}
+            onChange={(e) => setSettingsQuery(e.target.value)}
+            placeholder={language === "id" ? "Cari pengaturan..." : "Search settings..."}
+            aria-label={language === "id" ? "Cari pengaturan" : "Search settings"}
+            leftIcon={<Search className="w-4 h-4" />}
+            className="glass-soft pl-10 pr-10 py-2.5 rounded-full text-xs font-medium"
+          />
+          {settingsQuery && (
+            <button
+              type="button"
+              onClick={() => setSettingsQuery("")}
+              aria-label={t.utilities.toolsSearchClear}
+              className="z-10 absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+          {sectionNav.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="shrink-0 rounded-full glass-soft px-3 py-1.5 text-[11px] font-semibold text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <section
+        id="settings-account"
         aria-label={t.settings.sessionTitle}
-        className="rounded-2xl glass p-4 sm:p-5"
+        className={`rounded-2xl glass p-4 sm:p-5 ${matchesSettings("akun account sesi session email logout keluar sign out profil profile", t.settings.sessionTitle) ? "" : "hidden"}`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
@@ -350,7 +406,7 @@ export function SettingsView({
         </div>
       </section>
 
-      <section className="flex flex-col gap-3">
+      <section id="settings-preferences" className={`flex flex-col gap-3 ${matchesSettings("preferensi preferences mata uang currency zona waktu timezone tema theme bahasa language kurs exchange rate fx tampilkan semua show all", t.settings.sectionPreferences) ? "" : "hidden"}`}>
         <div className="px-1">
           <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-foreground-secondary">
             {t.settings.sectionPreferences}
@@ -568,11 +624,22 @@ export function SettingsView({
             <ThemeToggle showLabels className="w-full sm:w-auto" />
           </div>
 
-          <PockyPresenceCard initialBirthDate={initialBirthDate} />
         </div>
       </section>
 
-      <section className="flex flex-col gap-3">
+      <section id="settings-ai" className={`flex flex-col gap-3 ${matchesSettings("ai pocky privasi privacy ulang tahun birthday consent mode", "AI privacy") ? "" : "hidden"}`}>
+        <div className="px-1">
+          <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-foreground-secondary">
+            {language === "id" ? "AI & Privasi" : "AI & Privacy"}
+          </h2>
+        </div>
+        <div className="flex flex-col gap-3">
+          <PockyPresenceCard initialBirthDate={initialBirthDate} />
+          <PockyAiSettingsCard />
+        </div>
+      </section>
+
+      <section id="settings-security" className={`flex flex-col gap-3 ${matchesSettings("keamanan security notifikasi notifications push app lock pin kunci", t.settings.sectionSecurity) ? "" : "hidden"}`}>
         <div className="px-1">
           <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-foreground-secondary">
             {t.settings.sectionSecurity}
@@ -584,13 +651,14 @@ export function SettingsView({
         </div>
       </section>
 
-      <section className="flex flex-col gap-3">
+      <section id="settings-data" className={`flex flex-col gap-3 ${matchesSettings("data ekspor export impor import backup restore mutasi bank statement guide panduan audit log riwayat", t.settings.sectionData, t.settings.sectionBackupRestore) ? "" : "hidden"}`}>
         <div className="px-1">
           <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-foreground-secondary">
             {t.settings.sectionData}
           </h2>
         </div>
         <div className="flex flex-col gap-3">
+          <MutationImportCard />
           <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-surface-subtle border border-border text-foreground flex items-center justify-center shrink-0">
@@ -645,7 +713,6 @@ export function SettingsView({
             </p>
             <ExportDataCard />
             <ImportDataCard />
-            <MutationImportCard />
           </div>
         </div>
       </section>

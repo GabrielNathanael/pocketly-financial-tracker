@@ -299,12 +299,13 @@ export async function setDefaultAccount(accountId: string | null) {
   return { success: true };
 }
 
-export async function deleteAccount(id: string) {
+export async function deleteAccount(id: string, language: "id" | "en" = "id") {
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
+  const en = language === "en";
 
   const { count: txCount } = await supabase
     .from("transactions")
@@ -314,7 +315,9 @@ export async function deleteAccount(id: string) {
 
   if (txCount && txCount > 0) {
     return {
-      error: `Akun ini tidak dapat dihapus karena masih memiliki ${txCount} riwayat transaksi. Hapus atau pindahkan riwayat transaksi terlebih dahulu.`,
+      error: en
+        ? `This account can't be deleted because it still has ${txCount} transaction record(s). Delete or move those transactions first.`
+        : `Akun ini tidak dapat dihapus karena masih memiliki ${txCount} riwayat transaksi. Hapus atau pindahkan riwayat transaksi terlebih dahulu.`,
     };
   }
 
@@ -329,7 +332,9 @@ export async function deleteAccount(id: string) {
 
   if (splitCount && splitCount > 0) {
     return {
-      error: `Akun ini tidak dapat dihapus karena masih dipakai dalam ${splitCount} transaksi split payment. Hapus transaksi terkait terlebih dahulu.`,
+      error: en
+        ? `This account can't be deleted because it's still used in ${splitCount} split-payment transaction(s). Delete those transactions first.`
+        : `Akun ini tidak dapat dihapus karena masih dipakai dalam ${splitCount} transaksi split payment. Hapus transaksi terkait terlebih dahulu.`,
     };
   }
 
@@ -343,7 +348,9 @@ export async function deleteAccount(id: string) {
 
   if (pinCount && pinCount > 0) {
     return {
-      error: `Akun ini tidak dapat dihapus karena masih digunakan oleh ${pinCount} sematan transaksi cepat. Hapus sematan terkait terlebih dahulu.`,
+      error: en
+        ? `This account can't be deleted because it's still used by ${pinCount} quick-add pin(s). Remove those pins first.`
+        : `Akun ini tidak dapat dihapus karena masih digunakan oleh ${pinCount} sematan transaksi cepat. Hapus sematan terkait terlebih dahulu.`,
     };
   }
 
@@ -367,7 +374,9 @@ export async function deleteAccount(id: string) {
       .eq("user_id", user.id);
     if (count && count > 0) {
       return {
-        error: `Akun ini tidak dapat dihapus karena masih memiliki ${count} catatan investasi. Selesaikan atau pindahkan posisi investasinya dahulu.`,
+        error: en
+          ? `This account can't be deleted because it still has ${count} investment record(s). Close or move those investment positions first.`
+          : `Akun ini tidak dapat dihapus karena masih memiliki ${count} catatan investasi. Selesaikan atau pindahkan posisi investasinya dahulu.`,
       };
     }
   }
@@ -382,7 +391,9 @@ export async function deleteAccount(id: string) {
 
   if (statementCount && statementCount > 0) {
     return {
-      error: `Akun ini tidak dapat dihapus karena masih memiliki ${statementCount} riwayat tagihan kartu kredit.`,
+      error: en
+        ? `This account can't be deleted because it still has ${statementCount} credit card statement record(s).`
+        : `Akun ini tidak dapat dihapus karena masih memiliki ${statementCount} riwayat tagihan kartu kredit.`,
     };
   }
 

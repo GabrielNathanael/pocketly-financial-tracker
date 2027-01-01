@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -105,7 +105,7 @@ export function MutationImportView({
   accounts: Account[];
   categories: Category[];
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const s = t.settings;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -121,6 +121,7 @@ export function MutationImportView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [hintsLoading, setHintsLoading] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null);
   const [bulkCategoryId, setBulkCategoryId] = useState("");
   const [resultSummary, setResultSummary] = useState<MutationImportSummary | null>(null);
   const [resultRows, setResultRows] = useState<MutationImportRowResult[]>([]);
@@ -315,6 +316,9 @@ export function MutationImportView({
   };
 
   const selectedRows = useMemo(() => rows.filter((r) => r.included), [rows]);
+  const allIncluded = rows.length > 0 && rows.every((r) => r.included);
+  const toggleAllRows = () =>
+    setRows((prev) => prev.map((r) => ({ ...r, included: !allIncluded })));
   const totals = useMemo(() => {
     let expense = 0;
     let income = 0;
@@ -367,18 +371,36 @@ export function MutationImportView({
           reference: r.reference ?? null,
         };
       });
-      const res = await importMutationRows({ accountId, rows: payloadRows });
-      if ("error" in res && res.error && res.results.length === 0) {
-        setErrorMsg(res.error);
-        toast.error(res.error);
-        return;
+
+      const CHUNK_SIZE = 200;
+      const allResults: MutationImportRowResult[] = [];
+      const summary: MutationImportSummary = { created: 0, skipped: 0, errored: 0 };
+      setImportProgress({ done: 0, total: payloadRows.length });
+      for (let i = 0; i < payloadRows.length; i += CHUNK_SIZE) {
+        const chunk = payloadRows.slice(i, i + CHUNK_SIZE);
+        const res = await importMutationRows({ accountId, rows: chunk });
+        if ("error" in res && res.error && res.results.length === 0) {
+          setErrorMsg(res.error);
+          toast.error(res.error);
+          if (allResults.length === 0) return;
+          break;
+        }
+        for (const r of res.results) {
+          allResults.push({ ...r, index: r.index + i });
+        }
+        summary.created += res.summary.created;
+        summary.skipped += res.summary.skipped;
+        summary.errored += res.summary.errored;
+        setImportProgress({ done: Math.min(i + chunk.length, payloadRows.length), total: payloadRows.length });
       }
-      setResultRows(res.results);
-      setResultSummary(res.summary);
-      // Map result indexes back onto the full preview list for display.
+
+      setResultRows(allResults);
+      setResultSummary(summary);
       setStep("done");
-      if (res.summary.created > 0) {
-        toast.success(`${s.mutationCreated}: ${res.summary.created}`);
+      if (summary.created > 0) {
+        toast.success(`${s.mutationCreated}: ${summary.created}`);
+      } else if (summary.errored > 0) {
+        toast.error(`${language === "id" ? "Gagal impor" : "Import failed"}: ${summary.errored}`);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -386,6 +408,7 @@ export function MutationImportView({
       toast.error(message);
     } finally {
       setImporting(false);
+      setImportProgress(null);
     }
   };
 
@@ -433,6 +456,25 @@ export function MutationImportView({
       >
         ← {s.mutationBack}
       </Link>
+
+      <div className="grid grid-cols-4 gap-1.5">
+        {([
+          { id: "setup", label: language === "id" ? "Akun & file" : "Account & file" },
+          { id: "mapping", label: language === "id" ? "Pemetaan" : "Mapping" },
+          { id: "preview", label: language === "id" ? "Pratinjau" : "Preview" },
+          { id: "done", label: language === "id" ? "Selesai" : "Done" },
+        ] as const).map((item, i, arr) => {
+          const current = arr.findIndex((x) => x.id === step);
+          return (
+            <div key={item.id} className="flex flex-col gap-1 min-w-0">
+              <div className={cn("h-1 rounded-full", i <= current ? "bg-foreground/70" : "bg-foreground/15")} />
+              <span className={cn("text-[10px] font-semibold truncate", i === current ? "text-foreground" : "text-foreground-secondary")}>
+                {item.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
 
       {errorMsg && (
         <p className="flex items-start gap-1.5 text-xs font-semibold text-destructive">
@@ -503,24 +545,46 @@ export function MutationImportView({
               {s.mutationMapDesc} <span className="font-mono">{fileName}</span>
             </p>
           </div>
+          {!mappingCompleteOk && (
+            <p className="text-[11px] font-semibold text-warning">
+              {language === "id"
+                ? "Pemetaan belum lengkap. Isi kolom wajib (Tanggal, Keterangan, dan Nominal atau Debit/Kredit)."
+                : "Mapping is incomplete. Fill required columns (Date, Description, and Amount or Debit/Credit)."}
+            </p>
+          )}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {mappingFields.map(({ key, label }) => (
-              <label key={key} className="flex flex-col gap-1">
-                <span className="text-[11px] font-semibold text-foreground-secondary">{label}</span>
-                <Select
-                  value={String(mapping[key] ?? -1)}
-                  onValueChange={(v) => {
-                    const n = Number(v);
-                    updateMapping(key, n < 0 ? null : n);
-                  }}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>{fieldOptions()}</SelectContent>
-                </Select>
-              </label>
-            ))}
+            {mappingFields.map(({ key, label }) => {
+              const selectedCol = mapping[key];
+              let sample = "";
+              if (selectedCol !== null && selectedCol !== undefined && analysis) {
+                for (let i = analysis.headerRowIndex + 1; i < Math.min(analysis.tokenRows.length, analysis.headerRowIndex + 8); i++) {
+                  const v = String(analysis.tokenRows[i]?.[selectedCol] ?? "").trim();
+                  if (v) { sample = v; break; }
+                }
+              }
+              return (
+                <label key={key} className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-foreground-secondary">{label}</span>
+                  <Select
+                    value={String(mapping[key] ?? -1)}
+                    onValueChange={(v) => {
+                      const n = Number(v);
+                      updateMapping(key, n < 0 ? null : n);
+                    }}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>{fieldOptions()}</SelectContent>
+                  </Select>
+                  {sample && (
+                    <span className="text-[10px] text-foreground-secondary truncate">
+                      {language === "id" ? "Contoh: " : "Example: "}{sample}
+                    </span>
+                  )}
+                </label>
+              );
+            })}
           </div>
           <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center">
             <Button size="sm" variant="outline" onClick={() => resetAll(true)} className="justify-center sm:flex-none">
@@ -597,7 +661,16 @@ export function MutationImportView({
               </Button>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-foreground-secondary">
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-foreground-secondary">
+              <label className="inline-flex items-center gap-2 font-semibold text-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allIncluded}
+                  onChange={toggleAllRows}
+                  className="h-4 w-4 rounded border-border accent-foreground"
+                />
+                <span>{language === "id" ? "Pilih semua" : "Select all"}</span>
+              </label>
               <span>
                 {selectedRows.length}/{rows.length}
               </span>
@@ -775,19 +848,26 @@ export function MutationImportView({
             })}
           </div>
 
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+          <div className="sticky bottom-0 z-10 -mx-1 flex flex-col-reverse gap-2 border-t border-border/60 bg-background/95 px-1 py-3 backdrop-blur sm:flex-row sm:items-center">
             <Button size="sm" variant="outline" onClick={() => setStep("mapping")} disabled={importing} className="justify-center sm:flex-none">
               {s.mutationMapTitle}
             </Button>
-            <Button
-              size="sm"
-              onClick={() => void runImport()}
-              disabled={importing || hintsLoading || selectedRows.length === 0 || hasInvalidSelected}
-              className="gap-1.5 justify-center sm:flex-none"
-            >
-              {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              <span>{importing ? s.mutationImporting : s.mutationImportBtn} ({selectedRows.length})</span>
-            </Button>
+            <div className="flex flex-col gap-1 sm:ml-auto sm:items-end">
+              <Button
+                size="sm"
+                onClick={() => void runImport()}
+                disabled={importing || hintsLoading || selectedRows.length === 0 || hasInvalidSelected}
+                className="gap-1.5 justify-center sm:flex-none"
+              >
+                {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                <span>{importing ? s.mutationImporting : s.mutationImportBtn} ({selectedRows.length})</span>
+              </Button>
+              {importing && importProgress ? (
+                <p className="text-[10px] text-foreground-secondary font-mono">
+                  {importProgress.done}/{importProgress.total}
+                </p>
+              ) : null}
+            </div>
           </div>
         </div>
       )}
@@ -838,7 +918,7 @@ export function MutationImportView({
                           : "bg-foreground/10 text-foreground-secondary",
                       )}
                     >
-                      {isError ? "!" : "–"}
+                      {isError ? "!" : "â€“"}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] font-semibold text-foreground">

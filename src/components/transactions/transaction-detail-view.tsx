@@ -176,8 +176,9 @@ export function TransactionDetailView({
       setIsPinned(true);
       setTimeout(() => setIsPinned(false), 3000);
     } catch (error) {
-      toast.error("Gagal menyimpan pin", {
-        description: error instanceof Error ? error.message : "Coba lagi.",
+      toast.error(t.transactions.pinSaveFailed, {
+        description:
+          error instanceof Error ? error.message : t.transactions.pinSaveRetry,
       });
     }
   };
@@ -233,7 +234,7 @@ export function TransactionDetailView({
               {t.transactions.editTitle}
             </h1>
             <span className="text-[10px] font-mono text-foreground-secondary">
-              ID: {transaction.id}
+              REF {transaction.id.slice(0, 8).toUpperCase()}
             </span>
           </div>
 

@@ -49,22 +49,27 @@ export async function getRecurringTransactions(): Promise<EnrichedRecurringTrans
   return (data as EnrichedRecurringTransaction[]) || []
 }
 
-/** Slim recurring projection used only by the dashboard due banner. */
+/** Slim recurring projection used by the dashboard (due banner + safe-to-spend). */
 export interface DashboardRecurringTransaction {
   id: string
   amount: number
   currency: string
+  type: 'income' | 'expense'
   is_active: boolean
   next_due_date: string
+  start_date?: string | null
+  end_date?: string | null
+  frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'
+  interval_count?: number | null
+  anchor_day?: number | null
   account: { currency: string } | null
 }
 
 /**
- * Recurring rows for the dashboard banner + currency discovery ONLY.
- * The banner reads is_active/next_due_date/amount/currency; the page
- * falls back to account.currency when currency is empty. The full
- * getRecurringTransactions() join (`*` + full account/category rows)
- * previously ran on every dashboard cold load for those fields.
+ * Recurring rows for the dashboard banner/currency discovery and the
+ * safe-to-spend widget. Keeps a narrow select (no joins beyond account
+ * currency) but includes scheduling fields so the widget can project
+ * obligations to month-end without an extra query.
  */
 export async function getRecurringTransactionsForDashboard(): Promise<DashboardRecurringTransaction[]> {
   const { supabase, user } = await getCachedAuthClient()
@@ -73,7 +78,8 @@ export async function getRecurringTransactionsForDashboard(): Promise<DashboardR
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase.from('recurring_transactions') as any)
     .select(`
-      id, amount, currency, is_active, next_due_date,
+      id, amount, currency, type, is_active, next_due_date, start_date, end_date,
+      frequency, interval_count, anchor_day,
       account:accounts(currency)
     `)
     .eq('user_id', user.id)

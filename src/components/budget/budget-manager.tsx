@@ -4,7 +4,7 @@ import React, { useState, useMemo, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Budget, EnrichedBudget, Category } from '@/types/database'
 import { BudgetCard } from '@/components/budget/budget-card'
-import { BudgetProgressBar } from '@/components/budget/budget-progress-bar'
+import { BudgetProgressBar, getBudgetSeverity } from '@/components/budget/budget-progress-bar'
 import { BudgetFormModal } from '@/components/budget/budget-form'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Mascot } from '@/components/ui/mascot'
@@ -154,17 +154,8 @@ export function BudgetManager({
       if (effectiveCurrencyFilter !== 'all' && (b.currency || 'IDR') !== effectiveCurrencyFilter) return false
 
       // 2. Status filter
-      const spent = b.actual_spent || 0
-      const limit = b.amount || 0
-      const isUnset = limit <= 0
-      const isOver = limit > 0 && spent > limit
-      const isWarning = limit > 0 && !isOver && (spent / limit) >= 0.8
-      const isHealthy = limit > 0 && (spent / limit) < 0.8
-
-      if (statusFilter === 'over' && !isOver) return false
-      if (statusFilter === 'warning' && !isWarning) return false
-      if (statusFilter === 'healthy' && !isHealthy) return false
-      if (statusFilter === 'unset' && !isUnset) return false
+      const severity = getBudgetSeverity(b.actual_spent || 0, b.amount || 0)
+      if (statusFilter !== 'all' && severity !== statusFilter) return false
 
       // 3. Search query
       if (search.trim()) {
@@ -228,12 +219,7 @@ export function BudgetManager({
     budgets.forEach((b) => {
       if (effectiveCurrencyFilter !== 'all' && (b.currency || 'IDR') !== effectiveCurrencyFilter) return
       counts.all++
-      const spent = b.actual_spent || 0
-      const limit = b.amount || 0
-      if (limit <= 0) counts.unset++
-      else if (spent > limit) counts.over++
-      else if (spent / limit >= 0.8) counts.warning++
-      else counts.healthy++
+      counts[getBudgetSeverity(b.actual_spent || 0, b.amount || 0)]++
     })
     return counts
   }, [budgets, effectiveCurrencyFilter])

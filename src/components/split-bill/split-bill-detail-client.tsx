@@ -87,6 +87,7 @@ import {
   Plus,
   Trash2,
   ArrowLeft,
+  ArrowRight,
   Camera,
   Check,
   UserPlus,
@@ -401,7 +402,6 @@ export function SplitBillDetailClient({
   const [actionsVisible, setActionsVisible] = useState(true);
   const pushedEditHistoryRef = useRef(false);
   const editModeRequestedRef = useRef(false);
-  const stepTouchStart = useRef<{ x: number; y: number } | null>(null);
 
   const clearScanSheet = useCallback(() => {
     setCameraActive(false);
@@ -2321,24 +2321,65 @@ export function SplitBillDetailClient({
     }
   };
 
-  const steps = [
+  const canViewSummary =
+    splitMode === "equal" || calc.unassigned_item_ids.length === 0;
+  const hasItemsOrTotal =
+    items.some((it) => (Number(it.quantity) || 0) > 0 && (Number(it.unit_price) || 0) > 0) ||
+    (Number(grandTotal) || 0) > 0;
+  const hasParticipants = participants.length > 0;
+
+  const stepDefs = [
     { id: 1 as const, label: t.splitBill.stepItems },
     { id: 2 as const, label: t.splitBill.stepParticipants },
     { id: 3 as const, label: t.splitBill.stepAssign },
     { id: 4 as const, label: t.splitBill.stepSummary },
-  ];
-  const canViewSummary =
-    splitMode === "equal" || calc.unassigned_item_ids.length === 0;
+  ].filter((s) => !(splitMode === "equal" && s.id === 3));
+
+  const getStepValidationError = useCallback(
+    (s: 1 | 2 | 3 | 4): string | null => {
+      if (s === 1 && !hasItemsOrTotal) {
+        return language === "id"
+          ? "Tambahkan minimal satu item atau isi total dulu."
+          : "Add at least one item or enter a total first.";
+      }
+      if (s === 2 && !hasParticipants) {
+        return language === "id"
+          ? "Tambahkan minimal satu peserta dulu."
+          : "Add at least one participant first.";
+      }
+      if (s === 3 && !canViewSummary) {
+        return language === "id"
+          ? "Selesaikan pembagian semua item terlebih dahulu."
+          : "Finish assigning all items first.";
+      }
+      return null;
+    },
+    [hasItemsOrTotal, hasParticipants, canViewSummary, language],
+  );
 
   const goToStep = useCallback(
     (s: 1 | 2 | 3 | 4) => {
-      if (s === 4 && !canViewSummary) {
-        toast.error(
-          language === "id"
-            ? "Selesaikan pembagian semua item terlebih dahulu."
-            : "Finish assigning all items first.",
-        );
+      if (s === 3 && splitMode === "equal") {
+        setStep(4);
         return;
+      }
+      // Allow going back freely; validate forward movement.
+      const forward =
+        (step === 1 && s > 1) ||
+        (step === 2 && s > 2) ||
+        (step === 3 && s > 3);
+      if (forward) {
+        // Validate every step in between.
+        const seq: Array<1 | 2 | 3 | 4> = [1, 2, 3, 4];
+        for (const mid of seq) {
+          if (mid >= s) break;
+          if (mid < step) continue;
+          const err = getStepValidationError(mid);
+          if (err) {
+            toast.error(err);
+            return;
+          }
+        }
       }
       if (s === 3 && participants.length > 0) {
         setActiveAssigneeKey((cur) =>
@@ -2349,8 +2390,14 @@ export function SplitBillDetailClient({
       }
       setStep(s);
     },
-    [canViewSummary, language, participants],
+    [step, splitMode, participants, getStepValidationError],
   );
+
+  const displayStep = (splitMode === "equal" && step === 3 ? 4 : step) as 1 | 2 | 3 | 4;
+  const currentStepIndex = stepDefs.findIndex((s) => s.id === displayStep);
+  const nextStepDef = currentStepIndex >= 0 ? stepDefs[currentStepIndex + 1] : undefined;
+  const prevStepDef = currentStepIndex > 0 ? stepDefs[currentStepIndex - 1] : undefined;
+  const nextStepError = getStepValidationError(displayStep);
 
   const personLabel = (p: { name: string; is_me: boolean }) => {
     if (!p.is_me) return p.name;
@@ -2415,57 +2462,9 @@ export function SplitBillDetailClient({
     );
   };
 
-  const handleStepTouchStart = useCallback(
-    (e: React.TouchEvent | TouchEvent) => {
-      const t0 = e.touches[0];
-      if (!t0) return;
-      stepTouchStart.current = { x: t0.clientX, y: t0.clientY };
-    },
-    [],
-  );
 
-  const handleStepTouchEnd = useCallback(
-    (e: React.TouchEvent | TouchEvent) => {
-      if (!stepTouchStart.current) return;
-      const t1 = e.changedTouches[0];
-      if (!t1) return;
-      const dx = t1.clientX - stepTouchStart.current.x;
-      const dy = t1.clientY - stepTouchStart.current.y;
-      stepTouchStart.current = null;
-      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-      if (dx < 0 && step < 4) goToStep((step + 1) as 1 | 2 | 3 | 4);
-      if (dx > 0 && step > 1) goToStep((step - 1) as 1 | 2 | 3 | 4);
-    },
-    [step, goToStep],
-  );
-
-  // Capture swipes even when they start on page background/gutters (outside inner cards),
-  // including layout/background areas outside the split-bill component.
-  useEffect(() => {
-    if (!isEditing || entryMode === "choose" || cameraActive || scanSheetOpen)
-      return;
-    const onStart = (e: TouchEvent) => handleStepTouchStart(e);
-    const onEnd = (e: TouchEvent) => handleStepTouchEnd(e);
-    const onCancel = () => {
-      stepTouchStart.current = null;
-    };
-    const opts: AddEventListenerOptions = { passive: true, capture: true };
-    document.addEventListener("touchstart", onStart, opts);
-    document.addEventListener("touchend", onEnd, opts);
-    document.addEventListener("touchcancel", onCancel, opts);
-    return () => {
-      document.removeEventListener("touchstart", onStart, opts);
-      document.removeEventListener("touchend", onEnd, opts);
-      document.removeEventListener("touchcancel", onCancel, opts);
-    };
-  }, [
-    isEditing,
-    entryMode,
-    cameraActive,
-    scanSheetOpen,
-    handleStepTouchStart,
-    handleStepTouchEnd,
-  ]);
+  // Swipe navigation intentionally disabled: step changes happen via explicit
+  // bottom navigation buttons so the flow stays sequential.
 
   // Initial choice screen for new split bills
   if (entryMode === "choose" && !billId) {
@@ -2564,8 +2563,6 @@ export function SplitBillDetailClient({
           ? "max-w-4xl mx-auto gap-4"
           : "max-w-3xl mx-auto",
       )}
-      onTouchStart={isEditing ? handleStepTouchStart : undefined}
-      onTouchEnd={isEditing ? handleStepTouchEnd : undefined}
     >
       {/* View mode for saved bills: the result IS the summary */}
       {billId && !isEditing ? (
@@ -2671,7 +2668,7 @@ export function SplitBillDetailClient({
                         language === "id" ? "id-ID" : "en-US",
                         { day: "numeric", month: "short", year: "numeric" },
                       )
-                    : `${steps.find((s) => s.id === step)?.label} · ${step}/4`}
+                    : `${stepDefs[currentStepIndex]?.label ?? ""} — ${Math.max(1, currentStepIndex + 1)}/${stepDefs.length}`}
                 </p>
               </div>
             </div>
@@ -2745,36 +2742,30 @@ export function SplitBillDetailClient({
           {/* Stepper + form dalam satu container */}
           <div className="px-1 py-2">
           <div className="glass rounded-xl">
-          {/* Stepper (sticky) */}
-          <div className="sticky top-0 z-20 rounded-t-xl border-b border-border/70 bg-glass-fill px-4 py-2 backdrop-blur-[var(--token-glass-blur)]">
-            <div className="flex items-center gap-1 overflow-x-auto scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-              {steps.map((s, i) => (
-                <React.Fragment key={s.id}>
-                  <button
-                    onClick={() => goToStep(s.id)}
-                    disabled={s.id === 4 && !canViewSummary}
-                    aria-current={step === s.id ? "step" : undefined}
-                    className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
-                      step === s.id
-                        ? "glass-soft border-transparent"
-                        : "glass-soft text-foreground-secondary hover:text-foreground",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold",
-                        step === s.id ? "opacity-70" : "glass-soft",
-                      )}
-                    >
-                      {s.id}
-                    </span>
-                    {s.label}
-                  </button>
-                  {i < steps.length - 1 && (
-                    <ChevronRight className="w-4 h-4 text-border-strong/30 shrink-0" />
+          {/* Step indicator (passive) */}
+          <div className="sticky top-0 z-20 rounded-t-xl border-b border-border/70 bg-glass-fill px-4 py-3 backdrop-blur-[var(--token-glass-blur)]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-foreground-secondary">
+                  {language === "id"
+                    ? `Langkah ${Math.max(1, currentStepIndex + 1)} dari ${stepDefs.length}`
+                    : `Step ${Math.max(1, currentStepIndex + 1)} of ${stepDefs.length}`}
+                </p>
+                <h2 className="text-sm font-bold text-foreground truncate">
+                  {stepDefs[currentStepIndex]?.label ?? ""}
+                </h2>
+              </div>
+            </div>
+            <div className="mt-2 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${stepDefs.length}, minmax(0, 1fr))` }}>
+              {stepDefs.map((s, i) => (
+                <div
+                  key={s.id}
+                  className={cn(
+                    "h-1 rounded-full transition-colors",
+                    i <= currentStepIndex ? "bg-foreground/70" : "bg-foreground/15",
                   )}
-                </React.Fragment>
+                  aria-hidden="true"
+                />
               ))}
             </div>
           </div>
@@ -3697,7 +3688,7 @@ export function SplitBillDetailClient({
             )}
 
             {/* Step 3: Assign (person-first) */}
-            {step === 3 && (
+            {displayStep === 3 && (
               <div className="flex flex-col gap-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -4087,7 +4078,7 @@ export function SplitBillDetailClient({
             )}
 
             {/* Step 4: Summary — ringkasan = hasil */}
-            {step === 4 && (
+            {displayStep === 4 && (
               <div className="flex flex-col gap-4">
                 {images.length > 0 && (
                   <ReceiptPhotos
@@ -4104,6 +4095,41 @@ export function SplitBillDetailClient({
                 />
               </div>
             )}
+
+            {/* Step navigation (series) */}
+            <div className="mt-6 pt-4 border-t border-border/60 flex flex-col gap-2">
+              {nextStepError && nextStepDef ? (
+                <p className="text-[11px] text-foreground-secondary">
+                  {nextStepError}
+                </p>
+              ) : null}
+              <div className="flex items-center gap-2">
+                {prevStepDef ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => goToStep(prevStepDef.id)}
+                    className="h-10 text-xs"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 mr-1.5" />
+                    {prevStepDef.label}
+                  </Button>
+                ) : (
+                  <div />
+                )}
+                {nextStepDef ? (
+                  <Button
+                    type="button"
+                    onClick={() => goToStep(nextStepDef.id)}
+                    disabled={!!nextStepError}
+                    className="h-10 text-xs ml-auto"
+                  >
+                    {nextStepDef.label}
+                    <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                  </Button>
+                ) : null}
+              </div>
+            </div>
           </div>
           </div>
           </div>

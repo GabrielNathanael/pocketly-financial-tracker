@@ -22,6 +22,8 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, labelExtra, error, leftIcon, rightIcon, id, ...props }, ref) => {
     const inputId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined)
+    const errorId = error && inputId ? `${inputId}-error` : undefined
+    const describedBy = [errorId, props['aria-describedby']].filter(Boolean).join(' ') || undefined
 
     if (props.type === 'number') {
       const {
@@ -70,6 +72,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           suffix={rightIcon}
           leftIcon={leftIcon}
           error={error}
+          errorId={errorId}
+          ariaInvalid={error ? true : undefined}
           placeholder={placeholder}
           required={required}
           disabled={disabled}
@@ -109,6 +113,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             id={inputId}
             ref={ref}
+            aria-invalid={error ? true : props['aria-invalid']}
+            aria-describedby={describedBy}
             className={cn(
               'w-full glass text-foreground rounded-lg px-3.5 py-2.5 text-sm transition-colors focus:border-border-strong placeholder:text-foreground-secondary disabled:opacity-50',
               leftIcon && 'pl-9',
@@ -124,7 +130,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
         </div>
-        {error && <p className="text-xs font-semibold text-destructive mt-0.5">{error}</p>}
+        {error && <p id={errorId} role="alert" className="text-xs font-semibold text-destructive mt-0.5">{error}</p>}
       </div>
     )
   }

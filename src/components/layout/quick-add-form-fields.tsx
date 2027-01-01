@@ -297,7 +297,7 @@ export function QuickAddDescriptionToolbar({
           )}
         >
           <Hash className="w-3 h-3 shrink-0" />
-          <span className="truncate">Tags</span>
+          <span className="truncate">{t.transactions.tagLabel}</span>
           {tagsCount > 0 && (
             <span className="px-1 py-0.2 rounded-full bg-primary-foreground/20 text-[9px] font-bold">
               {tagsCount}

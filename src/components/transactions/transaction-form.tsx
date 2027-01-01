@@ -1090,7 +1090,18 @@ export function TransactionForm({
       });
       if (violation) {
         if (isEditing) {
-          const err = `Perubahan gagal: Saldo ${violation.account.name} akan menjadi minus (${maskCurrency(formatCurrency(violation.projectedBalance, violation.account.currency), isPrivate)}).`;
+          const err = t.transactions.editBalanceNegative
+            .replace("{account}", violation.account.name)
+            .replace(
+              "{balance}",
+              maskCurrency(
+                formatCurrency(
+                  violation.projectedBalance,
+                  violation.account.currency,
+                ),
+                isPrivate,
+              ),
+            );
           setError(err);
           toast.error(t.transactions.insufficientBalance, {
             description: err,
@@ -1203,7 +1214,7 @@ export function TransactionForm({
           name:
             description.trim() ||
             activeCategory?.name ||
-            (type === "expense" ? "Pengeluaran" : "Pemasukan"),
+            (type === "expense" ? t.quickAdd.expense : t.quickAdd.income),
           accountId: selectedAccountId,
           accountName: activeAccount?.name,
           categoryId: selectedCategoryId,
@@ -1284,7 +1295,7 @@ export function TransactionForm({
       }
       return true;
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to save transaction");
+      setError(err instanceof Error ? err.message : t.transactions.saveFailed);
       return false;
     } finally {
       setIsLoading(false);
@@ -1310,7 +1321,7 @@ export function TransactionForm({
 
       {/* 1. Transaction Type Toggle */}
       <SegmentedSwitch
-        ariaLabel="Transaction type"
+        ariaLabel={t.transactions.transactionTypeAria}
         layout="grid"
         paddingPx={4}
         gapPx={8}
@@ -1537,7 +1548,7 @@ export function TransactionForm({
             )}
           >
             <Hash className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Tags</span>
+            <span className="truncate">{t.transactions.tagLabel}</span>
             {tags.length > 0 && (
               <span className="px-1 py-0.2 rounded-full glass-soft text-[9px] font-bold">
                 {tags.length}

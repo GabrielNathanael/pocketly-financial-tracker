@@ -47,7 +47,7 @@ function parseOptionalNumber(value: string): number | undefined {
 
 export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const isEditing = !!initialData;
 
   // Drafts are scoped per item so a create draft never overwrites an edit
@@ -298,7 +298,7 @@ export function AccountForm({ initialData, onSuccess }: AccountFormProps) {
     setError(null);
 
     try {
-      const res = await deleteAccount(initialData.id);
+      const res = await deleteAccount(initialData.id, language);
       if (res.error) {
         setError(res.error);
       } else {

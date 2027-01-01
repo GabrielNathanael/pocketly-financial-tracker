@@ -239,7 +239,7 @@ export function TransactionCard({
 
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-xs font-bold text-foreground sm:text-sm">
-              {formatCategoryName(cat?.name || "Uncategorized", language)}
+              {formatCategoryName(cat?.name || t.common.uncategorized, language)}
             </span>
             <div className="mt-0.5 flex min-w-0 flex-col gap-0.5 text-[11px] text-foreground-secondary">
               {cleanDesc && <span className="truncate">{cleanDesc}</span>}

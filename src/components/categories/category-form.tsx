@@ -791,7 +791,7 @@ export function CategoryForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError(t.categories.nameLabel + " is required");
+      setError(t.categories.nameRequired);
       return;
     }
 
@@ -843,7 +843,7 @@ export function CategoryForm({
     setError(null);
 
     try {
-      const res = await deleteCategory(initialData.id);
+      const res = await deleteCategory(initialData.id, language);
       if (res.error) {
         setError(res.error);
       } else {

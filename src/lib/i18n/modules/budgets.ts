@@ -25,8 +25,8 @@ export const budgets = {
       validAmountError: "Nominal batas anggaran harus valid (>= 0)",
       filterAllStatus: "Semua Status",
       filterOverBudget: "Defisit",
-      filterWarning: "Waspada (>80%)",
-      filterHealthy: "Aman (<80%)",
+      filterWarning: "Waspada (70–99%)",
+      filterHealthy: "Aman (<70%)",
       filterUnset: "Tanpa Batas",
       filterAllCurrencies: "Semua Valas",
       searchPlaceholder: "Cari kategori anggaran...",
@@ -37,6 +37,10 @@ export const budgets = {
       firstRunTitle: "Belum ada anggaran",
       firstRunDesc:
         "Buat batas bulanan untuk kategori pengeluaran pertamamu agar belanja terpantau sejak awal bulan.",
+      currentPeriod: "Bulan ini",
+      editLimit: "Edit batas",
+      viewTransactions: "Lihat transaksi",
+      noLimitSet: "Belum ada batas",
   },
   en: {
       title: "Budget Allocations",
@@ -63,8 +67,8 @@ export const budgets = {
       validAmountError: "Please enter a valid budget limit (>= 0)",
       filterAllStatus: "All Status",
       filterOverBudget: "Over Budget",
-      filterWarning: "Warning (>80%)",
-      filterHealthy: "Healthy (<80%)",
+      filterWarning: "Warning (70–99%)",
+      filterHealthy: "Healthy (<70%)",
       filterUnset: "Unset Limit",
       filterAllCurrencies: "All Currencies",
       searchPlaceholder: "Search budget category...",
@@ -75,5 +79,9 @@ export const budgets = {
         "Create a monthly limit for your first expense category so spending is tracked from the start of the month.",
       emptyNoMatchDesc:
         "Try adjusting your search criteria or set a new budget limit.",
+      currentPeriod: "This month",
+      editLimit: "Edit limit",
+      viewTransactions: "View transactions",
+      noLimitSet: "No limit set",
   },
 };

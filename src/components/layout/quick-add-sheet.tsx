@@ -3,6 +3,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
+import {
+  NUMBER_INPUT_OPEN_EVENT,
+  type NumberInputOpenEventDetail,
+} from "@/components/ui/number-input";
 import { SwitchToggle } from "@/components/ui/switch-toggle";
 import { Account, Category, TransactionType } from "@/types/database";
 import { formatCurrency, getCurrencyMinorUnit, type ForexRatesMap } from "@/lib/utils/currency";
@@ -336,6 +340,7 @@ function QuickAddSheetContent({
     "0",
   );
   const [isNumpadOpen, setIsNumpadOpen] = useState(false);
+  const [isNumberInputOpen, setIsNumberInputOpen] = useState(false);
   const [isAmountShaking, setIsAmountShaking] = useState(false);
   const [selectedAccountId, setSelectedAccountId, accountRestored] =
     useDraftState<string>("quick-add", "selectedAccountId", "");
@@ -621,6 +626,24 @@ function QuickAddSheetContent({
   const activeCategory =
     categories.find((c) => c.id === selectedCategoryId) || categories[0];
   const currentCurrency = activeAccount?.currency || "IDR";
+
+  useEffect(() => {
+    const handleNumberInputOpenChange = (event: Event) => {
+      const detail =
+        (event as CustomEvent<NumberInputOpenEventDetail>).detail;
+      setIsNumberInputOpen(detail.isOpen);
+    };
+
+    window.addEventListener(
+      NUMBER_INPUT_OPEN_EVENT,
+      handleNumberInputOpenChange,
+    );
+    return () =>
+      window.removeEventListener(
+        NUMBER_INPUT_OPEN_EVENT,
+        handleNumberInputOpenChange,
+      );
+  }, []);
 
   // Receipt OCR scan: state, refs, and handlers live in useQuickAddScan.
   const {
@@ -1523,7 +1546,7 @@ function QuickAddSheetContent({
     keepOpen?: boolean;
   }): Promise<boolean> => {
     if (numericAmount <= 0) {
-      setError(t.quickAdd.nominal + " > 0");
+      setError(t.quickAdd.amountMustBePositive);
       return false;
     }
 
@@ -2149,27 +2172,29 @@ function QuickAddSheetContent({
             </div>
           )}
 
-          <QuickAddFooterBar
-            error={error}
-            isLoading={isLoading}
-            saveDisabled={
-              numericAmount <= 0 ||
-              isLoading ||
-              !!paymentValidationError ||
-              (showItemsBreakdown &&
-                items.length > 0 &&
-                expectedTotal > numericAmount &&
-                numericAmount > 0)
-            }
-            onSave={handleSave}
-            saveLabel={
-              editingDraftId
-                ? t.quickAdd.bulkEditDraft
-                : bulkMode
-                  ? t.quickAdd.bulkAddToQueue
-                  : undefined
-            }
-          />
+          {!isNumberInputOpen && (
+            <QuickAddFooterBar
+              error={error}
+              isLoading={isLoading}
+              saveDisabled={
+                numericAmount <= 0 ||
+                isLoading ||
+                !!paymentValidationError ||
+                (showItemsBreakdown &&
+                  items.length > 0 &&
+                  expectedTotal > numericAmount &&
+                  numericAmount > 0)
+              }
+              onSave={handleSave}
+              saveLabel={
+                editingDraftId
+                  ? t.quickAdd.bulkEditDraft
+                  : bulkMode
+                    ? t.quickAdd.bulkAddToQueue
+                    : undefined
+              }
+            />
+          )}
         </div>
       </div>
       </>

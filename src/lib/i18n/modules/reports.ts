@@ -21,6 +21,15 @@ export const reports = {
       accountBreakdownTitle: "Penggunaan Akun & Rekening",
       noDataDesc:
         "Tidak ada transaksi yang tercatat pada rentang periode yang dipilih.",
+      emptyPeriodTitle: "Belum ada transaksi di periode ini",
+      emptyPeriodDesc:
+        "Catat transaksi atau impor mutasi untuk melihat laporan periode ini.",
+      emptyFilteredTitle: "Semua transaksi tersembunyi oleh filter",
+      emptyFilteredDesc:
+        "Ada transaksi di periode ini, tapi filter atau pengecualian sedang menyembunyikan semuanya.",
+      resetFilters: "Reset filter",
+      backToThisMonth: "Kembali ke Bulan Ini",
+      importStatement: "Impor Mutasi Bank",
       printBtn: "Cetak Laporan",
       statementHeader: "Laporan Keuangan Pribadi",
       periodLabel: "Periode Laporan",
@@ -202,6 +211,15 @@ export const reports = {
       categoryBreakdownTitle: "Expense Category Distribution",
       accountBreakdownTitle: "Account & Wallet Utilization",
       noDataDesc: "No transactions recorded within the selected period window.",
+      emptyPeriodTitle: "No transactions in this period",
+      emptyPeriodDesc:
+        "Log a transaction or import a statement to see this period's report.",
+      emptyFilteredTitle: "All transactions are hidden by filters",
+      emptyFilteredDesc:
+        "There are transactions in this period, but filters or exclusions are hiding them all.",
+      resetFilters: "Reset filters",
+      backToThisMonth: "Back to This Month",
+      importStatement: "Import Bank Statement",
       printBtn: "Print Statement",
       statementHeader: "Personal Financial Statement",
       periodLabel: "Report Window",
