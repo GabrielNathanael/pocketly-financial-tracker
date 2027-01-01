@@ -4348,10 +4348,103 @@ export function handleInvestmentAssetEvents(
 }
 
 /** Entity handlers in the original dispatch order; generic handler last. */
+// ==========================================
+// 0d. CRYPTO SWAPS
+// ==========================================
+export function handleCryptoSwaps(
+  ctx: AuditHumanizerContext,
+): HumanizedAuditLog | null {
+  if (ctx.table !== "crypto_swaps") return null;
+  const { log, isId, oldVal, newVal } = ctx;
+  const src = String(newVal.source_symbol || oldVal.source_symbol || "?").toUpperCase();
+  const dst = String(newVal.destination_symbol || oldVal.destination_symbol || "?").toUpperCase();
+  const currency = resolveAuditCurrency(
+    newVal.quote_currency,
+    oldVal.quote_currency,
+    newVal.fee_currency,
+    oldVal.fee_currency,
+    (log as unknown as { metadata?: { currency?: string } }).metadata?.currency,
+  );
+  const srcQty = Number(newVal.source_quantity || oldVal.source_quantity || 0);
+  const dstQty = Number(newVal.destination_quantity || oldVal.destination_quantity || 0);
+  const quote = Number(newVal.quote_amount || oldVal.quote_amount || 0);
+  const realized = Number(newVal.realized_pnl ?? oldVal.realized_pnl ?? 0);
+  const feeKind = String(newVal.fee_asset_kind || oldVal.fee_asset_kind || "none");
+  const feeQty = Number(newVal.fee_quantity || oldVal.fee_quantity || 0);
+  const feeCash = Number(newVal.fee_cash_amount || oldVal.fee_cash_amount || 0);
+  const feeQuote = Number(newVal.fee_quote_amount || oldVal.fee_quote_amount || 0);
+  const feeAsset = String(newVal.fee_asset_symbol || oldVal.fee_asset_symbol || (feeKind === "source" ? src : feeKind === "destination" ? dst : ""));
+  const pair = `${src} -> ${dst}`;
+  const fmtQty = (q: number) => {
+    if (q === 0) return "0";
+    if (q < 0.0001) return q.toFixed(8);
+    if (q < 1) return q.toFixed(6);
+    return q.toLocaleString("en-US", { maximumFractionDigits: 6 });
+  };
+  const feeText =
+    feeKind === "cash" && feeCash > 0
+      ? formatAuditMoney(feeCash, currency)
+      : feeKind !== "none" && feeKind !== "cash" && feeQty > 0
+        ? `${fmtQty(feeQty)} ${feeAsset}${feeQuote > 0 ? ` (${formatAuditMoney(feeQuote, currency)})` : ""}`
+        : null;
+
+  const changes = [
+    { field: isId ? "Pasangan" : "Pair", to: pair },
+    { field: isId ? "Sumber" : "Source", to: `${fmtQty(srcQty)} ${src}` },
+    { field: isId ? "Tujuan" : "Destination", to: `${fmtQty(dstQty)} ${dst}` },
+    { field: isId ? "Nilai quote" : "Quote value", to: formatAuditMoney(quote, currency) },
+    ...(feeText ? [{ field: isId ? "Biaya" : "Fee", to: feeText }] : []),
+    ...(realized !== 0 || newVal.realized_pnl != null || oldVal.realized_pnl != null
+      ? [{ field: isId ? "P/L realisasi" : "Realized P/L", to: `${realized >= 0 ? "+" : ""}${formatAuditMoney(realized, currency)}` }]
+      : []),
+    ...((newVal.trade_date || oldVal.trade_date)
+      ? [{ field: isId ? "Tanggal" : "Date", to: formatInstantDate(ctx, newVal.trade_date || oldVal.trade_date) }]
+      : []),
+    ...(newVal.notes || oldVal.notes ? [{ field: isId ? "Catatan" : "Notes", to: String(newVal.notes || oldVal.notes) }] : []),
+  ];
+
+  if (log.action === "INSERT") {
+    return {
+      moduleName: isId ? "Swap Kripto" : "Crypto Swap",
+      title: `${pair} — ${formatAuditMoney(quote, currency)}`,
+      summary: isId
+        ? `Mencatat swap ${fmtQty(srcQty)} ${src} menjadi ${fmtQty(dstQty)} ${dst}`
+        : `Recorded swap ${fmtQty(srcQty)} ${src} to ${fmtQty(dstQty)} ${dst}`,
+      badgeType: "create",
+      badgeLabel: isId ? "Dibuat" : "Created",
+      changes,
+    };
+  }
+  if (log.action === "DELETE") {
+    return {
+      moduleName: isId ? "Swap Kripto" : "Crypto Swap",
+      title: isId ? `Hapus swap ${pair}` : `Deleted swap ${pair}`,
+      summary: isId
+        ? `Menghapus swap ${fmtQty(srcQty)} ${src} -> ${fmtQty(dstQty)} ${dst}`
+        : `Deleted swap ${fmtQty(srcQty)} ${src} -> ${fmtQty(dstQty)} ${dst}`,
+      badgeType: "delete",
+      badgeLabel: isId ? "Dihapus" : "Deleted",
+      changes,
+    };
+  }
+  if (log.action === "UPDATE") {
+    return {
+      moduleName: isId ? "Swap Kripto" : "Crypto Swap",
+      title: isId ? `Ubah swap ${pair}` : `Updated swap ${pair}`,
+      summary: isId ? `Memperbarui swap ${pair}` : `Updated swap ${pair}`,
+      badgeType: "update",
+      badgeLabel: isId ? "Diubah" : "Updated",
+      changes,
+    };
+  }
+  return null;
+}
+
 export const auditHumanizerHandlers: AuditHumanizerHandler[] = [
   handleStockTrades,
   handleStockHoldings,
   handleCryptoTrades,
+  handleCryptoSwaps,
   handleCryptoHoldings,
   handleEtfTrades,
   handleEtfHoldings,

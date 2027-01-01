@@ -301,6 +301,53 @@ export const cryptoTradeCardPayloadSchema = z.object({
   if (v.side === "sell" && !v.holdingId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["holdingId"], message: "holdingId is required for sell" });
 });
 
+export const cryptoSwapCardPayloadSchema = z.object({
+  accountId: z.string().uuid(),
+  sourceSymbol: z.string().trim().min(1).max(20),
+  destinationSymbol: z.string().trim().min(1).max(20),
+  sourceQuantity: z.number().finite().positive(),
+  destinationQuantity: z.number().finite().positive(),
+  executionRate: z.number().finite().positive().optional(),
+  quoteAmount: z.number().finite().positive(),
+  quoteCurrency: z.enum(["IDR", "USD", "SGD"]).optional(),
+  feeAssetKind: z.enum(["none", "source", "destination", "crypto", "cash"]).optional(),
+  feeAssetSymbol: z.string().trim().max(20).nullable().optional(),
+  feeQuantity: z.number().finite().min(0).optional(),
+  feeQuoteAmount: z.number().finite().min(0).optional(),
+  feeCashAmount: z.number().finite().min(0).optional(),
+  feeCurrency: z.enum(["IDR", "USD", "SGD"]).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+}).superRefine((v, ctx) => {
+  if (v.sourceSymbol.trim().toUpperCase() === v.destinationSymbol.trim().toUpperCase()) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["destinationSymbol"], message: "destinationSymbol must differ from sourceSymbol" });
+  }
+});
+
+export const cryptoSwapUpdateCardPayloadSchema = z.object({
+  id: z.string().uuid(),
+  accountId: z.string().uuid().optional(),
+  sourceSymbol: z.string().trim().min(1).max(20),
+  destinationSymbol: z.string().trim().min(1).max(20),
+  sourceQuantity: z.number().finite().positive(),
+  destinationQuantity: z.number().finite().positive(),
+  executionRate: z.number().finite().positive().optional(),
+  quoteAmount: z.number().finite().positive(),
+  quoteCurrency: z.enum(["IDR", "USD", "SGD"]).optional(),
+  feeAssetKind: z.enum(["none", "source", "destination", "crypto", "cash"]).optional(),
+  feeAssetSymbol: z.string().trim().max(20).nullable().optional(),
+  feeQuantity: z.number().finite().min(0).optional(),
+  feeQuoteAmount: z.number().finite().min(0).optional(),
+  feeCashAmount: z.number().finite().min(0).optional(),
+  feeCurrency: z.enum(["IDR", "USD", "SGD"]).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  tradeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+}).superRefine((v, ctx) => {
+  if (v.sourceSymbol.trim().toUpperCase() === v.destinationSymbol.trim().toUpperCase()) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["destinationSymbol"], message: "destinationSymbol must differ from sourceSymbol" });
+  }
+});
+
 export const etfTradeCardPayloadSchema = z.object({
   side: z.enum(["buy", "sell"]),
   ticker: z.string().trim().min(1).max(20),
@@ -484,12 +531,15 @@ export const POCKY_CARD_PAYLOAD_SCHEMAS = {
   refreshPrices: refreshPricesCardPayloadSchema,
   stockTrade: stockTradeCardPayloadSchema,
   cryptoTrade: cryptoTradeCardPayloadSchema,
+  cryptoSwap: cryptoSwapCardPayloadSchema,
+  cryptoSwapUpdate: cryptoSwapUpdateCardPayloadSchema,
   etfTrade: etfTradeCardPayloadSchema,
   stockTradeUpdate: stockTradeUpdateCardPayloadSchema,
   cryptoTradeUpdate: cryptoTradeUpdateCardPayloadSchema,
   etfTradeUpdate: etfTradeUpdateCardPayloadSchema,
   stockTradeDelete: entityDeleteCardPayloadSchema,
   cryptoTradeDelete: entityDeleteCardPayloadSchema,
+  cryptoSwapDelete: entityDeleteCardPayloadSchema,
   etfTradeDelete: entityDeleteCardPayloadSchema,
   tagRule: tagRuleCardPayloadSchema,
   tagRuleDelete: entityDeleteCardPayloadSchema,

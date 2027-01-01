@@ -326,9 +326,8 @@ export async function createInvestmentAssetAndBuy(
     if (acc.is_active === false) {
       return { error: "Akun tidak aktif." };
     }
-    const allowedTypes = ["cash", "bank", "ewallet", "investment"];
-    if (!allowedTypes.includes(String(acc.type || "")) || String(acc.type) === "credit_card") {
-      return { error: "Akun kartu kredit / tipe akun ini tidak bisa dipakai untuk transaksi aset investasi." };
+    if (String(acc.type || "") !== "investment") {
+      return { error: "Transaksi aset investasi hanya boleh memakai akun bertipe Investment." };
     }
     currency = (acc.currency || "IDR") as CurrencyCode;
     if (!input.skipCashImpact) {
@@ -652,9 +651,8 @@ export async function addInvestmentAssetEvent(
       };
     }
 
-    const allowedTypes = ["cash", "bank", "ewallet", "investment"];
-    if (!allowedTypes.includes(String(acc.type || "")) || String(acc.type) === "credit_card") {
-      return { error: "Akun kartu kredit / tipe akun ini tidak bisa dipakai untuk transaksi aset investasi." };
+    if (String(acc.type || "") !== "investment") {
+      return { error: "Transaksi aset investasi hanya boleh memakai akun bertipe Investment." };
     }
     if (!effectiveSkipCash && input.eventType === "buy") {
       const needed = input.grossAmount + input.feeAmount;

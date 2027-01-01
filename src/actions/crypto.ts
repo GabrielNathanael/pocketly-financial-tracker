@@ -8,6 +8,7 @@ import { getUserTimeZone } from "@/lib/utils/timezone-server";
 import {
   EnrichedCryptoHolding,
   EnrichedCryptoTrade,
+  CryptoSwap,
   CurrencyCode,
 } from "@/types/database";
 
@@ -515,6 +516,9 @@ export async function deleteCryptoTrade(id: string) {
   const trade = tradeRaw as any;
   if (fetchError || !trade)
     return { error: "Transaksi kripto tidak ditemukan" };
+  if (trade.swap_id) {
+    return { error: "Gunakan hapus swap pada baris swap agar kedua sisi tetap sinkron." };
+  }
 
   // Deleting a buy that later sells depend on must be rejected BEFORE any
   // balance moves (deleting a sell is always ledger-safe).
@@ -604,6 +608,9 @@ export async function updateCryptoTrade(input: {
     .single()) as { data: any; error: any };
   if (fetchError || !trade)
     return { error: "Transaksi kripto tidak ditemukan" };
+  if ((trade as any).swap_id) {
+    return { error: "Gunakan edit swap pada baris swap agar kedua sisi tetap sinkron." };
+  }
   if (trade.type === "sell" && feeAmount > grossAmount) {
     return { error: "Biaya penjualan tidak boleh melebihi hasil penjualan" };
   }
@@ -876,4 +883,172 @@ export async function createInvestmentCashTransfer(input: {
   revalidatePath("/transactions");
   revalidatePath("/investments");
   return { success: true, netAmount, feeAmount };
+}
+
+export type CryptoSwapFeeKind = "none" | "source" | "destination" | "crypto" | "cash";
+
+export async function getCryptoSwaps(): Promise<CryptoSwap[]> {
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
+  const { data, error } = await (supabase as any)
+    .from("crypto_swaps")
+    .select("*, account:accounts(*)")
+    .eq("user_id", user.id)
+    .order("trade_date", { ascending: false })
+    .order("created_at", { ascending: false });
+  if (error) {
+    console.error("Error fetching crypto swaps:", error);
+    return [];
+  }
+  return (data || []) as CryptoSwap[];
+}
+
+export async function recordCryptoSwap(input: {
+  accountId: string;
+  sourceSymbol: string;
+  destinationSymbol: string;
+  sourceQuantity: number;
+  destinationQuantity: number;
+  executionRate: number;
+  quoteAmount: number;
+  quoteCurrency: CurrencyCode;
+  feeAssetKind: CryptoSwapFeeKind;
+  feeAssetSymbol?: string | null;
+  feeQuantity?: number;
+  feeQuoteAmount?: number;
+  feeCashAmount?: number;
+  feeCurrency?: CurrencyCode;
+  platform?: string | null;
+  reference?: string | null;
+  txHash?: string | null;
+  notes?: string | null;
+  tradeDate?: string;
+}) {
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Unauthorized" };
+
+  const tradeDate = normalizeISODate(input.tradeDate, await getUserTimeZone());
+  const feeKind = input.feeAssetKind || "none";
+  const feeQuantity = Number(input.feeQuantity || 0);
+  const feeQuoteAmount = Number(input.feeQuoteAmount || 0);
+  const feeCashAmount = Number(input.feeCashAmount || 0);
+
+  const { error } = await (supabase as any).rpc("atomic_create_crypto_swap", {
+    p_user_id: user.id,
+    p_account_id: input.accountId,
+    p_source_symbol: cleanSymbol(input.sourceSymbol),
+    p_destination_symbol: cleanSymbol(input.destinationSymbol),
+    p_source_quantity: Number(input.sourceQuantity),
+    p_destination_quantity: Number(input.destinationQuantity),
+    p_execution_rate: Number(input.executionRate),
+    p_quote_amount: Number(input.quoteAmount),
+    p_quote_currency: input.quoteCurrency,
+    p_fee_asset_kind: feeKind,
+    p_fee_asset_symbol: input.feeAssetSymbol ? cleanSymbol(input.feeAssetSymbol) : null,
+    p_fee_quantity: feeQuantity,
+    p_fee_quote_amount: feeQuoteAmount,
+    p_fee_cash_amount: feeCashAmount,
+    p_fee_currency: input.feeCurrency || input.quoteCurrency,
+    p_platform: input.platform?.trim() || null,
+    p_reference: input.reference?.trim() || null,
+    p_tx_hash: input.txHash?.trim() || null,
+    p_notes: input.notes?.trim() || null,
+    p_trade_date: tradeDate,
+  });
+  if (error) return { error: error.message || "Gagal mencatat swap kripto" };
+
+  revalidatePath("/investments");
+  revalidatePath("/accounts");
+  revalidatePath("/dashboard");
+  revalidatePath("/net-worth");
+  revalidatePath("/transactions");
+  return { success: true };
+}
+
+export async function updateCryptoSwap(input: {
+  id: string;
+  accountId: string;
+  sourceSymbol: string;
+  destinationSymbol: string;
+  sourceQuantity: number;
+  destinationQuantity: number;
+  executionRate: number;
+  quoteAmount: number;
+  quoteCurrency: CurrencyCode;
+  feeAssetKind: CryptoSwapFeeKind;
+  feeAssetSymbol?: string | null;
+  feeQuantity?: number;
+  feeQuoteAmount?: number;
+  feeCashAmount?: number;
+  feeCurrency?: CurrencyCode;
+  platform?: string | null;
+  reference?: string | null;
+  txHash?: string | null;
+  notes?: string | null;
+  tradeDate?: string;
+}) {
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Unauthorized" };
+
+  const tradeDate = normalizeISODate(input.tradeDate, await getUserTimeZone());
+  const { error } = await (supabase as any).rpc("atomic_update_crypto_swap", {
+    p_user_id: user.id,
+    p_swap_id: input.id,
+    p_account_id: input.accountId,
+    p_source_symbol: cleanSymbol(input.sourceSymbol),
+    p_destination_symbol: cleanSymbol(input.destinationSymbol),
+    p_source_quantity: Number(input.sourceQuantity),
+    p_destination_quantity: Number(input.destinationQuantity),
+    p_execution_rate: Number(input.executionRate),
+    p_quote_amount: Number(input.quoteAmount),
+    p_quote_currency: input.quoteCurrency,
+    p_fee_asset_kind: input.feeAssetKind || "none",
+    p_fee_asset_symbol: input.feeAssetSymbol ? cleanSymbol(input.feeAssetSymbol) : null,
+    p_fee_quantity: Number(input.feeQuantity || 0),
+    p_fee_quote_amount: Number(input.feeQuoteAmount || 0),
+    p_fee_cash_amount: Number(input.feeCashAmount || 0),
+    p_fee_currency: input.feeCurrency || input.quoteCurrency,
+    p_platform: input.platform?.trim() || null,
+    p_reference: input.reference?.trim() || null,
+    p_tx_hash: input.txHash?.trim() || null,
+    p_notes: input.notes?.trim() || null,
+    p_trade_date: tradeDate,
+  });
+  if (error) return { error: error.message || "Gagal memperbarui swap kripto" };
+
+  revalidatePath("/investments");
+  revalidatePath("/accounts");
+  revalidatePath("/dashboard");
+  revalidatePath("/net-worth");
+  revalidatePath("/transactions");
+  return { success: true };
+}
+
+export async function deleteCryptoSwap(id: string) {
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Unauthorized" };
+  const { error } = await (supabase as any).rpc("atomic_delete_crypto_swap", {
+    p_user_id: user.id,
+    p_swap_id: id,
+  });
+  if (error) return { error: error.message || "Gagal menghapus swap kripto" };
+
+  revalidatePath("/investments");
+  revalidatePath("/accounts");
+  revalidatePath("/dashboard");
+  revalidatePath("/net-worth");
+  revalidatePath("/transactions");
+  return { success: true };
 }

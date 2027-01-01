@@ -69,6 +69,7 @@ import {
 import { GeneralizedAssetIcon } from "@/components/investments/cards/asset-card-shell";
 import type { GeneralizedAssetClass, GeneralizedEventType } from "@/lib/investments/asset-math";
 import type { LegacyInvestmentIncome } from "@/types/investments";
+import type { CryptoSwap } from "@/types/database";
 import { GeneralizedReportingSection } from "@/components/investments/portfolio-reporting-tab";
 import {
   AttentionStrip,
@@ -85,6 +86,7 @@ import {
   valuationForAsset,
 } from "@/components/investments/generalized-utils";
 import { AssetTradeSheet, type AssetTradeMode } from "@/components/investments/forms/asset-trade-sheet";
+import { CryptoSwapSheet } from "@/components/investments/forms/crypto-swap-sheet";
 
 import { QuickRevalueSheet } from "@/components/investments/forms/quick-revalue-sheet";
 import { QuickIncomeSheet } from "@/components/investments/forms/quick-income-sheet";
@@ -278,6 +280,9 @@ export function PortfolioInvestmentView({
   const [generalizedEventsLoaded, setGeneralizedEventsLoaded] = useState(false);
   const [legacyIncomes, setLegacyIncomes] = useState<LegacyInvestmentIncome[]>([]);
   const [legacyIncomeOpen, setLegacyIncomeOpen] = useState<LegacyIncomeOpen>(null);
+  const [swapHolding, setSwapHolding] = useState<EnrichedCryptoHolding | null>(null);
+  const [editingSwap, setEditingSwap] = useState<CryptoSwap | null>(null);
+  const [cryptoSwaps, setCryptoSwaps] = useState<CryptoSwap[]>([]);
   const [tradeSheet, setTradeSheet] = useState<{
     open: boolean;
     mode: AssetTradeMode;
@@ -470,7 +475,7 @@ export function PortfolioInvestmentView({
     "all" | "stock" | "crypto" | "etf" | "mutual_fund" | "bond" | "deposit" | "gold" | "other"
   >("all");
   const [activityActionFilter, setActivityActionFilter] = useState<
-    "all" | "buy" | "sell" | "income" | "revalue" | "rollover"
+    "all" | "buy" | "sell" | "swap" | "income" | "revalue" | "rollover"
   >("all");
   const [activitySearch, setActivitySearch] = useState("");
   const ACTIVITY_PAGE_SIZE = 50;
@@ -656,12 +661,20 @@ export function PortfolioInvestmentView({
   type UnifiedActivity =
     | { source: "legacy"; kind: "stock" | "crypto" | "etf"; activity: Activity; date: string; createdAt: string; action: "buy" | "sell"; label: string; accountName: string; notes: string; currency: string }
     | { source: "legacyIncome"; kind: "stock" | "crypto" | "etf"; income: LegacyInvestmentIncome; date: string; createdAt: string; action: "income"; label: string; accountName: string; notes: string; currency: string }
+    | { source: "cryptoSwap"; kind: "crypto"; swap: CryptoSwap; date: string; createdAt: string; action: "swap"; label: string; accountName: string; notes: string; currency: string }
     | { source: "generalized"; kind: GeneralizedAssetClass; event: EnrichedInvestmentAssetEvent; asset: EnrichedInvestmentAsset | undefined; date: string; createdAt: string; action: GeneralizedEventType; label: string; accountName: string; notes: string; currency: string };
 
   // Consolidated & sorted activity transactions (legacy + generalized)
   const allActivities = useMemo<UnifiedActivity[]>(
     () => {
-      const legacy: UnifiedActivity[] = [...stockTrades, ...cryptoTrades, ...etfTrades].map((activity) => {
+      const swapTradeIds = new Set(
+        cryptoTrades
+          .filter((trade) => Boolean((trade as EnrichedCryptoTrade & { swap_id?: string | null }).swap_id))
+          .map((trade) => trade.id),
+      );
+      const legacy: UnifiedActivity[] = [...stockTrades, ...cryptoTrades, ...etfTrades]
+        .filter((activity) => !swapTradeIds.has(activity.id))
+        .map((activity) => {
         const kind = getActivityKind(activity);
         return {
           source: "legacy" as const,
@@ -708,11 +721,23 @@ export function PortfolioInvestmentView({
         notes: income.notes || "",
         currency: income.currency || "IDR",
       }));
-      return [...legacy, ...gen, ...legacyIncomeRows].sort(
+      const swapRows: UnifiedActivity[] = cryptoSwaps.map((swap) => ({
+        source: "cryptoSwap" as const,
+        kind: "crypto" as const,
+        swap,
+        date: swap.trade_date,
+        createdAt: swap.created_at || "",
+        action: "swap" as const,
+        label: `${swap.source_symbol} → ${swap.destination_symbol}`,
+        accountName: swap.account?.name || "",
+        notes: swap.notes || "",
+        currency: swap.quote_currency || "IDR",
+      }));
+      return [...legacy, ...gen, ...legacyIncomeRows, ...swapRows].sort(
         (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
     },
-    [stockTrades, cryptoTrades, etfTrades, generalizedEvents, generalizedAssets, legacyIncomes],
+    [stockTrades, cryptoTrades, etfTrades, generalizedEvents, generalizedAssets, legacyIncomes, cryptoSwaps],
   );
 
   // Filtered activity for Buku Transaksi tab
@@ -760,6 +785,8 @@ export function PortfolioInvestmentView({
         const gross = getActivityGross(row.activity, row.kind as AssetKind);
         if (row.action === "buy") bucket.buy += gross;
         else bucket.sell += gross;
+      } else if (row.source === "cryptoSwap") {
+        // Quote value is internal, not cash in or out.
       } else if (row.source === "legacyIncome") {
         bucket.income += Number(row.income.amount) || 0;
       } else {
@@ -846,6 +873,10 @@ export function PortfolioInvestmentView({
     () => legacyIncomes.filter((ev) => isDateInInterval(ev.income_date)),
     [legacyIncomes, isDateInInterval],
   );
+  const reportCryptoSwaps = useMemo(
+    () => cryptoSwaps.filter((swap) => isDateInInterval(swap.trade_date)),
+    [cryptoSwaps, isDateInInterval],
+  );
 
   const reportCurrencies = useMemo(() => {
     const currencies = new Set<string>();
@@ -859,8 +890,9 @@ export function PortfolioInvestmentView({
     for (const ev of reportLegacyIncomes) {
       currencies.add(ev.currency || "IDR");
     }
+    for (const swap of reportCryptoSwaps) currencies.add(swap.quote_currency || "IDR");
     return Array.from(currencies).sort((a, b) => a.localeCompare(b));
-  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportGeneralizedEvents, generalizedAssets, reportLegacyIncomes]);
+  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportGeneralizedEvents, generalizedAssets, reportLegacyIncomes, reportCryptoSwaps]);
   const [selectedReportCurrency, setSelectedReportCurrency] = useState(displayCurrency);
   const reportCurrency = reportCurrencies.includes(selectedReportCurrency)
     ? selectedReportCurrency
@@ -871,7 +903,12 @@ export function PortfolioInvestmentView({
   // Historical trading results remain in their settlement currencies.
   const reportingStats = useMemo(() => {
     const stockSales = reportStockTrades.filter((tr) => tr.type === "sell");
-    const cryptoSales = reportCryptoTrades.filter((tr) => tr.type === "sell");
+    const cryptoSales = reportCryptoTrades.filter((tr) => {
+      if (tr.type !== "sell") return false;
+      // Fee-disposal leg of a crypto swap is not a trading sale; the source leg carries the realized PnL.
+      const side = (tr as { swap_side?: string | null }).swap_side;
+      return side !== "fee";
+    });
     const etfSales = reportEtfTrades.filter((tr) => tr.type === "sell");
     const allSales = [...stockSales, ...cryptoSales, ...etfSales];
     const netPnlByCurrency: Record<string, number> = {};
@@ -1011,6 +1048,20 @@ export function PortfolioInvestmentView({
         getTradeCurrency(trade, "etf"),
       );
     }
+    for (const swap of reportCryptoSwaps) {
+      // Cash fee is already carried by the source trade's fee_amount; add only asset-denominated fees here.
+      if (swap.fee_asset_kind === "cash" || swap.fee_asset_kind === "none") continue;
+      const amount = Number(swap.fee_quote_amount) || 0;
+      if (amount <= 0) continue;
+      addFee(
+        `crypto-swap-fee-${swap.id}`,
+        swap.trade_date,
+        isEn ? "Crypto swap fee" : "Biaya swap kripto",
+        `${swap.source_symbol} -> ${swap.destination_symbol}`,
+        amount,
+        swap.fee_currency || swap.quote_currency || "IDR",
+      );
+    }
 
     for (const ev of reportGeneralizedEvents) {
       const fee = Number(ev.fee_amount) || 0;
@@ -1063,7 +1114,7 @@ export function PortfolioInvestmentView({
       assetPerformance,
       feeRecords,
     };
-  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportTransfers, reportGeneralizedEvents, reportLegacyIncomes, generalizedAssets, i18n, isEn]);
+  }, [reportStockTrades, reportCryptoTrades, reportEtfTrades, reportTransfers, reportGeneralizedEvents, reportLegacyIncomes, reportCryptoSwaps, generalizedAssets, i18n, isEn]);
 
   // Donut chart data - warna paten per jenis aset (biar ETF & Kas beda,
   // dan nggak geser kalau salah satu nilainya 0)
@@ -1199,7 +1250,7 @@ export function PortfolioInvestmentView({
     if ((!force && tradesLoaded) || isTradesLoading) return;
     setIsTradesLoading(true);
     try {
-      const [{ getInvestmentTradesHistory, getLegacyInvestmentIncomes }, { getCryptoTrades }, { getEtfTrades }, { getTransfers }, { getInvestmentAssetEvents }] =
+      const [{ getInvestmentTradesHistory, getLegacyInvestmentIncomes }, { getCryptoTrades, getCryptoSwaps }, { getEtfTrades }, { getTransfers }, { getInvestmentAssetEvents }] =
         await Promise.all([
           import("@/actions/investments"),
           import("@/actions/crypto"),
@@ -1210,16 +1261,18 @@ export function PortfolioInvestmentView({
       const investmentIds = accounts
         .filter((a) => a.type === "investment")
         .map((a) => a.id);
-      const [stockHistory, cryptoHistory, etfHistory, investmentTransfersList, legacyIncomeRows] =
+      const [stockHistory, cryptoHistory, etfHistory, investmentTransfersList, legacyIncomeRows, swapHistory] =
         await Promise.all([
           getInvestmentTradesHistory(),
           getCryptoTrades(),
           getEtfTrades(),
           getTransfers(investmentIds),
           getLegacyInvestmentIncomes(),
+          getCryptoSwaps(),
         ]);
       setStockTrades(stockHistory);
       setCryptoTrades(cryptoHistory);
+      setCryptoSwaps(swapHistory);
       setEtfTrades(etfHistory);
       setTransfers(investmentTransfersList);
       setLegacyIncomes((legacyIncomeRows as LegacyInvestmentIncome[]) || []);
@@ -1887,6 +1940,7 @@ export function PortfolioInvestmentView({
                     ["all", isEn ? "All types" : "Semua tipe"],
                     ["buy", i18n.buy],
                     ["sell", i18n.sell],
+                    ["swap", isEn ? "Swap" : "Tukar"],
                     ["income", i18n.generalized.eventTypes.income],
                     ["revalue", i18n.generalized.eventTypes.revalue],
                     ["rollover", i18n.generalized.eventTypes.rollover],
@@ -2059,6 +2113,69 @@ export function PortfolioInvestmentView({
                                 </div>
                               </div>
                               {event.notes && <p className="mt-1.5 text-[11px] italic text-foreground-secondary">&ldquo;{event.notes}&rdquo;</p>}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (row.source === "cryptoSwap") {
+                      const swap = row.swap;
+                      return (
+                        <div key={`swap-${swap.id}`} className="p-3 sm:p-4">
+                          <div className="flex items-start gap-3">
+                            <AssetLogo kind="crypto" symbol={swap.destination_symbol} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="break-words text-[13px] font-black tracking-tight text-foreground sm:text-sm">{row.label}</p>
+                                  <p className="mt-0.5 text-[11px] text-foreground-secondary">
+                                    <span className="font-semibold text-foreground">{isEn ? "Swap" : "Tukar"}</span>
+                                    <span className="text-foreground-muted">{"  "}{i18n.cryptoAsset}</span>
+                                  </p>
+                                  <div className="mt-1.5">
+                                    <span className="inline-flex max-w-full items-center rounded-full glass-soft px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary">
+                                      <span className="truncate">{row.accountName || (isEn ? "No account" : "Tanpa akun")}</span>
+                                    </span>
+                                  </div>
+                                  <div className="mt-2 space-y-0.5 text-[10px] text-foreground-secondary">
+                                    <div>{formatCryptoQuantity(Number(swap.source_quantity))} {swap.source_symbol} → {formatCryptoQuantity(Number(swap.destination_quantity))} {swap.destination_symbol}</div>
+                                    {swap.fee_asset_kind !== "none" && (
+                                      <div>{isEn ? "Fee" : "Biaya"}: {swap.fee_asset_kind === "cash" ? maskCurrency(formatCurrency(Number(swap.fee_cash_amount) || 0, row.currency), isPrivate) : `${swap.fee_quantity} ${swap.fee_asset_symbol || (swap.fee_asset_kind === "source" ? swap.source_symbol : swap.destination_symbol)}`}</div>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <MoneyValue amount={Number(swap.quote_amount) || 0} currency={row.currency} className="block text-[13px] font-black text-foreground sm:text-sm" />
+                                  <p className="mt-0.5 text-[10px] text-foreground-secondary">{isEn ? "Quote value" : "Nilai quote"}</p>
+                                  {swap.pnl_status === "calculated" && swap.realized_pnl != null && (
+                                    <MoneyValue amount={Number(swap.realized_pnl)} currency={swap.pnl_currency || row.currency} showSign className={cn("mt-0.5 block text-[11px] font-bold", Number(swap.realized_pnl) >= 0 ? "text-success" : "text-destructive")} />
+                                  )}
+                                  <div className="mt-1.5 flex items-center justify-end gap-0.5">
+                                    <button type="button" onClick={() => { setSwapHolding(null); setEditingSwap(swap); }} className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:glass-soft hover:text-foreground" title={isEn ? "Edit" : "Edit"}>
+                                      <Edit2 className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        if (!window.confirm(isEn ? "Delete this crypto swap and both legs?" : "Hapus swap ini beserta kedua sisinya?")) return;
+                                        const { deleteCryptoSwap } = await import("@/actions/crypto");
+                                        const res = await deleteCryptoSwap(swap.id);
+                                        if (res?.error) { toast.error(res.error); return; }
+                                        setCryptoSwaps((prev) => prev.filter((item) => item.id !== swap.id));
+                                        router.refresh();
+                                        void loadTradesIfNeeded(true);
+                                        toast.success(isEn ? "Swap deleted" : "Swap dihapus");
+                                      }}
+                                      className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-destructive/12 hover:text-destructive"
+                                      title={isEn ? "Delete" : "Hapus"}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                              {swap.notes && <p className="mt-1.5 truncate text-[11px] italic text-foreground-secondary">&ldquo;{swap.notes}&rdquo;</p>}
                             </div>
                           </div>
                         </div>
@@ -2984,6 +3101,19 @@ export function PortfolioInvestmentView({
         etfs={etfs}
         legacyHoldingId={tradeSheet.legacyHoldingId}
         legacyEdit={tradeSheet.legacyEdit}
+      />
+      <CryptoSwapSheet
+        key={editingSwap?.id || swapHolding?.id || "crypto-swap"}
+        open={swapHolding !== null || editingSwap !== null}
+        onClose={() => { setSwapHolding(null); setEditingSwap(null); }}
+        accounts={accounts}
+        holdings={cryptos}
+        initialHolding={swapHolding}
+        edit={editingSwap}
+        onSaved={() => {
+          router.refresh();
+          void loadTradesIfNeeded(true);
+        }}
       />
       <LegacyIncomeSheet
         open={legacyIncomeOpen}

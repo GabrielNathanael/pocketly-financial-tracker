@@ -359,6 +359,23 @@ export const POCKY_ACTION_MANIFEST = {
     proposal: "specific",
     risk: "reversible-write",
   },
+  cryptoSwap: {
+    kind: "cryptoSwap",
+    family: "investment",
+    undoable: true,
+    autoConfirmable: true,
+    proposal: "specific",
+    risk: "reversible-write",
+  },
+  cryptoSwapUpdate: {
+    kind: "cryptoSwapUpdate",
+    family: "investment",
+    undoable: false,
+    autoConfirmable: false,
+    proposal: "specific",
+    risk: "guarded-write",
+    reason: "Swap update is applied as atomic delete+recreate in DB (swap id changes), so a safe automatic undo receipt is not exposed.",
+  },
   etfTrade: {
     kind: "etfTrade",
     family: "investment",
@@ -401,6 +418,14 @@ export const POCKY_ACTION_MANIFEST = {
   },
   cryptoTradeDelete: {
     kind: "cryptoTradeDelete",
+    family: "investment",
+    undoable: true,
+    autoConfirmable: false,
+    proposal: "specific",
+    risk: "guarded-write",
+  },
+  cryptoSwapDelete: {
+    kind: "cryptoSwapDelete",
     family: "investment",
     undoable: true,
     autoConfirmable: false,

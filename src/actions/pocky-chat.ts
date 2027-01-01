@@ -47,6 +47,8 @@ import {
   categoryUpdateCardPayloadSchema,
   cryptoTradeCardPayloadSchema,
   cryptoTradeUpdateCardPayloadSchema,
+  cryptoSwapCardPayloadSchema,
+  cryptoSwapUpdateCardPayloadSchema,
   debtCardPayloadSchema,
   debtPaymentCardPayloadSchema,
   debtUpdateCardPayloadSchema,
@@ -172,6 +174,9 @@ import {
 import {
   recordCryptoBuy,
   recordCryptoSell,
+  recordCryptoSwap,
+  deleteCryptoSwap,
+  updateCryptoSwap,
   updateCryptoTrade,
   deleteCryptoTrade,
   createInvestmentCashTransfer,
@@ -1979,6 +1984,47 @@ async function executeConfirmedCard(
       return executeTradeDelete("cryptoTradeDelete", card.payload, supabase, userId, language);
     case "etfTradeDelete":
       return executeTradeDelete("etfTradeDelete", card.payload, supabase, userId, language);
+    case "cryptoSwapDelete": {
+      const parsed = entityDeleteCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const swapId = parsed.data.targetId;
+      const { data: swap, error } = await (supabase as any)
+        .from("crypto_swaps")
+        .select("*")
+        .eq("id", swapId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (error) {
+        console.error("[pocky-chat] failed to load crypto swap to delete", error);
+        return { error: copy(COPY.storage, language) };
+      }
+      if (!swap) return { error: copy(COPY.entityMissing, language) };
+      const result = await deleteCryptoSwap(swapId);
+      if ("error" in result && result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        ...deletedEntity("cryptoSwapDelete", swapId, "crypto_swaps", {
+          kind: "cryptoSwapDelete",
+          accountId: swap.account_id,
+          sourceSymbol: swap.source_symbol,
+          destinationSymbol: swap.destination_symbol,
+          sourceQuantity: Number(swap.source_quantity) || 0,
+          destinationQuantity: Number(swap.destination_quantity) || 0,
+          executionRate: Number(swap.execution_rate) || 0,
+          quoteAmount: Number(swap.quote_amount) || 0,
+          quoteCurrency: swap.quote_currency || "IDR",
+          feeAssetKind: swap.fee_asset_kind || "none",
+          feeAssetSymbol: swap.fee_asset_symbol ?? null,
+          feeQuantity: Number(swap.fee_quantity) || 0,
+          feeQuoteAmount: Number(swap.fee_quote_amount) || 0,
+          feeCashAmount: Number(swap.fee_cash_amount) || 0,
+          feeCurrency: swap.fee_currency ?? swap.quote_currency ?? "IDR",
+          notes: swap.notes ?? null,
+          tradeDate: String(swap.trade_date || "").slice(0, 10),
+        }),
+      };
+    }
     case "pinnedTemplateDelete": {
       const parsed = entityDeleteCardPayloadSchema.safeParse(card.payload);
       if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
@@ -2546,6 +2592,49 @@ async function executeConfirmedCard(
         ...(cryptoTradeRow?.id ? {} : { undoUnavailable: true }),
       };
     }
+    case "cryptoSwap": {
+      const parsed = cryptoSwapCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const p = parsed.data;
+      const result = await recordCryptoSwap({
+        accountId: p.accountId,
+        sourceSymbol: p.sourceSymbol,
+        destinationSymbol: p.destinationSymbol,
+        sourceQuantity: p.sourceQuantity,
+        destinationQuantity: p.destinationQuantity,
+        executionRate: p.executionRate ?? (p.sourceQuantity > 0 ? p.destinationQuantity / p.sourceQuantity : 0),
+        quoteAmount: p.quoteAmount,
+        quoteCurrency: p.quoteCurrency ?? "IDR",
+        feeAssetKind: p.feeAssetKind ?? "none",
+        feeAssetSymbol: p.feeAssetSymbol ?? null,
+        feeQuantity: p.feeQuantity ?? 0,
+        feeQuoteAmount: p.feeQuoteAmount ?? 0,
+        feeCashAmount: p.feeCashAmount ?? 0,
+        feeCurrency: p.feeCurrency ?? (p.quoteCurrency ?? "IDR"),
+        notes: p.notes ?? null,
+        tradeDate: p.tradeDate,
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      const { data: swapRow } = await (supabase as any)
+        .from("crypto_swaps")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("account_id", p.accountId)
+        .eq("source_symbol", p.sourceSymbol.trim().toUpperCase())
+        .eq("destination_symbol", p.destinationSymbol.trim().toUpperCase())
+        .eq("source_quantity", p.sourceQuantity)
+        .eq("destination_quantity", p.destinationQuantity)
+        .eq("quote_amount", p.quoteAmount)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return {
+        success: true,
+        redirectTo: "/investments",
+        ...createdEntity("cryptoSwap", swapRow?.id ?? null, "crypto_swaps"),
+        ...(swapRow?.id ? {} : { undoUnavailable: true }),
+      };
+    }
     case "etfTrade": {
       const parsed = etfTradeCardPayloadSchema.safeParse(card.payload);
       if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
@@ -2734,6 +2823,43 @@ async function executeConfirmedCard(
             skipCashImpact,
           } as Json,
         },
+      };
+    }
+    case "cryptoSwapUpdate": {
+      const parsed = cryptoSwapUpdateCardPayloadSchema.safeParse(card.payload);
+      if (!parsed.success) return { error: copy(COPY.invalidPayload, language) };
+      const p = parsed.data;
+      const { data: before } = await (supabase as any)
+        .from("crypto_swaps")
+        .select("id, account_id")
+        .eq("id", p.id)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!before) return { error: copy(COPY.entityMissing, language) };
+      const result = await updateCryptoSwap({
+        id: p.id,
+        accountId: p.accountId ?? before.account_id,
+        sourceSymbol: p.sourceSymbol,
+        destinationSymbol: p.destinationSymbol,
+        sourceQuantity: p.sourceQuantity,
+        destinationQuantity: p.destinationQuantity,
+        executionRate: p.executionRate ?? (p.sourceQuantity > 0 ? p.destinationQuantity / p.sourceQuantity : 0),
+        quoteAmount: p.quoteAmount,
+        quoteCurrency: p.quoteCurrency ?? "IDR",
+        feeAssetKind: p.feeAssetKind ?? "none",
+        feeAssetSymbol: p.feeAssetSymbol ?? null,
+        feeQuantity: p.feeQuantity ?? 0,
+        feeQuoteAmount: p.feeQuoteAmount ?? 0,
+        feeCashAmount: p.feeCashAmount ?? 0,
+        feeCurrency: p.feeCurrency ?? (p.quoteCurrency ?? "IDR"),
+        notes: p.notes ?? null,
+        tradeDate: p.tradeDate,
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      return {
+        success: true,
+        redirectTo: "/investments",
+        undoUnavailable: true,
       };
     }
     case "etfTradeUpdate": {

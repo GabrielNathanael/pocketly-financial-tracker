@@ -56,7 +56,7 @@ import {
 } from "@/actions/recurring";
 import { deleteDebt, deleteDebtPayment, updateDebt } from "@/actions/debts";
 import { createTransfer, deleteTransfer } from "@/actions/transfers";
-import { createInvestmentCashTransfer, deleteCryptoTrade, updateCryptoTrade } from "@/actions/crypto";
+import { createInvestmentCashTransfer, deleteCryptoTrade, deleteCryptoSwap, recordCryptoSwap, updateCryptoTrade } from "@/actions/crypto";
 import { deleteEtfTrade, updateEtfTrade } from "@/actions/etf";
 import {
   deleteStockTrade,
@@ -748,6 +748,38 @@ async function restoreDeletedEntity(
     case "cryptoTradeDelete":
     case "etfTradeDelete":
       return restoreTradeDelete(supabase, userId, receiptId, snapshotValue, language);
+    case "cryptoSwapDelete" as any: {
+      const snapshot = snapshotValue as any;
+      if (!snapshot || snapshot.kind !== "cryptoSwapDelete") return { error: copy(COPY.notUndoable, language) };
+      const result = await recordCryptoSwap({
+        accountId: snapshot.accountId,
+        sourceSymbol: snapshot.sourceSymbol,
+        destinationSymbol: snapshot.destinationSymbol,
+        sourceQuantity: snapshot.sourceQuantity,
+        destinationQuantity: snapshot.destinationQuantity,
+        executionRate: snapshot.executionRate,
+        quoteAmount: snapshot.quoteAmount,
+        quoteCurrency: snapshot.quoteCurrency,
+        feeAssetKind: snapshot.feeAssetKind ?? "none",
+        feeAssetSymbol: snapshot.feeAssetSymbol ?? null,
+        feeQuantity: snapshot.feeQuantity ?? 0,
+        feeQuoteAmount: snapshot.feeQuoteAmount ?? 0,
+        feeCashAmount: snapshot.feeCashAmount ?? 0,
+        feeCurrency: snapshot.feeCurrency ?? snapshot.quoteCurrency,
+        notes: snapshot.notes ?? null,
+        tradeDate: snapshot.tradeDate,
+      });
+      if ("error" in result && result.error) return { error: result.error };
+      const restoredId = resultEntityId(result);
+      if (restoredId) {
+        await (supabase as any)
+          .from("pocky_action_receipts")
+          .update({ entity_id: restoredId })
+          .eq("id", receiptId)
+          .eq("user_id", userId);
+      }
+      return {};
+    }
     case "recurring": {
       const result = await createRecurringTransaction({
         name: snapshot.name,
@@ -1781,6 +1813,8 @@ async function deleteCreatedEntity(
       return deleteStockTrade(entityId);
     case "cryptoTrade":
       return deleteCryptoTrade(entityId);
+    case "cryptoSwap":
+      return deleteCryptoSwap(entityId);
     case "etfTrade":
       return deleteEtfTrade(entityId);
     case "investmentAsset":

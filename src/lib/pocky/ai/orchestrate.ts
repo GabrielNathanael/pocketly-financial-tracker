@@ -67,6 +67,7 @@ import {
   type PockyProposalToolDefinition,
   type ProposalBudgetRow,
   type ProposalCryptoHolding,
+  type ProposalCryptoSwap,
   type ProposalCryptoTradeRow,
   type ProposalDebtPaymentRow,
   type ProposalEntities,
@@ -2380,6 +2381,7 @@ async function loadProposalEntities(args: {
     ...(tagRows ? { tags: tagRows } : {}),
     ...(pinnedTemplateRows ? { pinnedTemplates: pinnedTemplateRows } : {}),
     ...(investmentAssetRows ? { investmentAssets: investmentAssetRows } : {}),
+    ...(needs.has("cryptoSwaps") ? { cryptoSwaps: (await loadCryptoSwapRows(args.supabase, args.userId)) ?? [] } : {}),
     // The app's real money helpers: the same formatting and rounding the
     // deterministic builders use.
     money: { format: formatCurrency, round: roundMoney },
@@ -6026,6 +6028,35 @@ async function loadStockTradeRows(
     lots: row.lots,
     shares: row.shares,
     trade_date: instantToDateStringInTimeZone(row.trade_date, timeZone),
+  }));
+}
+
+/** Recent crypto swaps for swap delete/update proposals (empty on failure). */
+async function loadCryptoSwapRows(
+  supabase: PockySupabase,
+  userId: string,
+): Promise<ProposalCryptoSwap[]> {
+  const { data, error } = await (supabase as any)
+    .from("crypto_swaps")
+    .select("id, account_id, source_symbol, destination_symbol, source_quantity, destination_quantity, quote_amount, quote_currency, trade_date, notes")
+    .eq("user_id", userId)
+    .order("trade_date", { ascending: false })
+    .limit(200);
+  if (error) {
+    console.error("[pocky-chat] failed to load crypto swaps for a draft", error);
+    return [];
+  }
+  return (data ?? []).map((row: any) => ({
+    id: row.id,
+    account_id: row.account_id,
+    source_symbol: row.source_symbol ?? "",
+    destination_symbol: row.destination_symbol ?? "",
+    source_quantity: row.source_quantity,
+    destination_quantity: row.destination_quantity,
+    quote_amount: row.quote_amount,
+    quote_currency: row.quote_currency,
+    trade_date: row.trade_date,
+    notes: row.notes ?? null,
   }));
 }
 

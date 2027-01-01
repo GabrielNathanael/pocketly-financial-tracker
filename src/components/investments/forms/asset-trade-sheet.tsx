@@ -575,6 +575,7 @@ export function AssetTradeSheet({
             mode={legacyEdit ? legacyEdit.type : (mode === "legacy-sell" || mode === "sell" ? "sell" : "buy")}
             holding={(assetClass === "stock" ? stocks.find(s => s.id === legacyHoldingId) : assetClass === "crypto" ? cryptos.find(c => c.id === legacyHoldingId) : etfs.find(e => e.id === legacyHoldingId)) ?? null}
             accounts={accounts}
+            cryptoHoldings={cryptos}
             onDone={() => { onClose(); router.refresh(); }}
             onDirtyChange={setLegacyDirty}
             edit={legacyEdit}

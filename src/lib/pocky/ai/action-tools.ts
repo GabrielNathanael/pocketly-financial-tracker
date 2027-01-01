@@ -225,6 +225,20 @@ export interface ProposalCryptoHolding {
   price_currency?: string | null;
 }
 
+/** Crypto swap a delete/update proposal may target. */
+export interface ProposalCryptoSwap {
+  id: string;
+  account_id: string;
+  source_symbol: string;
+  destination_symbol: string;
+  source_quantity: number | string;
+  destination_quantity: number | string;
+  quote_amount: number | string;
+  quote_currency?: string | null;
+  trade_date?: string | null;
+  notes?: string | null;
+}
+
 /** ETF holding a sell proposal may target (display fields only). */
 export interface ProposalEtfHolding {
   id: string;
@@ -304,6 +318,7 @@ export type ProposalNeed =
   | "debtPayments"
   | "stockHoldings"
   | "cryptoHoldings"
+  | "cryptoSwaps"
   | "etfHoldings"
   | "stockTrades"
   | "cryptoTrades"
@@ -338,6 +353,7 @@ export interface ProposalEntities {
   debtPayments?: ProposalDebtPaymentRow[];
   stockHoldings?: ProposalStockHolding[];
   cryptoHoldings?: ProposalCryptoHolding[];
+  cryptoSwaps?: ProposalCryptoSwap[];
   etfHoldings?: ProposalEtfHolding[];
   stockTrades?: ProposalStockTradeRow[];
   cryptoTrades?: ProposalCryptoTradeRow[];
@@ -516,6 +532,7 @@ function noUnique(
     | "debt"
     | "stock holding"
     | "crypto holding"
+    | "crypto swap"
     | "etf holding"
     | "tag rule"
     | "pinned template"
@@ -1814,6 +1831,204 @@ function buildCryptoTradeCard(
         quantity: args.quantity,
         grossAmount: figures.grossAmount,
         pricePerUnit: figures.pricePerUnit,
+        tradeDate,
+      },
+    },
+  };
+}
+
+const cryptoSwapSchema = z.object({
+  sourceSymbol: z.string().trim().min(1).max(20).describe("Source crypto symbol/name to swap from (must be held in the account)."),
+  destinationSymbol: z.string().trim().min(1).max(20).describe("Destination crypto symbol/name to receive."),
+  sourceQuantity: z.coerce.number().finite().positive().describe("Quantity of source crypto to swap."),
+  destinationQuantity: z.coerce.number().finite().positive().describe("Quantity of destination crypto received (before destination fee)."),
+  quoteAmount: z.coerce.number().finite().positive().describe("Actual sale value of the source in the account currency (quote amount)."),
+  accountName: z.string().trim().min(1).max(120).optional().describe("Investment (RDN) account name; defaults to the only/default one."),
+  feeAssetKind: z.enum(["none", "source", "destination", "crypto", "cash"]).optional().describe("Fee kind. Default none."),
+  feeAssetSymbol: z.string().trim().min(1).max(20).optional().describe("Fee asset symbol when feeAssetKind is crypto."),
+  feeQuantity: z.coerce.number().finite().min(0).optional().describe("Fee quantity for source/destination/crypto fee."),
+  feeQuoteAmount: z.coerce.number().finite().min(0).optional().describe("Fee quote value when feeAssetKind is crypto."),
+  feeCashAmount: z.coerce.number().finite().min(0).optional().describe("Cash fee amount when feeAssetKind is cash."),
+  tradeDate: dateStringSchema.optional().describe("Optional trade date YYYY-MM-DD; defaults to today."),
+  notes: z.string().trim().max(500).optional().describe("Optional note."),
+});
+
+function buildCryptoSwapCard(
+  args: z.infer<typeof cryptoSwapSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const strings = pockyStrings[entities.language];
+  const tradeDate = args.tradeDate ?? entities.today;
+  const resolved = resolveInvestmentAccount({
+    accounts: entities.accounts,
+    ...(args.accountName ? { accountName: args.accountName } : {}),
+  });
+  if ("error" in resolved) return { error: resolved.error };
+  const account = resolved.account;
+  const holdings = entities.cryptoHoldings ?? [];
+  const scoped = holdings.filter((row) => row.account_id === account.id);
+  const sourceHolding = matchUniqueRowByName(scoped, (row) => [row.symbol, row.name], args.sourceSymbol);
+  if (!sourceHolding) {
+    return { error: noUnique("crypto holding", args.sourceSymbol, scoped.map((row) => ({ id: row.id, name: row.symbol }))) };
+  }
+  if (args.sourceQuantity > Number(sourceHolding.quantity) + 1e-9) {
+    return {
+      error: refusal({
+        error: "insufficient_quantity",
+        symbol: sourceHolding.symbol.trim().toUpperCase(),
+        availableQuantity: Number(sourceHolding.quantity) || 0,
+        requestedQuantity: args.sourceQuantity,
+      }),
+    };
+  }
+  const sourceSymbol = sourceHolding.symbol.trim().toUpperCase();
+  const destinationSymbol = args.destinationSymbol.trim().toUpperCase();
+  if (!destinationSymbol || destinationSymbol === sourceSymbol) {
+    return { error: refusal({ error: "invalid_payload", reason: "destinationSymbol must differ from sourceSymbol" }) };
+  }
+  const destinationHolding = matchUniqueRowByName(scoped, (row) => [row.symbol, row.name], destinationSymbol);
+  const executionRate = args.sourceQuantity > 0 ? args.destinationQuantity / args.sourceQuantity : 0;
+  const feeAssetKind = args.feeAssetKind ?? "none";
+  const quoteCurrency = (account.currency === "USD" || account.currency === "SGD" ? account.currency : "IDR") as "IDR" | "USD" | "SGD";
+  const amountLabel = entities.money.format(args.quoteAmount, quoteCurrency);
+  const feeLabel = feeAssetKind === "cash"
+    ? entities.money.format(Number(args.feeCashAmount || 0), quoteCurrency)
+    : feeAssetKind === "none"
+      ? (entities.language === "id" ? "Tanpa fee" : "No fee")
+      : `${Number(args.feeQuantity || 0)} ${feeAssetKind === "crypto" ? (args.feeAssetSymbol || "?").toUpperCase() : feeAssetKind === "source" ? sourceSymbol : destinationSymbol}`;
+  return {
+    card: {
+      kind: "cryptoSwap",
+      title: entities.language === "id" ? `Swap ${sourceSymbol} -> ${destinationSymbol}` : `Swap ${sourceSymbol} -> ${destinationSymbol}`,
+      description: entities.language === "id"
+        ? `Konfirmasi swap ${args.sourceQuantity} ${sourceSymbol} menjadi ${args.destinationQuantity} ${destinationSymbol}.`
+        : `Confirm swapping ${args.sourceQuantity} ${sourceSymbol} to ${args.destinationQuantity} ${destinationSymbol}.`,
+      details: [
+        { label: entities.language === "id" ? "Pasangan" : "Pair", value: `${sourceSymbol} -> ${destinationSymbol}` },
+        { label: entities.language === "id" ? "Sumber" : "Source", value: `${args.sourceQuantity} ${sourceSymbol}` },
+        { label: entities.language === "id" ? "Tujuan" : "Destination", value: `${args.destinationQuantity} ${destinationSymbol}` },
+        { label: entities.language === "id" ? "Nilai quote" : "Quote value", value: amountLabel },
+        { label: strings.editAccount, value: account.name },
+        { label: entities.language === "id" ? "Biaya" : "Fee", value: feeLabel },
+        { label: strings.editTradeDate, value: tradeDate },
+      ],
+      payload: {
+        accountId: account.id,
+        sourceSymbol,
+        destinationSymbol,
+        sourceQuantity: args.sourceQuantity,
+        destinationQuantity: args.destinationQuantity,
+        executionRate,
+        quoteAmount: args.quoteAmount,
+        quoteCurrency,
+        feeAssetKind,
+        feeAssetSymbol: feeAssetKind === "crypto" ? (args.feeAssetSymbol || "").trim().toUpperCase() || null : null,
+        feeQuantity: Number(args.feeQuantity || 0),
+        feeQuoteAmount: Number(args.feeQuoteAmount || 0),
+        feeCashAmount: Number(args.feeCashAmount || 0),
+        feeCurrency: quoteCurrency,
+        notes: args.notes ?? null,
+        tradeDate,
+      },
+    },
+  };
+}
+
+const cryptoSwapDeleteSchema = z.object({
+  swapId: z.string().uuid().optional().describe("Crypto swap ID to delete."),
+  sourceSymbol: z.string().trim().min(1).max(20).optional().describe("Source symbol to help find the swap when ID is unknown."),
+  destinationSymbol: z.string().trim().min(1).max(20).optional().describe("Destination symbol to help find the swap when ID is unknown."),
+});
+
+function buildCryptoSwapDeleteCard(
+  args: z.infer<typeof cryptoSwapDeleteSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const swaps = entities.cryptoSwaps ?? [];
+  const byId = args.swapId ? swaps.find((s) => s.id === args.swapId) : null;
+  const byPair = !byId && args.sourceSymbol && args.destinationSymbol
+    ? swaps.filter((s) => s.source_symbol.toUpperCase() === args.sourceSymbol!.trim().toUpperCase() && s.destination_symbol.toUpperCase() === args.destinationSymbol!.trim().toUpperCase())
+    : [];
+  const swap = byId ?? (byPair.length === 1 ? byPair[0] : null);
+  if (!swap) {
+    return { error: noUnique("crypto swap", args.swapId || `${args.sourceSymbol ?? "?"}->${args.destinationSymbol ?? "?"}`, swaps.map((s) => ({ id: s.id, name: `${s.source_symbol}->${s.destination_symbol} ${String(s.trade_date ?? "").slice(0,10)}` }))) };
+  }
+  const pair = `${String(swap.source_symbol).toUpperCase()} -> ${String(swap.destination_symbol).toUpperCase()}`;
+  return {
+    card: {
+      kind: "cryptoSwapDelete",
+      title: entities.language === "id" ? `Hapus swap ${pair}` : `Delete swap ${pair}`,
+      description: entities.language === "id" ? `Konfirmasi hapus swap ${pair}.` : `Confirm deleting swap ${pair}.`,
+      details: [
+        { label: entities.language === "id" ? "Pasangan" : "Pair", value: pair },
+        { label: entities.language === "id" ? "Nilai quote" : "Quote value", value: entities.money.format(Number(swap.quote_amount) || 0, (swap.quote_currency as any) || "IDR") },
+        { label: "Date", value: String(swap.trade_date || "").slice(0, 10) },
+      ],
+      payload: { targetId: swap.id, name: pair },
+    },
+  };
+}
+
+const cryptoSwapUpdateSchema = z.object({
+  swapId: z.string().uuid().optional().describe("Crypto swap ID to update."),
+  sourceSymbol: z.string().trim().min(1).max(20).optional().describe("Source symbol to help find the swap when ID is unknown."),
+  destinationSymbol: z.string().trim().min(1).max(20).optional().describe("Destination symbol to help find the swap when ID is unknown."),
+  newSourceQuantity: z.coerce.number().finite().positive().optional(),
+  newDestinationQuantity: z.coerce.number().finite().positive().optional(),
+  newQuoteAmount: z.coerce.number().finite().positive().optional(),
+  newTradeDate: dateStringSchema.optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+function buildCryptoSwapUpdateCard(
+  args: z.infer<typeof cryptoSwapUpdateSchema>,
+  entities: ProposalEntities,
+): ProposalBuildResult {
+  const swaps = entities.cryptoSwaps ?? [];
+  const byId = args.swapId ? swaps.find((s) => s.id === args.swapId) : null;
+  const byPair = !byId && args.sourceSymbol && args.destinationSymbol
+    ? swaps.filter((s) => s.source_symbol.toUpperCase() === args.sourceSymbol!.trim().toUpperCase() && s.destination_symbol.toUpperCase() === args.destinationSymbol!.trim().toUpperCase())
+    : [];
+  const swap = byId ?? (byPair.length === 1 ? byPair[0] : null);
+  if (!swap) {
+    return { error: noUnique("crypto swap", args.swapId || `${args.sourceSymbol ?? "?"}->${args.destinationSymbol ?? "?"}`, swaps.map((s) => ({ id: s.id, name: `${s.source_symbol}->${s.destination_symbol} ${String(s.trade_date ?? "").slice(0,10)}` }))) };
+  }
+  const sourceSymbol = String(swap.source_symbol).toUpperCase();
+  const destinationSymbol = String(swap.destination_symbol).toUpperCase();
+  const sourceQuantity = args.newSourceQuantity ?? Number(swap.source_quantity) ?? 0;
+  const destinationQuantity = args.newDestinationQuantity ?? Number(swap.destination_quantity) ?? 0;
+  const quoteAmount = args.newQuoteAmount ?? Number(swap.quote_amount) ?? 0;
+  const tradeDate = args.newTradeDate ?? String(swap.trade_date || "").slice(0, 10);
+  const quoteCurrency = (swap.quote_currency as any) || "IDR";
+  return {
+    card: {
+      kind: "cryptoSwapUpdate",
+      title: entities.language === "id" ? `Ubah swap ${sourceSymbol} -> ${destinationSymbol}` : `Update swap ${sourceSymbol} -> ${destinationSymbol}`,
+      description: entities.language === "id" ? `Konfirmasi perubahan swap ${sourceSymbol} -> ${destinationSymbol}.` : `Confirm updating swap ${sourceSymbol} -> ${destinationSymbol}.`,
+      details: [
+        { label: entities.language === "id" ? "Pasangan" : "Pair", value: `${sourceSymbol} -> ${destinationSymbol}` },
+        { label: entities.language === "id" ? "Qty sumber" : "Source qty", value: String(sourceQuantity) },
+        { label: entities.language === "id" ? "Qty tujuan" : "Destination qty", value: String(destinationQuantity) },
+        { label: entities.language === "id" ? "Nilai quote" : "Quote value", value: entities.money.format(quoteAmount, quoteCurrency) },
+        { label: "Date", value: tradeDate },
+      ],
+      payload: {
+        id: swap.id,
+        accountId: swap.account_id,
+        sourceSymbol,
+        destinationSymbol,
+        sourceQuantity,
+        destinationQuantity,
+        executionRate: sourceQuantity > 0 ? destinationQuantity / sourceQuantity : 0,
+        quoteAmount,
+        quoteCurrency,
+        feeAssetKind: "none",
+        feeAssetSymbol: null,
+        feeQuantity: 0,
+        feeQuoteAmount: 0,
+        feeCashAmount: 0,
+        feeCurrency: quoteCurrency,
+        notes: args.notes ?? swap.notes ?? null,
         tradeDate,
       },
     },
@@ -5535,6 +5750,51 @@ export const POCKY_PROPOSAL_TOOLS: PockyProposalToolDefinition[] = [
     ],
     schema: cryptoTradeSchema,
     build: buildCryptoTradeCard,
+  }),
+  defineProposalTool({
+    name: "proposeCryptoSwap",
+    domain: "wealth",
+    kind: "cryptoSwap",
+    needs: ["cryptoHoldings"],
+    description:
+      "Prepare a pending draft card for a crypto-to-crypto swap in the same investment account (e.g. swap USDT to BTC). Pass sourceSymbol, destinationSymbol, sourceQuantity, destinationQuantity and quoteAmount (actual sale value of the source). Use accountName when the user names the account; otherwise the default/only investment account is used. Fee is optional (feeAssetKind none/source/destination/crypto/cash). Nothing is saved until the user confirms. Not for cash buy/sell (use proposeCryptoTrade) and not for cross-account transfers.",
+    params: [
+      "sourceSymbol",
+      "destinationSymbol",
+      "sourceQuantity",
+      "destinationQuantity",
+      "quoteAmount",
+      "accountName?",
+      "feeAssetKind?",
+      "feeQuantity?",
+      "feeCashAmount?",
+      "tradeDate?",
+      "notes?",
+    ],
+    schema: cryptoSwapSchema,
+    build: buildCryptoSwapCard,
+  }),
+  defineProposalTool({
+    name: "proposeCryptoSwapDelete",
+    domain: "wealth",
+    kind: "cryptoSwapDelete",
+    needs: ["cryptoSwaps"],
+    description:
+      "Prepare a pending draft card to delete a crypto swap (and its linked legs). Prefer swapId; if unknown, pass sourceSymbol+destinationSymbol to resolve a unique match. Nothing is deleted until the user confirms.",
+    params: ["swapId?", "sourceSymbol?", "destinationSymbol?"],
+    schema: cryptoSwapDeleteSchema,
+    build: buildCryptoSwapDeleteCard,
+  }),
+  defineProposalTool({
+    name: "proposeCryptoSwapUpdate",
+    domain: "wealth",
+    kind: "cryptoSwapUpdate",
+    needs: ["cryptoSwaps"],
+    description:
+      "Prepare a pending draft card to update an existing crypto swap. Prefer swapId; if unknown, pass sourceSymbol+destinationSymbol to resolve a unique match. Provide only changed fields (quantities/quote/date/notes). Nothing is saved until the user confirms.",
+    params: ["swapId?", "sourceSymbol?", "destinationSymbol?", "newSourceQuantity?", "newDestinationQuantity?", "newQuoteAmount?", "newTradeDate?", "notes?"],
+    schema: cryptoSwapUpdateSchema,
+    build: buildCryptoSwapUpdateCard,
   }),
   defineProposalTool({
     name: "proposeEtfTrade",

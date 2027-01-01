@@ -44,6 +44,7 @@ type ModuleFilter =
   | "transfers"
   | "stock_trades"
   | "crypto_trades"
+  | "crypto_swaps"
   | "etf_trades"
   | "investment_assets"
   | "investment_asset_events"
@@ -145,6 +146,7 @@ export function GlobalAuditLogView({
     { label: t.auditLog.modules.transfers, value: "transfers" },
     { label: t.auditLog.modules.stockTrades, value: "stock_trades" },
     { label: t.auditLog.modules.cryptoTrades, value: "crypto_trades" },
+    { label: t.auditLog.modules.cryptoSwaps, value: "crypto_swaps" },
     { label: t.auditLog.modules.etfTrades, value: "etf_trades" },
     { label: t.auditLog.modules.investmentAssets, value: "investment_assets" },
     { label: t.auditLog.modules.investmentAssetEvents, value: "investment_asset_events" },

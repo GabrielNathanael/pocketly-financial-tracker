@@ -1022,6 +1022,8 @@ export interface Database {
           notes: string | null;
           trade_date: string;
           created_at: string;
+          swap_id?: string | null;
+          swap_side?: string | null;
         };
         Insert: {
           id?: string;
@@ -2208,6 +2210,39 @@ export type StockHolding = Tables<"stock_holdings">;
 export type StockTrade = Tables<"stock_trades">;
 export type CryptoHolding = Tables<"crypto_holdings">;
 export type CryptoTrade = Tables<"crypto_trades">;
+export interface CryptoSwap {
+  id: string;
+  user_id: string;
+  account_id: string;
+  source_symbol: string;
+  destination_symbol: string;
+  source_quantity: number;
+  destination_quantity: number;
+  execution_rate: number;
+  quote_amount: number;
+  quote_currency: CurrencyCode;
+  realized_pnl: number | null;
+  cost_basis: number | null;
+  pnl_currency: CurrencyCode | null;
+  realized_pnl_idr: number | null;
+  pnl_status: "calculated" | "missing_basis" | "missing_quote";
+  fee_asset_kind: "none" | "source" | "destination" | "crypto" | "cash";
+  fee_asset_symbol: string | null;
+  fee_quantity: number;
+  fee_quote_amount: number;
+  fee_cash_amount: number;
+  fee_currency: CurrencyCode | null;
+  platform: string | null;
+  reference: string | null;
+  tx_hash: string | null;
+  notes: string | null;
+  source_trade_id: string | null;
+  destination_trade_id: string | null;
+  trade_date: string;
+  created_at: string;
+  updated_at: string;
+  account?: Account;
+}
 export type EtfHolding = {
   id: string;
   user_id: string;

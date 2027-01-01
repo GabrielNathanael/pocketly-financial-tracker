@@ -1196,6 +1196,26 @@ const DRAFT_FIELDS: Record<PockyActionCard["kind"], readonly DraftFieldConfig[]>
   ],
   stockTrade: STOCK_BUY_FIELDS,
   cryptoTrade: CRYPTO_BUY_FIELDS,
+  cryptoSwap: [
+    { id: "accountId", labelKey: "editAccount", control: "account" },
+    { id: "sourceSymbol", labelKey: "editCryptoSymbol", control: "text", maxLength: 20 },
+    { id: "destinationSymbol", labelKey: "editCryptoSymbol", control: "text", maxLength: 20 },
+    { id: "sourceQuantity", labelKey: "editQuantity", control: "amount" },
+    { id: "destinationQuantity", labelKey: "editQuantity", control: "amount" },
+    { id: "quoteAmount", labelKey: "editAmount", control: "amount" },
+    { id: "tradeDate", labelKey: "editTradeDate", control: "date" },
+    { id: "notes", labelKey: "editNotes", control: "notes", maxLength: 500 },
+  ],
+  cryptoSwapUpdate: [
+    { id: "accountId", labelKey: "editAccount", control: "account" },
+    { id: "sourceSymbol", labelKey: "editCryptoSymbol", control: "text", maxLength: 20 },
+    { id: "destinationSymbol", labelKey: "editCryptoSymbol", control: "text", maxLength: 20 },
+    { id: "sourceQuantity", labelKey: "editQuantity", control: "amount" },
+    { id: "destinationQuantity", labelKey: "editQuantity", control: "amount" },
+    { id: "quoteAmount", labelKey: "editAmount", control: "amount" },
+    { id: "tradeDate", labelKey: "editTradeDate", control: "date" },
+    { id: "notes", labelKey: "editNotes", control: "notes", maxLength: 500 },
+  ],
   etfTrade: ETF_BUY_FIELDS,
   stockTradeUpdate: STOCK_TRADE_UPDATE_FIELDS,
   cryptoTradeUpdate: CRYPTO_TRADE_UPDATE_FIELDS,
@@ -1234,6 +1254,7 @@ const DRAFT_FIELDS: Record<PockyActionCard["kind"], readonly DraftFieldConfig[]>
   debtPaymentDelete: DELETE_ENTITY_FIELDS,
   stockTradeDelete: DELETE_ENTITY_FIELDS,
   cryptoTradeDelete: DELETE_ENTITY_FIELDS,
+  cryptoSwapDelete: DELETE_ENTITY_FIELDS,
   etfTradeDelete: DELETE_ENTITY_FIELDS,
   tagRuleToggle: TOGGLE_ENTITY_FIELDS,
   recurringPause: TOGGLE_ENTITY_FIELDS,
@@ -1808,6 +1829,7 @@ function readDraftFieldValues(
     case "investmentAssetEventDelete":
     case "legacyInvestmentIncomeDelete":
     case "cryptoTradeDelete":
+    case "cryptoSwapDelete":
     case "etfTradeDelete":
       return {
         // Kept in the values (never rendered) so Save can re-check the target.
@@ -1821,6 +1843,18 @@ function readDraftFieldValues(
         name: typeof payload.name === "string" ? payload.name : "",
         statusLabel: typeof payload.statusLabel === "string" ? payload.statusLabel : "",
         isActive: payload.isActive === true ? "true" : "false",
+      };
+    case "cryptoSwap":
+    case "cryptoSwapUpdate":
+      return {
+        accountId: typeof payload.accountId === "string" ? payload.accountId : "",
+        sourceSymbol: typeof payload.sourceSymbol === "string" ? payload.sourceSymbol : "",
+        destinationSymbol: typeof payload.destinationSymbol === "string" ? payload.destinationSymbol : "",
+        sourceQuantity: payload.sourceQuantity != null ? String(payload.sourceQuantity) : "",
+        destinationQuantity: payload.destinationQuantity != null ? String(payload.destinationQuantity) : "",
+        quoteAmount: payload.quoteAmount != null ? String(payload.quoteAmount) : "",
+        tradeDate: isValidDateString(String(payload.tradeDate || "")) ? String(payload.tradeDate) : getTodayDateStringInTimeZone(timeZone),
+        notes: typeof payload.notes === "string" ? payload.notes : "",
       };
   }
 }
@@ -1927,10 +1961,17 @@ function resolveAmountCurrency(
     case "investmentAssetEventDelete":
     case "legacyInvestmentIncomeDelete":
     case "cryptoTradeDelete":
+    case "cryptoSwapDelete":
     case "etfTradeDelete":
     case "tagRuleToggle":
     case "recurringPause":
       return undefined;
+    case "cryptoSwap":
+    case "cryptoSwapUpdate":
+      return (
+        options?.accounts.find((item) => item.id === values.accountId)?.currency ??
+        readDraftCurrency(card.payload.currency ?? card.payload.quoteCurrency)
+      );
     case "pinnedTemplate":
       return (
         options?.accounts.find((item) => item.id === values.accountId)?.currency ??
@@ -2244,6 +2285,14 @@ function validateDraftFieldValues(
     case "goalDeposit":
       if (!values.goalId || !values.accountId) return "editMissingFields";
       if (!isValidDateString(values.depositDate)) return "editInvalidDate";
+      return null;
+    case "cryptoSwap":
+    case "cryptoSwapUpdate":
+      if (!values.accountId || !values.sourceSymbol.trim() || !values.destinationSymbol.trim()) return "editMissingFields";
+      if ((Number(values.sourceQuantity) || 0) <= 0 || (Number(values.destinationQuantity) || 0) <= 0 || (Number(values.quoteAmount) || 0) <= 0) return "editInvalidAmount";
+      if (!isValidDateString(values.tradeDate)) return "editInvalidDate";
+      return null;
+    case "cryptoSwapDelete":
       return null;
   }
 }
@@ -2609,8 +2658,28 @@ function buildDraftPayload(
     case "debtPaymentDelete":
     case "stockTradeDelete":
     case "investmentAssetEventDelete":
+    case "cryptoSwap":
+    case "cryptoSwapUpdate": {
+      const sourceSymbol = values.sourceSymbol.trim().toUpperCase();
+      const destinationSymbol = values.destinationSymbol.trim().toUpperCase();
+      const sourceQuantity = Number(values.sourceQuantity) || 0;
+      const destinationQuantity = Number(values.destinationQuantity) || 0;
+      return {
+        ...payload,
+        accountId: values.accountId,
+        sourceSymbol,
+        destinationSymbol,
+        sourceQuantity,
+        destinationQuantity,
+        executionRate: sourceQuantity > 0 ? destinationQuantity / sourceQuantity : Number(payload.executionRate) || 0,
+        quoteAmount: Number(values.quoteAmount) || 0,
+        tradeDate: values.tradeDate,
+        notes: values.notes.trim() || null,
+      };
+    }
     case "legacyInvestmentIncomeDelete":
     case "cryptoTradeDelete":
+    case "cryptoSwapDelete":
     case "etfTradeDelete":
     case "tagRuleToggle":
     case "recurringPause":
@@ -3260,6 +3329,26 @@ function buildDraftSummary(
         description: card.description ?? values.name.trim(),
         details: card.details ?? [],
       };
+    case "cryptoSwap":
+    case "cryptoSwapUpdate": {
+      const sourceSymbol = values.sourceSymbol.trim().toUpperCase();
+      const destinationSymbol = values.destinationSymbol.trim().toUpperCase();
+      const account = options?.accounts.find((item) => item.id === values.accountId);
+      const currency = account?.currency ?? readDraftCurrency(card.payload.currency ?? card.payload.quoteCurrency) ?? "IDR";
+      const amountLabel = formatCurrency(Number(values.quoteAmount) || 0, currency);
+      return {
+        title: card.title || `${sourceSymbol} -> ${destinationSymbol}`,
+        description: card.description ?? `${sourceSymbol} -> ${destinationSymbol}`,
+        details: [
+          { label: "Pair", value: `${sourceSymbol} -> ${destinationSymbol}` },
+          { label: "Source", value: `${Number(values.sourceQuantity) || 0} ${sourceSymbol}` },
+          { label: "Destination", value: `${Number(values.destinationQuantity) || 0} ${destinationSymbol}` },
+          { label: "Quote", value: amountLabel },
+          ...(account ? [{ label: strings.editAccount, value: account.name }] : []),
+          { label: strings.editTradeDate, value: values.tradeDate },
+        ],
+      };
+    }
     case "pinnedTemplateDelete":
     case "tagRuleDelete":
     case "budgetDelete":
@@ -3276,6 +3365,7 @@ function buildDraftSummary(
     case "investmentAssetEventDelete":
     case "legacyInvestmentIncomeDelete":
     case "cryptoTradeDelete":
+    case "cryptoSwapDelete":
     case "etfTradeDelete":
     case "tagRuleToggle":
     case "recurringPause":
