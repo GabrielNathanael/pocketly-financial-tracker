@@ -841,117 +841,11 @@ export function DueCenterView({
     </span>
   )
 
-  // Agenda: the already-computed filtered items grouped by urgency, with
-  // the same quick actions as the calendar day panel. Rendered above the
-  // calendar so overdue/today items are visible without tapping tiny cells.
   const isTrueFirstRun =
     recurringTransactions.every((r) => !r.is_active) &&
     debts.every((d) => d.status !== 'active') &&
     goals.every((g) => g.status !== 'in_progress') &&
     creditCardDues.length === 0
-
-  const agendaGroups = [
-    { key: 'overdue', label: t.dueCenter.agendaOverdue, items: filteredItems.filter((i) => i.daysDiff < 0) },
-    { key: 'today', label: t.dueCenter.agendaToday, items: filteredItems.filter((i) => i.daysDiff === 0) },
-    { key: 'soon', label: t.dueCenter.agendaSoon, items: filteredItems.filter((i) => i.daysDiff > 0 && i.daysDiff <= 7) },
-    { key: 'later', label: t.dueCenter.agendaLater, items: filteredItems.filter((i) => i.daysDiff > 7) },
-  ].filter((group) => group.items.length > 0)
-
-  const renderAgendaAction = (item: DueItem) => {
-    const buttonClass =
-      'px-2 py-1 rounded-md glass text-[10px] font-bold cursor-pointer hover:glass-strong'
-    if (item.source === 'recurring') {
-      const rec = recurringTransactions.find((r) => r.id === item.rawId)
-      return (
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={() =>
-            setConfirmRecurring({ id: item.rawId, occurrenceDate: item.dueDate.slice(0, 10) })
-          }
-        >
-          {rec?.type === 'income' ? t.dueCenter.receiveBill : t.dueCenter.payBill}
-        </button>
-      )
-    }
-    if (item.source === 'debt') {
-      const debt = debts.find((d) => d.id === item.rawId)
-      const inst = debt?.installments.find(
-        (i) => i.due_date?.slice(0, 10) === item.dueDate.slice(0, 10),
-      )
-      return (
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={() => {
-            setPaymentContext({
-              amount: item.amount,
-              sequence: inst?.sequence ?? 0,
-              dueDate: item.dueDate.slice(0, 10),
-            })
-            setPaymentDebtId(item.rawId)
-          }}
-        >
-          {debt?.type === 'receivable' ? t.dueCenter.receivePayment : t.dueCenter.payInstallment}
-        </button>
-      )
-    }
-    if (item.source === 'goal') {
-      return (
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={() => setDepositGoalState({ id: item.rawId, amount: item.amount })}
-        >
-          {t.dueCenter.depositGoal}
-        </button>
-      )
-    }
-    const card = creditCardDues.find(
-      (c) => `card-${c.accountId}-${c.statementId}` === item.id,
-    )
-    const payAmount = card
-      ? card.remaining > 0
-        ? card.remaining
-        : Number(card.totalDue) || 0
-      : item.amount
-    return (
-      <button
-        type="button"
-        className={buttonClass}
-        onClick={() =>
-          setPayCardState({ accountId: item.rawId, amount: payAmount, currency: item.currency })
-        }
-      >
-        {t.dueCenter.payCard}
-      </button>
-    )
-  }
-
-  const renderAgendaItem = (item: DueItem) => (
-    <div key={item.id} className="flex items-center justify-between gap-2 text-xs">
-      <Link href={item.link} className="flex items-center gap-2 min-w-0 hover:text-primary">
-        <DynamicIcon name={item.icon} className="w-3.5 h-3.5 shrink-0" />
-        <span className="min-w-0">
-          <span className="block truncate">{item.title}</span>
-          <span className="block text-[10px] font-medium text-foreground-secondary">
-            {item.subtitle}
-            {' · '}
-            {format(parseDateKey(item.dueDate), 'd MMM', { locale: dateFnsLocale })}
-          </span>
-        </span>
-      </Link>
-      <span className="flex items-center gap-1.5 shrink-0">
-        <MoneyValue
-          amount={item.amount}
-          currency={item.currency}
-          className="font-mono font-bold tnum"
-        />
-        {renderAgendaAction(item)}
-      </span>
-    </div>
-  )
-
   return (
     <div className="flex flex-col gap-6 min-w-0">
       {/* Header */}
@@ -1043,38 +937,6 @@ export function DueCenterView({
           </div>
         </div>
       </div>
-
-      {/* Agenda — grouped urgency queue above the calendar */}
-      {agendaGroups.length > 0 && (
-        <section className="p-5 glass rounded-xl flex flex-col gap-4 min-w-0">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
-            {t.dueCenter.agendaTitle}
-          </h2>
-          {agendaGroups.map((group) => (
-            <div key={group.key} className="flex flex-col gap-2">
-              <div className="flex items-center gap-1.5">
-                {group.key === 'overdue' && (
-                  <AlertTriangle className="w-3 h-3 shrink-0 text-destructive" aria-hidden="true" />
-                )}
-                <h3
-                  className={cn(
-                    'text-[11px] font-bold uppercase tracking-wider',
-                    group.key === 'overdue' ? 'text-destructive' : 'text-foreground-secondary',
-                  )}
-                >
-                  {group.label}
-                </h3>
-                <span className="text-[10px] font-mono text-foreground-secondary">
-                  {group.items.length}
-                </span>
-              </div>
-              <div className="flex flex-col gap-2">
-                {group.items.slice(0, group.key === 'later' ? 5 : 8).map(renderAgendaItem)}
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
 
       {/* Due Calendar — the page's main surface. Covers overdue months
           through the next 30 days; one month is visible at a time

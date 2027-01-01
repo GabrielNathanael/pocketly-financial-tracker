@@ -7,11 +7,6 @@ export const dueCenter = {
       dueSoon: "Segera Jatuh Tempo (7 Hari)",
       upcomingGoals: "Tenggat Target Mendekati (30 Hari)",
       calendarTitle: "Kalender Jatuh Tempo",
-      agendaTitle: "Agenda",
-      agendaOverdue: "Terlambat",
-      agendaToday: "Hari Ini",
-      agendaSoon: "7 Hari ke Depan",
-      agendaLater: "Nanti",
       firstRunTitle: "Belum ada kewajiban yang tercatat",
       firstRunDesc:
         "Tambahkan tagihan berulang, cicilan utang, atau target tabungan — semuanya akan muncul di sini sebelum jatuh tempo.",
@@ -76,11 +71,6 @@ export const dueCenter = {
       dueSoon: "Due Soon (Next 7 Days)",
       upcomingGoals: "Approaching Goal Deadlines (30 Days)",
       calendarTitle: "Due Calendar",
-      agendaTitle: "Agenda",
-      agendaOverdue: "Overdue",
-      agendaToday: "Today",
-      agendaSoon: "Next 7 Days",
-      agendaLater: "Later",
       firstRunTitle: "No obligations recorded yet",
       firstRunDesc:
         "Add a recurring bill, a debt installment, or a savings goal — they will all appear here before they are due.",
