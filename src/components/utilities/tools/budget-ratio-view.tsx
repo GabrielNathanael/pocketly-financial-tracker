@@ -853,9 +853,6 @@ export function BudgetRatioView() {
                   fmt(excludedMonthly),
                 ).replace("{percent}", fmtPct(excludedPercent))}
               </p>
-              <p className="text-[11px] text-foreground-secondary">
-                {t.utilities.toolDisclaimerEstimate}
-              </p>
             </div>
           </ToolSection>
         </div>

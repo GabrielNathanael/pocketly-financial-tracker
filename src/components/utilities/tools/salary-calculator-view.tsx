@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Mascot } from "@/components/ui/mascot";
 import {
@@ -66,11 +65,11 @@ export function SalaryCalculatorView() {
     const safe = Number.isFinite(value) ? value : 0;
     return formatMoney(roundMoney(safe, "IDR"), "IDR");
   };
-  const [grossInput, setGrossInput, resetGrossInput] =
+  const [grossInput, setGrossInput] =
     usePersistentState<string>("salary-grossMonthly", "");
-  const [otherDeductionsInput, setOtherDeductionsInput, resetOtherDeductions] =
+  const [otherDeductionsInput, setOtherDeductionsInput] =
     usePersistentState<string>("salary-otherDeductions", "");
-  const [ptkpStatus, setPtkpStatus, resetPtkpStatus] = usePersistentState<string>(
+  const [ptkpStatus, setPtkpStatus] = usePersistentState<string>(
     "salary-ptkp",
     "TK0",
   );
@@ -107,12 +106,6 @@ export function SalaryCalculatorView() {
           .toFixed(1)
           .replace(".", language === "id" ? "," : ".")
       : "0";
-
-  const resetAll = () => {
-    resetGrossInput();
-    resetOtherDeductions();
-    resetPtkpStatus();
-  };
 
   return (
     <ToolShell
@@ -168,20 +161,7 @@ export function SalaryCalculatorView() {
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-[11px] text-foreground-secondary">
-            {t.utilities.savedOnThisDevice}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={resetAll}
-            className="min-h-8 px-2 py-1 underline underline-offset-2"
-          >
-            {t.utilities.resetToDefaults}
-          </Button>
-        </div>
+
 
         <div className="flex flex-col gap-4 border-t border-border pt-4 min-w-0">
           <div className="flex flex-col gap-1">

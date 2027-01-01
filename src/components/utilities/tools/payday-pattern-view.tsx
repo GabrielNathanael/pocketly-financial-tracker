@@ -807,9 +807,6 @@ export function PaydayPatternView() {
             <p className="text-[11px] text-foreground-secondary">
               {t.utilities.paydayCompleteCyclesNote}
             </p>
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.toolDisclaimerEstimate}
-            </p>
               </div>
 
               <div className="flex flex-col gap-4 border-t border-border pt-4 min-w-0">

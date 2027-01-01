@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedSwitch } from "@/components/ui/segmented-switch";
 import { Mascot } from "@/components/ui/mascot";
@@ -23,52 +22,51 @@ import { usePersistentState } from "../use-persistent-state";
 export function VehicleCostView() {
   const { t } = useLanguage();
   const formatMoney = useUtilityMoney();
-  const [currency, setCurrency, resetCurrency] = usePersistentState(
+  const [currency, setCurrency] = usePersistentState(
     "vehicle-currency",
     "IDR",
   );
-  const [monthlyKm, setMonthlyKm, resetMonthlyKm] = usePersistentState(
+  const [monthlyKm, setMonthlyKm] = usePersistentState(
     "vehicle-monthlyKm",
     "1000",
   );
-  const [consumption, setConsumption, resetConsumption] = usePersistentState(
+  const [consumption, setConsumption] = usePersistentState(
     "vehicle-consumption",
     "12",
   );
-  const [fuelPrice, setFuelPrice, resetFuelPrice] = usePersistentState(
+  const [fuelPrice, setFuelPrice] = usePersistentState(
     "vehicle-fuelPrice",
     "10000",
   );
-  const [serviceYearly, setServiceYearly, resetServiceYearly] =
+  const [serviceYearly, setServiceYearly] =
     usePersistentState("vehicle-serviceYearly", "2000000");
-  const [taxYearly, setTaxYearly, resetTaxYearly] = usePersistentState(
+  const [taxYearly, setTaxYearly] = usePersistentState(
     "vehicle-taxYearly",
     "2500000",
   );
-  const [insuranceYearly, setInsuranceYearly, resetInsuranceYearly] =
+  const [insuranceYearly, setInsuranceYearly] =
     usePersistentState("vehicle-insuranceYearly", "3000000");
-  const [partsYearly, setPartsYearly, resetPartsYearly] = usePersistentState(
+  const [partsYearly, setPartsYearly] = usePersistentState(
     "vehicle-partsYearly",
     "1000000",
   );
-  const [parkingTollMonthly, setParkingTollMonthly, resetParkingTollMonthly] =
+  const [parkingTollMonthly, setParkingTollMonthly] =
     usePersistentState("vehicle-parkingTollMonthly", "300000");
   const [
     includeDepreciation,
     setIncludeDepreciation,
-    resetIncludeDepreciation,
   ] = usePersistentState("vehicle-includeDepreciation", false);
-  const [buyPrice, setBuyPrice, resetBuyPrice] = usePersistentState(
+  const [buyPrice, setBuyPrice] = usePersistentState(
     "vehicle-buyPrice",
     "150000000",
   );
-  const [currentValue, setCurrentValue, resetCurrentValue] =
+  const [currentValue, setCurrentValue] =
     usePersistentState("vehicle-currentValue", "120000000");
-  const [monthsOwned, setMonthsOwned, resetMonthsOwned] = usePersistentState(
+  const [monthsOwned, setMonthsOwned] = usePersistentState(
     "vehicle-monthsOwned",
     "24",
   );
-  const [unitSystem, setUnitSystem, resetUnitSystem] =
+  const [unitSystem, setUnitSystem] =
     usePersistentState<"metric" | "imperial">(
       "vehicle-unit-system",
       "metric",
@@ -268,23 +266,6 @@ export function VehicleCostView() {
       info: t.utilities.toolInfoVehicleDepreciation,
     },
   ];
-
-  const resetAll = () => {
-    resetCurrency();
-    resetMonthlyKm();
-    resetConsumption();
-    resetFuelPrice();
-    resetServiceYearly();
-    resetTaxYearly();
-    resetInsuranceYearly();
-    resetPartsYearly();
-    resetParkingTollMonthly();
-    resetIncludeDepreciation();
-    resetBuyPrice();
-    resetCurrentValue();
-    resetMonthsOwned();
-    resetUnitSystem();
-  };
 
   return (
     <ToolShell
@@ -573,20 +554,7 @@ export function VehicleCostView() {
             </div>
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-[11px] text-foreground-secondary">
-            {t.utilities.savedOnThisDevice}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={resetAll}
-            className="h-auto px-1 py-0.5 underline underline-offset-2"
-          >
-            {t.utilities.resetToDefaults}
-          </Button>
-        </div>
+
         </div>
 
         <div className="border-t border-border pt-4 flex flex-col gap-3">
@@ -709,9 +677,6 @@ export function VehicleCostView() {
             </li>
           ))}
         </ul>
-        <p className="text-[11px] text-foreground-secondary">
-          {t.utilities.toolDisclaimerEstimate}
-        </p>
         </div>
       </ToolSection>
     </ToolShell>

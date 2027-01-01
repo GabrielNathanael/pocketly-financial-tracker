@@ -509,9 +509,6 @@ export function InvestmentSimulatorView() {
             </div>
           </details>
         ) : null}
-        <p className="text-[11px] text-foreground-secondary">
-          {t.utilities.toolDisclaimerEstimate}
-        </p>
         </div>
       </ToolSection>
     </ToolShell>

@@ -80,7 +80,7 @@ export function CreditCardMinimumView() {
   const dateFnsLocale = language === "id" ? idLocale : enUS;
   const [currency, setCurrency] = useState("IDR");
   const [balance, setBalance] = useState("5000000");
-  const [storedTerms, setTerms, resetTerms] = usePersistentState<
+  const [storedTerms, setTerms] = usePersistentState<
     Partial<CardTerms>
   >("credit-card-terms", DEFAULT_CARD_TERMS);
   // Merge each stored field over the defaults: older/partial objects must not
@@ -153,13 +153,7 @@ export function CreditCardMinimumView() {
     return codes.includes(currency) ? codes : [currency, ...codes];
   }, [currency]);
 
-  const handleResetTerms = () => {
-    resetTerms();
-    setTerms((prev) => ({
-      ...prev,
-      floor: moneyTermDefaults(currency).floor,
-    }));
-  };
+
 
   const syncFromAccount = (accountId: string) => {
     const account = accounts.find((item) => item.id === accountId);
@@ -503,20 +497,7 @@ export function CreditCardMinimumView() {
             />
           </div>
           </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-          <span className="text-[11px] text-foreground-secondary min-w-0 break-words">
-            {t.utilities.savedOnThisDevice}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleResetTerms}
-            className="h-auto min-h-8 px-1 py-1 underline underline-offset-2"
-          >
-            {t.utilities.resetToDefaults}
-          </Button>
-          </div>
+
         </div>
 
         <div className="flex flex-col gap-3 border-t border-border pt-4 min-w-0">
@@ -632,9 +613,6 @@ export function CreditCardMinimumView() {
             )}
           </>
         )}
-        <p className="text-[11px] text-foreground-secondary">
-          {t.utilities.toolDisclaimerEstimate}
-        </p>
       </div>
       </ToolSection>
     </ToolShell>

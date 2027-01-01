@@ -107,11 +107,10 @@ export function SpendingCutSimulatorView() {
     null,
   );
   const [cut, setCut] = useState(DEFAULT_CUT_PERCENT);
-  const [prefs, setPrefs, resetPrefs] = usePersistentState<SpendingCutPrefs>(
+  const [prefs, setPrefs] = usePersistentState<SpendingCutPrefs>(
     "spending-cut-prefs",
     { cut: 20, currency: "IDR", categoryKey: null, categoryId: null },
   );
-  const [prefsApplied, setPrefsApplied] = useState(false);
 
   const money = (value: number, currency: string) =>
     formatMoney(roundMoney(finiteOrZero(value), currency), currency);
@@ -188,12 +187,6 @@ export function SpendingCutSimulatorView() {
       setSelectedCurrency(chosenCurrency);
       setSelectedCategoryKey(chosenGroup?.key ?? null);
       setCut(clampCutPercent(prefSnapshot.cut));
-      setPrefsApplied(
-        hasCategoryPref &&
-          (matchedByCategoryId !== undefined ||
-            matchedByCategoryKey !== undefined ||
-            prefCurrencyMatched),
-      );
       setAnalyzed(true);
       setAnalyzedAt(new Date());
     } catch {
@@ -288,20 +281,7 @@ export function SpendingCutSimulatorView() {
     });
   };
 
-  const handleResetPrefs = () => {
-    resetPrefs();
-    setPrefsApplied(false);
-    setCut(DEFAULT_CUT_PERCENT);
-    const presentCurrencies = orderCurrencies([
-      ...new Set(groups.map((group) => group.currency)),
-    ]);
-    const defaultCurrency = pickDefaultCurrency(presentCurrencies);
-    setSelectedCurrency(defaultCurrency);
-    const defaultGroups = sortByAvgDesc(
-      groups.filter((group) => group.currency === defaultCurrency),
-    );
-    setSelectedCategoryKey(defaultGroups[0]?.key ?? null);
-  };
+
 
   const avgMonthly = selectedGroup
     ? roundMoney(avgMonthlyOf(selectedGroup), selectedGroup.currency)
@@ -492,22 +472,7 @@ export function SpendingCutSimulatorView() {
             </div>
           </div>
 
-          {prefsApplied ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <p className="text-[11px] text-foreground-secondary">
-                {t.utilities.spendingCutSimulatorPrefsApplied}
-              </p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleResetPrefs}
-                className="min-h-8 shrink-0 px-2 py-1"
-              >
-                {t.utilities.resetToDefaults}
-              </Button>
-            </div>
-          ) : null}
+
 
           <div
             className={`border-t border-border pt-4 flex flex-col gap-4 min-w-0 transition-opacity ${

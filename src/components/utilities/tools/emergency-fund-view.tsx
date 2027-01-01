@@ -323,9 +323,7 @@ export function EmergencyFundView() {
                 label: String(count),
               }))}
             />
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.savedOnThisDevice}
-            </p>
+
           </div>
         </div>
         {loadFailed ? (
@@ -454,9 +452,6 @@ export function EmergencyFundView() {
               </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-[11px] text-foreground-secondary">
-                {t.utilities.toolDisclaimerEstimate}
-              </p>
               <Link
                 href="/goals"
                 prefetch={false}

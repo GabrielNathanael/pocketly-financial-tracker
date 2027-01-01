@@ -95,14 +95,6 @@ export function SafeToSpendView() {
     setSelectedCurrency(currency);
   };
 
-  const handleResetKeepBalance = () => {
-    setKeepBalanceByCurrency((prev) => {
-      const next = { ...prev };
-      delete next[selectedCurrency];
-      return next;
-    });
-  };
-
   const handleAnalyze = async () => {
     setLoading(true);
     setLoadFailed(false);
@@ -424,9 +416,6 @@ export function SafeToSpendView() {
                 className="sm:col-span-2 [overflow-wrap:anywhere]"
               />
             </div>
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.toolDisclaimerEstimate}
-            </p>
           </>
           )}
         </div>
@@ -478,23 +467,6 @@ export function SafeToSpendView() {
                   className="w-full min-w-0 font-mono tnum"
                 />
               </label>
-              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                <p className="text-[11px] text-foreground-secondary min-w-0 break-words">
-                  {t.utilities.safeToSpendKeepSavedFor.replace(
-                    "{currency}",
-                    selectedCurrency,
-                  )}
-                </p>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetKeepBalance}
-                  className="min-h-8 shrink-0 whitespace-normal self-start px-2 py-1 text-left sm:self-center"
-                >
-                  {t.utilities.resetToDefaults}
-                </Button>
-              </div>
             </div>
           </div>
 

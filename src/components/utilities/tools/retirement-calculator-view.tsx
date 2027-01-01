@@ -715,9 +715,6 @@ export function RetirementCalculatorView() {
                 </div>
               </div>
             ) : null}
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.toolDisclaimerEstimate}
-            </p>
           </>
         )}
         </div>

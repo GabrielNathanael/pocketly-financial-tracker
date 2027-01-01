@@ -155,9 +155,7 @@ export function UmkmTaxView() {
           <p className="text-[11px] text-foreground-secondary">
             {t.utilities.umkmTaxYearCaption.replace("{year}", String(currentYear))}
           </p>
-          <p className="text-[11px] text-foreground-secondary">
-            {t.utilities.savedOnThisDevice}
-          </p>
+
         </div>
         <h3 className="text-sm font-bold text-foreground">
           {t.utilities.umkmInputHeading}

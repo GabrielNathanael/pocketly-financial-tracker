@@ -213,9 +213,6 @@ export function InflationCalculatorView() {
             ) : null}
           </>
         )}
-        <p className="min-w-0 whitespace-normal text-[11px] text-foreground-secondary break-words [overflow-wrap:anywhere]">
-          {t.utilities.toolDisclaimerEstimate}
-        </p>
       </ToolSection>
     </ToolShell>
   );

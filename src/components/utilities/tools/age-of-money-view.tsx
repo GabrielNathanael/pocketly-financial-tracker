@@ -374,9 +374,6 @@ export function AgeOfMoneyView() {
           <p className="text-xs break-words text-foreground-secondary">
             {t.utilities.ageOfMoneyAssumptions}
           </p>
-          <p className="text-xs break-words text-foreground-secondary">
-            {t.utilities.toolDisclaimerEstimate}
-          </p>
             </>
           ) : null}
         </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Mascot } from "@/components/ui/mascot";
 import {
@@ -23,21 +22,21 @@ const RECOMMENDED_BUFFER_MULTIPLIER = 1.2;
 export function FreelanceRateView() {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
-  const [currency, setCurrency, resetCurrency] = usePersistentState(
+  const [currency, setCurrency] = usePersistentState(
     "freelance-rate-currency",
     "IDR",
   );
-  const [targetMonthlyInput, setTargetMonthlyInput, resetTargetMonthly] =
+  const [targetMonthlyInput, setTargetMonthlyInput] =
     usePersistentState("freelance-rate-targetMonthly", "10000000");
-  const [annualExpensesInput, setAnnualExpensesInput, resetAnnualExpenses] =
+  const [annualExpensesInput, setAnnualExpensesInput] =
     usePersistentState("freelance-rate-annualExpenses", "12000000");
-  const [taxReserveInput, setTaxReserveInput, resetTaxReserve] =
+  const [taxReserveInput, setTaxReserveInput] =
     usePersistentState("freelance-rate-taxReservePct", "10");
-  const [workingWeeksInput, setWorkingWeeksInput, resetWorkingWeeks] =
+  const [workingWeeksInput, setWorkingWeeksInput] =
     usePersistentState("freelance-rate-workingWeeks", "48");
-  const [hoursPerWeekInput, setHoursPerWeekInput, resetHoursPerWeek] =
+  const [hoursPerWeekInput, setHoursPerWeekInput] =
     usePersistentState("freelance-rate-hoursPerWeek", "40");
-  const [billablePercentInput, setBillablePercentInput, resetBillablePercent] =
+  const [billablePercentInput, setBillablePercentInput] =
     usePersistentState("freelance-rate-billablePct", "70");
 
   const currencyOptions = useMemo(() => {
@@ -133,16 +132,6 @@ export function FreelanceRateView() {
     .replace("{taxPercent}", formatHours(result.taxReservePercent))
     .replace("{targetMonthly}", money(result.targetMonthly))
     .replace("{expensesMonthly}", money(result.annualExpenses / 12));
-
-  const resetAll = () => {
-    resetCurrency();
-    resetTargetMonthly();
-    resetAnnualExpenses();
-    resetTaxReserve();
-    resetWorkingWeeks();
-    resetHoursPerWeek();
-    resetBillablePercent();
-  };
 
   return (
     <ToolShell
@@ -379,24 +368,6 @@ export function FreelanceRateView() {
             </p>
           </>
         )}
-          <p className="text-[11px] text-foreground-secondary">
-            {t.utilities.toolDisclaimerEstimate}
-          </p>
-        </div>
-
-        <div className="border-t border-border pt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-[11px] text-foreground-secondary">
-            {t.utilities.savedOnThisDevice}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={resetAll}
-            className="min-h-8 px-2 py-1 underline underline-offset-2"
-          >
-            {t.utilities.resetToDefaults}
-          </Button>
         </div>
       </ToolSection>
     </ToolShell>

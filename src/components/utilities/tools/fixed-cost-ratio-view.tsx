@@ -329,9 +329,7 @@ export function FixedCostRatioView() {
             <p className="text-[11px] text-foreground-secondary">
               {t.utilities.fixedCostRatioHealthyHint}
             </p>
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.savedOnThisDevice}
-            </p>
+
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <Button
@@ -550,9 +548,6 @@ export function FixedCostRatioView() {
             ) : null}
             <p className="text-[11px] text-foreground-secondary">
               {t.utilities.fixedCostRatioAssumptions}
-            </p>
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.toolDisclaimerEstimate}
             </p>
             </div>
           ) : null}

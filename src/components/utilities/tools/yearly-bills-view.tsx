@@ -482,9 +482,6 @@ export function YearlyBillsView() {
               .replace("{shown}", String(displayed.length))
               .replace("{total}", String(currencyCandidates.length))}
           </p>
-          <p className="text-[11px] text-foreground-secondary break-words">
-            {t.utilities.toolDisclaimerEstimate}
-          </p>
               </div>
             </>
           ) : null}

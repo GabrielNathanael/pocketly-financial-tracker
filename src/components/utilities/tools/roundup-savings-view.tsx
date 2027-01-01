@@ -391,9 +391,6 @@ export function RoundupSavingsView() {
                 )}
               />
             </div>
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.toolDisclaimerEstimate}
-            </p>
             {stats.examples.length > 0 ? (
               <div className="flex flex-col gap-2 border-t border-border pt-4">
                 <FieldLabel

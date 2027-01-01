@@ -628,9 +628,6 @@ export function LoanSimulatorView() {
                 );
               })}
             </div>
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.toolDisclaimerEstimate}
-            </p>
           </>
         ) : (
           <div className="flex flex-wrap items-center gap-3 min-w-0 glass-soft rounded-xl p-4">

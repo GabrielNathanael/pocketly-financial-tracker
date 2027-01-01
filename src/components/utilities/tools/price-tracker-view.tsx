@@ -785,9 +785,6 @@ export function PriceTrackerView() {
                 {t.utilities.toolTruncatedWarning}
               </p>
             ) : null}
-            <p className="text-[11px] text-foreground-secondary">
-              {t.utilities.toolDisclaimerEstimate}
-            </p>
           </div>
         ) : null}
       </ToolSection>
