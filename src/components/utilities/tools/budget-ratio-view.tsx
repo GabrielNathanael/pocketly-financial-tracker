@@ -568,13 +568,13 @@ export function BudgetRatioView() {
                 ? t.utilities.analyzeAgain
                 : t.utilities.analyzeNow}
           </Button>
-          {analyzed && currencies.length > 0 ? (
+          {analyzed && currencies.length > 1 ? (
             <ToolSelect
               label={t.utilities.toolCurrencyLabel}
               value={effectiveCurrency}
               onChange={setSelectedCurrency}
               options={currencies.map((code) => ({ value: code, label: code }))}
-              className="w-40"
+              className="w-full min-w-0 sm:w-40 sm:shrink-0"
             />
           ) : null}
           {analyzed && !loading ? (

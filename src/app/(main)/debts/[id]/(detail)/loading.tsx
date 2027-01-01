@@ -4,7 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 export default function DebtDetailLoading() {
   return (
     <div
-      className="flex flex-col gap-4 sm:gap-5 max-w-xl mx-auto w-full px-0.5 animate-in fade-in-50 duration-150"
+      className="flex flex-col gap-4 sm:gap-5 max-w-xl mx-auto w-full px-0.5"
       aria-busy="true"
       aria-live="polite"
     >

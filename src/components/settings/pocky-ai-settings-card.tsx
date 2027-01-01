@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Bot, ShieldCheck, ShieldOff } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { Button } from "@/components/ui/button";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";
+import { cn } from "@/lib/utils/cn";
 import {
   getPockyAccessMode,
   getPockyConsent,
@@ -107,26 +109,30 @@ export function PockyAiSettingsCard() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
-          {language === "id" ? "Mode akses" : "Access mode"}
-        </p>
-        <div className="inline-flex rounded-lg glass-soft p-1 gap-1 w-full sm:w-auto">
-          {([
-            { id: "ask" as const, label: language === "id" ? "Tanya" : "Ask" },
-            { id: "full" as const, label: language === "id" ? "Otomatis" : "Auto" },
-          ]).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              disabled={loading || savingMode}
-              onClick={() => void handleMode(opt.id)}
-              className={`flex-1 sm:flex-none px-3 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                mode === opt.id ? "glass text-foreground" : "text-foreground-secondary hover:text-foreground"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
+            {language === "id" ? "Mode akses" : "Access mode"}
+          </p>
+          <div
+            className={cn(
+              "shrink-0",
+              (loading || savingMode) && "pointer-events-none opacity-50",
+            )}
+          >
+            <SegmentedSwitch
+              ariaLabel={language === "id" ? "Mode akses Pocky" : "Pocky access mode"}
+              layout="grid"
+              containerClassName="w-full shrink-0 glass rounded-lg sm:w-auto"
+              indicatorClassName="glass-soft"
+              buttonClassName="px-3.5 py-2 text-xs whitespace-nowrap"
+              options={[
+                { value: "ask", label: language === "id" ? "Tanya" : "Ask" },
+                { value: "full", label: language === "id" ? "Otomatis" : "Auto" },
+              ]}
+              value={mode}
+              onChange={(value) => void handleMode(value as AccessMode)}
+            />
+          </div>
         </div>
         <p className="text-[11px] text-foreground-secondary">
           {mode === "full"

@@ -31,7 +31,7 @@ export default function SplitBillDetailLoading() {
 
   return (
     <div
-      className={`${ui.editing ? "max-w-3xl" : "max-w-4xl"} mx-auto w-full flex flex-col animate-in fade-in-50 duration-150`}
+      className={`${ui.editing ? "max-w-3xl" : "max-w-4xl"} mx-auto w-full flex flex-col `}
       aria-busy="true"
       aria-live="polite"
     >

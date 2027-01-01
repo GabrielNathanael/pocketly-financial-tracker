@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useMemo } from "react";
+import Image from "next/image";
 import { cn } from "@/lib/utils/cn";
-import { defaultAvatarFor, renderAvatarSvg } from "@/lib/utils/avatar";
+import { defaultAvatarFor, getAvatarImageSrc, renderAvatarSvg } from "@/lib/utils/avatar";
 
 const SIZE_CLASS = {
   xs: "w-6 h-6",
@@ -36,7 +37,14 @@ export function DiceAvatar({
     return defaultAvatarFor(name || "");
   }, [style, seed, name]);
 
-  const svg = useMemo(() => renderAvatarSvg(ref.style, ref.seed), [ref.style, ref.seed]);
+  const imageSrc = useMemo(
+    () => getAvatarImageSrc(ref.style, ref.seed),
+    [ref.style, ref.seed],
+  );
+  const svg = useMemo(
+    () => (imageSrc ? "" : renderAvatarSvg(ref.style, ref.seed)),
+    [imageSrc, ref.style, ref.seed],
+  );
 
   return (
     <span
@@ -48,7 +56,16 @@ export function DiceAvatar({
       )}
       aria-hidden
     >
-      {svg ? (
+      {imageSrc ? (
+        <Image
+          src={imageSrc}
+          alt=""
+          width={120}
+          height={120}
+          unoptimized
+          className="h-full w-full object-contain"
+        />
+      ) : svg ? (
         // SVG dihasilkan DiceBear dari style + seed (tanpa input pengguna di dalamnya).
         <span className="h-full w-full" dangerouslySetInnerHTML={{ __html: svg }} />
       ) : (

@@ -2,7 +2,6 @@
 
 import React, { useState, useRef } from 'react'
 import Link from 'next/link'
-import { ViewTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
@@ -104,15 +103,9 @@ export function AccountsWidget({ accounts, exchangeRate, rates, ratesAsOf }: Acc
             acc.type === 'credit_card' ? outstandingAmount(accBalance) : 0
           const showOutstanding = accOutstanding > 0
           return (
-          <ViewTransition
-            key={acc.id}
-            name={`account-${acc.id}`}
-            share="shared-morph"
-            default="none"
-          >
             <IntentPrefetchLink
+              key={acc.id}
               href={`/accounts/${acc.id}`}
-              transitionTypes={['nav-forward']}
               className="flex flex-col justify-between p-3.5 rounded-xl glass hover:glass-strong transition-all shrink-0 w-44 sm:w-48 h-28 cursor-pointer group"
             >
               <div className="flex items-center justify-between mb-2">
@@ -148,7 +141,6 @@ export function AccountsWidget({ accounts, exchangeRate, rates, ratesAsOf }: Acc
                 />
               </div>
             </IntentPrefetchLink>
-          </ViewTransition>
           )
         })}
 

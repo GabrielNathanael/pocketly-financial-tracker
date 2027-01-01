@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function AuditLogLoading() {
   return (
     <div
-      className="flex flex-col gap-5 max-w-4xl mx-auto animate-in fade-in-50 duration-150"
+      className="flex flex-col gap-5 max-w-4xl mx-auto"
       aria-busy="true"
       aria-live="polite"
     >

@@ -10,9 +10,9 @@ export function MutationImportCard() {
   const s = t.settings;
 
   return (
-    <div className="p-4 sm:p-5 rounded-xl glass flex items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div className="w-8 h-8 shrink-0 rounded-lg bg-surface-subtle border border-border text-foreground flex items-center justify-center">
+    <div className="p-4 sm:p-5 rounded-xl glass flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-10 h-10 shrink-0 rounded-xl bg-surface-subtle border border-border text-foreground flex items-center justify-center">
           <FileSpreadsheet className="w-4 h-4" />
         </div>
         <div className="flex flex-col min-w-0">
@@ -22,7 +22,7 @@ export function MutationImportCard() {
       </div>
       <Link
         href="/settings/import-mutation"
-        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl glass-soft text-xs font-bold transition-colors hover:brightness-105 shrink-0 whitespace-nowrap cursor-pointer"
+        className="inline-flex w-full items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl glass-soft text-xs font-bold transition-colors hover:brightness-105 sm:w-auto shrink-0 whitespace-nowrap cursor-pointer"
       >
         <span>{s.mutationOpenBtn}</span>
         <ArrowRight className="w-3.5 h-3.5" />

@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export default function ReportsLoading() {
   return (
-    <div className="animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div aria-busy="true" aria-live="polite">
       <div className="flex flex-col gap-6">
         {/* 1. Header with Title & Action Buttons (AI export + PDF) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

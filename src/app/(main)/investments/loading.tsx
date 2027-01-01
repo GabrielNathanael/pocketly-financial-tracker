@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function InvestmentsLoading() {
   return (
     <div
-      className="mx-auto flex w-full max-w-7xl flex-col gap-3.5 px-1 pb-20 sm:gap-4 sm:px-2 animate-in fade-in-50 duration-150"
+      className="mx-auto flex w-full max-w-7xl flex-col gap-3.5 px-1 pb-20 sm:gap-4 sm:px-2"
       aria-busy="true"
       aria-live="polite"
     >

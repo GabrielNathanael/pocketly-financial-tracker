@@ -23,8 +23,8 @@ interface BottomSheetProps {
   className?: string;
   /**
    * Surface treatment for the sheet panel itself. Defaults to the classic
-   * frosted `glass-strong`; features that want a lighter glass pass another
-   * glass utility (e.g. Pocky's `glass-soft`).
+   * frosted `glass-strong`; use `glass-soft-solid` when a lighter sheet must
+   * stay readable over the dimmed page scrim.
    */
   surfaceClassName?: string;
   wrapperClassName?: string;

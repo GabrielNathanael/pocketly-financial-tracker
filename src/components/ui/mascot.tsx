@@ -19,23 +19,26 @@ import {
 import { useTimeZone } from "@/lib/timezone/timezone-context";
 import { getTodayDateStringInTimeZone } from "@/lib/utils/date";
 
-export type MascotMood =
-  | "happy"
-  | "idle"
-  | "surprised"
-  | "worried"
-  | "proud"
-  | "celebrate"
-  | "sleepy"
-  | "search"
-  | "shrug"
-  | "alarm"
-  | "pet"
-  | "carried"
-  | "trophy"
-  | "peek"
-  | "love"
-  | "dance";
+export const MASCOT_MOODS = [
+  "happy",
+  "idle",
+  "surprised",
+  "worried",
+  "proud",
+  "celebrate",
+  "sleepy",
+  "search",
+  "shrug",
+  "alarm",
+  "pet",
+  "carried",
+  "trophy",
+  "peek",
+  "love",
+  "dance",
+] as const;
+
+export type MascotMood = (typeof MASCOT_MOODS)[number];
 
 /** Timeline order in the EffectCraft comp (30fps, 90 frames per mood, pet = 36, peek/love/dance = 90). */
 const SEGMENTS: Record<MascotMood, [number, number]> = {
@@ -149,6 +152,8 @@ interface MascotProps {
    * fallback). `null` keeps the playful-rotation fallback.
    */
   petTipProvider?: () => Tip | null | false;
+  /** Show the center frame of the active mood segment without playing it. */
+  staticPreview?: boolean;
   className?: string;
 }
 
@@ -170,6 +175,7 @@ export function Mascot({
   interactive = true,
   onGestureIntent,
   petTipProvider,
+  staticPreview = false,
   className,
 }: MascotProps) {
   const { language } = useLanguage();
@@ -286,16 +292,16 @@ export function Mascot({
 
   useEffect(() => {
     if (!hostRef.current) return;
-    reducedMotionRef.current = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
+    reducedMotionRef.current =
+      staticPreview ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const anim = lottie.loadAnimation({
       container: hostRef.current,
       path: "/mascot/pocky-ghost.json",
       renderer: "svg",
       loop: false,
-      autoplay: true,
+      autoplay: !staticPreview,
     });
     animRef.current = anim;
 
@@ -351,7 +357,7 @@ export function Mascot({
       animRef.current = null;
       readyRef.current = false;
     };
-  }, [playSegment]);
+  }, [playSegment, staticPreview]);
 
   useEffect(() => {
     moodRef.current = activeMood;

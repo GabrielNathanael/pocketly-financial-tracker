@@ -297,14 +297,16 @@ export function AgeOfMoneyView() {
             <h2 className="text-sm font-bold break-words text-foreground">
               {t.utilities.toolResultLabel}
             </h2>
-            <ToolSelect
-              label={t.utilities.toolCurrencyLabel}
-              info={t.utilities.ageOfMoneyCurrencyInfo}
-              value={effectiveCurrency}
-              onChange={setSelectedCurrency}
-              options={currencies.map((code) => ({ value: code, label: code }))}
-              className="w-full min-w-0 sm:w-40 sm:shrink-0"
-            />
+            {currencies.length > 1 ? (
+              <ToolSelect
+                label={t.utilities.toolCurrencyLabel}
+                info={t.utilities.ageOfMoneyCurrencyInfo}
+                value={effectiveCurrency}
+                onChange={setSelectedCurrency}
+                options={currencies.map((code) => ({ value: code, label: code }))}
+                className="w-full min-w-0 sm:w-40 sm:shrink-0"
+              />
+            ) : null}
           </div>
           <div className="flex flex-col gap-2 min-w-0">
             <MetricTile

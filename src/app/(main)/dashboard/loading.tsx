@@ -4,7 +4,7 @@ import { TransactionCardSkeleton } from '@/components/transactions/transaction-s
 
 export default function DashboardLoading() {
   return (
-    <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-6" aria-busy="true" aria-live="polite">
       {/* 0. Compact Due Banner Skeleton — mirrors CompactDueBanner's shared
           geometry in every state (stacked on mobile, row from sm): icon +
           wrapping title/detail lines + full-width CTA. The second detail

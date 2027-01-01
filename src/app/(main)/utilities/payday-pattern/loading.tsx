@@ -2,7 +2,7 @@ import { ToolLoadingSkeleton } from "@/components/utilities/tool-skeletons";
 
 export default function PaydayPatternLoading() {
   return (
-    <div className="animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div aria-busy="true" aria-live="polite">
       <ToolLoadingSkeleton
         fields={1}
         heroMetric

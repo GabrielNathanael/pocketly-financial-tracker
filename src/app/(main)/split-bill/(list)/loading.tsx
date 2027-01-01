@@ -37,7 +37,7 @@ export default function SplitBillLoading() {
 
   if (isDetailRoute || isManualStart) {
     return (
-      <div className={`${ui.editing ? "max-w-3xl" : "max-w-4xl"} mx-auto w-full flex flex-col animate-in fade-in-50 duration-150`} aria-busy="true" aria-live="polite">
+      <div className={`${ui.editing ? "max-w-3xl" : "max-w-4xl"} mx-auto w-full flex flex-col `} aria-busy="true" aria-live="polite">
         <DetailHeaderSkeleton />
         <SplitBillDetailFormSkeleton step={ui.step} editing={ui.editing} />
       </div>
@@ -46,7 +46,7 @@ export default function SplitBillLoading() {
 
   return (
     <div
-      className="max-w-3xl mx-auto flex flex-col gap-5 animate-in fade-in-50 duration-150"
+      className="max-w-3xl mx-auto flex flex-col gap-5"
       aria-busy="true"
       aria-live="polite"
     >

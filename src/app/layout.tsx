@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { TimezoneProvider } from "@/lib/timezone/timezone-context";
 import { getUserTimeZone } from "@/lib/utils/timezone-server";
@@ -22,13 +22,6 @@ const jakartaSans = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
   display: "swap",
   weight: ["400", "500", "600", "700", "800"],
-});
-
-const geistMono = Geist_Mono({
-  subsets: ["latin"],
-  variable: "--font-geist-mono",
-  display: "swap",
-  weight: ["400", "500", "600", "700"],
 });
 
 // Runs before the rest of the body paints so the celestial tokens (and the
@@ -133,7 +126,7 @@ export default async function RootLayout({
   return (
     <html
       lang={initialLanguage ?? "id"}
-      className={`${jakartaSans.variable} ${geistMono.variable}`}
+      className={jakartaSans.variable}
       suppressHydrationWarning
     >
       <body className="min-h-dvh bg-canvas text-foreground font-sans antialiased selection:bg-primary selection:text-primary-foreground">

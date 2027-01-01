@@ -485,32 +485,19 @@ export function CashflowForecastView() {
                 ? t.utilities.analyzeAgain
                 : t.utilities.analyzeNow}
           </Button>
-          <div
-            inert={currencies.length === 0}
-            className={
-              currencies.length > 0
-                ? "min-w-0 w-full sm:w-auto"
-                : "min-w-0 w-full sm:w-auto opacity-50 pointer-events-none"
-            }
-          >
+          {currencies.length > 1 ? (
             <ToolSelect
               label={t.utilities.toolCurrencyLabel}
               info={t.utilities.toolInfoCashflowCurrency}
-              value={currencies.length > 0 ? effectiveCurrency : ""}
+              value={effectiveCurrency}
               onChange={handleCurrencyChange}
-              options={
-                currencies.length > 0
-                  ? currencies.map((code) => ({ value: code, label: code }))
-                  : [
-                      {
-                        value: "",
-                        label: t.utilities.cashflowForecastCurrencyPlaceholder,
-                      },
-                    ]
-              }
-              className="w-full sm:w-40"
+              options={currencies.map((code) => ({
+                value: code,
+                label: code,
+              }))}
+              className="w-full min-w-0 sm:w-40 sm:shrink-0"
             />
-          </div>
+          ) : null}
           <div className="flex flex-col gap-1.5 min-w-0 w-full max-w-full sm:w-auto">
             <FieldLabel info={t.utilities.toolInfoCashflowHorizon}>
               {t.utilities.cashflowForecastHorizonLabel}

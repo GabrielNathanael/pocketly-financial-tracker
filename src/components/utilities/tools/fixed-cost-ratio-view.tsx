@@ -270,8 +270,6 @@ export function FixedCostRatioView() {
       )
     : null;
 
-  const hasCurrencies = currencies.length > 0;
-
   return (
     <ToolShell
       title={t.utilities.fixedCostRatioTitle}
@@ -346,25 +344,19 @@ export function FixedCostRatioView() {
                   ? t.utilities.analyzeAgain
                   : t.utilities.analyzeNow}
             </Button>
-            <div
-              inert={!hasCurrencies}
-              className={`h-16 w-full min-w-0 sm:w-40 sm:shrink-0 ${
-                hasCurrencies ? "" : "opacity-50 pointer-events-none"
-              }`}
-            >
+            {currencies.length > 1 ? (
               <ToolSelect
                 label={t.utilities.toolCurrencyLabel}
                 info={t.utilities.fixedCostRatioCurrencyInfo}
-                value={hasCurrencies ? effectiveCurrency : ""}
+                value={effectiveCurrency}
                 onChange={setSelectedCurrency}
-                options={
-                  hasCurrencies
-                    ? currencies.map((code) => ({ value: code, label: code }))
-                    : [{ value: "", label: "—" }]
-                }
-                className="w-full"
+                options={currencies.map((code) => ({
+                  value: code,
+                  label: code,
+                }))}
+                className="w-full min-w-0 sm:w-44 sm:shrink-0"
               />
-            </div>
+            ) : null}
             {analyzed && !loading ? (
               <div className="flex flex-col gap-0.5 min-w-0">
                 <p className="text-[11px] text-foreground-secondary">

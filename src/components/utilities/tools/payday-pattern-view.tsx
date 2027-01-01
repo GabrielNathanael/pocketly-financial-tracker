@@ -510,30 +510,19 @@ export function PaydayPatternView() {
                   ? t.utilities.analyzeAgain
                   : t.utilities.analyzeNow}
             </Button>
-            <div
-              inert={!analyzed || currencies.length === 0 || loading}
-              className={
-                analyzed && currencies.length > 0 && !loading
-                  ? "h-[68px] min-w-0 flex-1 sm:w-40 sm:flex-none"
-                  : "h-[68px] min-w-0 flex-1 opacity-50 pointer-events-none sm:w-40 sm:flex-none"
-              }
-            >
+            {analyzed && currencies.length > 1 ? (
               <ToolSelect
                 label={t.utilities.toolCurrencyLabel}
                 info={t.utilities.paydayCurrencyInfo}
-                value={currencies.length > 0 ? effectiveCurrency : selectedCurrency}
+                value={effectiveCurrency}
                 onChange={handleCurrencyChange}
-                options={
-                  currencies.length > 0
-                    ? currencies.map((code) => ({
-                        value: code,
-                        label: code,
-                      }))
-                    : [{ value: selectedCurrency, label: selectedCurrency }]
-                }
-                className="w-full"
+                options={currencies.map((code) => ({
+                  value: code,
+                  label: code,
+                }))}
+                className="w-full min-w-0 sm:w-44 sm:shrink-0"
               />
-            </div>
+            ) : null}
           </div>
           <p className="text-[11px] text-foreground-secondary break-words">
             {t.utilities.paydayCriteriaCaption}

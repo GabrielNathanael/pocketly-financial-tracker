@@ -6,7 +6,6 @@ import { EnrichedTransaction, Account, Category } from '@/types/database'
 import { TransactionsHeader } from './transactions-header'
 import { TransactionFilters } from './transaction-filters'
 import { TransactionList } from './transaction-list'
-import { ViewTransition } from 'react'
 import { Hash, Trash2, FolderInput, Tag, Calculator, Filter, X, Plus, Minus, AlertTriangle } from 'lucide-react'
 import { type ForexRatesMap } from '@/lib/utils/currency'
 import { MoneyValue } from '@/components/ui/money-display'
@@ -781,12 +780,6 @@ export function TransactionsView({
       </Modal>
 
       <div aria-busy={isPending} className="min-h-24">
-        <ViewTransition
-          key={loadedTransactions.map((transaction) => transaction.id).join(",")}
-          name="transaction-results"
-          share="filter-results"
-          default="none"
-        >
         <TransactionList
           transactions={
             pendingBulkDeleteIds.length > 0
@@ -825,7 +818,6 @@ export function TransactionsView({
             )
           }
         />
-        </ViewTransition>
       </div>
       <ConfirmDialog
         isOpen={pendingSwipeDelete !== null}

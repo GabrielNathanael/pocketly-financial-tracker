@@ -34,7 +34,7 @@ function MenuSectionSkeleton({ count }: { count: number }) {
 
 export default function UtilitiesLoading() {
   return (
-    <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-6" aria-busy="true" aria-live="polite">
       <div className="flex flex-col">
         <Skeleton className="h-8 w-40 rounded-md sm:h-10 sm:w-52" />
         <Skeleton className="mt-1 h-4 w-72 max-w-full rounded-md" />

@@ -15,7 +15,7 @@ function ScoreCard({ children }: { children: React.ReactNode }) {
 
 export default function GoalsLoading() {
   return (
-    <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-6" aria-busy="true" aria-live="polite">
       {/* Header: title + subtitle, add button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-col gap-1">

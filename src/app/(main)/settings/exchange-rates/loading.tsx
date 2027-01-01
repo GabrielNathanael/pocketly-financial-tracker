@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function ExchangeRatesLoading() {
   return (
     <div
-      className="flex flex-col gap-4 max-w-xl mx-auto animate-in fade-in-50 duration-150"
+      className="flex flex-col gap-4 max-w-xl mx-auto"
       aria-busy="true"
       aria-live="polite"
     >

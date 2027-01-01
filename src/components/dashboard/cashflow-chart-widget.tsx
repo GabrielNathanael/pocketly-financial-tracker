@@ -12,6 +12,13 @@ import { BarChart3, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   startOfWeek,
   endOfWeek,
   startOfMonth,
@@ -46,6 +53,7 @@ export function CashflowChartWidget({
   const timeZone = useTimeZone()
   const [period, setPeriod] = useState<PeriodFilter>('this_month')
   const [activeTab, setActiveTab] = useState<'cashflow' | 'categories'>('cashflow')
+  const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null)
 
   // Filter transactions by selected period. Period boundaries come from the
   // effective today (zoned noon) and inclusion compares effective-TZ date
@@ -76,8 +84,8 @@ export function CashflowChartWidget({
 
   // 8.7: historical aggregation must not use latest FX. Aggregate per currency.
   const { currencyTotals, categoryDistributionByCurrency, currencies } = useMemo(() => {
-    const totalsMap = new Map<string, { income: number; expense: number }>()
-    const catMap = new Map<string, { name: string; icon: string; count: number; amountsByCurrency: Record<string, number> }>()
+    const totalsMap = new Map<string, { income: number; expense: number; transactionCount: number }>()
+    const catMap = new Map<string, { id: string; name: string; icon: string; countsByCurrency: Record<string, number>; amountsByCurrency: Record<string, number> }>()
 
     const isSavingsTransfer = (tx: { category?: { name?: string } | null; description?: string | null }) => {
       const catName = (tx.category?.name || '').toLowerCase()
@@ -97,17 +105,18 @@ export function CashflowChartWidget({
       if (tx.type !== 'income' && tx.type !== 'expense') continue
       const amt = Number(tx.amount) || 0
       const cur = tx.currency || 'IDR'
-      const totals = totalsMap.get(cur) || { income: 0, expense: 0 }
+      const totals = totalsMap.get(cur) || { income: 0, expense: 0, transactionCount: 0 }
       if (tx.type === 'income') totals.income += amt
       else totals.expense += amt
+      totals.transactionCount += 1
       totalsMap.set(cur, totals)
 
       if (tx.type === 'expense') {
         const catId = tx.category_id || 'other'
         const catName = tx.category?.name || 'Other'
         const catIcon = tx.category?.icon || 'Tag'
-        const existing = catMap.get(catId) || { name: catName, icon: catIcon, count: 0, amountsByCurrency: {} }
-        existing.count += 1
+        const existing = catMap.get(catId) || { id: catId, name: catName, icon: catIcon, countsByCurrency: {}, amountsByCurrency: {} }
+        existing.countsByCurrency[cur] = (existing.countsByCurrency[cur] || 0) + 1
         existing.amountsByCurrency[cur] = (existing.amountsByCurrency[cur] || 0) + amt
         catMap.set(catId, existing)
       }
@@ -121,28 +130,54 @@ export function CashflowChartWidget({
 
     const currencyTotals = sortedCurrencies.map((currency) => {
       const t0 = totalsMap.get(currency)!
-      return { currency, income: t0.income, expense: t0.expense, net: t0.income - t0.expense }
+      return {
+        currency,
+        income: t0.income,
+        expense: t0.expense,
+        net: t0.income - t0.expense,
+        transactionCount: t0.transactionCount,
+      }
     })
 
-    const primarySortCurrency = sortedCurrencies[0] || preferredCurrency
-    const categoryDistributionByCurrency = Array.from(catMap.values()).sort((a, b) => {
-      const aPrimary = a.amountsByCurrency[primarySortCurrency] || 0
-      const bPrimary = b.amountsByCurrency[primarySortCurrency] || 0
-      if (bPrimary !== aPrimary) return bPrimary - aPrimary
-
-      const aMaxNative = Math.max(0, ...Object.values(a.amountsByCurrency))
-      const bMaxNative = Math.max(0, ...Object.values(b.amountsByCurrency))
-      if (bMaxNative !== aMaxNative) return bMaxNative - aMaxNative
-
-      return b.count - a.count
-    })
+    const categoryDistributionByCurrency = Array.from(catMap.values())
 
     return { currencyTotals, categoryDistributionByCurrency, currencies: sortedCurrencies }
   }, [filteredTransactions, preferredCurrency])
 
-  const hasMixedCurrencies = currencies.length > 1
-  const primaryCurrency = currencies[0] || preferredCurrency
-  const primaryTotals = currencyTotals.find((c) => c.currency === primaryCurrency) || { currency: primaryCurrency, income: 0, expense: 0, net: 0 }
+  const activeCurrency =
+    selectedCurrency && currencies.includes(selectedCurrency)
+      ? selectedCurrency
+      : currencies.includes(preferredCurrency)
+        ? preferredCurrency
+        : currencies[0] || preferredCurrency
+  const activeTotals = currencyTotals.find((item) => item.currency === activeCurrency) || {
+    currency: activeCurrency,
+    income: 0,
+    expense: 0,
+    net: 0,
+    transactionCount: 0,
+  }
+  const categoriesForCurrency = categoryDistributionByCurrency
+    .filter((category) => (category.amountsByCurrency[activeCurrency] || 0) > 0)
+    .sort((a, b) => {
+      const amountDifference =
+        (b.amountsByCurrency[activeCurrency] || 0) -
+        (a.amountsByCurrency[activeCurrency] || 0)
+      return (
+        amountDifference ||
+        (b.countsByCurrency[activeCurrency] || 0) -
+          (a.countsByCurrency[activeCurrency] || 0)
+      )
+    })
+  const chartMax = Math.max(activeTotals.income, activeTotals.expense, 1)
+  const incomeWidth = Math.min(
+    100,
+    Math.max(2, (activeTotals.income / chartMax) * 100),
+  )
+  const expenseWidth = Math.min(
+    100,
+    Math.max(2, (activeTotals.expense / chartMax) * 100),
+  )
 
   const periodOptions = [
     { id: 'this_week', label: t.dashboard.periodThisWeek },
@@ -163,7 +198,7 @@ export function CashflowChartWidget({
               {t.dashboard.cashflowAnalyticsTitle}
             </h2>
             <span className="text-[11px] text-foreground-secondary">
-              {filteredTransactions.length} {t.dashboard.transactionsInPeriod}
+              {activeTotals.transactionCount} {t.dashboard.transactionsInPeriod}
             </span>
           </div>
         </div>
@@ -186,7 +221,30 @@ export function CashflowChartWidget({
         />
       </div>
 
-      {/* Metric Cards Banner - per-currency (no latest-FX mixing for historical txs) */}
+      {currencies.length > 1 && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-foreground-secondary">
+            {t.common.currency}
+          </span>
+          <Select value={activeCurrency} onValueChange={setSelectedCurrency}>
+            <SelectTrigger
+              aria-label={t.common.currency}
+              className="w-28 py-2 text-xs sm:w-32"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {currencies.map((currency) => (
+                <SelectItem key={currency} value={currency}>
+                  {currency}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {/* Keep historical totals in their native currency; the selector scopes every view. */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 font-mono tnum text-xs">
         {/* Income Card */}
         <div className="p-2.5 sm:p-3 rounded-lg glass flex flex-col gap-1 min-w-0 overflow-hidden">
@@ -195,13 +253,9 @@ export function CashflowChartWidget({
             {t.dashboard.inflow}
           </span>
           <div className="flex flex-col gap-0.5">
-            {currencyTotals.length === 0 ? (
-              <span className="text-xs sm:text-sm font-bold text-success truncate block">{maskCurrency(formatCurrency(0, primaryCurrency), isPrivate)}</span>
-            ) : currencyTotals.map((ct) => (
-              <span key={`in-${ct.currency}`} className="text-xs sm:text-sm font-bold text-success truncate block">
-                {maskCurrency(formatCurrency(ct.income, ct.currency), isPrivate)}
-              </span>
-            ))}
+            <span className="text-xs sm:text-sm font-bold text-success truncate block">
+              {maskCurrency(formatCurrency(activeTotals.income, activeCurrency), isPrivate)}
+            </span>
           </div>
         </div>
 
@@ -212,13 +266,9 @@ export function CashflowChartWidget({
             {t.dashboard.outflow}
           </span>
           <div className="flex flex-col gap-0.5">
-            {currencyTotals.length === 0 ? (
-              <span className="text-xs sm:text-sm font-bold text-destructive truncate block">{maskCurrency(formatCurrency(0, primaryCurrency), isPrivate)}</span>
-            ) : currencyTotals.map((ct) => (
-              <span key={`out-${ct.currency}`} className="text-xs sm:text-sm font-bold text-destructive truncate block">
-                {maskCurrency(formatCurrency(ct.expense, ct.currency), isPrivate)}
-              </span>
-            ))}
+            <span className="text-xs sm:text-sm font-bold text-destructive truncate block">
+              {maskCurrency(formatCurrency(activeTotals.expense, activeCurrency), isPrivate)}
+            </span>
           </div>
         </div>
 
@@ -228,16 +278,11 @@ export function CashflowChartWidget({
             {t.dashboard.netSavings}
           </span>
           <div className="flex flex-col gap-0.5">
-            {currencyTotals.length === 0 ? (
-              <span className="text-xs sm:text-sm font-bold text-success truncate block">{maskCurrency(formatCurrency(0, primaryCurrency), isPrivate)}</span>
-            ) : currencyTotals.map((ct) => (
-              <span
-                key={`net-${ct.currency}`}
-                className={cn('text-xs sm:text-sm font-bold truncate block', ct.net >= 0 ? 'text-success' : 'text-destructive')}
-              >
-                {maskCurrency(`${ct.net >= 0 ? '+' : ''}${formatCurrency(ct.net, ct.currency)}`, isPrivate)}
-              </span>
-            ))}
+            <span
+              className={cn('text-xs sm:text-sm font-bold truncate block', activeTotals.net >= 0 ? 'text-success' : 'text-destructive')}
+            >
+              {maskCurrency(`${activeTotals.net >= 0 ? '+' : ''}${formatCurrency(activeTotals.net, activeCurrency)}`, isPrivate)}
+            </span>
           </div>
         </div>
       </div>
@@ -260,7 +305,7 @@ export function CashflowChartWidget({
             },
             {
               value: 'categories',
-              label: `${t.dashboard.categoryDistTab} (${categoryDistributionByCurrency.length})`,
+              label: `${t.dashboard.categoryDistTab} (${categoriesForCurrency.length})`,
               ariaLabel: t.dashboard.categoryDistTab,
               title: t.dashboard.categoryDistTab,
             },
@@ -273,31 +318,24 @@ export function CashflowChartWidget({
       {/* View 1: Comparative Cashflow Bars */}
       {activeTab === 'cashflow' && (
         <div className="flex flex-col gap-4">
-          {currencyTotals.length === 0 ? (
+          {!currencyTotals.length ? (
             <div className="py-6 text-center text-xs text-foreground-secondary">{t.dashboard.noExpenseInPeriod}</div>
-          ) : currencyTotals.map((ct) => {
-            const max = Math.max(ct.income, ct.expense, 1)
-            const inW = Math.min(100, Math.max(2, (ct.income / max) * 100))
-            const outW = Math.min(100, Math.max(2, (ct.expense / max) * 100))
-            return (
-              <div key={ct.currency} className="flex flex-col gap-2">
-                {hasMixedCurrencies && (
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">{ct.currency}</span>
-                )}
+          ) : (
+              <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between text-xs font-mono gap-2">
                     <span className="font-sans font-medium text-foreground">{t.dashboard.totalIncome}</span>
-                    <span className="font-bold text-success tnum truncate">{maskCurrency(formatCurrency(ct.income, ct.currency), isPrivate)}</span>
+                    <span className="font-bold text-success tnum truncate">{maskCurrency(formatCurrency(activeTotals.income, activeCurrency), isPrivate)}</span>
                   </div>
                   <div className="w-full celestial-bar-track h-3 rounded-full overflow-hidden">
                     <ViewportAnimation
                       className="h-full w-full"
-                      resetKey={`${period}:${preferredCurrency}:${ct.income}:${ct.expense}`}
+                      resetKey={`${period}:${activeCurrency}:${activeTotals.income}:${activeTotals.expense}`}
                     >
                       {(isInViewport) => (
                         <div
                           className={cn('h-full celestial-bar-success rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter')}
-                          style={{ width: `${inW}%` }}
+                          style={{ width: `${incomeWidth}%` }}
                         />
                       )}
                     </ViewportAnimation>
@@ -306,86 +344,74 @@ export function CashflowChartWidget({
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between text-xs font-mono gap-2">
                     <span className="font-sans font-medium text-foreground">{t.dashboard.totalExpense}</span>
-                    <span className="font-bold text-destructive tnum truncate">{maskCurrency(formatCurrency(ct.expense, ct.currency), isPrivate)}</span>
+                    <span className="font-bold text-destructive tnum truncate">{maskCurrency(formatCurrency(activeTotals.expense, activeCurrency), isPrivate)}</span>
                   </div>
                   <div className="w-full celestial-bar-track h-3 rounded-full overflow-hidden">
                     <ViewportAnimation
                       className="h-full w-full"
-                      resetKey={`${period}:${preferredCurrency}:${ct.income}:${ct.expense}`}
+                      resetKey={`${period}:${activeCurrency}:${activeTotals.income}:${activeTotals.expense}`}
                     >
                       {(isInViewport) => (
                         <div
                           className={cn('h-full celestial-bar-destructive rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter')}
-                          style={{ width: `${outW}%` }}
+                          style={{ width: `${expenseWidth}%` }}
                         />
                       )}
                     </ViewportAnimation>
                   </div>
                 </div>
               </div>
-            )
-          })}
+          )}
         </div>
       )}
 
       {/* View 2: Category Breakdown List & Bars */}
       {activeTab === 'categories' && (
         <div className="flex flex-col gap-2.5">
-          {categoryDistributionByCurrency.length === 0 ? (
+          {categoriesForCurrency.length === 0 ? (
             <div className="py-6 text-center text-xs text-foreground-secondary">
               {t.dashboard.noExpenseInPeriod}
             </div>
           ) : (
-            categoryDistributionByCurrency.map((cat, idx) => {
-              const primaryExpense = primaryTotals.expense
-              const primaryAmount = cat.amountsByCurrency[primaryCurrency] || 0
-              const pct = !hasMixedCurrencies && primaryExpense > 0 ? (primaryAmount / primaryExpense) * 100 : 0
-              const amountEntries = Object.entries(cat.amountsByCurrency).sort((a, b) => {
-                if (a[0] === preferredCurrency) return -1
-                if (b[0] === preferredCurrency) return 1
-                return a[0].localeCompare(b[0])
-              })
+            categoriesForCurrency.map((cat, idx) => {
+              const amount = cat.amountsByCurrency[activeCurrency] || 0
+              const count = cat.countsByCurrency[activeCurrency] || 0
+              const pct = activeTotals.expense > 0 ? (amount / activeTotals.expense) * 100 : 0
 
               return (
-                <div key={idx} className="flex flex-col gap-1">
+                <div key={cat.id} className="flex flex-col gap-1">
                   <div className="flex items-start justify-between text-xs gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="w-5 h-5 rounded glass-soft text-foreground flex items-center justify-center shrink-0">
                         <DynamicIcon name={cat.icon} className="w-3 h-3" />
                       </div>
                       <span className="font-medium text-foreground truncate">{cat.name}</span>
-                      <span className="text-[10px] text-foreground-secondary font-mono">({cat.count}x)</span>
+                      <span className="text-[10px] text-foreground-secondary font-mono">({count}x)</span>
                     </div>
 
-                    <div className="flex flex-col items-end gap-0.5 font-mono shrink-0 ml-2">
-                      {amountEntries.map(([cur, amt]) => (
-                        <span key={cur} className="font-bold text-foreground tnum whitespace-nowrap text-right">
-                          {maskCurrency(formatCurrency(amt, cur), isPrivate)}
-                        </span>
-                      ))}
-                      {!hasMixedCurrencies && (
-                        <span className="text-[10px] text-foreground-secondary text-right tnum">
-                          {isPrivate ? '••%' : `${pct.toFixed(0)}%`}
-                        </span>
-                      )}
+                    <div className="flex shrink-0 flex-col items-end font-mono">
+                      <span className="font-bold text-foreground tnum whitespace-nowrap text-right">
+                        {maskCurrency(formatCurrency(amount, activeCurrency), isPrivate)}
+                      </span>
+                      <span className="text-[10px] text-foreground-secondary text-right tnum">
+                        {isPrivate ? '••%' : `${pct.toFixed(0)}%`}
+                      </span>
                     </div>
                   </div>
 
-                  {!hasMixedCurrencies && (
-                    <div className="w-full celestial-bar-track h-1.5 rounded-full overflow-hidden">
-                      <ViewportAnimation
-                        className="h-full w-full"
-                        resetKey={`${period}:${preferredCurrency}:${cat.name}:${cat.count}:${JSON.stringify(cat.amountsByCurrency)}`}
-                      >
-                        {(isInViewport) => (
-                          <div
-                            className={cn('h-full rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter', CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length])}
-                            style={{ width: `${Math.min(100, pct)}%` }}
-                          />
-                        )}
-                      </ViewportAnimation>
-                    </div>
-                  )}
+                  <div className="w-full celestial-bar-track h-1.5 rounded-full overflow-hidden">
+                    <ViewportAnimation
+                      className="h-full w-full"
+                      resetKey={`${period}:${activeCurrency}:${cat.name}:${count}:${amount}`}
+                    >
+                      {(isInViewport) => (
+                        <div
+                          className={cn('h-full rounded-full transition-[width] duration-700 ease-in-out', isInViewport && 'chart-bar-enter', CATEGORY_BAR_COLORS[idx % CATEGORY_BAR_COLORS.length])}
+                          style={{ width: `${Math.min(100, pct)}%` }}
+                        />
+                      )}
+                    </ViewportAnimation>
+                  </div>
                 </div>
               )
             })

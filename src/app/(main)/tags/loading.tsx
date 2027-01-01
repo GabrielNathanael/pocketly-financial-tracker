@@ -20,7 +20,7 @@ export default function TagsLoading() {
 
   return (
     <div
-      className="flex flex-col gap-5 animate-in fade-in-50 duration-150"
+      className="flex flex-col gap-5"
       aria-busy="true"
       aria-live="polite"
     >

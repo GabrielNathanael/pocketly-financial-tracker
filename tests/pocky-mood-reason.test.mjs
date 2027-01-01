@@ -57,3 +57,24 @@ test("a manual override still wins over signal pressure", () => {
   assert.equal(e.mood, "dance");
   assert.equal(e.tier, "manual");
 });
+
+test("a halfway goal leaves the base mood idle", () => {
+  const e = explain({ ...clean, goalHalf: ["Emergency fund"] });
+  assert.equal(e.mood, "idle");
+  assert.equal(e.tier, "proud-half");
+});
+
+test("a completed goal leaves the base mood idle", () => {
+  const e = explain({ ...clean, goalDone: ["New laptop"] });
+  assert.equal(e.mood, "idle");
+  assert.equal(e.tier, "proud-done");
+});
+
+test("a goal signal can still briefly override idle with a celebration", () => {
+  const e = explain({ ...clean, goalHalf: ["Emergency fund"] }, {
+    mood: "proud",
+    source: "signal",
+  });
+  assert.equal(e.mood, "proud");
+  assert.equal(e.tier, "proud-half");
+});

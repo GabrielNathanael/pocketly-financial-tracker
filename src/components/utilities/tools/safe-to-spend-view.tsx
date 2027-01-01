@@ -270,11 +270,6 @@ export function SafeToSpendView() {
       )
     : null;
 
-  const currencySelectOptions =
-    currencyOptions.length > 0
-      ? currencyOptions.map((code) => ({ value: code, label: code }))
-      : [{ value: selectedCurrency, label: selectedCurrency }];
-
   const formatObligationDate = (dateKey: string): string => {
     const parsed = parseISO(dateKey);
     if (Number.isNaN(parsed.getTime())) return dateKey;
@@ -302,14 +297,14 @@ export function SafeToSpendView() {
       description={t.utilities.safeToSpendDesc}
     >
       <ToolSection>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-          <div className="flex flex-col gap-1.5 min-w-0">
+        <div className="flex flex-col gap-2.5 min-w-0">
+          <div className="flex flex-wrap items-end gap-x-3 gap-y-3 min-w-0">
             <Button
               type="button"
               onClick={handleAnalyze}
               isLoading={loading}
               disabled={loading}
-              className="w-full sm:w-auto"
+              className="w-full sm:w-auto sm:shrink-0"
             >
               {loading
                 ? t.utilities.analyzing
@@ -317,34 +312,30 @@ export function SafeToSpendView() {
                   ? t.utilities.analyzeAgain
                   : t.utilities.analyzeNow}
             </Button>
-            {analyzedAtLabel ? (
-              <div className="flex flex-col gap-0.5 min-w-0">
-                <p className="text-[11px] text-foreground-secondary break-words">
-                  {analyzedAtLabel}
-                </p>
-                <p className="text-[11px] text-foreground-secondary break-words">
-                  {t.utilities.safeToSpendRefreshHint}
-                </p>
-              </div>
+            {analyzed && currencyOptions.length > 1 ? (
+              <ToolSelect
+                label={t.utilities.toolCurrencyLabel}
+                info={t.utilities.safeToSpendCurrencyInfo}
+                value={selectedCurrency}
+                onChange={handleCurrencyChange}
+                options={currencyOptions.map((code) => ({
+                  value: code,
+                  label: code,
+                }))}
+                className="w-full min-w-0 sm:w-44 sm:shrink-0"
+              />
             ) : null}
           </div>
-          <div
-            inert={!analyzed || currencyOptions.length === 0}
-            className={
-              analyzed && currencyOptions.length > 0
-                ? "min-h-[68px] w-full min-w-0 sm:max-w-56 sm:flex-1"
-                : "min-h-[68px] w-full min-w-0 sm:max-w-56 sm:flex-1 opacity-50 pointer-events-none"
-            }
-          >
-            <ToolSelect
-              label={t.utilities.toolCurrencyLabel}
-              info={t.utilities.safeToSpendCurrencyInfo}
-              value={selectedCurrency}
-              onChange={handleCurrencyChange}
-              options={currencySelectOptions}
-              className="w-full"
-            />
-          </div>
+          {analyzedAtLabel ? (
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <p className="text-[11px] text-foreground-secondary break-words">
+                {analyzedAtLabel}
+              </p>
+              <p className="text-[11px] text-foreground-secondary break-words">
+                {t.utilities.safeToSpendRefreshHint}
+              </p>
+            </div>
+          ) : null}
         </div>
         {loadFailed ? (
           <div className="flex items-center gap-2.5 min-w-0">

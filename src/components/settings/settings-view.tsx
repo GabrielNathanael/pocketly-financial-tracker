@@ -8,11 +8,11 @@ import { Button } from "@/components/ui/button";
 import { ExportDataCard } from "@/components/settings/export-data-card";
 import { ImportDataCard } from "@/components/settings/import-data-card";
 import { MutationImportCard } from "@/components/settings/mutation-import-card";
+import { ProfileAccountCard } from "@/components/settings/profile-account-card";
 import { AppLockCard } from "@/components/settings/app-lock-card";
 import { PushNotificationsCard } from "@/components/settings/push-notifications-card";
 import { PockyPresenceCard } from "@/components/settings/pocky-presence-card";
 import { PockyAiSettingsCard } from "@/components/settings/pocky-ai-settings-card";
-import { logout } from "@/actions/auth";
 import {
   fetchAndSaveForexRates,
   getLatestForexRatesWithMeta,
@@ -39,7 +39,6 @@ import { DEFAULT_TIME_ZONE, formatDateTime, isValidTimeZone, TIMEZONE_COOKIE_NAM
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
   RefreshCw,
-  LogOut,
   Check,
   Globe,
   BookOpen,
@@ -51,7 +50,6 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
 const AUTO_TIMEZONE_VALUE = "__auto__";
@@ -73,6 +71,8 @@ function getDeviceTimezoneSnapshot(): string | null {
 
 interface SettingsViewProps {
   userEmail: string;
+  initialAvatarStyle?: string | null;
+  initialAvatarSeed?: string | null;
   initialTimezone?: string;
   initialTimezoneManual?: string | null;
   initialTimezoneDetected?: string | null;
@@ -109,6 +109,8 @@ function getTimeZoneOptions(): string[] {
 
 export function SettingsView({
   userEmail,
+  initialAvatarStyle,
+  initialAvatarSeed,
   initialTimezone,
   initialTimezoneManual,
   initialTimezoneDetected,
@@ -315,14 +317,6 @@ export function SettingsView({
     keywords.some((k) => k.toLowerCase().includes(normalizedSettingsQuery)) ||
     keywords.some((k) => normalizedSettingsQuery.split(/\s+/).every((token) => k.toLowerCase().includes(token)));
 
-  const sectionNav = [
-    { id: "settings-account", label: t.settings.sessionTitle },
-    { id: "settings-preferences", label: t.settings.sectionPreferences },
-    { id: "settings-security", label: t.settings.sectionSecurity },
-    { id: "settings-ai", label: language === "id" ? "AI & Privasi" : "AI & Privacy" },
-    { id: "settings-data", label: t.settings.sectionData },
-  ];
-
   const displayEmail =
     userEmail || t.settings.authenticatedUser || "Pengguna";
 
@@ -341,69 +335,38 @@ export function SettingsView({
         </p>
       </div>
 
-      <div className="flex flex-col gap-3">
-        <div className="relative">
-          <Input
-            type="text"
-            value={settingsQuery}
-            onChange={(e) => setSettingsQuery(e.target.value)}
-            placeholder={language === "id" ? "Cari pengaturan..." : "Search settings..."}
-            aria-label={language === "id" ? "Cari pengaturan" : "Search settings"}
-            leftIcon={<Search className="w-4 h-4" />}
-            className="glass-soft pl-10 pr-10 py-2.5 rounded-full text-xs font-medium"
-          />
-          {settingsQuery && (
-            <button
-              type="button"
-              onClick={() => setSettingsQuery("")}
-              aria-label={t.utilities.toolsSearchClear}
-              className="z-10 absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          {sectionNav.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="shrink-0 rounded-full glass-soft px-3 py-1.5 text-[11px] font-semibold text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-foreground-secondary" />
+        <input
+          type="text"
+          value={settingsQuery}
+          onChange={(e) => setSettingsQuery(e.target.value)}
+          placeholder={language === "id" ? "Cari pengaturan..." : "Search settings..."}
+          aria-label={language === "id" ? "Cari pengaturan" : "Search settings"}
+          className="w-full rounded-full border border-border bg-surface py-2.5 pl-10 pr-10 text-xs font-medium text-foreground shadow-sm transition-colors placeholder:text-foreground-secondary focus:border-border-strong focus:outline-none focus:ring-2 focus:ring-ring/30"
+        />
+        {settingsQuery && (
+          <button
+            type="button"
+            onClick={() => setSettingsQuery("")}
+            aria-label={t.utilities.toolsSearchClear}
+            className="absolute right-3 top-1/2 z-10 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-foreground-secondary transition-colors hover:text-foreground cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       <section
         id="settings-account"
         aria-label={t.settings.sessionTitle}
-        className={`rounded-2xl glass p-4 sm:p-5 ${matchesSettings("akun account sesi session email logout keluar sign out profil profile", t.settings.sessionTitle) ? "" : "hidden"}`}
+        className={`flex flex-col gap-3 ${matchesSettings("akun account sesi session email logout keluar sign out profil profile avatar kata sandi password", t.settings.sessionTitle) ? "" : "hidden"}`}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-foreground-secondary">
-              {t.settings.sessionTitle}
-            </p>
-            <p className="mt-1 truncate text-sm sm:text-base font-semibold text-foreground">
-              {displayEmail}
-            </p>
-          </div>
-
-          <form action={logout} className="shrink-0">
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              className="w-full sm:w-auto gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/12 hover:text-destructive"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              {t.settings.signOutBtn}
-            </Button>
-          </form>
-        </div>
+        <ProfileAccountCard
+          email={displayEmail}
+          avatarStyle={initialAvatarStyle}
+          avatarSeed={initialAvatarSeed}
+        />
       </section>
 
       <section id="settings-preferences" className={`flex flex-col gap-3 ${matchesSettings("preferensi preferences mata uang currency zona waktu timezone tema theme bahasa language kurs exchange rate fx tampilkan semua show all", t.settings.sectionPreferences) ? "" : "hidden"}`}>

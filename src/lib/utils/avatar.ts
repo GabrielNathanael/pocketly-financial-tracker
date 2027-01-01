@@ -8,17 +8,28 @@ import bigSmileDef from "@dicebear/styles/big-smile.json" with { type: "json" };
  * - Nggak ada request ke server pihak ketiga (nama peserta nggak keluar dari device).
  */
 
-export const AVATAR_STYLE_IDS = ["micah", "big-smile"] as const;
+export const AVATAR_STYLE_IDS = ["micah", "big-smile", "jonna"] as const;
 
 export type AvatarStyleId = (typeof AVATAR_STYLE_IDS)[number];
 
-const STYLE_DEFS: Record<AvatarStyleId, unknown> = {
+const STYLE_DEFS: Record<Exclude<AvatarStyleId, "jonna">, unknown> = {
   micah: micahDef,
   "big-smile": bigSmileDef,
 };
 
+const JONNA_ASSETS: Record<string, string> = {
+  "avatar-4": "/avatars/jonna/avatar-4.svg",
+  "avatar-36": "/avatars/jonna/avatar-36.svg",
+  "avatar-5": "/avatars/jonna/avatar-5.svg",
+  "avatar-16": "/avatars/jonna/avatar-16.svg",
+};
+
+export function getAvatarImageSrc(styleId?: string | null, seed?: string | null) {
+  return styleId === "jonna" && seed ? JONNA_ASSETS[seed] ?? null : null;
+}
+
 /** Style yang dipakai kalau peserta belum memilih avatar. */
-export const DEFAULT_AVATAR_STYLE: AvatarStyleId = "micah";
+export const DEFAULT_AVATAR_STYLE: Exclude<AvatarStyleId, "jonna"> = "micah";
 
 /**
  * Seed per style. Tiap style berisi 4 cowok + 4 cewek.
@@ -51,6 +62,8 @@ export const AVATAR_SEEDS_BY_STYLE: Record<AvatarStyleId, readonly string[]> = {
     "avatar-52",
     "avatar-56",
   ],
+  // 2 cowok, lalu 2 cewek. Dirender statis karena Jonna memakai schema DiceBear v11.
+  jonna: ["avatar-4", "avatar-36", "avatar-5", "avatar-16"],
 };
 
 export type AvatarRef = { style: string | null; seed: string | null };
@@ -106,7 +119,13 @@ const cache = new Map<string, string>();
 
 /** Generate SVG string untuk (style, seed). Metadata dibuang biar ringan. */
 export function renderAvatarSvg(styleId?: string | null, seed?: string | null): string {
-  const style = isAvatarStyleId(styleId) ? styleId : DEFAULT_AVATAR_STYLE;
+  if (styleId === "jonna") return "";
+  const style: Exclude<AvatarStyleId, "jonna"> =
+    styleId === "micah"
+      ? "micah"
+      : styleId === "big-smile"
+        ? "big-smile"
+        : DEFAULT_AVATAR_STYLE;
   const s = seed || "pocketly";
   const key = `${style}::${s}`;
   const cached = cache.get(key);

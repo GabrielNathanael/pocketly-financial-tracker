@@ -2,9 +2,9 @@
  * Signal-driven mood + spoken reason for the floating Pocky companion.
  *
  * Priority (highest first): overdue bills -> alarm, over-limit budgets ->
- * worried, night -> sleepy, goal progress -> proud (Dashboard/Goals only),
- * otherwise idle. Near-limit budgets and bills due tomorrow stay bubble-only
- * (they surface as a soft note in the idle reason, never a mood change).
+ * worried, night -> sleepy. Goal milestones briefly celebrate on Dashboard
+ * and Goals, then return to idle; near-limit budgets and bills due tomorrow
+ * stay bubble-only (they never change the mood).
  *
  * Pure and fetch-free: every input is the already-fetched PockySignals
  * snapshot (counts/names/percentages only, never amounts), the pathname,
@@ -260,10 +260,10 @@ export function buildPockyExplanation(input: {
     const proudScoped =
       input.pathname.startsWith("/dashboard") || input.pathname.startsWith("/goals");
     if (proudScoped && p.halfName) {
-      return make("proud", "proud-half", `proud-half:${p.halfName}`);
+      return make("idle", "proud-half", `proud-half:${p.halfName}`);
     }
     if (proudScoped && p.doneName) {
-      return make("proud", "proud-done", `proud-done:${p.doneName}`);
+      return make("idle", "proud-done", `proud-done:${p.doneName}`);
     }
     if (p.dueTomorrowCount > 0) {
       return make("idle", "idle-due", `idle-due:${p.dueTomorrowCount}`);

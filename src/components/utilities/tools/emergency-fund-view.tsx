@@ -229,11 +229,6 @@ export function EmergencyFundView() {
       ? t.utilities.emergencyFundSurplus.replace("{amount}", fmt(-gap))
       : t.utilities.emergencyFundShortfall.replace("{amount}", fmt(gap));
 
-  const currencySelectOptions =
-    currencyOptions.length > 0
-      ? currencyOptions.map((code) => ({ value: code, label: code }))
-      : [{ value: selectedCurrency, label: selectedCurrency }];
-
   const analyzedAtLabel = useMemo(() => {
     if (!analyzedAt) return null;
     return t.utilities.analyzedAt.replace(
@@ -269,7 +264,7 @@ export function EmergencyFundView() {
           <h3 className="text-sm font-bold text-foreground">
             {t.utilities.toolTargetLabel}
           </h3>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-3 min-w-0">
           <Button
             type="button"
             onClick={handleAnalyze}
@@ -282,7 +277,7 @@ export function EmergencyFundView() {
                   ? t.utilities.analyzeAgain
                   : t.utilities.analyzeNow
             }
-            className="w-full sm:w-auto"
+            className="w-full sm:w-auto sm:shrink-0"
           >
             {loading
               ? t.utilities.analyzing
@@ -290,24 +285,20 @@ export function EmergencyFundView() {
                 ? t.utilities.analyzeAgain
                 : t.utilities.analyzeNow}
           </Button>
-          <div
-            inert={!analyzed}
-            className={
-              analyzed
-                ? "min-h-[68px] w-full min-w-0 sm:flex-1"
-                : "min-h-[68px] w-full min-w-0 sm:flex-1 opacity-50 pointer-events-none"
-            }
-          >
+          {analyzed && currencyOptions.length > 1 ? (
             <ToolSelect
               label={t.utilities.toolCurrencyLabel}
               info={t.utilities.toolInfoEmergencyFundCurrency}
               value={selectedCurrency}
               onChange={setSelectedCurrency}
-              options={currencySelectOptions}
-              className="w-full"
+              options={currencyOptions.map((code) => ({
+                value: code,
+                label: code,
+              }))}
+              className="w-full min-w-0 sm:w-44 sm:shrink-0"
             />
-          </div>
-          <div className="flex flex-col gap-1.5 min-w-0 w-full sm:flex-1">
+          ) : null}
+          <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-52 sm:shrink-0">
             <FieldLabel info={t.utilities.toolInfoEmergencyFundTargetMonths}>
               {t.utilities.emergencyFundTargetMonthsLabel}
             </FieldLabel>
@@ -323,7 +314,6 @@ export function EmergencyFundView() {
                 label: String(count),
               }))}
             />
-
           </div>
         </div>
         {loadFailed ? (

@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import { ViewTransition } from "react";
 import { Account } from "@/types/database";
 import { IntentPrefetchLink } from "@/components/ui/intent-prefetch-link";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
@@ -32,14 +31,8 @@ export function AccountCard({ account, rates }: AccountCardProps) {
   return (
     <IntentPrefetchLink
       href={`/accounts/${account.id}`}
-      transitionTypes={["nav-forward"]}
       className="block"
     >
-      <ViewTransition
-        name={`account-${account.id}`}
-        share="shared-morph"
-        default="none"
-      >
         <div className="glass flex items-center justify-between p-4 rounded-xl transition-colors cursor-pointer group hover:outline-1 hover:outline-border-strong">
           <div className="flex items-center gap-3 min-w-0">
             <div className="glass-soft w-9 h-9 rounded-lg text-foreground flex items-center justify-center shrink-0">
@@ -92,7 +85,6 @@ export function AccountCard({ account, rates }: AccountCardProps) {
             <ChevronRight className="w-4 h-4 text-foreground-secondary group-hover:text-foreground transition-colors shrink-0" />
           </div>
         </div>
-      </ViewTransition>
     </IntentPrefetchLink>
   );
 }

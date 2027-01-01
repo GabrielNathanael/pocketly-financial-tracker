@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function GuideLoading() {
   return (
     <div
-      className="flex flex-col gap-6 max-w-3xl mx-auto animate-in fade-in-50 duration-150"
+      className="flex flex-col gap-6 max-w-3xl mx-auto"
       aria-busy="true"
       aria-live="polite"
     >

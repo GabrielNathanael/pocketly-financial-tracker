@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ViewTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Account, Category, EnrichedTransaction } from "@/types/database";
 import { TransactionForm } from "@/components/transactions/transaction-form";
@@ -357,11 +356,6 @@ export function TransactionDetailView({
       )}
 
       {/* Hero Detail Card */}
-      <ViewTransition
-        name={`transaction-${transaction.id}`}
-        share="shared-morph"
-        default="none"
-      >
       <div className="glass p-5 sm:p-6 rounded-xl flex flex-col gap-4">
         {/* Amount & Type Header */}
         <div className="min-w-0">
@@ -685,7 +679,6 @@ export function TransactionDetailView({
         </div>
         )}
       </div>
-      </ViewTransition>
 
       <ConfirmDialog
         isOpen={showDeleteConfirm}

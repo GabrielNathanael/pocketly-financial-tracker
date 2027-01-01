@@ -8,7 +8,7 @@ import { buildAvatarOptions, type AvatarRef } from "@/lib/utils/avatar";
 import { cn } from "@/lib/utils/cn";
 import { useLanguage } from "@/lib/i18n/language-context";
 
-/** Picker avatar: pilih salah satu dari 16 avatar ilustrasi (2 style x 8 seed). */
+/** Picker avatar dengan 20 pilihan ilustrasi dari tiga style DiceBear. */
 export function AvatarPicker({
   isOpen,
   onClose,

@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function SplitBillHistoryLoading() {
   return (
     <div
-      className="max-w-3xl mx-auto flex flex-col gap-4 animate-in fade-in-50 duration-150"
+      className="max-w-3xl mx-auto flex flex-col gap-4"
       aria-busy="true"
       aria-live="polite"
     >

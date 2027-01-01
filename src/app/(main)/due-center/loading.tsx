@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export default function DueCenterLoading() {
   return (
-    <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-6" aria-busy="true" aria-live="polite">
       {/* Header Skeleton */}
       <div>
         <Skeleton className="h-8 w-52 rounded-md sm:h-10" />

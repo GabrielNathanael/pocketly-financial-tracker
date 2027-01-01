@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export default function TransactionAuditLogLoading() {
   return (
-    <div className="flex flex-col gap-5 max-w-lg mx-auto animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-5 max-w-lg mx-auto" aria-busy="true" aria-live="polite">
       {/* Back Link Skeleton */}
       <div>
         <Skeleton className="h-4 w-32 rounded-md" />

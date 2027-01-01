@@ -425,7 +425,7 @@ export function BudgetManager({
 
       {/* Grid of category cards or Skeleton Loader during isPending */}
       {isPending ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 animate-in fade-in-50 duration-200">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}

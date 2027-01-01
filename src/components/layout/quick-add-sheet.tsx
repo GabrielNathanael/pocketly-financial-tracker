@@ -12,6 +12,7 @@ import { SwitchToggle } from "@/components/ui/switch-toggle";
 import { Account, Category, TransactionType } from "@/types/database";
 import { formatCurrency, getCurrencyMinorUnit, type ForexRatesMap } from "@/lib/utils/currency";
 import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { getCleanDescription } from "@/lib/utils/description";
 import { getLatestForexRatesMeta } from "@/actions/exchange-rate";
 import {
   getShareAmount,
@@ -92,6 +93,11 @@ import {
   QuickAddBulkReviewView,
   type BulkSaveSummary,
 } from "./quick-add-bulk-review-view";
+import {
+  QUICK_ADD_SUCCESS_ANIMATION,
+  QuickAddSuccessView,
+  type QuickAddSuccessReceipt,
+} from "./quick-add-success-view";
 import type {
   BulkDraftData,
   BulkDraftItem,
@@ -166,6 +172,7 @@ interface QuickAddSheetContentProps {
   isSavingBulk: boolean;
   setIsSavingBulk: React.Dispatch<React.SetStateAction<boolean>>;
   headerApiRef: React.RefObject<BulkHeaderApi | null>;
+  onSaveSuccessViewChange: (visible: boolean) => void;
 }
 
 export function QuickAddSheet({
@@ -196,8 +203,11 @@ export function QuickAddSheet({
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [bulkView, setBulkView] = useState<BulkView>("form");
   const [isSavingBulk, setIsSavingBulk] = useState(false);
+  const [showSaveSuccess, setShowSaveSuccess] = useState(false);
   const headerApiRef = useRef<BulkHeaderApi | null>(null);
+  const successAnimationPreloadRef = useRef<HTMLLinkElement | null>(null);
   const handleClose = () => {
+    setShowSaveSuccess(false);
     onClose();
   };
 
@@ -214,6 +224,17 @@ export function QuickAddSheet({
         : t.quickAdd.title;
   const showBack = bulkView === "list" || !!editingDraftId;
 
+  useEffect(() => {
+    if (!isOpen || successAnimationPreloadRef.current) return;
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "fetch";
+    link.href = QUICK_ADD_SUCCESS_ANIMATION;
+    link.crossOrigin = "anonymous";
+    document.head.appendChild(link);
+    successAnimationPreloadRef.current = link;
+  }, [isOpen]);
+
   return (
     <BottomSheet
       isOpen={isOpen}
@@ -223,79 +244,101 @@ export function QuickAddSheet({
         requestNavigation(handleClose);
         return false;
       }}
-      className="!glass-strong"
-      bodyClassName="pb-0 md:pb-0"
-      renderHeader={(closeSheet) => (
-        <div className="flex items-center gap-2 px-5 py-3 border-b border-border">
-          {showBack && (
-            <button
-              type="button"
-              aria-label={t.common.back}
-              onClick={() => {
-                if (editingDraftId) headerApiRef.current?.onBackEdit();
-                else setBulkView("form");
-              }}
-              className="p-1.5 -ml-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-          )}
-          <h3 className="flex-1 min-w-0 truncate font-bold text-sm sm:text-base text-foreground">
-            {headerTitle}
-          </h3>
-
-          {bulkView === "list" ? (
-            <button
-              type="button"
-              onClick={() => {
-                setBulkMode(true);
-                setBulkView("form");
-              }}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-bold text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {t.quickAdd.bulkAddMore}
-            </button>
-          ) : editingDraftId ? null : bulkDrafts.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setBulkView("list")}
-              aria-label={`${t.quickAdd.bulkQueueTitle} (${bulkDrafts.length})`}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full glass-soft border border-primary/20 px-2.5 py-1 text-[11px] font-bold shadow-2xs transition-all hover:brightness-105 cursor-pointer"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              {t.quickAdd.bulkChipQueue}
-              <span className="rounded-full bg-foreground px-1.5 py-px text-[10px] font-bold leading-none text-canvas tabular-nums">
-                {bulkDrafts.length}
-              </span>
-            </button>
-          ) : (
-            <SwitchToggle
-              checked={bulkMode}
-              onToggle={() => setBulkMode((v) => !v)}
-              label={t.quickAdd.bulkChipMany}
-              title={t.quickAdd.bulkModeTip}
-              ariaLabel={
-                bulkMode
-                  ? `${t.quickAdd.bulkChipMany} (${t.quickAdd.bulkExitMode})`
-                  : t.quickAdd.bulkChipMany
-              }
-              className="-mr-1 shrink-0"
-            />
-          )}
-
-          {bulkView === "form" && !editingDraftId && (
+      surfaceClassName={showSaveSuccess ? "glass-soft-solid" : "glass-strong"}
+      className={cn(
+        showSaveSuccess &&
+          "h-dvh max-h-dvh max-w-none rounded-none pt-[env(safe-area-inset-top)] md:h-auto md:max-h-[88dvh] md:max-w-lg md:rounded-xl md:pt-0",
+      )}
+      bodyClassName={cn(
+        "pb-0 md:pb-0",
+        showSaveSuccess &&
+          "pb-[calc(env(safe-area-inset-bottom)+1rem)] md:pb-5",
+      )}
+      dragHandleClassName={showSaveSuccess ? "hidden" : undefined}
+      renderHeader={(closeSheet) =>
+        showSaveSuccess ? (
+          <div className="flex justify-end px-4 py-3">
             <button
               type="button"
               onClick={closeSheet}
               aria-label={t.common.close}
-              className="p-1 text-foreground-secondary hover:text-foreground rounded-md hover:glass-soft transition-colors shrink-0"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-foreground-secondary transition-colors hover:text-foreground hover:glass-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
             >
-              <X className="w-4 h-4" />
+              <X className="h-4 w-4" />
             </button>
-          )}
-        </div>
-      )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 px-5 py-3 border-b border-border">
+            {showBack && (
+              <button
+                type="button"
+                aria-label={t.common.back}
+                onClick={() => {
+                  if (editingDraftId) headerApiRef.current?.onBackEdit();
+                  else setBulkView("form");
+                }}
+                className="p-1.5 -ml-1.5 rounded-lg text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            <h3 className="flex-1 min-w-0 truncate font-bold text-sm sm:text-base text-foreground">
+              {headerTitle}
+            </h3>
+
+            {bulkView === "list" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkMode(true);
+                  setBulkView("form");
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-bold text-foreground-secondary hover:text-foreground hover:glass-soft transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {t.quickAdd.bulkAddMore}
+              </button>
+            ) : editingDraftId ? null : bulkDrafts.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setBulkView("list")}
+                aria-label={`${t.quickAdd.bulkQueueTitle} (${bulkDrafts.length})`}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full glass-soft border border-primary/20 px-2.5 py-1 text-[11px] font-bold shadow-2xs transition-all hover:brightness-105 cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                {t.quickAdd.bulkChipQueue}
+                <span className="rounded-full bg-foreground px-1.5 py-px text-[10px] font-bold leading-none text-canvas tabular-nums">
+                  {bulkDrafts.length}
+                </span>
+              </button>
+            ) : !showSaveSuccess ? (
+              <SwitchToggle
+                checked={bulkMode}
+                onToggle={() => setBulkMode((v) => !v)}
+                label={t.quickAdd.bulkChipMany}
+                title={t.quickAdd.bulkModeTip}
+                ariaLabel={
+                  bulkMode
+                    ? `${t.quickAdd.bulkChipMany} (${t.quickAdd.bulkExitMode})`
+                    : t.quickAdd.bulkChipMany
+                }
+                className="-mr-1 shrink-0"
+              />
+            ) : null}
+
+            {bulkView === "form" && !editingDraftId && (
+              <button
+                type="button"
+                onClick={closeSheet}
+                aria-label={t.common.close}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground-secondary transition-colors hover:text-foreground hover:glass-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )
+      }
     >
       {isOpen ? (
         <QuickAddSheetContent
@@ -318,6 +361,7 @@ export function QuickAddSheet({
           isSavingBulk={isSavingBulk}
           setIsSavingBulk={setIsSavingBulk}
           headerApiRef={headerApiRef}
+          onSaveSuccessViewChange={setShowSaveSuccess}
         />
       ) : null}
     </BottomSheet>
@@ -344,11 +388,14 @@ function QuickAddSheetContent({
   isSavingBulk,
   setIsSavingBulk,
   headerApiRef,
+  onSaveSuccessViewChange,
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
   const todayStr = useTodayDateStringInTimeZone();
   const isPrivate = usePrivacyMode();
+  const [successReceipt, setSuccessReceipt] =
+    useState<QuickAddSuccessReceipt | null>(null);
   const [rates, setRates] = useState<ForexRatesMap | null>(initialRates ?? null);
   const [type, setType] = useDraftState<TransactionType>(
     "quick-add",
@@ -1786,10 +1833,11 @@ function QuickAddSheetContent({
         transactionDate: txDate,
       });
 
-      if (res.error) {
-        setError(res.error);
+      if (res.error || !res.data) {
+        const errorMessage = res.error ?? t.transactions.createFailed;
+        setError(errorMessage);
         toast.error(t.transactions.createFailed, {
-          description: res.error,
+          description: errorMessage,
         });
         return false;
       } else {
@@ -1818,12 +1866,21 @@ function QuickAddSheetContent({
           clearFormDraft("quick-add");
           toast.success(t.quickAdd.recordSuccess);
         } else {
+          const successReceipt: QuickAddSuccessReceipt = {
+            transactionId: res.data.id,
+            amount: numericAmount,
+            currency: currentCurrency,
+            title:
+              getCleanDescription(description) ||
+              activeCategory?.name ||
+              defaultTypeLabel,
+          };
           resetEntryFields();
           setIsPinned(false);
           setIsNumpadOpen(false);
           clearFormDraft("quick-add");
-          toast.success(t.quickAdd.recordSuccess);
-          onClose();
+          setSuccessReceipt(successReceipt);
+          onSaveSuccessViewChange(true);
         }
         return true;
       }
@@ -1838,7 +1895,7 @@ function QuickAddSheetContent({
   };
 
   useUnsavedChanges({
-    dirty: isDirty,
+    dirty: isDirty && !successReceipt,
     onSave: () => handleSave({ keepOpen: true }),
   });
 
@@ -1887,6 +1944,24 @@ function QuickAddSheetContent({
   }
 
 
+
+  if (successReceipt) {
+    return (
+      <QuickAddSuccessView
+        receipt={successReceipt}
+        onAddAnother={() => {
+          setSuccessReceipt(null);
+          onSaveSuccessViewChange(false);
+        }}
+        onViewTransactions={() => {
+          setSuccessReceipt(null);
+          onSaveSuccessViewChange(false);
+          onClose();
+          router.push(`/transactions/${successReceipt.transactionId}`);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3 pb-2">
