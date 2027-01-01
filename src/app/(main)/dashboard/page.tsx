@@ -293,6 +293,10 @@ export default async function DashboardPage() {
         </p>
       )}
 
+      {/* 2. Cashflow & Category Analytics Chart Widget (Weekly & Monthly Summary) */}
+      <CashflowChartWidget transactions={rangeTransactions} />
+
+      {/* 3. Safe To Spend */}
       <SafeToSpendWidget
         displayCurrency={displayCurrency}
         perDay={safePerDayDisplay}
@@ -302,19 +306,16 @@ export default async function DashboardPage() {
         hasData={safeToSpendHasData}
       />
 
-      {/* 2. Cashflow & Category Analytics Chart Widget (Weekly & Monthly Summary) */}
-      <CashflowChartWidget transactions={rangeTransactions} />
-
-      {/* 3. Pinned Frequent Transactions (1-Tap Fast Logging) */}
+      {/* 4. Pinned Frequent Transactions (1-Tap Fast Logging) */}
       <PinnedTransactionsWidget />
 
-      {/* 4. Accounts List Carousel */}
+      {/* 5. Accounts List Carousel */}
       <AccountsWidget accounts={accounts} exchangeRate={exchangeRate} rates={rates} ratesAsOf={ratesAsOf} />
 
-      {/* 5. Budget Overview Widget */}
+      {/* 6. Budget Overview Widget */}
       <BudgetOverviewWidget budgets={budgets} />
 
-      {/* 6. Recent Ledger Entries */}
+      {/* 7. Recent Ledger Entries */}
       <RecentTransactions transactions={recentTransactions} rates={rates} />
     </div>
   )

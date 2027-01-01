@@ -225,7 +225,7 @@ export function ReportsExcludeSheet({
             </>
           )}
 
-          <div className="sticky bottom-0 bg-surface border-t border-border pt-3 mt-1 flex gap-2">
+          <div className="sticky bottom-0 border-t border-border pt-3 mt-1 flex gap-2">
             {totalExclusionCount > 0 && (
               <Button type="button" variant="outline" onClick={onClearAllExclusions} className="py-2.5 px-3 rounded-xl font-bold text-xs cursor-pointer">
                 <RotateCcw className="w-3.5 h-3.5" />

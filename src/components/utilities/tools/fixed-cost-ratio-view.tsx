@@ -263,6 +263,9 @@ export function FixedCostRatioView() {
     ? t.utilities.analyzedAt.replace(
         "{time}",
         new Intl.DateTimeFormat(language === "id" ? "id-ID" : "en-US", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
           hour: "2-digit",
           minute: "2-digit",
           timeZone,
@@ -357,27 +360,27 @@ export function FixedCostRatioView() {
                 className="w-full min-w-0 sm:w-44 sm:shrink-0"
               />
             ) : null}
-            {analyzed && !loading ? (
-              <div className="flex flex-col gap-0.5 min-w-0">
-                <p className="text-[11px] text-foreground-secondary">
-                  {t.utilities.toolScannedCount.replace(
-                    "{count}",
-                    String(scannedCount),
-                  )}
-                </p>
-                {scannedCount === ROW_LIMIT ? (
-                  <p className="text-[11px] font-semibold text-foreground-secondary">
-                    {t.utilities.toolTruncatedWarning}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
           </div>
         </div>
-        {analyzedAtLabel ? (
-          <p className="text-[11px] text-foreground-secondary">
-            {analyzedAtLabel}
-          </p>
+        {analyzed && !loading ? (
+          <div className="flex flex-col gap-0.5 min-w-0">
+            {analyzedAtLabel ? (
+              <p className="text-[11px] text-foreground-secondary">
+                {analyzedAtLabel}
+              </p>
+            ) : null}
+            <p className="text-[11px] text-foreground-secondary">
+              {t.utilities.toolScannedCount.replace(
+                "{count}",
+                String(scannedCount),
+              )}
+            </p>
+            {scannedCount === ROW_LIMIT ? (
+              <p className="text-[11px] font-semibold text-foreground-secondary">
+                {t.utilities.toolTruncatedWarning}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {loadFailed ? (
           <p className="text-xs font-bold text-destructive">

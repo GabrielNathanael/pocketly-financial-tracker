@@ -28,7 +28,7 @@ import {
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/utils/currency";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";import { usePrivacyMode, maskCurrency } from "@/lib/storage/privacy-mode";
 import { getCleanDescription } from "@/lib/utils/description";
 import { computePurchaseCycle } from "@/lib/utilities/purchase-interval";
 import {
@@ -968,36 +968,33 @@ export function PurchaseIntervalView({
             </div>
           )}
 
-          <div className="px-4 py-4 flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => setDetailTab("included")}
-              aria-pressed={detailTab === "included"}
-              className={cn(
-                "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors",
-                detailTab === "included"
-                  ? "bg-foreground text-foreground-inverse border border-border-strong"
-                  : "glass-soft text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              {t.utilities.tabIncluded.replace("{count}", String(analyzed.length))}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDetailTab("excluded")}
-              aria-pressed={detailTab === "excluded"}
-              className={cn(
-                "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors",
-                detailTab === "excluded"
-                  ? "bg-foreground text-foreground-inverse border border-border-strong"
-                  : "glass-soft text-foreground-secondary hover:text-foreground",
-              )}
-            >
-              {t.utilities.tabExcluded.replace(
-                "{count}",
-                String(dismissedMatches.length + excludedItemEntries.length),
-              )}
-            </button>
+          <div className="px-4 py-4">
+            <SegmentedSwitch
+              ariaLabel="Detail"
+              layout="inline"
+              containerClassName="glass-soft rounded-xl"
+              buttonClassName="px-3 py-1.5 text-[11px]"
+              options={[
+                {
+                  value: "included",
+                  label: t.utilities.tabIncluded.replace(
+                    "{count}",
+                    String(analyzed.length),
+                  ),
+                },
+                {
+                  value: "excluded",
+                  label: t.utilities.tabExcluded.replace(
+                    "{count}",
+                    String(dismissedMatches.length + excludedItemEntries.length),
+                  ),
+                },
+              ]}
+              value={detailTab}
+              onChange={(value) =>
+                setDetailTab(value as "included" | "excluded")
+              }
+            />
           </div>
 
           {detailTab === "included" ? (

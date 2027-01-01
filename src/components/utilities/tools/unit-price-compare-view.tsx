@@ -998,8 +998,7 @@ export function UnitPriceCompareView() {
               <Input
                 aria-label={t.utilities.unitPriceNeedLabel}
                 type="number"
-                numberMode="currency"
-                currency={currency}
+                numberMode="decimal"
                 placeholder="0"
                 value={needAmount}
                 onChange={(e) => setNeedAmount(e.target.value)}

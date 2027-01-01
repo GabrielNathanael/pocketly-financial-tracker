@@ -220,6 +220,9 @@ export function TagCandidatesView() {
     ? t.utilities.analyzedAt.replace(
         "{time}",
         new Intl.DateTimeFormat(language === "id" ? "id-ID" : "en-US", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
           hour: "2-digit",
           minute: "2-digit",
           timeZone,

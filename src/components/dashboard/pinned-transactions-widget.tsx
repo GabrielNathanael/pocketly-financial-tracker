@@ -13,6 +13,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { createTransaction } from "@/actions/transactions";
 import { toast } from "sonner";
 import { Pin, Zap, X, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { DynamicIcon } from "@/components/ui/dynamic-icon";
 
 export function PinnedTransactionsWidget() {
   const router = useRouter();
@@ -155,10 +156,15 @@ export function PinnedTransactionsWidget() {
                 <span className="text-xs font-bold text-foreground truncate pr-4">
                   {tpl.name}
                 </span>
-                <span className="text-[11px] text-foreground-secondary truncate mt-0.5">
-                  {tpl.categoryName || t.common.category} •{" "}
-                  {tpl.accountName || t.common.account}
-                </span>
+                <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                  <span className="text-[11px] text-foreground-secondary truncate">
+                    {tpl.categoryName || t.common.category}
+                  </span>
+                  <span className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0">
+                    <DynamicIcon name="Wallet" className="h-3 w-3 shrink-0" />
+                    <span className="truncate max-w-[7rem]">{tpl.accountName || t.common.account}</span>
+                  </span>
+                </div>
 
                 <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-border">
                   <div className="flex flex-col min-w-0">

@@ -530,6 +530,12 @@ export function CashflowForecastView() {
               <p className="text-[11px] text-foreground-secondary break-words">
                 {analyzedAtLabel}
               </p>
+              <p className="text-[11px] text-foreground-secondary break-words">
+                {t.utilities.toolScannedCount.replace(
+                  "{count}",
+                  String(scannedCount),
+                )}
+              </p>
               {scannedCount === ROW_LIMIT ? (
                 <p className="text-[11px] font-semibold text-foreground-secondary break-words">
                   {t.utilities.toolTruncatedWarning}

@@ -32,7 +32,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Mascot } from "@/components/ui/mascot";
 import { Input } from "@/components/ui/input";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SegmentedSwitch } from "@/components/ui/segmented-switch";import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   getUtilityExpenseTransactions,
   type UtilityExpenseTransaction,
@@ -310,7 +310,7 @@ const labelClassName =
 const inputClassName =
   "glass-soft w-full px-4 py-2.5 rounded-full text-xs font-medium text-foreground placeholder:text-foreground-secondary focus:outline-none focus:border-border-strong transition-colors";
 
-// Spending by Group â€” pocket cards first. Tapping a card opens its analysis
+// Spending by Group - pocket cards first. Tapping a card opens its analysis
 // detail directly; definitions are edited in a sheet/drawer (Save or
 // Save & Analyze in its sticky footer). Analyze itself never writes.
 export function NeedAnalysisView({
@@ -1175,19 +1175,27 @@ export function NeedAnalysisView({
             <h1 className="text-base font-bold tracking-tight text-foreground break-words">
               {applied.def.name || t.utilities.needTitle}
             </h1>
-            <p className="text-[11px] text-foreground-secondary break-words">
-              {t.utilities.includedCount.replace(
-                "{count}",
-                String(includedRows.length),
-              )}{" "}
-              {format(parseISO(applied.result.windowStart), "d MMM yyyy", {
-                locale: dateFnsLocale,
-              })}{" "}
-              â€“{" "}
-              {format(parseISO(applied.result.windowEnd), "d MMM yyyy", {
-                locale: dateFnsLocale,
-              })}
-            </p>
+            <div className="flex flex-col">
+              <p className="text-[11px] text-foreground-secondary break-words">
+                {t.utilities.includedCount.replace(
+                  "{count}",
+                  String(includedRows.length),
+                )}
+              </p>
+              <p className="text-[11px] text-foreground-secondary break-words">
+                <span>
+                  {format(parseISO(applied.result.windowStart), "d MMM yyyy", {
+                    locale: dateFnsLocale,
+                  })}
+                </span>
+                <span>{" – "}</span>
+                <span>
+                  {format(parseISO(applied.result.windowEnd), "d MMM yyyy", {
+                    locale: dateFnsLocale,
+                  })}
+                </span>
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -1332,61 +1340,57 @@ export function NeedAnalysisView({
               })}
             </div>
 
-            <div className="px-4 py-4 flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDetailTab("included")}
-                aria-pressed={detailTab === "included"}
-                className={cn(
-                  "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors",
-                  detailTab === "included"
-                    ? "bg-foreground text-foreground-inverse border border-border-strong"
-                    : "glass-soft text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {t.utilities.tabIncluded.replace(
-                  "{count}",
-                  String(includedRows.length),
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setDetailTab("excluded")}
-                aria-pressed={detailTab === "excluded"}
-                className={cn(
-                  "px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors",
-                  detailTab === "excluded"
-                    ? "bg-foreground text-foreground-inverse border border-border-strong"
-                    : "glass-soft text-foreground-secondary hover:text-foreground",
-                )}
-              >
-                {t.utilities.tabExcluded.replace(
-                  "{count}",
-                  String(excludedTxs.length + excludedItemEntries.length),
-                )}
-              </button>
+            <div className="px-4 py-4">
+              <SegmentedSwitch
+                ariaLabel="Detail"
+                layout="inline"
+                containerClassName="glass-soft rounded-xl"
+                buttonClassName="px-3 py-1.5 text-[11px]"
+                options={[
+                  {
+                    value: "included",
+                    label: t.utilities.tabIncluded.replace(
+                      "{count}",
+                      String(includedRows.length),
+                    ),
+                  },
+                  {
+                    value: "excluded",
+                    label: t.utilities.tabExcluded.replace(
+                      "{count}",
+                      String(excludedTxs.length + excludedItemEntries.length),
+                    ),
+                  },
+                ]}
+                value={detailTab}
+                onChange={(value) =>
+                  setDetailTab(value as "included" | "excluded")
+                }
+              />
             </div>
 
             <div className="px-4 py-3 flex flex-col">
-              {detailTab === "included"
-                ? includedRows.map((row) => (
-                    <NeedRow
-                      key={row.tx.id}
-                      row={row}
-                      expanded={expandedIds.includes(row.tx.id)}
-                      onToggleExpanded={() => toggleExpanded(row.tx.id)}
-                      onToggleItem={(key, excluded) =>
-                        toggleItemExcluded(row.tx.id, key, excluded)
-                      }
-                      hideExcludedLines
-                      action={{
-                        title: t.utilities.excludeTx,
-                        onClick: () => excludeTransaction(row.tx.id),
-                        icon: <X className="w-4 h-4" />,
-                      }}
-                    />
-                  ))
-                : excludedTxs.map((row) => (
+              {detailTab === "included" ? (
+                includedRows.map((row) => (
+                  <NeedRow
+                    key={row.tx.id}
+                    row={row}
+                    expanded={expandedIds.includes(row.tx.id)}
+                    onToggleExpanded={() => toggleExpanded(row.tx.id)}
+                    onToggleItem={(key, excluded) =>
+                      toggleItemExcluded(row.tx.id, key, excluded)
+                    }
+                    hideExcludedLines
+                    action={{
+                      title: t.utilities.excludeTx,
+                      onClick: () => excludeTransaction(row.tx.id),
+                      icon: <X className="w-4 h-4" />,
+                    }}
+                  />
+                ))
+              ) : (
+                <>
+                  {excludedTxs.map((row) => (
                     <NeedRow
                       key={row.tx.id}
                       row={row}
@@ -1402,42 +1406,46 @@ export function NeedAnalysisView({
                       }}
                     />
                   ))}
-                {excludedItemEntries.map(({ row, item, key }) => (
-                  <div
-                    key={`${row.tx.id}:${key}`}
-                    className="flex items-center justify-between gap-2 py-2.5 min-w-0"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="block line-clamp-2 break-words text-xs font-bold text-foreground">
-                        {item.name}
+                  {excludedItemEntries.map(({ row, item, key }) => (
+                    <div
+                      key={`${row.tx.id}:${key}`}
+                      className="flex items-center justify-between gap-2 py-2.5 min-w-0"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="block line-clamp-2 break-words text-xs font-bold text-foreground">
+                          {item.name}
+                        </div>
+                        <div className="text-[10px] font-mono text-foreground-secondary break-words">
+                          {format(parseISO(row.dateKey), "d MMM yyyy", {
+                            locale: dateFnsLocale,
+                          })}
+                          <span className="ml-2">
+                            {getCleanDescription(row.tx.description) ||
+                              row.tx.category?.name ||
+                              t.reports.uncategorized}
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-[10px] font-mono text-foreground-secondary break-words">
-                        {format(parseISO(row.dateKey), "d MMM yyyy", {
-                          locale: dateFnsLocale,
-                        })}
-                        <span className="ml-2">
-                          {getCleanDescription(row.tx.description) ||
-                            row.tx.category?.name ||
-                            t.reports.uncategorized}
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-[10px] tnum text-foreground-secondary">
+                          {fmt(item.myTotal, row.tx.currency)}
                         </span>
-                      </div>
-                    </div>
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <span className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-mono text-[10px] tnum text-foreground-secondary">
-                        {fmt(item.myTotal, row.tx.currency)}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleItemExcluded(row.tx.id, key, true)
+                          }
+                          title={t.utilities.restoreItem}
+                          aria-label={t.utilities.restoreItem}
+                          className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                        </button>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => toggleItemExcluded(row.tx.id, key, true)}
-                        title={t.utilities.restoreItem}
-                        aria-label={t.utilities.restoreItem}
-                        className="w-8 h-8 rounded-full glass-soft inline-flex items-center justify-center text-foreground-secondary hover:text-foreground cursor-pointer shrink-0"
-                      >
-                        <RotateCcw className="w-4 h-4" />
-                      </button>
-                    </span>
-                  </div>
-                ))}
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
           </>
         )}
@@ -1512,13 +1520,17 @@ export function NeedAnalysisView({
                 {draft.name || t.utilities.needTitle}
               </h1>
               <p className="text-[11px] text-foreground-secondary break-words">
-                {format(parseISO(range.start), "d MMM yyyy", {
-                  locale: dateFnsLocale,
-                })}{" "}
-                â€“{" "}
-                {format(parseISO(range.end), "d MMM yyyy", {
-                  locale: dateFnsLocale,
-                })}
+                <span>
+                  {format(parseISO(range.start), "d MMM yyyy", {
+                    locale: dateFnsLocale,
+                  })}
+                </span>
+                <span>{" – "}</span>
+                <span>
+                  {format(parseISO(range.end), "d MMM yyyy", {
+                    locale: dateFnsLocale,
+                  })}
+                </span>
               </p>
             </div>
             <button

@@ -115,6 +115,10 @@ export function randomAvatarFor(
   return source[Math.floor(Math.random() * source.length)];
 }
 
+// Palette kulit sengaja agak lebih cerah (masih hangat/natural, bukan pucat).
+const MICHAH_BASE_COLORS = ["f9c9b6", "f2d3b1", "f5cfa0", "ecad80", "f7dcc8"] as const;
+const BIG_SMILE_SKIN_COLORS = ["ffe1c4", "f5d0a9", "ffd5b8", "e8bc8a", "fce5d0"] as const;
+
 const cache = new Map<string, string>();
 
 /** Generate SVG string untuk (style, seed). Metadata dibuang biar ringan. */
@@ -131,7 +135,11 @@ export function renderAvatarSvg(styleId?: string | null, seed?: string | null): 
   const cached = cache.get(key);
   if (cached) return cached;
   try {
-    const avatar = new Avatar(new Style(STYLE_DEFS[style] as never), { seed: s, size: 120 });
+    const options =
+      style === "micah"
+        ? { seed: s, size: 120, baseColor: [...MICHAH_BASE_COLORS] }
+        : { seed: s, size: 120, skinColor: [...BIG_SMILE_SKIN_COLORS] };
+    const avatar = new Avatar(new Style(STYLE_DEFS[style] as never), options);
     const svg = avatar
       .toString()
       //_metadata berat & gak perlu
