@@ -9,7 +9,7 @@ export type TagsTab = "analytics" | "rules" | "manage";
 export function TagsPanelSkeleton({ tab }: { tab: TagsTab }) {
   if (tab === "rules") {
     return (
-      <div className="flex flex-col gap-4 animate-in fade-in-50 duration-150" aria-hidden="true">
+      <div className="flex flex-col gap-4" aria-hidden="true">
         <div className="flex items-start justify-between gap-3">
           <div>
             <Skeleton className="h-5 w-32 rounded-md" />
@@ -47,7 +47,7 @@ export function TagsPanelSkeleton({ tab }: { tab: TagsTab }) {
 
   if (tab === "manage") {
     return (
-      <div className="flex flex-col gap-4 animate-in fade-in-50 duration-150" aria-hidden="true">
+      <div className="flex flex-col gap-4" aria-hidden="true">
         <div>
           <Skeleton className="h-5 w-32 rounded-md" />
           <Skeleton className="mt-1 h-3 w-56 rounded-md" />
@@ -80,7 +80,7 @@ export function TagsPanelSkeleton({ tab }: { tab: TagsTab }) {
   // analytics: title + tag select row, then summary / by-category /
   // by-month / recent cards (mirrors the panel's own loading skeleton).
   return (
-    <div className="flex flex-col gap-4 animate-in fade-in-50 duration-150" aria-hidden="true">
+    <div className="flex flex-col gap-4" aria-hidden="true">
       <div>
         <Skeleton className="h-5 w-28 rounded-md" />
         <Skeleton className="mt-1 h-3 w-full max-w-64 rounded-md" />

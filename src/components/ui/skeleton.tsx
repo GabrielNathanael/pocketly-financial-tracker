@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils/cn'
 export function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('glass-soft animate-pulse rounded', className)}
+      className={cn('skeleton-shimmer rounded', className)}
       {...props}
     />
   )

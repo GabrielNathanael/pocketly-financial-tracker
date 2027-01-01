@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export function AccountsSkeleton() {
   return (
-    <div className="flex flex-col gap-5 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-5" aria-busy="true" aria-live="polite">
       {/* Header (1:1 with AccountsManager) */}
       <div className="flex flex-col gap-1.5">
         <Skeleton className="h-7 w-32 rounded-md" />

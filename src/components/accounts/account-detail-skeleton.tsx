@@ -10,7 +10,7 @@ export function AccountDetailSkeleton({ accountId }: { accountId?: string } = {}
   const sharedAccountId = accountId ?? params.id
 
   return (
-    <div className="flex flex-col gap-5 max-w-xl mx-auto animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-5 max-w-xl mx-auto" aria-busy="true" aria-live="polite">
       {/* Back button */}
       <Skeleton className="h-4 w-28 rounded-md" />
 

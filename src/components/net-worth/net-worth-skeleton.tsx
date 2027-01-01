@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export function NetWorthSkeleton() {
   return (
-    <div className="flex flex-col gap-4 max-w-4xl mx-auto animate-in fade-in-50 duration-150" aria-busy="true">
+    <div className="flex flex-col gap-4 max-w-4xl mx-auto" aria-busy="true">
       {/* Back link */}
       <div>
         <Skeleton className="h-4 w-28 rounded" />

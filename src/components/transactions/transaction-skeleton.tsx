@@ -62,7 +62,7 @@ interface TransactionSkeletonListProps {
 
 export function TransactionSkeletonList({ count = 5 }: TransactionSkeletonListProps) {
   return (
-    <div className="flex flex-col gap-4 animate-in fade-in-50 duration-200">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <TransactionGroupHeaderSkeleton />
 

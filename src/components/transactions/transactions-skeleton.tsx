@@ -7,7 +7,7 @@ import {
 
 export function TransactionsSkeleton() {
   return (
-    <div className="flex flex-col gap-4 animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-4" aria-busy="true" aria-live="polite">
       {/* 1. Header Skeleton — title grows text-2xl → text-3xl at sm */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">

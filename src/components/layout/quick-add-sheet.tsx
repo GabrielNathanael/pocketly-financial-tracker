@@ -92,10 +92,6 @@ import {
   QuickAddBulkReviewView,
   type BulkSaveSummary,
 } from "./quick-add-bulk-review-view";
-import {
-  QuickAddSuccessView,
-  type QuickAddSuccessReceipt,
-} from "./quick-add-success-view";
 import type {
   BulkDraftData,
   BulkDraftItem,
@@ -170,7 +166,6 @@ interface QuickAddSheetContentProps {
   isSavingBulk: boolean;
   setIsSavingBulk: React.Dispatch<React.SetStateAction<boolean>>;
   headerApiRef: React.RefObject<BulkHeaderApi | null>;
-  onSaveSuccessViewChange: (visible: boolean) => void;
 }
 
 export function QuickAddSheet({
@@ -201,10 +196,8 @@ export function QuickAddSheet({
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [bulkView, setBulkView] = useState<BulkView>("form");
   const [isSavingBulk, setIsSavingBulk] = useState(false);
-  const [showSaveSuccess, setShowSaveSuccess] = useState(false);
   const headerApiRef = useRef<BulkHeaderApi | null>(null);
   const handleClose = () => {
-    setShowSaveSuccess(false);
     onClose();
   };
 
@@ -276,7 +269,7 @@ export function QuickAddSheet({
                 {bulkDrafts.length}
               </span>
             </button>
-          ) : !showSaveSuccess ? (
+          ) : (
             <SwitchToggle
               checked={bulkMode}
               onToggle={() => setBulkMode((v) => !v)}
@@ -289,7 +282,7 @@ export function QuickAddSheet({
               }
               className="-mr-1 shrink-0"
             />
-          ) : null}
+          )}
 
           {bulkView === "form" && !editingDraftId && (
             <button
@@ -325,7 +318,6 @@ export function QuickAddSheet({
           isSavingBulk={isSavingBulk}
           setIsSavingBulk={setIsSavingBulk}
           headerApiRef={headerApiRef}
-          onSaveSuccessViewChange={setShowSaveSuccess}
         />
       ) : null}
     </BottomSheet>
@@ -352,7 +344,6 @@ function QuickAddSheetContent({
   isSavingBulk,
   setIsSavingBulk,
   headerApiRef,
-  onSaveSuccessViewChange,
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
@@ -609,8 +600,7 @@ function QuickAddSheetContent({
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [successReceipt, setSuccessReceipt] =
-    useState<QuickAddSuccessReceipt | null>(null);
+
   const pinnedTemplates = usePinnedTemplates();
 
   // Resolve default category for a given account + type: prefer the
@@ -1803,14 +1793,6 @@ function QuickAddSheetContent({
         });
         return false;
       } else {
-        const successReceipt: QuickAddSuccessReceipt = {
-          amount: numericAmount,
-          currency: currentCurrency,
-          type,
-          title: description.trim() || activeCategory?.name || defaultTypeLabel,
-          accountName: activeAccount?.name ?? "",
-          categoryName: activeCategory?.name ?? "",
-        };
         window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
         // Save as pinned template if toggle is active (single-account only)
         if (isPinned && !isSplitPayment) {
@@ -1840,8 +1822,8 @@ function QuickAddSheetContent({
           setIsPinned(false);
           setIsNumpadOpen(false);
           clearFormDraft("quick-add");
-          setSuccessReceipt(successReceipt);
-          onSaveSuccessViewChange(true);
+          toast.success(t.quickAdd.recordSuccess);
+          onClose();
         }
         return true;
       }
@@ -1856,7 +1838,7 @@ function QuickAddSheetContent({
   };
 
   useUnsavedChanges({
-    dirty: isDirty && !successReceipt,
+    dirty: isDirty,
     onSave: () => handleSave({ keepOpen: true }),
   });
 
@@ -1904,23 +1886,7 @@ function QuickAddSheetContent({
     );
   }
 
-  if (successReceipt) {
-    return (
-      <QuickAddSuccessView
-        receipt={successReceipt}
-        onAddAnother={() => {
-          setSuccessReceipt(null);
-          onSaveSuccessViewChange(false);
-        }}
-        onViewTransactions={() => {
-          setSuccessReceipt(null);
-          onSaveSuccessViewChange(false);
-          onClose();
-          router.push("/transactions");
-        }}
-      />
-    );
-  }
+
 
   return (
     <div className="flex flex-col gap-3 pb-2">

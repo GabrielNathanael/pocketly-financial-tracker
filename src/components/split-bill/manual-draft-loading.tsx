@@ -45,7 +45,7 @@ function clearManualDraftAttemptKey() {
 
 function Step1Skeleton() {
   return (
-    <div className="max-w-3xl mx-auto w-full flex flex-col animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="max-w-3xl mx-auto w-full flex flex-col" aria-busy="true" aria-live="polite">
       <DetailHeaderSkeleton />
       <SplitBillDetailFormSkeleton step={1} editing={true} />
     </div>

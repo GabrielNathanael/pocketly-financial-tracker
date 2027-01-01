@@ -3074,7 +3074,7 @@ export function PortfolioInvestmentView({
  *  filter card then date-grouped rows matching the current trade book layout. */
 function InvestmentActivitySkeleton() {
   return (
-    <div className="flex flex-col gap-3 animate-in fade-in-50 duration-150" aria-hidden="true">
+    <div className="flex flex-col gap-3" aria-hidden="true">
       <div className="glass-soft flex flex-col gap-3 rounded-2xl p-3 sm:p-4">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <Skeleton className="h-10 w-full rounded-xl" />
@@ -3138,7 +3138,7 @@ function InvestmentActivitySkeleton() {
  *  period card, performance summary, win-rate card, allocation/chart cards. */
 function InvestmentReportingSkeleton() {
   return (
-    <div className="flex flex-col gap-3.5 animate-in fade-in-50 duration-150 sm:gap-4" aria-hidden="true">
+    <div className="flex flex-col gap-3.5 sm:gap-4" aria-hidden="true">
       {/* Period filter */}
       <div className="glass-soft flex flex-col gap-2.5 rounded-2xl p-3 sm:p-4">
         <div className="flex items-center gap-2">

@@ -10,7 +10,7 @@ export function TransactionDetailSkeleton({ transactionId }: { transactionId?: s
   const sharedTransactionId = transactionId ?? params.id
 
   return (
-    <div className="flex flex-col gap-5 max-w-lg mx-auto animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-5 max-w-lg mx-auto" aria-busy="true" aria-live="polite">
       {/* Top Bar Navigation Skeleton */}
       <div className="flex items-center justify-between">
         <Skeleton className="h-4 w-36 rounded-md" />

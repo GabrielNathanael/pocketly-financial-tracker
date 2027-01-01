@@ -2601,7 +2601,7 @@ export function ReportsView({ transactions, period, customRange, timeZone: timeZ
  *  calendar, account utilization). Header controls stay mounted above it. */
 function ReportsContentSkeleton() {
   return (
-    <div className="flex flex-col gap-6 animate-in fade-in-50 duration-150" aria-hidden="true">
+    <div className="flex flex-col gap-6" aria-hidden="true">
       {/* KPI cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[1, 2, 3, 4].map((i) => (
