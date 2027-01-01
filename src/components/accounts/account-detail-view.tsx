@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { ViewTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { AccountMutation } from '@/actions/accounts'
@@ -161,6 +162,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
       {/* Back button */}
       <Link
         href="/accounts"
+        transitionTypes={["nav-back"]}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground-secondary hover:text-foreground transition-colors self-start"
       >
         <ArrowLeft className="w-4 h-4" />
@@ -168,6 +170,11 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
       </Link>
 
       {/* Account Info Card */}
+      <ViewTransition
+        name={`account-${account.id}`}
+        share="shared-morph"
+        default="none"
+      >
       <div className="glass-soft p-4 sm:p-6 rounded-xl flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
           <div className="flex items-center gap-3 min-w-0">
@@ -355,6 +362,7 @@ export function AccountDetailView({ account, mutations, totalMutations, page, to
           </div>
         )}
       </div>
+      </ViewTransition>
 
       {/* Credit card statement history */}
       {isCreditCard && (

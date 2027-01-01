@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import {
@@ -91,6 +92,10 @@ import {
   QuickAddBulkReviewView,
   type BulkSaveSummary,
 } from "./quick-add-bulk-review-view";
+import {
+  QuickAddSuccessView,
+  type QuickAddSuccessReceipt,
+} from "./quick-add-success-view";
 import type {
   BulkDraftData,
   BulkDraftItem,
@@ -101,6 +106,23 @@ import { toast } from "sonner";
 import { useTodayDateStringInTimeZone } from "@/lib/timezone/timezone-context";
 import { ArrowLeft, Layers, Plus, Trash2, X } from "lucide-react";
 type BulkView = "form" | "list";
+
+const quickAddViewVariants: Variants = {
+  initial: (direction: number) => ({
+    opacity: 0,
+    x: direction * 18,
+  }),
+  animate: {
+    opacity: 1,
+    x: 0,
+    transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    x: direction * -12,
+    transition: { duration: 0.14, ease: "easeIn" },
+  }),
+};
 
 interface BulkHeaderApi {
   onBackEdit: () => void;
@@ -148,6 +170,7 @@ interface QuickAddSheetContentProps {
   isSavingBulk: boolean;
   setIsSavingBulk: React.Dispatch<React.SetStateAction<boolean>>;
   headerApiRef: React.RefObject<BulkHeaderApi | null>;
+  onSaveSuccessViewChange: (visible: boolean) => void;
 }
 
 export function QuickAddSheet({
@@ -178,7 +201,12 @@ export function QuickAddSheet({
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [bulkView, setBulkView] = useState<BulkView>("form");
   const [isSavingBulk, setIsSavingBulk] = useState(false);
+  const [showSaveSuccess, setShowSaveSuccess] = useState(false);
   const headerApiRef = useRef<BulkHeaderApi | null>(null);
+  const handleClose = () => {
+    setShowSaveSuccess(false);
+    onClose();
+  };
 
   const editingIndex = editingDraftId
     ? bulkDrafts.findIndex((d) => d.id === editingDraftId)
@@ -196,10 +224,10 @@ export function QuickAddSheet({
   return (
     <BottomSheet
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       onRequestClose={() => {
         if (!isBlockedNow()) return true;
-        requestNavigation(onClose);
+        requestNavigation(handleClose);
         return false;
       }}
       className="!glass-strong"
@@ -248,7 +276,7 @@ export function QuickAddSheet({
                 {bulkDrafts.length}
               </span>
             </button>
-          ) : (
+          ) : !showSaveSuccess ? (
             <SwitchToggle
               checked={bulkMode}
               onToggle={() => setBulkMode((v) => !v)}
@@ -261,7 +289,7 @@ export function QuickAddSheet({
               }
               className="-mr-1 shrink-0"
             />
-          )}
+          ) : null}
 
           {bulkView === "form" && !editingDraftId && (
             <button
@@ -280,7 +308,7 @@ export function QuickAddSheet({
         <QuickAddSheetContent
           accounts={accounts}
           categories={categories}
-          onClose={onClose}
+          onClose={handleClose}
           onSuccess={onSuccess}
           mostUsedCategoryByAccount={mostUsedCategoryByAccount}
           initialAllTags={initialAllTags}
@@ -297,6 +325,7 @@ export function QuickAddSheet({
           isSavingBulk={isSavingBulk}
           setIsSavingBulk={setIsSavingBulk}
           headerApiRef={headerApiRef}
+          onSaveSuccessViewChange={setShowSaveSuccess}
         />
       ) : null}
     </BottomSheet>
@@ -323,6 +352,7 @@ function QuickAddSheetContent({
   isSavingBulk,
   setIsSavingBulk,
   headerApiRef,
+  onSaveSuccessViewChange,
 }: QuickAddSheetContentProps) {
   const router = useRouter();
   const { language, t } = useLanguage();
@@ -579,6 +609,8 @@ function QuickAddSheetContent({
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successReceipt, setSuccessReceipt] =
+    useState<QuickAddSuccessReceipt | null>(null);
   const pinnedTemplates = usePinnedTemplates();
 
   // Resolve default category for a given account + type: prefer the
@@ -1771,10 +1803,14 @@ function QuickAddSheetContent({
         });
         return false;
       } else {
-        // The entry is saved — discard the in-progress draft (including the
-        // sheet's open flag) before closing.
-        clearFormDraft("quick-add");
-        toast.success(t.quickAdd.recordSuccess);
+        const successReceipt: QuickAddSuccessReceipt = {
+          amount: numericAmount,
+          currency: currentCurrency,
+          type,
+          title: description.trim() || activeCategory?.name || defaultTypeLabel,
+          accountName: activeAccount?.name ?? "",
+          categoryName: activeCategory?.name ?? "",
+        };
         window.dispatchEvent(new CustomEvent("pocky:react", { detail: { mood: "celebrate" } }));
         // Save as pinned template if toggle is active (single-account only)
         if (isPinned && !isSplitPayment) {
@@ -1796,9 +1832,17 @@ function QuickAddSheetContent({
 
         onSuccess?.();
         router.refresh();
-        // When the unsaved-changes dialog drives the save, it closes the
-        // sheet itself after its own exit animation (keepOpen).
-        if (!options?.keepOpen) onClose();
+        if (options?.keepOpen) {
+          clearFormDraft("quick-add");
+          toast.success(t.quickAdd.recordSuccess);
+        } else {
+          resetEntryFields();
+          setIsPinned(false);
+          setIsNumpadOpen(false);
+          clearFormDraft("quick-add");
+          setSuccessReceipt(successReceipt);
+          onSaveSuccessViewChange(true);
+        }
         return true;
       }
     } catch (err) {
@@ -1812,7 +1856,7 @@ function QuickAddSheetContent({
   };
 
   useUnsavedChanges({
-    dirty: isDirty,
+    dirty: isDirty && !successReceipt,
     onSave: () => handleSave({ keepOpen: true }),
   });
 
@@ -1857,6 +1901,24 @@ function QuickAddSheetContent({
           }}
         />
       </div>
+    );
+  }
+
+  if (successReceipt) {
+    return (
+      <QuickAddSuccessView
+        receipt={successReceipt}
+        onAddAnother={() => {
+          setSuccessReceipt(null);
+          onSaveSuccessViewChange(false);
+        }}
+        onViewTransactions={() => {
+          setSuccessReceipt(null);
+          onSaveSuccessViewChange(false);
+          onClose();
+          router.push("/transactions");
+        }}
+      />
     );
   }
 
@@ -1933,22 +1995,45 @@ function QuickAddSheetContent({
       </>
       )}
 
+      <AnimatePresence
+        initial={false}
+        mode="wait"
+        custom={bulkView === "list" ? 1 : -1}
+      >
       {bulkView === "list" ? (
-        <QuickAddBulkReviewView
-          drafts={bulkDrafts}
-          accounts={accounts}
-          categories={categories}
-          isSaving={isSavingBulk}
-          highlightedId={highlightedDraftId}
-          saveSummary={bulkSaveSummary}
-          onDelete={handleBulkDelete}
-          onEdit={openDraftForEdit}
-          onRetry={(item) => void handleBulkRetry(item)}
-          onMarkPress={showDraftMarkReason}
-          onSaveAll={() => void handleBulkSaveAll()}
-        />
+        <motion.div
+          key="bulk-review"
+          custom={1}
+          variants={quickAddViewVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="min-w-0"
+        >
+          <QuickAddBulkReviewView
+            drafts={bulkDrafts}
+            accounts={accounts}
+            categories={categories}
+            isSaving={isSavingBulk}
+            highlightedId={highlightedDraftId}
+            saveSummary={bulkSaveSummary}
+            onDelete={handleBulkDelete}
+            onEdit={openDraftForEdit}
+            onRetry={(item) => void handleBulkRetry(item)}
+            onMarkPress={showDraftMarkReason}
+            onSaveAll={() => void handleBulkSaveAll()}
+          />
+        </motion.div>
       ) : (
-      <>
+      <motion.div
+        key="quick-add-form"
+        custom={-1}
+        variants={quickAddViewVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        className="flex min-w-0 flex-col gap-3"
+      >
       {/*
         Numpad view and Form view are stacked in the SAME grid cell (both
         col-start-1 row-start-1) instead of being conditionally mounted.
@@ -2184,8 +2269,9 @@ function QuickAddSheetContent({
           )}
         </div>
       </div>
-      </>
+      </motion.div>
       )}
+      </AnimatePresence>
 
       {/* Parse-to-draft sebagai bottom sheet tersendiri (bukan inline di form). */}
       {isTextParseOpen && (

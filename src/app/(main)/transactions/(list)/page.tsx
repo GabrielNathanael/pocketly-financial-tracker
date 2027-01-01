@@ -4,6 +4,7 @@ import { getAccounts } from '@/actions/accounts'
 import { getCategories } from '@/actions/categories'
 import { TransactionsView } from '@/components/transactions/transactions-view'
 import { TransactionsSkeleton } from '@/components/transactions/transactions-skeleton'
+import { PageTransition } from '@/components/ui/page-transition'
 import { TransactionType } from '@/types/database'
 
 export const dynamic = 'force-dynamic'
@@ -81,8 +82,10 @@ async function TransactionsContent({ searchParams }: { searchParams: Transaction
 // loading.tsx renders the same skeleton while the RSC payload is in flight.
 export default function TransactionsPage({ searchParams }: TransactionsPageProps) {
   return (
-    <Suspense fallback={<TransactionsSkeleton />}>
-      <TransactionsContent searchParams={searchParams} />
-    </Suspense>
+    <PageTransition>
+      <Suspense fallback={<TransactionsSkeleton />}>
+        <TransactionsContent searchParams={searchParams} />
+      </Suspense>
+    </PageTransition>
   )
 }

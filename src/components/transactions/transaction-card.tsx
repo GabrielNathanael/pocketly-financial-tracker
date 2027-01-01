@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useRef } from "react";
-import Link from "next/link";
+import { ViewTransition } from "react";
 import { useRouter } from "next/navigation";
+import { IntentPrefetchLink } from "@/components/ui/intent-prefetch-link";
 import { EnrichedTransaction } from "@/types/database";
 import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { MoneyValue } from "@/components/ui/money-display";
@@ -171,8 +172,15 @@ export function TransactionCard({
         </div>
       )}
 
-      <Link
+      <ViewTransition
+        name={`transaction-${transaction.id}`}
+        share="shared-morph"
+        default="none"
+      >
+      <IntentPrefetchLink
         href={`/transactions/${transaction.id}`}
+        transitionTypes={["nav-forward"]}
+        prefetchOnTouch={false}
         aria-disabled={bulkMode}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -363,7 +371,8 @@ export function TransactionCard({
             </span>
           </span>
         </div>
-      </Link>
+      </IntentPrefetchLink>
+      </ViewTransition>
     </div>
   );
 }

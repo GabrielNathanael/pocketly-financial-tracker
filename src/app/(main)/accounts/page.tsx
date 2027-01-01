@@ -3,6 +3,7 @@ import { getAccounts } from '@/actions/accounts'
 import { getLatestForexRatesMeta } from '@/actions/exchange-rate'
 import { AccountsManager } from '@/components/accounts/accounts-manager'
 import { AccountsSkeleton } from '@/components/accounts/accounts-skeleton'
+import { PageTransition } from '@/components/ui/page-transition'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,8 +27,10 @@ async function AccountsContent() {
 
 export default function AccountsPage() {
   return (
-    <Suspense fallback={<AccountsSkeleton />}>
-      <AccountsContent />
-    </Suspense>
+    <PageTransition>
+      <Suspense fallback={<AccountsSkeleton />}>
+        <AccountsContent />
+      </Suspense>
+    </PageTransition>
   )
 }

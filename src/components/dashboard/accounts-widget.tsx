@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from 'react'
 import Link from 'next/link'
+import { ViewTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Account } from '@/types/database'
 import { DynamicIcon } from '@/components/ui/dynamic-icon'
@@ -13,6 +14,7 @@ import { useLanguage } from '@/lib/i18n/language-context'
 import { ArrowRightLeft, Plus, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { outstandingAmount } from '@/lib/credit-cards/summary'
 import { cn } from '@/lib/utils/cn'
+import { IntentPrefetchLink } from '@/components/ui/intent-prefetch-link'
 
 interface AccountsWidgetProps {
   accounts: Account[]
@@ -102,44 +104,51 @@ export function AccountsWidget({ accounts, exchangeRate, rates, ratesAsOf }: Acc
             acc.type === 'credit_card' ? outstandingAmount(accBalance) : 0
           const showOutstanding = accOutstanding > 0
           return (
-          <Link
+          <ViewTransition
             key={acc.id}
-            href={`/accounts/${acc.id}`}
-            className="flex flex-col justify-between p-3.5 rounded-xl glass hover:glass-strong transition-all shrink-0 w-44 sm:w-48 h-28 cursor-pointer group"
+            name={`account-${acc.id}`}
+            share="shared-morph"
+            default="none"
           >
-            <div className="flex items-center justify-between mb-2">
-              <div className="w-7 h-7 rounded-md glass-soft text-foreground flex items-center justify-center">
-                <DynamicIcon name={acc.icon || 'Wallet'} className="w-3.5 h-3.5" />
-              </div>
-              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded glass-soft text-foreground-secondary">
-                {acc.currency}
-              </span>
-            </div>
-
-            <div className="flex flex-col min-w-0">
-              <span className="text-xs font-medium text-foreground-secondary truncate">
-                {acc.name}
-              </span>
-              {showOutstanding && (
-                <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground-secondary">
-                  {t.accounts.creditCard.outstandingLabel}
+            <IntentPrefetchLink
+              href={`/accounts/${acc.id}`}
+              transitionTypes={['nav-forward']}
+              className="flex flex-col justify-between p-3.5 rounded-xl glass hover:glass-strong transition-all shrink-0 w-44 sm:w-48 h-28 cursor-pointer group"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <div className="w-7 h-7 rounded-md glass-soft text-foreground flex items-center justify-center">
+                  <DynamicIcon name={acc.icon || 'Wallet'} className="w-3.5 h-3.5" />
+                </div>
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded glass-soft text-foreground-secondary">
+                  {acc.currency}
                 </span>
-              )}
-              <MoneyWithConversion
-                amount={showOutstanding ? accOutstanding : acc.current_balance}
-                currency={acc.currency}
-                displayCurrency={displayCurrency}
-                rates={fx}
-                truncate
-                className="mt-0.5"
-                amountClassName={cn(
-                  'text-sm sm:text-base font-mono font-bold tracking-tight tnum',
-                  showOutstanding ? 'text-destructive' : 'text-foreground',
+              </div>
+
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-medium text-foreground-secondary truncate">
+                  {acc.name}
+                </span>
+                {showOutstanding && (
+                  <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground-secondary">
+                    {t.accounts.creditCard.outstandingLabel}
+                  </span>
                 )}
-                approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
-              />
-            </div>
-          </Link>
+                <MoneyWithConversion
+                  amount={showOutstanding ? accOutstanding : acc.current_balance}
+                  currency={acc.currency}
+                  displayCurrency={displayCurrency}
+                  rates={fx}
+                  truncate
+                  className="mt-0.5"
+                  amountClassName={cn(
+                    'text-sm sm:text-base font-mono font-bold tracking-tight tnum',
+                    showOutstanding ? 'text-destructive' : 'text-foreground',
+                  )}
+                  approxClassName="text-[10px] font-mono text-foreground-secondary tnum"
+                />
+              </div>
+            </IntentPrefetchLink>
+          </ViewTransition>
           )
         })}
 

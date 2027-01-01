@@ -13,6 +13,7 @@ import { PwaRegister } from "@/components/pwa/pwa-register";
 import { TimezoneCookieSync } from "@/components/layout/timezone-cookie-sync";
 import { PinnedTemplatesAuthSync } from "@/lib/storage/pinned-templates-auth-sync";
 import { AppLockGate } from "@/components/app-lock/app-lock-gate";
+import { MotionProvider } from "@/components/providers/motion-provider";
 import { IOS_SPLASH_IMAGES } from "@/lib/pwa/ios-splash";
 import "./globals.css";
 
@@ -138,27 +139,29 @@ export default async function RootLayout({
       <body className="min-h-dvh bg-canvas text-foreground font-sans antialiased selection:bg-primary selection:text-primary-foreground">
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <ThemeProvider>
-          <TimezoneProvider timeZone={initialTimeZone}>
-          <LanguageProvider initialLanguage={initialLanguage}>
-            <UndoProvider>
-              <AppLockGate initialLocked={appLockHint}>
-                {children}
-                <UndoSnackbar />
-                <Toaster
-                  position="top-center"
-                  closeButton
-                  toastOptions={{
-                    className: "!font-sans !text-xs !rounded-xl",
-                    classNames: {
-                      actionButton:
-                        "!bg-foreground !text-canvas !border-foreground",
-                    },
-                  }}
-                />
-              </AppLockGate>
-            </UndoProvider>
-          </LanguageProvider>
-          </TimezoneProvider>
+          <MotionProvider>
+            <TimezoneProvider timeZone={initialTimeZone}>
+              <LanguageProvider initialLanguage={initialLanguage}>
+                <UndoProvider>
+                  <AppLockGate initialLocked={appLockHint}>
+                    {children}
+                    <UndoSnackbar />
+                    <Toaster
+                      position="top-center"
+                      closeButton
+                      toastOptions={{
+                        className: "!font-sans !text-xs !rounded-xl",
+                        classNames: {
+                          actionButton:
+                            "!bg-foreground !text-canvas !border-foreground",
+                        },
+                      }}
+                    />
+                  </AppLockGate>
+                </UndoProvider>
+              </LanguageProvider>
+            </TimezoneProvider>
+          </MotionProvider>
         </ThemeProvider>
         <PinnedTemplatesAuthSync />
         <TimezoneCookieSync />

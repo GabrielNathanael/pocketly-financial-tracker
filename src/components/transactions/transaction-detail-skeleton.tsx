@@ -1,7 +1,14 @@
+"use client";
+
 import React from 'react'
+import { useParams } from 'next/navigation'
+import { ViewTransition } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 
-export function TransactionDetailSkeleton() {
+export function TransactionDetailSkeleton({ transactionId }: { transactionId?: string } = {}) {
+  const params = useParams<{ id: string }>()
+  const sharedTransactionId = transactionId ?? params.id
+
   return (
     <div className="flex flex-col gap-5 max-w-lg mx-auto animate-in fade-in-50 duration-150" aria-busy="true" aria-live="polite">
       {/* Top Bar Navigation Skeleton */}
@@ -11,6 +18,11 @@ export function TransactionDetailSkeleton() {
       </div>
 
       {/* Hero Detail Card Skeleton */}
+      <ViewTransition
+        name={sharedTransactionId ? `transaction-${sharedTransactionId}` : undefined}
+        share={sharedTransactionId ? "shared-morph" : undefined}
+        default="none"
+      >
       <div className="glass p-5 sm:p-6 rounded-xl flex flex-col gap-4">
         {/* Amount & Type */}
         <div className="min-w-0">
@@ -112,6 +124,7 @@ export function TransactionDetailSkeleton() {
           <Skeleton className="h-8 w-10 shrink-0 rounded-lg" />
         </div>
       </div>
+      </ViewTransition>
     </div>
   )
 }
