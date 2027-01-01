@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React from "react";
 import Image from "next/image";
@@ -25,16 +25,32 @@ export function SafeToSpendWidget({
   hasData,
 }: SafeToSpendWidgetProps) {
   const { t } = useLanguage();
-  const comparedAmount = Math.max(0, safePool) + Math.max(0, obligations);
+  const deficit = safePool < 0;
+  const shortfall = deficit ? Math.abs(safePool) : 0;
+  const safePoolPositive = Math.max(0, safePool);
+  const comparedAmount = safePoolPositive + Math.max(0, obligations);
   const safePoolShare =
-    comparedAmount > 0 ? (Math.max(0, safePool) / comparedAmount) * 100 : 0;
-  const obligationShare = comparedAmount > 0 ? 100 - safePoolShare : 0;
+    comparedAmount > 0 ? (safePoolPositive / comparedAmount) * 100 : 0;
+  const safePercentLabel = t.dashboard.safeToSpendSafePercent.replace(
+    "{pct}",
+    `${Math.round(safePoolShare)}`
+  );
 
   return (
-    <div className="glass flex flex-col rounded-2xl p-4 sm:p-5">
+    <div className="glass relative isolate flex flex-col overflow-hidden rounded-2xl p-4 sm:p-5">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 rounded-t-[50%_24px] transition-[height] duration-500 motion-reduce:transition-none"
+        style={{
+          height: `${safePoolShare}%`,
+          backgroundColor: "var(--token-glass-fill)",
+          backgroundImage: "var(--token-glass-iridescence)",
+        }}
+      />
+
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-foreground">
+          <h2 className="text-sm font-semibold text-foreground">
             {t.dashboard.safeToSpendTitle}
           </h2>
           <p className="mt-1 text-xs text-foreground-secondary">
@@ -51,69 +67,62 @@ export function SafeToSpendWidget({
       </div>
 
       {hasData ? (
-        <>
-          <div className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-4">
-            <div className="min-w-0">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <div className="mt-2 flex flex-col gap-4 sm:mt-3">
+          <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+            <div className="order-2 flex min-w-0 flex-col items-center text-center sm:order-1 sm:items-start sm:text-left">
+              <div className="flex min-w-0 flex-wrap items-baseline justify-center gap-x-2 gap-y-1 sm:justify-start">
                 <MoneyValue
-                  amount={perDay}
+                  amount={deficit ? 0 : perDay}
                   currency={displayCurrency}
-                  className="break-words text-2xl font-semibold tracking-tight text-foreground [overflow-wrap:anywhere] sm:text-3xl"
+                  className={`break-words text-3xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-4xl ${deficit ? "text-destructive" : "text-foreground"}`}
                 />
                 <span className="text-sm text-foreground-secondary">
                   / {t.dashboard.safeToSpendPerDay}
                 </span>
               </div>
+              <p className={`mt-1 text-sm ${deficit ? "font-semibold text-destructive" : "text-foreground-secondary"}`}>
+                {deficit ? t.dashboard.safeToSpendShortfall : safePercentLabel}
+              </p>
             </div>
+
             <Image
               src="/icons/spend-safe.svg"
               alt=""
               aria-hidden="true"
-              width={96}
-              height={96}
+              width={112}
+              height={112}
               unoptimized
-              className="h-20 w-20 object-contain sm:h-24 sm:w-24"
+              className="order-1 h-24 w-24 shrink-0 object-contain sm:order-2 sm:h-28 sm:w-28"
             />
           </div>
 
-          <div
-            role="img"
-            aria-label={`${t.dashboard.safeToSpendPool} ${safePoolShare.toFixed(0)}%, ${t.dashboard.safeToSpendObligations} ${obligationShare.toFixed(0)}%`}
-            className="celestial-bar-track mt-3 flex h-2.5 overflow-hidden rounded-full"
-          >
-            <div
-              className="celestial-bar-success h-full"
-              style={{ width: `${safePoolShare}%` }}
-            />
-            <div
-              className="celestial-bar-warning h-full"
-              style={{ width: `${obligationShare}%` }}
-            />
-          </div>
-
-          <div className="mt-2 grid grid-cols-2 gap-4">
-            <div className="min-w-0">
-              <p className="text-xs text-foreground-secondary">
-                {t.dashboard.safeToSpendPool}
-              </p>
-              <MoneyValue
-                amount={safePool}
-                currency={displayCurrency}
-                className="mt-1 block break-words text-sm font-semibold text-foreground [overflow-wrap:anywhere]"
-              />
+          <dl className="grid grid-cols-1 gap-2 border-t border-border/50 pt-4 sm:grid-cols-2 sm:gap-x-8 sm:gap-y-2">
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <dt className="text-sm text-foreground-secondary truncate">
+                {deficit ? t.dashboard.safeToSpendShortfall : t.dashboard.safeToSpendPool}
+              </dt>
+              <dd className="shrink-0">
+                <MoneyValue
+                  amount={deficit ? shortfall : safePool}
+                  currency={displayCurrency}
+                  className={`block text-sm font-bold sm:text-base ${deficit ? "text-destructive" : "text-foreground"}`}
+                />
+              </dd>
             </div>
-            <div className="min-w-0 border-l border-border/60 pl-4">
-              <p className="text-xs text-foreground-secondary">
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <dt className="text-sm text-foreground-secondary truncate">
                 {t.dashboard.safeToSpendObligations}
-              </p>
-              <MoneyValue
-                amount={obligations}
-                currency={displayCurrency}
-                className="mt-1 block break-words text-sm font-semibold text-foreground [overflow-wrap:anywhere]"
-              />
+              </dt>
+              <dd className="shrink-0">
+                <MoneyValue
+                  amount={obligations}
+                  currency={displayCurrency}
+                  className="block text-sm font-bold text-foreground sm:text-base"
+                />
+              </dd>
             </div>
-          </div>
-        </>
+          </dl>
+        </div>
       ) : (
         <p className="mt-4 text-sm text-foreground-secondary">
           {t.dashboard.safeToSpendEmpty}

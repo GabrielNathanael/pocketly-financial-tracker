@@ -11,6 +11,8 @@ import {
 import { DEFAULT_TIME_ZONE, isValidTimeZone } from "@/lib/utils/date";
 import { getCachedAuthClient } from "@/lib/supabase/auth-cache";
 
+export type SafeSpendHorizonMode = "month_end" | "next_payday";
+
 export interface UserSettingsData {
   /** Effective timezone: manual ?? detected ?? legacy ?? UTC. */
   timezone: string;
@@ -21,6 +23,10 @@ export interface UserSettingsData {
   preferredDisplayCurrency: string;
   /** Calendar date (YYYY-MM-DD) for Pocky's birthday greeting; null = unset. */
   birthDate: string | null;
+  /** Safe-to-spend horizon: calendar month end or next payday. */
+  safeSpendHorizon: SafeSpendHorizonMode;
+  /** Payday day-of-month (1-31) used when horizon is next_payday. */
+  safeSpendPayday: number;
 }
 
 const DEFAULT_SETTINGS: UserSettingsData = {
@@ -29,6 +35,8 @@ const DEFAULT_SETTINGS: UserSettingsData = {
   timezoneDetected: null,
   preferredDisplayCurrency: DEFAULT_CURRENCY,
   birthDate: null,
+  safeSpendHorizon: "month_end",
+  safeSpendPayday: 25,
 };
 
 function normalizeTimezone(value: unknown): string {
@@ -72,6 +80,16 @@ function normalizeBirthDate(value: unknown): string | null {
   return trimmed <= todayYmd ? trimmed : null;
 }
 
+function normalizeSafeSpendHorizon(value: unknown): SafeSpendHorizonMode {
+  return value === "next_payday" ? "next_payday" : "month_end";
+}
+
+function normalizeSafeSpendPayday(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 25;
+  return Math.min(31, Math.max(1, Math.trunc(n)));
+}
+
 async function ensureCurrencySupported(supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>, code: string): Promise<{ ok: boolean; error?: string }> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any)
@@ -95,11 +113,23 @@ async function getUserSettingsUncached(): Promise<UserSettingsData> {
     if (!user) return DEFAULT_SETTINGS;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data, error } = await (supabase as any)
+    let { data, error } = await (supabase as any)
       .from("user_settings")
-      .select("timezone, timezone_manual, timezone_detected, preferred_display_currency, birth_date")
+      .select("timezone, timezone_manual, timezone_detected, preferred_display_currency, birth_date, safe_spend_horizon, safe_spend_payday")
       .eq("user_id", user.id)
       .maybeSingle();
+
+    if (error && /safe_spend_horizon|safe_spend_payday/.test(error.message || "")) {
+      // Pre-migration-109: retry without safe-to-spend horizon columns.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const retry = await (supabase as any)
+        .from("user_settings")
+        .select("timezone, timezone_manual, timezone_detected, preferred_display_currency, birth_date")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       // Pre-migration-050 database: legacy column only (treated as the
@@ -119,6 +149,8 @@ async function getUserSettingsUncached(): Promise<UserSettingsData> {
           legacy.data.preferred_display_currency,
         ),
         birthDate: null,
+        safeSpendHorizon: "month_end",
+        safeSpendPayday: 25,
       };
     }
     if (!data) return DEFAULT_SETTINGS;
@@ -133,6 +165,8 @@ async function getUserSettingsUncached(): Promise<UserSettingsData> {
         data.preferred_display_currency,
       ),
       birthDate: normalizeBirthDate(data.birth_date),
+      safeSpendHorizon: normalizeSafeSpendHorizon(data.safe_spend_horizon),
+      safeSpendPayday: normalizeSafeSpendPayday(data.safe_spend_payday),
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -163,6 +197,10 @@ export async function updateUserSettings(input: {
   preferredDisplayCurrency?: string;
   /** Birth date as YYYY-MM-DD, or null to clear it. */
   birthDate?: string | null;
+  /** Safe-to-spend horizon mode. */
+  safeSpendHorizon?: SafeSpendHorizonMode;
+  /** Safe-to-spend payday day (1-31). */
+  safeSpendPayday?: number;
 }): Promise<{ success: boolean; settings?: UserSettingsData; error?: string }> {
   try {
     const supabase = await createServerSupabaseClient();
@@ -223,12 +261,31 @@ export async function updateUserSettings(input: {
       }
     }
 
+    let safeSpendHorizon: SafeSpendHorizonMode = current.safeSpendHorizon;
+    if (input.safeSpendHorizon !== undefined) {
+      if (input.safeSpendHorizon !== "month_end" && input.safeSpendHorizon !== "next_payday") {
+        return { success: false, error: "Horizon Safe to Spend tidak valid." };
+      }
+      safeSpendHorizon = input.safeSpendHorizon;
+    }
+
+    let safeSpendPayday: number = current.safeSpendPayday;
+    if (input.safeSpendPayday !== undefined) {
+      const n = Number(input.safeSpendPayday);
+      if (!Number.isFinite(n) || Math.trunc(n) < 1 || Math.trunc(n) > 31) {
+        return { success: false, error: "Tanggal gajian tidak valid (1-31)." };
+      }
+      safeSpendPayday = Math.trunc(n);
+    }
+
     const next: UserSettingsData = {
       timezone: timezoneManual ?? timezoneDetected ?? current.timezone,
       timezoneManual,
       timezoneDetected,
       preferredDisplayCurrency,
       birthDate,
+      safeSpendHorizon,
+      safeSpendPayday,
     };
 
     const currencyCheck = await ensureCurrencySupported(supabase, next.preferredDisplayCurrency);
@@ -243,6 +300,8 @@ export async function updateUserSettings(input: {
       timezone_detected: next.timezoneDetected,
       preferred_display_currency: next.preferredDisplayCurrency,
       birth_date: next.birthDate,
+      safe_spend_horizon: next.safeSpendHorizon,
+      safe_spend_payday: next.safeSpendPayday,
       updated_at: new Date().toISOString(),
     };
 
@@ -279,6 +338,22 @@ export async function updateUserSettings(input: {
       const retry = await (supabase as any)
         .from("user_settings")
         .upsert(withoutBirthDate, { onConflict: "user_id" });
+      error = retry.error;
+    }
+    if (
+      error &&
+      /safe_spend_horizon|safe_spend_payday/.test(error.message || "") &&
+      input.safeSpendHorizon === undefined &&
+      input.safeSpendPayday === undefined
+    ) {
+      // Pre-migration-109: save everything else without safe-spend horizon.
+      const withoutSafeSpend: Record<string, unknown> = { ...payload };
+      delete withoutSafeSpend.safe_spend_horizon;
+      delete withoutSafeSpend.safe_spend_payday;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const retry = await (supabase as any)
+        .from("user_settings")
+        .upsert(withoutSafeSpend, { onConflict: "user_id" });
       error = retry.error;
     }
 
@@ -342,4 +417,12 @@ export async function updateUserLanguage(
 
   if (error) return { success: false, error: error.message };
   return { success: true };
+}
+
+export async function updateSafeSpendHorizonSettings(input: {
+  safeSpendHorizon: SafeSpendHorizonMode;
+  safeSpendPayday: number;
+}): Promise<{ success: boolean; error?: string }> {
+  const result = await updateUserSettings(input);
+  return { success: result.success, error: result.error };
 }

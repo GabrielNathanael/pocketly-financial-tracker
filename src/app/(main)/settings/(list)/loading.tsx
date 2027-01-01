@@ -64,12 +64,18 @@ export default function SettingsLoading() {
         <Skeleton className="h-4 w-72 max-w-full rounded-md" />
       </div>
 
-      <div className="rounded-2xl glass p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1.5 min-w-0">
-          <Skeleton className="h-2.5 w-14 rounded-md" />
-          <Skeleton className="h-4 w-52 max-w-full rounded-md" />
+      <div className="flex flex-col gap-4 rounded-xl glass p-4 sm:p-5">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <Skeleton className="h-14 w-14 rounded-full glass-soft shrink-0" />
+          <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+            <Skeleton className="h-2.5 w-14 rounded-md" />
+            <Skeleton className="h-4 w-52 max-w-full rounded-md" />
+          </div>
         </div>
-        <Skeleton className="h-8 w-24 rounded-lg glass-soft border border-border shrink-0 self-start sm:self-auto" />
+        <div className="flex flex-col gap-2 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-end">
+          <Skeleton className="h-9 w-full sm:w-36 rounded-lg glass-soft border border-border" />
+          <Skeleton className="h-9 w-full sm:w-24 rounded-lg glass-soft border border-border" />
+        </div>
       </div>
 
       <section className="flex flex-col gap-3">

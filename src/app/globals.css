@@ -291,6 +291,9 @@
 @utility celestial-bar-info {
   background-image: var(--token-celestial-bar-info);
 }
+@utility celestial-bar-coral {
+  background-image: var(--token-celestial-bar-coral);
+}
 
 /* Card glass that looks the same on any backdrop: the glass fill composited
    over its own base (so the scrim behind a modal doesn't darken it) plus the
@@ -531,6 +534,7 @@
     --token-celestial-bar-warning: linear-gradient(90deg, #DC8A3B 0%, #F0B46E 55%, #F2A8B8 100%);
     --token-celestial-bar-destructive: linear-gradient(90deg, #D15681 0%, #EA84AC 55%, #C99CEB 100%);
     --token-celestial-bar-info: linear-gradient(90deg, #478FD4 0%, #7BB8F2 55%, #B4A2F0 100%);
+    --token-celestial-bar-coral: linear-gradient(90deg, #D96C7A 0%, #F09AA8 55%, #F2C4BE 100%);
 
     --token-ring: #5B57B8;
     --token-overlay: rgba(46, 36, 64, 0.42);
@@ -635,6 +639,7 @@
     --token-celestial-bar-warning: linear-gradient(90deg, #F0A65E 0%, #F9CE96 55%, #F9AECA 100%);
     --token-celestial-bar-destructive: linear-gradient(90deg, #EB769F 0%, #FAACC8 55%, #CFA8FA 100%);
     --token-celestial-bar-info: linear-gradient(90deg, #6EAFF5 0%, #A4D2FF 55%, #C8AEFF 100%);
+    --token-celestial-bar-coral: linear-gradient(90deg, #F08A9A 0%, #F7B0BE 55%, #F7D0C8 100%);
 
     --token-ring: #B8C2FF;
     --token-overlay: rgba(5, 3, 12, 0.72);

@@ -62,7 +62,42 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* 2. Cashflow Chart Widget Skeleton */}
+      {/* 2. Safe To Spend Widget Skeleton */}
+      <div className="glass relative isolate flex flex-col overflow-hidden rounded-2xl p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex flex-col gap-1.5">
+            <Skeleton className="h-4 w-36 rounded-md glass-soft" />
+            <Skeleton className="h-3 w-20 rounded-md glass-soft" />
+          </div>
+          <Skeleton className="h-3.5 w-14 rounded-md glass-soft shrink-0" />
+        </div>
+
+        <div className="mt-2 flex flex-col gap-4 sm:mt-3">
+          <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+            <div className="order-2 flex min-w-0 flex-col items-center gap-2 sm:order-1 sm:items-start">
+              <div className="flex items-end gap-2">
+                <Skeleton className="h-8 sm:h-10 w-40 sm:w-52 rounded-lg glass-soft" />
+                <Skeleton className="h-4 w-14 rounded-md glass-soft mb-1" />
+              </div>
+              <Skeleton className="h-3.5 w-28 rounded-md glass-soft" />
+            </div>
+            <Skeleton className="order-1 h-24 w-24 shrink-0 rounded-2xl glass-soft sm:order-2 sm:h-28 sm:w-28" />
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 border-t border-border/50 pt-4 sm:grid-cols-2 sm:gap-x-8 sm:gap-y-2">
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <Skeleton className="h-3.5 w-28 rounded-md glass-soft" />
+              <Skeleton className="h-4 w-24 rounded-md glass-soft" />
+            </div>
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <Skeleton className="h-3.5 w-32 rounded-md glass-soft" />
+              <Skeleton className="h-4 w-24 rounded-md glass-soft" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Cashflow Chart Widget Skeleton */}
       <div className="p-4 sm:p-5 rounded-xl glass flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -113,7 +148,7 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* 3. Pinned Transactions Widget Skeleton */}
+      {/* 4. Pinned Transactions Widget Skeleton */}
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between px-0.5">
           <div className="flex items-center gap-1.5">
@@ -144,7 +179,7 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* 4. Accounts Widget Skeleton */}
+      {/* 5. Accounts Widget Skeleton */}
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2 px-0.5 flex-wrap">
           <Skeleton className="h-3 w-28 rounded-md" />
@@ -180,7 +215,7 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* 5. Budget Overview Widget Skeleton */}
+      {/* 6. Budget Overview Widget Skeleton */}
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between px-0.5">
           <Skeleton className="h-3 w-28 rounded-md" />
@@ -209,7 +244,7 @@ export default function DashboardLoading() {
         </div>
       </div>
 
-      {/* 6. Recent Transactions Skeleton — shared card skeleton, mirrors
+      {/* 7. Recent Transactions Skeleton — shared card skeleton, mirrors
           TransactionCard (also used in the Transactions list) */}
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between px-0.5">

@@ -45,6 +45,48 @@ export function daysLeftInMonth(todayKey: string): number {
   return Math.max(1, dateKeyDiff(todayKey, monthEndOf(todayKey)) + 1);
 }
 
+export type SafeSpendHorizonMode = "month_end" | "next_payday";
+
+export function clampPaydayDay(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 25;
+  return Math.min(31, Math.max(1, Math.trunc(n)));
+}
+
+/** Next payday date key after today. If this month's payday is still ahead, uses it; otherwise next month. */
+export function nextPaydayDateKey(todayKey: string, paydayDay: number): string {
+  const [year, month] = todayKey.split("-").map(Number);
+  const clamped = clampPaydayDay(paydayDay);
+  const thisMonthDay = Math.min(clamped, daysInMonth(year, month));
+  const thisMonthKey = `${year}-${pad2(month)}-${pad2(thisMonthDay)}`;
+  if (thisMonthKey > todayKey) return thisMonthKey;
+
+  const nextIndex = year * 12 + (month - 1) + 1;
+  const nextYear = Math.floor(nextIndex / 12);
+  const nextMonth = (nextIndex % 12) + 1;
+  const nextDay = Math.min(clamped, daysInMonth(nextYear, nextMonth));
+  return `${nextYear}-${pad2(nextMonth)}-${pad2(nextDay)}`;
+}
+
+export function daysUntilInclusive(todayKey: string, endKey: string): number {
+  return Math.max(1, dateKeyDiff(todayKey, endKey) + 1);
+}
+
+export function resolveSafeSpendHorizon(args: {
+  todayKey: string;
+  mode: unknown;
+  paydayDay: unknown;
+}): { mode: SafeSpendHorizonMode; paydayDay: number; endKey: string; daysLeft: number } {
+  const mode: SafeSpendHorizonMode = args.mode === "next_payday" ? "next_payday" : "month_end";
+  const paydayDay = clampPaydayDay(args.paydayDay);
+  const endKey =
+    mode === "next_payday"
+      ? nextPaydayDateKey(args.todayKey, paydayDay)
+      : monthEndOf(args.todayKey);
+  const daysLeft = daysUntilInclusive(args.todayKey, endKey);
+  return { mode, paydayDay, endKey, daysLeft };
+}
+
 /** Clamp-aware month add on date keys (same result as date-fns addMonths). */
 function addMonthsKey(dateKey: string, months: number): string {
   const [year, month, day] = dateKey.split("-").map(Number);

@@ -15,14 +15,15 @@ import { getDebtsForList, type DebtListItem } from "@/actions/debts";
 import { installmentRemaining } from "@/lib/debts/debt-schedule";
 import {
   dateOnlyKey,
-  daysLeftInMonth,
   isLiquidAccountType,
   isPayableDebt,
-  monthEndOf,
   recurringObligationsUntil,
+  resolveSafeSpendHorizon,
   sumInstallmentObligations,
   type InstallmentObligationInput,
+  type SafeSpendHorizonMode,
 } from "@/lib/utilities/safe-to-spend";
+import { updateSafeSpendHorizonSettings } from "@/actions/user-settings";
 import {
   useTimeZone,
   useTodayDateStringInTimeZone,
@@ -67,7 +68,13 @@ function finiteOrZero(value: number): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-export function SafeToSpendView() {
+export function SafeToSpendView({
+  initialHorizonMode = "month_end",
+  initialPaydayDay = 25,
+}: {
+  initialHorizonMode?: SafeSpendHorizonMode;
+  initialPaydayDay?: number;
+}) {
   const { t, language } = useLanguage();
   const formatMoney = useUtilityMoney();
   const timeZone = useTimeZone();
@@ -88,6 +95,10 @@ export function SafeToSpendView() {
       "safe-to-spend-keep-balance",
       {},
     );
+  const [horizonMode, setHorizonMode] = useState<SafeSpendHorizonMode>(initialHorizonMode);
+  const [paydayDay, setPaydayDay] = useState<number>(
+    Math.min(31, Math.max(1, Math.trunc(initialPaydayDay || 25)))
+  );
   const tryPriceInput = tryPriceByCurrency[selectedCurrency] ?? "";
   const keepBalanceInput = keepBalanceByCurrency[selectedCurrency] ?? "";
 
@@ -137,8 +148,9 @@ export function SafeToSpendView() {
     [analyzed],
   );
 
-  const monthEndStr = monthEndOf(todayKey);
-  const daysLeft = daysLeftInMonth(todayKey);
+  const horizon = resolveSafeSpendHorizon({ todayKey, mode: horizonMode, paydayDay });
+  const monthEndStr = horizon.endKey;
+  const daysLeft = horizon.daysLeft;
 
   const liquid = finiteOrZero(
     analyzed?.liquidByCurrency[selectedCurrency] ?? 0,
@@ -184,7 +196,7 @@ export function SafeToSpendView() {
         // Legacy debt without schedule rows: summary carries the remaining
         // total (same semantics as the synthetic installment row).
         const due = dateOnlyKey(debt.due_date);
-        const remaining = Number(debt.summary?.totalRemaining);
+        const remaining = Number(debt.summary?.totalRemaining ?? debt.remaining_amount);
         if (due && Number.isFinite(remaining) && remaining > 0) {
           installmentEntries.push({ dueDate: due, remaining, label });
         }
@@ -206,7 +218,11 @@ export function SafeToSpendView() {
   const obligations =
     obligationsDetail.recurring.total + obligationsDetail.debt.total;
 
-  const safePerDay = finiteOrZero(Math.max(0, liquid - obligations) / daysLeft);
+  const safePoolRaw = liquid - obligations;
+  const deficit = safePoolRaw < 0;
+  const shortfall = deficit ? Math.abs(safePoolRaw) : 0;
+  const safePool = safePoolRaw;
+  const safePerDay = finiteOrZero(safePoolRaw / daysLeft);
   const fmt = (value: number) =>
     formatMoney(finiteOrZero(value), selectedCurrency);
 
@@ -214,7 +230,7 @@ export function SafeToSpendView() {
   // keep-balance floor only informs the verdict (dipping below it is
   // "tight", exceeding the whole pool is "danger"), it is not subtracted
   // again from the amounts shown.
-  const safePool = Math.max(0, liquid - obligations);
+  // safePool is computed above (raw, can be negative when in deficit)
   const tryPrice = Math.max(0, finiteOrZero(Number(tryPriceInput)));
   const keepBalance = Math.max(0, finiteOrZero(Number(keepBalanceInput)));
   const afterPrice = safePool - tryPrice;
@@ -326,6 +342,41 @@ export function SafeToSpendView() {
               />
             ) : null}
           </div>
+          <div className="flex flex-wrap items-end gap-x-3 gap-y-3 min-w-0">
+            <ToolSelect
+              label={t.utilities.safeToSpendHorizonLabel}
+              info={t.utilities.safeToSpendHorizonInfo}
+              value={horizonMode}
+              onChange={(v) => {
+                const mode = v === "next_payday" ? "next_payday" : "month_end";
+                setHorizonMode(mode);
+                void updateSafeSpendHorizonSettings({ safeSpendHorizon: mode, safeSpendPayday: paydayDay });
+              }}
+              options={[
+                { value: "month_end", label: t.utilities.safeToSpendHorizonMonthEnd },
+                { value: "next_payday", label: t.utilities.safeToSpendHorizonNextPayday },
+              ]}
+              className="w-full min-w-0 sm:w-64 sm:shrink-0"
+            />
+            {horizonMode === "next_payday" ? (
+              <div className="w-full min-w-0 sm:w-32 sm:shrink-0">
+                <Input
+                  label={t.utilities.safeToSpendPaydayDayLabel}
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={String(paydayDay)}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    if (!Number.isFinite(raw)) return;
+                    const next = Math.min(31, Math.max(1, Math.trunc(raw)));
+                    setPaydayDay(next);
+                    void updateSafeSpendHorizonSettings({ safeSpendHorizon: horizonMode, safeSpendPayday: next });
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
           {analyzedAtLabel ? (
             <div className="flex flex-col gap-0.5 min-w-0">
               <p className="text-[11px] text-foreground-secondary break-words">
@@ -382,18 +433,22 @@ export function SafeToSpendView() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <MetricTile
                 size="hero"
-                label={t.utilities.safeToSpendHeroLabel}
+                label={deficit ? t.utilities.safeToSpendHeroLabelDeficit : t.utilities.safeToSpendHeroLabel}
                 info={t.utilities.safeToSpendHeroInfo}
-                value={fmt(safePool)}
-                sublabel={t.utilities.safeToSpendHeroSublabel
-                  .replace("{perDay}", fmt(safePerDay))
-                  .replace("{days}", String(daysLeft))}
+                value={fmt(deficit ? shortfall : safePool)}
+                sublabel={deficit
+                  ? t.utilities.safeToSpendHeroSublabel
+                      .replace("{perDay}", fmt(0))
+                      .replace("{days}", String(daysLeft))
+                  : t.utilities.safeToSpendHeroSublabel
+                      .replace("{perDay}", fmt(safePerDay))
+                      .replace("{days}", String(daysLeft))}
                 className="sm:col-span-2 [overflow-wrap:anywhere]"
               />
               <MetricTile
                 label={t.utilities.safeToSpendPerDay}
                 info={t.utilities.safeToSpendPerDayInfo}
-                value={fmt(safePerDay)}
+                value={fmt(deficit ? 0 : safePerDay)}
                 className="[overflow-wrap:anywhere]"
               />
               <MetricTile

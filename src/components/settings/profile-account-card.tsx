@@ -9,7 +9,6 @@ import {
   Lock,
   LogOut,
   Pencil,
-  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DiceAvatar } from "@/components/ui/dice-avatar";
@@ -42,8 +41,6 @@ export function ProfileAccountCard({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [avatarSaving, setAvatarSaving] = useState(false);
-
-  const hasCustomAvatar = Boolean(style && seed);
 
   // Optimistic swap: the picker closes itself immediately, so the avatar
   // must update before the server round-trip; revert on failure.
@@ -99,27 +96,6 @@ export function ProfileAccountCard({
           <p className="mt-0.5 truncate text-sm font-semibold text-foreground sm:text-base">
             {email || s.authenticatedUser}
           </p>
-          <div className="mt-1 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setPickerOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-foreground-secondary transition-colors hover:text-foreground"
-            >
-              <Pencil className="h-3 w-3" />
-              {s.accountAvatarChange}
-            </button>
-            {hasCustomAvatar && (
-              <button
-                type="button"
-                onClick={() => void persistAvatar(null)}
-                disabled={avatarSaving}
-                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-foreground-secondary transition-colors hover:text-destructive disabled:opacity-50"
-              >
-                <RotateCcw className="h-3 w-3" />
-                {s.accountAvatarReset}
-              </button>
-            )}
-          </div>
         </div>
       </div>
 

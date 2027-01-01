@@ -21,9 +21,8 @@ import { convertAmountSafe, getRequiredForexCurrencies, roundMoney } from '@/lib
 import {
   isLiquidAccountType,
   isPayableDebt,
-  monthEndOf,
-  daysLeftInMonth,
   recurringObligationsUntil,
+  resolveSafeSpendHorizon,
   sumInstallmentObligations,
   type InstallmentObligationInput,
   dateOnlyKey,
@@ -170,8 +169,13 @@ export default async function DashboardPage() {
 
   const displayCurrency = normalizeCurrencyCode(userSettings.preferredDisplayCurrency || 'IDR')
   const todayKey = getTodayDateStringInTimeZone(timeZone)
-  const safeMonthEnd = monthEndOf(todayKey)
-  const safeDaysLeft = daysLeftInMonth(todayKey)
+  const safeHorizon = resolveSafeSpendHorizon({
+    todayKey,
+    mode: userSettings.safeSpendHorizon,
+    paydayDay: userSettings.safeSpendPayday,
+  })
+  const safeMonthEnd = safeHorizon.endKey
+  const safeDaysLeft = safeHorizon.daysLeft
 
   const liquidByCurrency: Record<string, number> = {}
   for (const acc of accounts) {
@@ -225,7 +229,8 @@ export default async function DashboardPage() {
       const installments = debt.installments ?? []
       if (installments.length === 0) {
         const due = dateOnlyKey(debt.due_date)
-        const remaining = Number(debt.remaining_amount)
+        const summaryRemaining = (debt as { summary?: { totalRemaining?: number } }).summary?.totalRemaining
+        const remaining = Number(summaryRemaining ?? debt.remaining_amount)
         if (due && Number.isFinite(remaining) && remaining > 0) {
           installmentEntries.push({ dueDate: due, remaining })
         }
@@ -240,7 +245,7 @@ export default async function DashboardPage() {
     }
     const debtObligations = sumInstallmentObligations(installmentEntries, safeMonthEnd)
     const obligations = recurring.total + debtObligations.total
-    const pool = Math.max(0, liquid - obligations)
+    const pool = liquid - obligations
 
     const convertedPool = convertAmountSafe(pool, currency, displayCurrency, rates)
     const convertedObligations = convertAmountSafe(obligations, currency, displayCurrency, rates)
