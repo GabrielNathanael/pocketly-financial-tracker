@@ -27,8 +27,8 @@ export const dashboard = {
       noTransactions: "Belum ada transaksi tercatat",
       noTransactionsDesc:
         "Transaksi pengeluaran dan pemasukan yang baru dicatat akan muncul di sini.",
-      pinnedTitle: "Pintasan Transaksi",
-      pinnedEmpty: "Belum ada pintasan transaksi yang disematkan.",
+      pinnedTitle: "Catat Cepat",
+      pinnedEmpty: "Belum ada transaksi yang disematkan untuk dicatat cepat.",
       deletePinnedTitle: "Hapus sematan",
       scrollLeft: "Scroll Kiri",
       scrollRight: "Scroll Kanan",
@@ -91,8 +91,8 @@ export const dashboard = {
       noTransactions: "No transactions logged yet",
       noTransactionsDesc:
         "Your recent income and expense ledger entries will appear here.",
-      pinnedTitle: "Transaction Shortcuts",
-      pinnedEmpty: "No transaction shortcuts pinned yet.",
+      pinnedTitle: "Quick Log",
+      pinnedEmpty: "No pinned transactions for quick logging yet.",
       deletePinnedTitle: "Remove pin",
       scrollLeft: "Scroll Left",
       scrollRight: "Scroll Right",

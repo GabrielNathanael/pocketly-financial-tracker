@@ -17,14 +17,14 @@ export const guide = {
     },
     sections: {
       quickStart: {
-        short: "Catat Cepat",
+        short: "Catat Transaksi",
         title: "Pencatatan Kilat & Ringkasan",
         subtitle:
           "Catat transaksi dalam hitungan detik, satu per satu atau sekaligus",
         content:
           "Pocketly dibuat agar mencatat pengeluaran dan pemasukan terasa cepat: tombol (+), papan angka, dan pintasan untuk hal yang sering kamu ulang.",
         steps: [
-          "Tekan tombol (+) di navigasi bawah (atau header di desktop) untuk membuka jendela Catat Cepat.",
+          "Tekan tombol (+) di navigasi bawah (atau header di desktop) untuk membuka form Catat Transaksi.",
           "Pilih Pengeluaran atau Pemasukan, ketik nominal di papan angka, lalu tekan Simpan.",
           "Tombol Tanggal, Akun, dan Kategori membuka kalender, daftar dompet, dan pos kategori; kategori yang paling sering kamu pakai muncul lebih dulu.",
           "Sematkan template favorit (ikon Pin, maksimal 10) supaya transaksi rutin bisa dicatat satu klik dari Dashboard.",
@@ -91,7 +91,7 @@ export const guide = {
         content:
           "Scan struk memakai AI untuk membaca foto struk menjadi draft yang kamu periksa dulu sebelum disimpan:",
         steps: [
-          "Buka Catat Cepat (+) lalu tekan ikon kamera, atau scan dari form transaksi (saat buat maupun edit).",
+          "Buka form Catat Transaksi (+) lalu tekan ikon kamera, atau scan dari form transaksi (saat buat maupun edit).",
           "Ambil foto atau pilih dari galeri; kamu bisa crop bagian struk dengan kotak yang digeser sebelum scan.",
           "Hasil scan mengisi nama toko, tanggal, mata uang terdeteksi, total, rincian item (jumlah, harga satuan, potongan per item), serta pajak/service/diskon di level tagihan.",
           "Bila mata uang struk berbeda dari akun terpilih, Pocketly menawarkan akun yang cocok; jika tidak ada, muncul peringatan dan akun tidak diganti otomatis.",
@@ -345,13 +345,13 @@ export const guide = {
     },
     sections: {
       quickStart: {
-        short: "Quick Add",
+        short: "Log Transaction",
         title: "Quick Logging & Overview",
         subtitle: "Record transactions in seconds, one at a time or in bulk",
         content:
           "Pocketly is built to make logging expenses and income feel fast: the (+) button, a numpad, and shortcuts for the things you repeat.",
         steps: [
-          "Tap the (+) button in the bottom navigation (or the desktop header) to open Quick Add.",
+          "Tap the (+) button in the bottom navigation (or the desktop header) to open Log Transaction.",
           "Choose Expense or Income, type the amount on the numpad, then tap Save.",
           "The Date, Account, and Category buttons open the calendar, wallet list, and category picker; your most-used categories appear first.",
           "Pin favorite templates (pin icon, max 10) so recurring entries become one-tap buttons on the Dashboard.",
@@ -418,7 +418,7 @@ export const guide = {
         content:
           "Receipt scan uses AI to read a receipt photo into a draft you review before saving:",
         steps: [
-          "Open Quick Add (+) and tap the camera icon, or scan from the transaction form (create or edit).",
+          "Open Log Transaction (+) and tap the camera icon, or scan from the transaction form (create or edit).",
           "Take a photo or pick one from your gallery; optionally crop the receipt with a draggable box before scanning.",
           "The scan fills store name, date, detected currency, total, line items (quantity, unit price, per-item discounts), and bill-level tax/service/discount charges.",
           "If the receipt currency differs from the selected account, Pocketly offers a matching account; when none exists, it warns you and does not switch automatically.",

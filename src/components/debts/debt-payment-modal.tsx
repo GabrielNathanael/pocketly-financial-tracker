@@ -344,7 +344,7 @@ export function DebtPaymentModal({
             <label className="text-[10px] font-bold uppercase tracking-wider text-foreground-secondary">
               {t.debts.selectLinkedAccount}
             </label>
-            <span className="text-[10px] font-mono font-bold text-warning">
+            <span className="text-[10px] font-mono font-bold text-[var(--token-celestial-info-foreground)]">
               {t.debts.mustMatchCurrency
                 ? t.debts.mustMatchCurrency.replace(
                     "{currency}",

@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   Eye,
   EyeOff,
+  Wallet,
 } from "lucide-react";
 import {
   DEMO_CURRENCIES,
@@ -227,9 +228,15 @@ export function DemoPreview() {
                     <span className="text-xs font-bold text-foreground truncate">
                       {tx.title}
                     </span>
-                    <span className="text-[11px] text-foreground-secondary">
-                      {tx.category} • {tx.account}
-                    </span>
+                    <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                      <span className="text-[11px] text-foreground-secondary truncate">
+                        {tx.category}
+                      </span>
+                      <span className="glass-soft flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold text-foreground-secondary shrink-0">
+                        <Wallet className="h-3 w-3 shrink-0" />
+                        <span className="truncate max-w-[7rem]">{tx.account}</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <span
